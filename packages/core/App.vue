@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue';
-import { resolveActiveModules } from '@core/modules/registry';
+import { onMounted, onUnmounted } from 'vue';
+import { getActiveModules } from '@core/modules/registry';
 import { useGameStore } from '@core/stores/game';
 import MapCanvas from './components/MapCanvas.vue';
 import NarrativeSidebar from './components/NarrativeSidebar.vue';
@@ -10,7 +10,7 @@ import ScreenEffects from './components/ScreenEffects.vue';
 import TitleScreen from './components/TitleScreen.vue';
 
 const store = useGameStore();
-const activeModules = computed(() => resolveActiveModules(store.bundle.manifest.modules));
+const activeModules = getActiveModules();
 
 function onKeyDown(e: KeyboardEvent) {
   if (store.screen !== 'playing') return;

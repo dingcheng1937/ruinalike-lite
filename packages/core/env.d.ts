@@ -20,3 +20,14 @@ declare module 'virtual:active-game' {
   const bundle: GameBundle;
   export default bundle;
 }
+
+declare module 'virtual:active-modules' {
+  import type { ExplorerModule } from '@core/modules/types';
+  const modules: ExplorerModule[];
+  export default modules;
+}
+
+declare module 'virtual:active-theme' {
+  const hasTheme: boolean;
+  export default hasTheme;
+}

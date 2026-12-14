@@ -53,31 +53,74 @@ function inkPlugin(): Plugin {
 }
 
 function activeGamePlugin(gameDirName: string): Plugin {
-  const virtualId = 'virtual:active-game';
-  const resolvedVirtualId = `\0${virtualId}`;
+  const virtualGameId = 'virtual:active-game';
+  const resolvedGameId = `\0${virtualGameId}`;
+  const virtualModulesId = 'virtual:active-modules';
+  const resolvedModulesId = `\0${virtualModulesId}`;
+  const virtualThemeId = 'virtual:active-theme';
+  const resolvedThemeId = `\0${virtualThemeId}`;
+
   const gameDir = path.resolve(root, 'games', gameDirName);
+  const modulesRoot = path.resolve(root, 'packages', 'modules');
   const toPosix = (p: string) => p.split(path.sep).join('/');
 
   return {
     name: 'ruinalike-active-game',
     resolveId(id) {
-      if (id === virtualId) return resolvedVirtualId;
+      if (id === virtualGameId) return resolvedGameId;
+      if (id === virtualModulesId) return resolvedModulesId;
+      if (id === virtualThemeId) return resolvedThemeId;
       return null;
     },
     load(id) {
-      if (id !== resolvedVirtualId) return null;
-      if (!fs.existsSync(gameDir)) {
-        throw new Error(`未找到游戏目录: ${gameDir}`);
+      if (id === resolvedGameId) {
+        if (!fs.existsSync(gameDir)) {
+          throw new Error(`未找到游戏目录: ${gameDir}`);
+        }
+        const p = (file: string) => toPosix(path.join(gameDir, file));
+        return [
+          `import manifest from ${JSON.stringify(p('game.yaml'))};`,
+          `import region from ${JSON.stringify(p('region.yaml'))};`,
+          `import items from ${JSON.stringify(p('items.yaml'))};`,
+          `import quests from ${JSON.stringify(p('quests.yaml'))};`,
+          `import story from ${JSON.stringify(p('story.ink'))};`,
+          `export default { manifest, region, items, quests, story };`,
+        ].join('\n');
       }
-      const p = (file: string) => toPosix(path.join(gameDir, file));
-      return [
-        `import manifest from ${JSON.stringify(p('game.yaml'))};`,
-        `import region from ${JSON.stringify(p('region.yaml'))};`,
-        `import items from ${JSON.stringify(p('items.yaml'))};`,
-        `import quests from ${JSON.stringify(p('quests.yaml'))};`,
-        `import story from ${JSON.stringify(p('story.ink'))};`,
-        `export default { manifest, region, items, quests, story };`,
-      ].join('\n');
+
+      if (id === resolvedModulesId) {
+        const manifestPath = path.join(gameDir, 'game.yaml');
+        this.addWatchFile(manifestPath);
+        const manifest = (yaml.load(fs.readFileSync(manifestPath, 'utf8')) ?? {}) as {
+          modules?: string[];
+        };
+        const enabledIds = Array.isArray(manifest.modules) ? manifest.modules : [];
+        const imports: string[] = [];
+        const refs: string[] = [];
+
+        enabledIds.forEach((modId, idx) => {
+          const entryPath = path.join(modulesRoot, modId, 'index.ts');
+          if (!fs.existsSync(entryPath)) {
+            throw new Error(`game.yaml 声明了不存在的可选模块: "${modId}" (${entryPath})`);
+          }
+          const varName = `mod_${idx}`;
+          imports.push(`import ${varName} from ${JSON.stringify(toPosix(entryPath))};`);
+          refs.push(varName);
+        });
+
+        return [...imports, `export default [${refs.join(', ')}];`].join('\n');
+      }
+
+      if (id === resolvedThemeId) {
+        const themePath = path.join(gameDir, 'theme.css');
+        if (fs.existsSync(themePath)) {
+          this.addWatchFile(themePath);
+          return `import ${JSON.stringify(toPosix(themePath))};\nexport default true;`;
+        }
+        return `export default false;`;
+      }
+
+      return null;
     },
   };
 }
@@ -87,6 +130,7 @@ export default defineConfig({
   publicDir: path.resolve(root, 'games', activeGame, 'public'),
   resolve: {
     alias: {
+      '@schema': path.resolve(root, 'packages/schema'),
       '@core': path.resolve(root, 'packages/core'),
       '@modules': path.resolve(root, 'packages/modules'),
       '@games': path.resolve(root, 'games'),

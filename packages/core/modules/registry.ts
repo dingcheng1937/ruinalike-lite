@@ -1,21 +1,21 @@
 import { markRaw } from 'vue';
+import rawActiveModules from 'virtual:active-modules';
 import type { ExplorerModule } from './types';
-import puzzleLockModule from '@modules/puzzle-lock';
-import itemCombineModule from '@modules/item-combine';
 
-const ALL_MODULES: Record<string, ExplorerModule> = {
-  [puzzleLockModule.id]: {
-    ...puzzleLockModule,
-    modalComponent: puzzleLockModule.modalComponent ? markRaw(puzzleLockModule.modalComponent) : undefined,
-  },
-  [itemCombineModule.id]: {
-    ...itemCombineModule,
-    modalComponent: itemCombineModule.modalComponent ? markRaw(itemCombineModule.modalComponent) : undefined,
-  },
-};
+let cachedModules: ExplorerModule[] | null = null;
 
-export function resolveActiveModules(enabledIds: string[] = []): ExplorerModule[] {
-  return enabledIds
-    .map((id) => ALL_MODULES[id])
-    .filter((mod): mod is ExplorerModule => Boolean(mod));
+export function getActiveModules(): ExplorerModule[] {
+  if (cachedModules) return cachedModules;
+  const seen = new Set<string>();
+  const normalized: ExplorerModule[] = [];
+  for (const mod of rawActiveModules) {
+    if (!mod || seen.has(mod.id)) continue;
+    seen.add(mod.id);
+    normalized.push({
+      ...mod,
+      modalComponent: mod.modalComponent ? markRaw(mod.modalComponent) : undefined,
+    });
+  }
+  cachedModules = normalized;
+  return normalized;
 }
