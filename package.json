@@ -1,0 +1,42 @@
+{
+  "name": "ruinalike-lite",
+  "version": "0.1.0",
+  "private": true,
+  "description": "去 Narrat、零代码生成的模块化视觉优先箱庭探索框架",
+  "engines": {
+    "node": ">=22.14.0 <23"
+  },
+  "packageManager": "pnpm@10.33.2",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "pnpm validate && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "validate": "node --experimental-strip-types tools/validator/validate-game.ts",
+    "typecheck": "vue-tsc --noEmit && tsc --noEmit -p tools/tsconfig.json",
+    "lint": "oxlint packages games tools tests vite.config.ts",
+    "test": "node --experimental-strip-types --test tests/engine.test.ts",
+    "test:e2e": "node --experimental-strip-types tests/e2e/rpd-demo.mjs"
+  },
+  "dependencies": {
+    "inkjs": "2.4.0",
+    "pinia": "3.0.4",
+    "vue": "3.5.43"
+  },
+  "devDependencies": {
+    "@types/js-yaml": "4.0.9",
+    "@types/node": "26.6.5",
+    "@vitejs/plugin-vue": "6.0.10",
+    "js-yaml": "4.3.2",
+    "oxlint": "1.87.0",
+    "playwright": "1.59.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.7",
+    "vue-tsc": "3.3.13"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}
