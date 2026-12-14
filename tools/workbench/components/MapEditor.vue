@@ -5,10 +5,13 @@ import type { LocationDef, RegionDef, RoadDef } from '@schema/index';
 const props = defineProps<{
   gameId: string;
   region: RegionDef;
+  focusLocationId?: string;
+  focusRoadId?: string;
 }>();
 
 const emit = defineEmits<{
   dirty: [];
+  selectLocation: [locationId: string];
 }>();
 
 const viewportEl = ref<HTMLElement | null>(null);
@@ -55,6 +58,30 @@ const currentRoad = computed<RoadDef | undefined>(() =>
     ? props.region.roads.find((r) => r.id === selectedRoadId.value)
     : undefined,
 );
+
+watch(
+  () => props.focusLocationId,
+  (locId) => {
+    if (locId && props.region.locations.some((l) => l.id === locId)) {
+      selectionType.value = 'location';
+      selectedLocationId.value = locId;
+    }
+  },
+);
+
+watch(
+  () => props.focusRoadId,
+  (roadId) => {
+    if (roadId && props.region.roads.some((r) => r.id === roadId)) {
+      selectionType.value = 'road';
+      selectedRoadId.value = roadId;
+    }
+  },
+);
+
+watch(selectedLocationId, (locId) => {
+  if (locId) emit('selectLocation', locId);
+}, { immediate: true });
 
 watch(
   () => props.gameId,

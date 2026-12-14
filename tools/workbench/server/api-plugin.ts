@@ -116,6 +116,69 @@ export function workbenchApiPlugin(repoRoot: string): Plugin {
             return;
           }
 
+          // GET /api/games/:gameId/events (SSE real-time file watch & validation)
+          if (req.method === 'GET' && rest === 'events') {
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache');
+            res.setHeader('Connection', 'keep-alive');
+
+            const sendEvent = (payload: unknown) => {
+              if (!res.writableEnded) {
+                res.write(`data: ${JSON.stringify(payload)}\n\n`);
+              }
+            };
+
+            let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+            let lastChangedFile = '';
+            const watcher = fs.watch(gameDir, { recursive: true }, (_eventType, filename) => {
+              lastChangedFile = filename ? String(filename).replaceAll('\\', '/') : '';
+              if (debounceTimer) clearTimeout(debounceTimer);
+              debounceTimer = setTimeout(() => {
+                try {
+                  const validation = validateSingleGame(gamesRoot, modulesRoot, gameId);
+                  const assets = listAssets(path.join(gameDir, 'public'));
+                  sendEvent({
+                    type: 'validation',
+                    changedFile: lastChangedFile,
+                    validation,
+                    knots: validation.knots,
+                    assets,
+                  });
+                } catch (err) {
+                  sendEvent({
+                    type: 'error',
+                    message: err instanceof Error ? err.message : String(err),
+                  });
+                }
+              }, 200);
+            });
+
+            const heartbeat = setInterval(() => {
+              if (!res.writableEnded) res.write(': keepalive\n\n');
+            }, 20000);
+
+            req.on('close', () => {
+              if (debounceTimer) clearTimeout(debounceTimer);
+              clearInterval(heartbeat);
+              watcher.close();
+            });
+            return;
+          }
+
+          // POST /api/games/:gameId/validate (in-memory draft validation)
+          if (req.method === 'POST' && rest === 'validate') {
+            const body = await readJsonBody(req);
+            const validation = validateSingleGame(gamesRoot, modulesRoot, gameId, {
+              regionOverride: body,
+            });
+            sendJson(res, 200, {
+              validation,
+              knots: validation.knots,
+            });
+            return;
+          }
+
           // GET /api/games/:gameId/assets/*
           if (req.method === 'GET' && rest.startsWith('assets/')) {
             const relAsset = decodeURIComponent(rest.slice('assets/'.length));

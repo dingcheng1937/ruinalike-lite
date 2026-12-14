@@ -49,3 +49,20 @@ test('yaml-writer preserves comments and produces RegionDefSchema-valid YAML', (
     ]);
   }
 });
+
+test('validator supports regionOverride draft validation for live workbench feedback', () => {
+  const original = RegionDefSchema.parse(yaml.load(fs.readFileSync(rpdRegionPath, 'utf8')));
+  const draft: RegionDef = structuredClone(original);
+  draft.locations[0].hotspots[0].action = 'non_existent_draft_knot';
+
+  const res = validateSingleGame(gamesRoot, modulesRoot, 'rpd-demo', { regionOverride: draft });
+  assert.ok(
+    res.diagnostics.some(
+      (d) =>
+        d.code === 'UNKNOWN_KNOT' &&
+        d.context?.locationId === draft.locations[0].id &&
+        d.context?.hotspotId === draft.locations[0].hotspots[0].id,
+    ),
+    `Expected UNKNOWN_KNOT draft diagnostic with context, got: ${res.errors.join('; ')}`,
+  );
+});

@@ -533,3 +533,74 @@ button {
   transform: translate(-50%, -50%) scale(1.25);
   background: var(--wb-cyan);
 }
+
+.wb-sse-dot {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--wb-muted);
+}
+
+.wb-sse-dot.online {
+  background: rgba(74, 222, 128, 0.18);
+  color: var(--wb-ok);
+}
+
+.wb-diag-list {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wb-diag-item {
+  width: 100%;
+  text-align: left;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--wb-border);
+  background: rgba(11, 15, 23, 0.7);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wb-diag-item.error {
+  border-color: rgba(248, 113, 113, 0.5);
+}
+
+.wb-diag-item.warning {
+  border-color: rgba(245, 196, 98, 0.45);
+}
+
+.wb-diag-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.wb-diag-badge {
+  font-weight: 700;
+  color: var(--wb-danger);
+}
+
+.wb-diag-item.warning .wb-diag-badge {
+  color: var(--wb-amber);
+}
+
+.wb-diag-loc {
+  color: var(--wb-cyan);
+  font-family: ui-monospace, monospace;
+}
+
+.wb-diag-code {
+  color: var(--wb-muted);
+}
+
+.wb-diag-msg {
+  font-size: 12px;
+  line-height: 1.4;
+}

@@ -6,10 +6,13 @@ const props = defineProps<{
   gameId: string;
   region: RegionDef;
   knots: string[];
+  focusLocationId?: string;
+  focusHotspotId?: string;
 }>();
 
 const emit = defineEmits<{
   dirty: [];
+  selectLocation: [locationId: string];
 }>();
 
 const selectedLocationId = ref(props.region.locations[0]?.id ?? '');
@@ -34,16 +37,35 @@ const currentLocation = computed<LocationDef | undefined>(() =>
   props.region.locations.find((l) => l.id === selectedLocationId.value),
 );
 
+watch(
+  () => props.focusLocationId,
+  (locId) => {
+    if (locId && props.region.locations.some((l) => l.id === locId)) {
+      selectedLocationId.value = locId;
+    }
+  },
+);
+
+watch(
+  () => props.focusHotspotId,
+  (spotId) => {
+    if (spotId && currentLocation.value?.hotspots.some((s) => s.id === spotId)) {
+      selectedHotspotId.value = spotId;
+    }
+  },
+);
+
 watch(currentLocation, (loc) => {
   previewVariantId.value = '__default__';
   if (!loc) {
     selectedHotspotId.value = '';
     return;
   }
+  emit('selectLocation', loc.id);
   if (!loc.hotspots.some((s) => s.id === selectedHotspotId.value)) {
     selectedHotspotId.value = loc.hotspots[0]?.id ?? '';
   }
-});
+}, { immediate: true });
 
 const currentHotspot = computed<HotspotDef | undefined>(() =>
   currentLocation.value?.hotspots.find((s) => s.id === selectedHotspotId.value),
