@@ -232,7 +232,7 @@ locations:
   - id: main_hall_1f
     name: 1F 中央大厅
     floor: rpd_1f
-    sceneImage: img/scene_main_hall_1f.svg
+    sceneImage: img/scene_main_hall_1f.jpg
     pos: [720, 440]
     fogRadius: [185, 220]
     critical: true
@@ -251,7 +251,7 @@ locations:
       - id: main_hall_1f_open
         when:
           flag: event.secret_opened
-        sceneImage: img/scene_main_hall_1f_open.svg
+        sceneImage: img/scene_main_hall_1f_open.jpg
     hotspots:
       - id: p_spot_laptop
         text: 前台监控电脑
@@ -349,7 +349,7 @@ locations:
   - id: watchmans_room
     name: 1F 警卫室
     floor: rpd_1f
-    sceneImage: img/scene_watchmans_room.svg
+    sceneImage: img/scene_watchmans_room.jpg
     pos: [1030, 660]
     critical: true
     pinStyle: enemy
@@ -608,7 +608,7 @@ locations:
   - id: west_office
     name: 1F 西侧办公室
     floor: rpd_1f
-    sceneImage: img/scene_west_office.svg
+    sceneImage: img/scene_west_office.jpg
     pos: [220, 160]
     critical: true
     pinStyle: treasure
@@ -670,7 +670,7 @@ locations:
   - id: safety_deposit_room
     name: 1F 保管室
     floor: rpd_1f
-    sceneImage: img/scene_safety_deposit_room.svg
+    sceneImage: img/scene_safety_deposit_room.jpg
     pos: [500, 160]
     visitedFlag: visited.safety_deposit_room
     mapVisibleWhen:
@@ -712,7 +712,7 @@ locations:
   - id: dark_room_1f
     name: 1F 暗房安全屋
     floor: rpd_1f
-    sceneImage: img/scene_dark_room_1f.svg
+    sceneImage: img/scene_dark_room_1f.jpg
     pos: [360, 120]
     pinStyle: safe
     visitedFlag: visited.dark_room_1f
@@ -923,7 +923,7 @@ locations:
   - id: lounge_2f
     name: 2F 休息室
     floor: rpd_2f
-    sceneImage: img/scene_lounge_2f.svg
+    sceneImage: img/scene_lounge_2f.jpg
     pos: [360, 440]
     critical: true
     pinStyle: treasure
@@ -1088,7 +1088,7 @@ locations:
   - id: maiden_chamber_3f
     name: 3F 少女雕像密室
     floor: rpd_3f
-    sceneImage: img/scene_maiden_chamber_3f.svg
+    sceneImage: img/scene_maiden_chamber_3f.jpg
     pos: [820, 440]
     critical: true
     pinStyle: boss

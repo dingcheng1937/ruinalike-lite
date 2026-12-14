@@ -201,7 +201,7 @@ locations:
 
   - id: rpd_d_watchman
     name: 警卫室
-    sceneImage: img/scene_watchman.svg
+    sceneImage: img/scene_watchman.jpg
     pos: [995, 675]
     fogRadius: [160, 120]
     critical: true
@@ -272,7 +272,7 @@ locations:
 
   - id: rpd_d_operations
     name: 指挥室
-    sceneImage: img/scene_operations.svg
+    sceneImage: img/scene_operations.jpg
     pos: [215, 445]
     fogRadius: [170, 130]
     critical: true
@@ -376,7 +376,7 @@ locations:
 
   - id: rpd_d_dark_room
     name: 暗房
-    sceneImage: img/scene_dark_room.svg
+    sceneImage: img/scene_dark_room.jpg
     pos: [480, 215]
     fogRadius: [160, 120]
     critical: true

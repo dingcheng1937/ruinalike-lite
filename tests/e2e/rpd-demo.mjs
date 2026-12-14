@@ -189,7 +189,7 @@ try {
   await clickMapPinExpectScene(p, 'rpd_d_watchman');
   st = await inspectDomState(p);
   assert.equal(st.sceneImgLoaded, true);
-  assert.match(st.sceneSrc, /scene_watchman\.svg$/);
+  assert.match(st.sceneSrc, /scene_watchman\.jpg$/);
   await clickScenePin(p, 'rpd_d_spot_elliot');
   assert.equal((await readState(p)).flags.event.rpd_d_notebook, true);
   assert.equal((await readState(p)).inventory.re2_officer_notebook, 1);
@@ -229,7 +229,7 @@ try {
   await clickMapPinExpectScene(p, 'rpd_d_operations');
   st = await inspectDomState(p);
   assert.equal(st.sceneImgLoaded, true);
-  assert.match(st.sceneSrc, /scene_operations\.svg$/);
+  assert.match(st.sceneSrc, /scene_operations\.jpg$/);
   await clickScenePin(p, 'rpd_d_spot_board');
   assert.equal((await readState(p)).flags.event.rpd_d_board_seen, true);
   assert.equal((await readState(p)).inventory.re2_map_1f, 1);
@@ -274,7 +274,7 @@ try {
   await clickMapPinExpectScene(p, 'rpd_d_dark_room');
   st = await inspectDomState(p);
   assert.equal(st.sceneImgLoaded, true);
-  assert.match(st.sceneSrc, /scene_dark_room\.svg$/);
+  assert.match(st.sceneSrc, /scene_dark_room\.jpg$/);
   await clickScenePin(p, 'rpd_d_spot_typewriter');
   let state = await readState(p);
   assert.equal(state.flags.event.rpd_d_darkroom_done, true);
