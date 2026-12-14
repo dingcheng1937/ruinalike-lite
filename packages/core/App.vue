@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted } from 'vue';
 import devTools from 'virtual:dev-tools';
 import { getActiveModules } from '@core/modules/registry';
+import type { ModuleContext } from '@core/modules/types';
 import { useGameStore } from '@core/stores/game';
 import MapCanvas from './components/MapCanvas.vue';
 import NarrativeSidebar from './components/NarrativeSidebar.vue';
@@ -13,6 +14,20 @@ import TitleScreen from './components/TitleScreen.vue';
 const store = useGameStore();
 const activeModules = getActiveModules();
 const devToolsEnabled = __RUINALIKE_DEV_TOOLS__;
+const moduleCleanups: Array<() => void> = [];
+
+const moduleContext: ModuleContext = {
+  get gameId() {
+    return store.gameId;
+  },
+  get bundle() {
+    return store.bundle;
+  },
+  openInventoryModal: (itemId) => store.openInventoryModal(itemId),
+  triggerHotspot: (spot) => store.triggerHotspot(spot),
+  travelTo: (targetId) => store.travelTo(targetId),
+  isModalOpen: () => Boolean(store.activePuzzle || store.inventoryOpen || store.saveModalMode),
+};
 
 function onKeyDown(e: KeyboardEvent) {
   if (store.screen !== 'playing') return;
@@ -29,17 +44,32 @@ function onKeyDown(e: KeyboardEvent) {
   if (key === 'h' && store.viewMode === 'scene') {
     e.preventDefault();
     store.showHotspotLabels = !store.showHotspotLabels;
-  } else if (key === 'm' && !store.busy) {
+    return;
+  }
+  if (key === 'm' && !store.busy) {
     e.preventDefault();
     store.viewMode = store.viewMode === 'scene' ? 'map' : 'scene';
-  } else if (key === 'i') {
-    e.preventDefault();
-    store.openInventoryModal();
+    return;
+  }
+
+  for (const mod of activeModules) {
+    const shortcut = mod.shortcuts?.find((s) => s.key.toLowerCase() === key);
+    if (shortcut) {
+      e.preventDefault();
+      shortcut.handler(moduleContext);
+      return;
+    }
   }
 }
 
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown);
+  for (const mod of activeModules) {
+    const cleanup = mod.setup?.(moduleContext);
+    if (typeof cleanup === 'function') {
+      moduleCleanups.push(cleanup);
+    }
+  }
   document.title = store.bundle.manifest.title;
   if (__RUINALIKE_TEST_HOOK__) {
     Object.assign(window, {
@@ -60,6 +90,9 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeyDown);
+  while (moduleCleanups.length > 0) {
+    moduleCleanups.pop()?.();
+  }
 });
 </script>
 
@@ -80,6 +113,16 @@ onUnmounted(() => {
       :is="mod.modalComponent"
       v-for="mod in activeModules"
       :key="mod.id"
+    />
+    <component
+      :is="mod.hudSlotComponent"
+      v-for="mod in activeModules.filter((m) => Boolean(m.hudSlotComponent))"
+      :key="`hud-${mod.id}`"
+    />
+    <component
+      :is="mod.sidebarSlotComponent"
+      v-for="mod in activeModules.filter((m) => Boolean(m.sidebarSlotComponent))"
+      :key="`side-${mod.id}`"
     />
     <ScreenEffects />
     <component

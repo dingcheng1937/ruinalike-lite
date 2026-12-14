@@ -3,6 +3,7 @@ import { defineStore } from 'pinia';
 import activeGame from 'virtual:active-game';
 import { addFlagNumber, buildFlagTree, evaluateCondition, readFlag, writeFlag } from '@core/engine/conditions';
 import { createInkHost, type InkHost } from '@core/engine/ink-runtime';
+import { getActiveModules } from '@core/modules/registry';
 import { findRoutePath, isLocationVisible } from '@core/engine/routes';
 import { deleteSave, listSaves, readSave, writeSave } from '@core/engine/save';
 import type {
@@ -329,7 +330,7 @@ export const useGameStore = defineStore('game', () => {
         new Promise<boolean>((resolve) => {
           activePuzzle.value = { ...req, resolve };
         }),
-    });
+    }, { modules: getActiveModules() });
     return inkHost;
   }
 

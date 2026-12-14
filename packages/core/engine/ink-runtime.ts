@@ -1,4 +1,5 @@
 import { Story } from 'inkjs';
+import type { HeadlessModuleContext, HeadlessModuleHooks } from './module-hooks.ts';
 import type { ChoiceOption, FlagPrimitive, PuzzleRequest } from './types.ts';
 
 export interface InkCallbacks {
@@ -20,6 +21,10 @@ export interface InkCallbacks {
   openPuzzle: (req: Omit<PuzzleRequest, 'resolve'>) => Promise<boolean>;
 }
 
+export interface InkHostOptions {
+  modules?: HeadlessModuleHooks[];
+}
+
 export interface InkHost {
   runKnot: (knotName: string) => Promise<void>;
   choose: (index: number) => Promise<void>;
@@ -37,30 +42,32 @@ function parseTag(rawTag: string): { key: string; value: string } {
   };
 }
 
-function parsePuzzleTag(raw: string): Omit<PuzzleRequest, 'resolve'> | null {
-  const parts = raw.split(';;').map((s) => s.trim());
-  if (parts.length < 7) return null;
-  const mode = parts[0] as 'symbols' | 'code' | 'safe';
-  if (mode !== 'symbols' && mode !== 'code' && mode !== 'safe') return null;
-
-  const [ , rawAnswer, optionsCsv, title, hint, okKnot, failKnot ] = parts;
-  const answer = mode === 'code' ? rawAnswer : rawAnswer.replaceAll('/', '|');
-
-  return {
-    mode,
-    answer,
-    options: optionsCsv.split(',').map((s) => s.trim()).filter(Boolean),
-    title,
-    hint: hint || undefined,
-    okKnot,
-    failKnot,
-  };
-}
-
-export function createInkHost(storyJson: Record<string, unknown> | string, cb: InkCallbacks): InkHost {
+export function createInkHost(
+  storyJson: Record<string, unknown> | string,
+  cb: InkCallbacks,
+  options?: InkHostOptions,
+): InkHost {
   const payload = typeof storyJson === 'string' ? storyJson : JSON.stringify(storyJson);
   const story = new Story(payload);
   story.allowExternalFunctionFallbacks = false;
+
+  const moduleContext: HeadlessModuleContext = {
+    hasFlag: (path) => cb.hasFlag(path),
+    setFlag: (path, val) => cb.setFlag(path, val),
+    addFlag: (path, delta) => cb.addFlag(path, delta),
+    hasItem: (id, count = 1) => cb.hasItem(id, count),
+    addItem: (id, count = 1) => cb.addItem(id, count),
+    removeItem: (id, count = 1) => cb.removeItem(id, count),
+    openPuzzle: (req) => cb.openPuzzle(req),
+    jumpToKnot: (knotName) => {
+      story.ChoosePathString(knotName, true);
+    },
+  };
+
+  const tagHandlers = new Map<
+    string,
+    (value: string, ctx: HeadlessModuleContext) => Promise<void> | void
+  >();
 
   // Pure readers can run during Ink lookahead; all mutators MUST set lookaheadSafe = false
   story.BindExternalFunction('has_flag', (path: string) => cb.hasFlag(String(path)), true);
@@ -127,6 +134,24 @@ export function createInkHost(storyJson: Record<string, unknown> | string, cb: I
     false,
   );
 
+  // Register standard module hooks (inkTags + externalFunctions with explicit lookaheadSafe)
+  for (const mod of options?.modules ?? []) {
+    if (mod.inkTags) {
+      for (const [tagKey, handler] of Object.entries(mod.inkTags)) {
+        tagHandlers.set(tagKey, handler);
+      }
+    }
+    if (mod.externalFunctions) {
+      for (const [fnName, fnDef] of Object.entries(mod.externalFunctions)) {
+        story.BindExternalFunction(
+          fnName,
+          (...args: unknown[]) => fnDef.handler(moduleContext, ...args),
+          Boolean(fnDef.lookaheadSafe),
+        );
+      }
+    }
+  }
+
   async function drain(): Promise<void> {
     let pendingReturnToMap: string | undefined;
     let shouldReturnToMap = false;
@@ -135,7 +160,10 @@ export function createInkHost(storyJson: Record<string, unknown> | string, cb: I
       const rawLine = story.Continue() ?? '';
       const tags = story.currentTags ?? [];
       let speaker = 'narrator';
-      let puzzleReq: Omit<PuzzleRequest, 'resolve'> | null = null;
+      const pendingModuleTags: Array<{
+        handler: (value: string, ctx: HeadlessModuleContext) => Promise<void> | void;
+        value: string;
+      }> = [];
 
       for (const t of tags) {
         const { key, value } = parseTag(t);
@@ -150,8 +178,11 @@ export function createInkHost(storyJson: Record<string, unknown> | string, cb: I
         } else if (key === 'returnToMap') {
           shouldReturnToMap = true;
           pendingReturnToMap = value || undefined;
-        } else if (key === 'puzzle') {
-          puzzleReq = parsePuzzleTag(value);
+        } else {
+          const modHandler = tagHandlers.get(key);
+          if (modHandler) {
+            pendingModuleTags.push({ handler: modHandler, value });
+          }
         }
       }
 
@@ -160,9 +191,8 @@ export function createInkHost(storyJson: Record<string, unknown> | string, cb: I
         cb.onLine(speaker, trimmed);
       }
 
-      if (puzzleReq) {
-        const ok = await cb.openPuzzle(puzzleReq);
-        story.ChoosePathString(ok ? puzzleReq.okKnot : puzzleReq.failKnot, true);
+      for (const item of pendingModuleTags) {
+        await item.handler(item.value, moduleContext);
       }
     }
 

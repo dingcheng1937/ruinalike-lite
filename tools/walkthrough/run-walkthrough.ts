@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import yaml from 'js-yaml';
 import { Compiler } from 'inkjs/full';
 import {
@@ -13,6 +14,7 @@ import {
   type GameBundle,
   type WalkthroughDef,
 } from '../../packages/schema/index.ts';
+import type { HeadlessModuleHooks } from '../../packages/core/engine/module-hooks.ts';
 import { runWalkthroughSteps, type WalkthroughRunResult } from '../../packages/core/engine/session.ts';
 
 export function loadGameBundleFromDisk(gameDir: string): {
@@ -56,13 +58,39 @@ export function loadGameBundleFromDisk(gameDir: string): {
   };
 }
 
+export async function loadHeadlessModulesForGame(
+  modulesRoot: string,
+  moduleIds: string[] = [],
+): Promise<HeadlessModuleHooks[]> {
+  const loaded: HeadlessModuleHooks[] = [];
+  for (const modId of moduleIds) {
+    const hooksPath = path.join(modulesRoot, modId, 'hooks.ts');
+    if (!fs.existsSync(hooksPath)) continue;
+    const modExports = (await import(pathToFileURL(hooksPath).href)) as Record<string, unknown>;
+    for (const val of Object.values(modExports)) {
+      if (
+        val &&
+        typeof val === 'object' &&
+        'id' in val &&
+        (val as { id?: unknown }).id === modId
+      ) {
+        loaded.push(val as HeadlessModuleHooks);
+        break;
+      }
+    }
+  }
+  return loaded;
+}
+
 export async function runGameWalkthrough(
   gamesRoot: string,
   gameDirName: string,
 ): Promise<WalkthroughRunResult> {
   const gameDir = path.join(gamesRoot, gameDirName);
   const { bundle, walkthrough } = loadGameBundleFromDisk(gameDir);
-  return runWalkthroughSteps(bundle, walkthrough);
+  const modulesRoot = path.resolve(gamesRoot, '..', 'packages', 'modules');
+  const modules = await loadHeadlessModulesForGame(modulesRoot, bundle.manifest.modules ?? []);
+  return runWalkthroughSteps(bundle, walkthrough, { modules });
 }
 
 const isCliEntry =

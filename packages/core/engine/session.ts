@@ -1,5 +1,6 @@
 import { addFlagNumber, buildFlagTree, evaluateCondition, readFlag, writeFlag } from './conditions.ts';
 import { createInkHost, type InkHost } from './ink-runtime.ts';
+import type { HeadlessModuleHooks } from './module-hooks.ts';
 import { findRoutePath, isLocationVisible } from './routes.ts';
 import type {
   ChoiceOption,
@@ -59,7 +60,14 @@ function normalizePuzzleAnswer(mode: 'symbols' | 'code' | 'safe', raw: string): 
   return mode === 'code' ? trimmed.toUpperCase() : trimmed.replaceAll('/', '|');
 }
 
-export function createGameSession(bundle: GameBundle): HeadlessGameSession {
+export interface GameSessionOptions {
+  modules?: HeadlessModuleHooks[];
+}
+
+export function createGameSession(
+  bundle: GameBundle,
+  options?: GameSessionOptions,
+): HeadlessGameSession {
   let currentLocation = bundle.region.startLocation;
   let visited: Record<string, boolean> = { [bundle.region.startLocation]: true };
   let flags: FlagTree = buildFlagTree(bundle.region.flags);
@@ -142,7 +150,7 @@ export function createGameSession(bundle: GameBundle): HeadlessGameSession {
         }
         return pendingPuzzleHandler(req);
       },
-    });
+    }, { modules: options?.modules });
     return inkHost;
   }
 
@@ -406,10 +414,10 @@ function checkAssertions(session: HeadlessGameSession, assertions: WalkthroughAs
 export async function runWalkthroughSteps(
   bundle: GameBundle,
   walkthrough: WalkthroughDef,
-  options?: { stopAtCheckpoint?: string },
+  options?: { stopAtCheckpoint?: string; modules?: HeadlessModuleHooks[] },
 ): Promise<WalkthroughRunResult> {
   const started = performance.now();
-  const session = createGameSession(bundle);
+  const session = createGameSession(bundle, { modules: options?.modules });
   await session.start();
 
   let stepsExecuted = 0;

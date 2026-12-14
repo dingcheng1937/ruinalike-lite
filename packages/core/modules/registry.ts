@@ -14,6 +14,8 @@ export function getActiveModules(): ExplorerModule[] {
     normalized.push({
       ...mod,
       modalComponent: mod.modalComponent ? markRaw(mod.modalComponent) : undefined,
+      hudSlotComponent: mod.hudSlotComponent ? markRaw(mod.hudSlotComponent) : undefined,
+      sidebarSlotComponent: mod.sidebarSlotComponent ? markRaw(mod.sidebarSlotComponent) : undefined,
     });
   }
   cachedModules = normalized;

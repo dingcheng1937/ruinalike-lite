@@ -3,10 +3,11 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runWalkthroughSteps } from '../packages/core/engine/session.ts';
-import { loadGameBundleFromDisk, runGameWalkthrough } from '../tools/walkthrough/run-walkthrough.ts';
+import { loadGameBundleFromDisk, loadHeadlessModulesForGame, runGameWalkthrough } from '../tools/walkthrough/run-walkthrough.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const gamesRoot = path.join(root, 'games');
+const modulesRoot = path.join(root, 'packages', 'modules');
 
 test('rpd-demo headless walkthrough completes full main loop within 3 seconds', async () => {
   const res = await runGameWalkthrough(gamesRoot, 'rpd-demo');
@@ -19,7 +20,11 @@ test('rpd-demo headless walkthrough completes full main loop within 3 seconds', 
 
 test('runWalkthroughSteps supports stopAtCheckpoint state replay for debug jumps', async () => {
   const { bundle, walkthrough } = loadGameBundleFromDisk(path.join(gamesRoot, 'rpd-demo'));
-  const res = await runWalkthroughSteps(bundle, walkthrough, { stopAtCheckpoint: 'before_c4' });
+  const modules = await loadHeadlessModulesForGame(modulesRoot, bundle.manifest.modules ?? []);
+  const res = await runWalkthroughSteps(bundle, walkthrough, {
+    stopAtCheckpoint: 'before_c4',
+    modules,
+  });
   assert.equal(res.ok, true, res.failure?.message ?? 'walkthrough failed');
   assert.equal(res.state.currentLocation, 'rpd_d_operations');
   assert.equal(res.state.inventory.re2_battery, 1);

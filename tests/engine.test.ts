@@ -13,9 +13,11 @@ import {
 } from '../packages/schema/index.ts';
 import { addFlagNumber, buildFlagTree, evaluateCondition, readFlag, writeFlag } from '../packages/core/engine/conditions.ts';
 import { createInkHost } from '../packages/core/engine/ink-runtime.ts';
+import type { HeadlessModuleHooks } from '../packages/core/engine/module-hooks.ts';
 import { findRoutePath } from '../packages/core/engine/routes.ts';
 import { listSaves, readSave, writeSave, type StorageLike } from '../packages/core/engine/save.ts';
 import type { FlagTree, RegionDef, SaveSnapshot } from '../packages/core/engine/types.ts';
+import { puzzleLockHooks } from '../packages/modules/puzzle-lock/hooks.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const rpdDir = path.join(root, 'games', 'rpd-demo');
@@ -120,7 +122,7 @@ test('ink-runtime runs rpd-demo knots headlessly without double side effects', a
       returnedToMap.push(target);
     },
     openPuzzle: async () => nextPuzzleResult,
-  });
+  }, { modules: [puzzleLockHooks] });
 
   // 1. Marvin gives knife exactly once (lookaheadSafe = false verified)
   await host.runKnot('rpd_d_act_marvin');
@@ -223,4 +225,67 @@ test('zod schemas validate rpd-demo YAML files and reject malformed configs', ()
 
   // Reject empty manifest id
   assert.equal(GameManifestSchema.safeParse({ id: '', title: 'bad' }).success, false);
+});
+
+test('custom HeadlessModuleHooks registers inkTags and externalFunctions with lookaheadSafe', async () => {
+  const ink = [
+    'EXTERNAL grant_xp(amount)',
+    '=== test_knot ===',
+    '~ grant_xp(25)',
+    '# customBanner: 升级成功',
+    '完成测试。',
+    '-> DONE',
+  ].join('\n');
+  const compiler = new Compiler(ink);
+  const compiled = compiler.Compile();
+  assert.deepEqual(compiler.errors, []);
+
+  const flags: FlagTree = {};
+  const tagCalls: string[] = [];
+  const customModule: HeadlessModuleHooks = {
+    id: 'custom-rpg',
+    version: '1.0.0',
+    inkTags: {
+      customBanner: (val) => {
+        tagCalls.push(val);
+      },
+    },
+    externalFunctions: {
+      grant_xp: {
+        lookaheadSafe: false,
+        handler: (ctx, amount) => {
+          ctx.addFlag('stats.xp', Number(amount ?? 0));
+        },
+      },
+    },
+  };
+
+  const host = createInkHost(
+    compiled!.ToJson()!,
+    {
+      hasFlag: (p) => Boolean(readFlag(flags, p)),
+      setFlag: (p, v) => writeFlag(flags, p, v),
+      addFlag: (p, d) => {
+        addFlagNumber(flags, p, d);
+      },
+      hasItem: () => false,
+      addItem: () => {},
+      removeItem: () => {},
+      startQuest: () => {},
+      startObjective: () => {},
+      completeObjective: () => {},
+      completeQuest: () => {},
+      onLine: () => {},
+      onFlash: () => {},
+      onTitleCard: () => {},
+      onChoices: () => {},
+      onReturnToMap: () => {},
+      openPuzzle: async () => true,
+    },
+    { modules: [customModule] },
+  );
+
+  await host.runKnot('test_knot');
+  assert.equal(readFlag(flags, 'stats.xp'), 25);
+  assert.deepEqual(tagCalls, ['升级成功']);
 });

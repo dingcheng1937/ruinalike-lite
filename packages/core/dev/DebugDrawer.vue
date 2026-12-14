@@ -4,6 +4,7 @@ import { Story } from 'inkjs';
 import { readFlag } from '@core/engine/conditions';
 import { runWalkthroughSteps } from '@core/engine/session';
 import type { FlagPrimitive, WalkthroughDef } from '@core/engine/types';
+import { getActiveModules } from '@core/modules/registry';
 import { useGameStore } from '@core/stores/game';
 
 const props = defineProps<{
@@ -62,6 +63,7 @@ async function jumpToCheckpoint(cpId: string) {
   statusMsg.value = `重放至 ${cpId}…`;
   const res = await runWalkthroughSteps(store.bundle, props.walkthrough, {
     stopAtCheckpoint: cpId,
+    modules: getActiveModules(),
   });
   if (!res.ok) {
     statusMsg.value = `重放失败: ${res.failure?.message ?? '未知错误'}`;
