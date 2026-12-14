@@ -10,7 +10,8 @@
     "types": ["node"]
   },
   "include": [
-    "../tools/**/*.ts",
+    "../tools/validator/**/*.ts",
+    "../tools/workbench/server/**/*.ts",
     "../tests/**/*.ts"
   ]
 }

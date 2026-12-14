@@ -25,6 +25,8 @@
     "packages/**/*.d.ts",
     "packages/**/*.vue",
     "games/**/*.ts",
+    "tools/workbench/**/*.ts",
+    "tools/workbench/**/*.vue",
     "vite.config.ts"
   ]
 }
