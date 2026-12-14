@@ -14,6 +14,7 @@
 - [schemas/quests.schema.json](../schemas/quests.schema.json) → `quests.yaml`
 - [schemas/files.schema.json](../schemas/files.schema.json) → `files.yaml`（可选档案线索册，存在时受校验与图谱检查）
 - [schemas/walkthrough.schema.json](../schemas/walkthrough.schema.json) → `walkthrough.yaml`
+- [docs/art-spec.md](art-spec.md) → AI 生图、场景 16:9 构图安全区、机关特写图与立绘差分资产规格
 
 ---
 
