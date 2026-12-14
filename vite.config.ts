@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import yaml from 'js-yaml';
-import { Compiler } from 'inkjs/full';
+import { compileInkEntry } from './tools/shared/ink-loader.ts';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const activeGame = process.env.GAME || 'rpd-demo';
@@ -27,25 +27,21 @@ function yamlPlugin(): Plugin {
 function inkPlugin(): Plugin {
   return {
     name: 'ruinalike-ink',
-    transform(code, id) {
+    transform(_code, id) {
       const cleanId = id.split('?')[0];
       if (!cleanId.endsWith('.ink')) return null;
-      const compiler = new Compiler(code);
-      let story: ReturnType<Compiler['Compile']> | null = null;
-      try {
-        story = compiler.Compile();
-      } catch {
-        /* compiler.errors has full details */
+      const result = compileInkEntry(cleanId);
+      for (const file of result.includedFiles) {
+        this.addWatchFile(file);
       }
-      if (compiler.errors.length > 0 || !story) {
-        throw new Error(`Ink 编译失败 (${cleanId}):\n${compiler.errors.join('\n')}`);
-      }
-      const storyJsonText = story.ToJson();
-      if (!storyJsonText) {
-        throw new Error(`Ink 序列化失败 (${cleanId})`);
+      if (result.errors.length > 0 || !result.storyJsonText) {
+        const msg = result.errors
+          .map((e) => `${e.file}${e.line ? `:${e.line}` : ''}: ${e.message}`)
+          .join('\n');
+        throw new Error(`Ink 编译失败 (${cleanId}):\n${msg || '序列化失败'}`);
       }
       return {
-        code: `export default ${storyJsonText};`,
+        code: `export default ${result.storyJsonText};`,
         map: null,
       };
     },

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
-import type { LocationDef, RegionDef, RoadDef } from '@schema/index';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import type { FloorMapDef, LocationDef, RegionDef, RoadDef } from '@schema/index';
+import { getLocationFloorId, getRegionFloors, isCrossFloorRoad } from '@core/engine/routes';
 
 const props = defineProps<{
   gameId: string;
@@ -33,7 +34,11 @@ let panOriginY = 0;
 const draggingLocId = ref<string | null>(null);
 const draggingWaypointIdx = ref<number | null>(null);
 
-const activeMapDef = computed(() => props.region.maps?.[0] ?? props.region.map);
+const floors = computed<FloorMapDef[]>(() => getRegionFloors(props.region));
+const activeFloorId = ref(floors.value[0]?.id ?? 'default');
+const activeMapDef = computed(
+  () => floors.value.find((f) => f.id === activeFloorId.value) ?? floors.value[0],
+);
 const mapW = computed(() => activeMapDef.value?.size[0] ?? 1152);
 const mapH = computed(() => activeMapDef.value?.size[1] ?? 864);
 const mapImgSrc = computed(() => {
@@ -50,6 +55,45 @@ const locById = computed(() => {
   return m;
 });
 
+const floorLocations = computed<LocationDef[]>(() =>
+  props.region.locations.filter(
+    (loc) => getLocationFloorId(props.region, loc) === activeFloorId.value,
+  ),
+);
+
+const floorRoads = computed<RoadDef[]>(() =>
+  props.region.roads.filter((road) => {
+    if (isCrossFloorRoad(props.region, road)) return false;
+    const from = locById.value.get(road.from);
+    return from ? getLocationFloorId(props.region, from) === activeFloorId.value : false;
+  }),
+);
+
+const crossFloorBadges = computed(() => {
+  const out: Array<{ road: RoadDef; anchor: LocationDef; target: LocationDef; targetFloorLabel: string }> = [];
+  for (const road of props.region.roads) {
+    if (!isCrossFloorRoad(props.region, road)) continue;
+    const from = locById.value.get(road.from);
+    const to = locById.value.get(road.to);
+    if (!from || !to) continue;
+    const fromFloor = getLocationFloorId(props.region, from);
+    const toFloor = getLocationFloorId(props.region, to);
+    if (fromFloor === activeFloorId.value) {
+      const f = floors.value.find((fl) => fl.id === toFloor);
+      out.push({ road, anchor: from, target: to, targetFloorLabel: f?.shortLabel ?? f?.label ?? toFloor });
+    } else if (toFloor === activeFloorId.value) {
+      const f = floors.value.find((fl) => fl.id === fromFloor);
+      out.push({ road, anchor: to, target: from, targetFloorLabel: f?.shortLabel ?? f?.label ?? fromFloor });
+    }
+  }
+  return out;
+});
+
+function switchFloor(floorId: string) {
+  activeFloorId.value = floorId;
+  void nextTick(() => fitToViewport());
+}
+
 const currentLocation = computed<LocationDef | undefined>(() =>
   selectionType.value === 'location' ? locById.value.get(selectedLocationId.value) : undefined,
 );
@@ -64,6 +108,8 @@ watch(
   () => props.focusLocationId,
   (locId) => {
     if (locId && props.region.locations.some((l) => l.id === locId)) {
+      const loc = locById.value.get(locId);
+      if (loc) activeFloorId.value = getLocationFloorId(props.region, loc);
       selectionType.value = 'location';
       selectedLocationId.value = locId;
     }
@@ -87,6 +133,7 @@ watch(selectedLocationId, (locId) => {
 watch(
   () => props.gameId,
   () => {
+    activeFloorId.value = floors.value[0]?.id ?? 'default';
     selectionType.value = 'location';
     selectedLocationId.value = props.region.locations[0]?.id ?? '';
     selectedRoadId.value = props.region.roads[0]?.id ?? '';
@@ -155,6 +202,11 @@ function onViewportPointerUp(e: PointerEvent) {
 }
 
 function selectLocation(id: string) {
+  const loc = locById.value.get(id);
+  if (loc) {
+    const fl = getLocationFloorId(props.region, loc);
+    if (fl !== activeFloorId.value) switchFloor(fl);
+  }
   selectionType.value = 'location';
   selectedLocationId.value = id;
 }
@@ -313,9 +365,22 @@ function deleteSelectedRoad() {
     <!-- Center: Zoomable & Draggable Map Plane -->
     <section class="wb-stage">
       <div class="wb-stage-toolbar">
-        <div>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap">
           <strong>平面图 ({{ mapW }} × {{ mapH }})</strong>
-          <span style="margin-left: 10px">拖拽房间更新 pos · 按住 Shift 吸附 10px 网格 · 点击连线编辑折点</span>
+          <div v-if="floors.length > 1" style="display: inline-flex; gap: 4px">
+            <button
+              v-for="fl in floors"
+              :key="fl.id"
+              type="button"
+              class="wb-btn"
+              :style="activeFloorId === fl.id ? 'border-color: #5eead4; color: #5eead4' : ''"
+              style="padding: 2px 8px; font-size: 11px"
+              @click="switchFloor(fl.id)"
+            >
+              {{ fl.shortLabel ?? fl.label }}
+            </button>
+          </div>
+          <span style="margin-left: 4px">拖拽房间更新 pos · 按住 Shift 吸附 10px 网格</span>
         </div>
         <div style="display: flex; align-items: center; gap: 6px">
           <button
@@ -357,7 +422,7 @@ function deleteSelectedRoad() {
             <!-- Optional fog radius ellipses -->
             <g v-if="showFogPreview">
               <ellipse
-                v-for="loc in region.locations"
+                v-for="loc in floorLocations"
                 :key="`fog-${loc.id}`"
                 :cx="loc.pos[0]"
                 :cy="loc.pos[1]"
@@ -370,9 +435,9 @@ function deleteSelectedRoad() {
               />
             </g>
 
-            <!-- Roads -->
+            <!-- Roads (same floor) -->
             <polyline
-              v-for="road in region.roads"
+              v-for="road in floorRoads"
               :key="road.id"
               :points="pointsAttr(road)"
               fill="none"
@@ -410,9 +475,22 @@ function deleteSelectedRoad() {
             />
           </template>
 
+          <!-- Cross-floor road badges -->
+          <button
+            v-for="badge in crossFloorBadges"
+            :key="`xf-${badge.road.id}`"
+            type="button"
+            class="wb-btn"
+            style="position: absolute; transform: translate(-50%, 18px); padding: 1px 6px; font-size: 10px; z-index: 4"
+            :style="{ left: `${badge.anchor.pos[0]}px`, top: `${badge.anchor.pos[1]}px` }"
+            @pointerdown.stop="selectRoad(badge.road.id)"
+          >
+            ⇅ {{ badge.targetFloorLabel }} · {{ badge.target.name }}
+          </button>
+
           <!-- Draggable Room Nodes -->
           <button
-            v-for="loc in region.locations"
+            v-for="loc in floorLocations"
             :key="loc.id"
             type="button"
             class="wb-map-node"
@@ -444,6 +522,24 @@ function deleteSelectedRoad() {
         <div class="wb-field">
           <label>显示名称</label>
           <input v-model="currentLocation.name" class="wb-input" @input="emit('dirty')" />
+        </div>
+
+        <div v-if="floors.length > 1" class="wb-field">
+          <label>所属楼层 (floor)</label>
+          <select
+            :value="currentLocation.floor ?? floors[0]?.id"
+            class="wb-select"
+            @change="
+              (e) => {
+                const fl = (e.target as HTMLSelectElement).value;
+                currentLocation!.floor = fl;
+                activeFloorId = fl;
+                emit('dirty');
+              }
+            "
+          >
+            <option v-for="fl in floors" :key="fl.id" :value="fl.id">{{ fl.label }} ({{ fl.id }})</option>
+          </select>
         </div>
 
         <div class="wb-field-row">
@@ -583,8 +679,28 @@ function deleteSelectedRoad() {
             </select>
           </div>
           <div class="wb-field">
-            <label>类型标记</label>
-            <div style="display: flex; gap: 10px; padding-top: 6px">
+            <label>通道类型 (kind)</label>
+            <select
+              :value="currentRoad.kind ?? 'door'"
+              class="wb-select"
+              @change="
+                (e) => {
+                  const v = (e.target as HTMLSelectElement).value as RoadDef['kind'];
+                  currentRoad!.kind = v === 'door' ? undefined : v;
+                  emit('dirty');
+                }
+              "
+            >
+              <option value="door">door (普通门)</option>
+              <option value="stairs">stairs (跨层楼梯)</option>
+              <option value="ladder">ladder (梯子)</option>
+              <option value="drop">drop (单向跳落)</option>
+            </select>
+          </div>
+        </div>
+        <div class="wb-field">
+          <label>类型标记</label>
+          <div style="display: flex; gap: 10px; padding-top: 2px">
               <label style="display: flex; align-items: center; gap: 4px; color: var(--wb-text)">
                 <input
                   type="checkbox"
@@ -612,7 +728,6 @@ function deleteSelectedRoad() {
                 捷径
               </label>
             </div>
-          </div>
         </div>
 
         <div class="wb-divider" />

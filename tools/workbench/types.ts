@@ -47,6 +47,8 @@ export interface PuzzleGraphNode {
   kind: 'room' | 'hotspot' | 'combine' | 'item' | 'flag' | 'road' | 'quest';
   label: string;
   reachable: boolean;
+  floor?: string;
+  crossFloor?: boolean;
 }
 
 export interface PuzzleGraphEdge {
@@ -64,6 +66,7 @@ export interface PuzzleGraphIssue {
 
 export interface PuzzleGraphReport {
   gameDir: string;
+  floors?: Array<{ id: string; label: string }>;
   nodes: PuzzleGraphNode[];
   edges: PuzzleGraphEdge[];
   issues: PuzzleGraphIssue[];

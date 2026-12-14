@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import yaml from 'js-yaml';
-import { Compiler } from 'inkjs/full';
 import type { z } from 'zod';
 import {
   GameManifestSchema,
@@ -11,7 +10,9 @@ import {
   type ConditionExpr,
   type RegionDef,
 } from '../../packages/schema/index.ts';
-import { analyzeInkSource } from './ink-analyzer.ts';
+import { getRegionFloors } from '../../packages/core/engine/routes.ts';
+import { compileInkEntry } from '../shared/ink-loader.ts';
+import { analyzeInkProject } from './ink-analyzer.ts';
 import { parseYamlWithLocations, type ParsedYamlDoc } from './yaml-locator.ts';
 
 export interface DiagnosticContext {
@@ -186,7 +187,7 @@ export function validateSingleGame(
   const region: RegionDef = regionRes.data;
   const items = itemsRes.data;
   const quests = questsRes.data;
-  const inkSource = fs.readFileSync(path.join(gameDir, 'story.ink'), 'utf8');
+  const inkEntryPath = path.join(gameDir, 'story.ink');
 
   // Stage 2: Module declarations
   const enabledModules = new Set(manifest.modules ?? []);
@@ -206,24 +207,29 @@ export function validateSingleGame(
     }
   }
 
-  // Stage 3: Compile Ink story + static cross-reference scan
-  const compiler = new Compiler(inkSource);
-  let story: ReturnType<Compiler['Compile']> | null = null;
-  try {
-    story = compiler.Compile();
-  } catch {
-    /* errors collected in compiler.errors */
+  // Stage 3: Compile Ink story (with INCLUDE support) + static cross-reference scan
+  const inkAnalysis = analyzeInkProject(inkEntryPath);
+  for (const incErr of inkAnalysis.includeErrors ?? []) {
+    addDiag({
+      severity: 'error',
+      code: incErr.code,
+      file: incErr.file,
+      line: incErr.line,
+      message: incErr.message,
+    });
   }
-  if (compiler.errors.length > 0 || !story) {
-    for (const errText of compiler.errors) {
-      const lineMatch = errText.match(/line\s+(\d+)/i);
-      const line = lineMatch ? Number.parseInt(lineMatch[1], 10) : undefined;
+
+  let story: ReturnType<typeof compileInkEntry>['story'] = null;
+  if ((inkAnalysis.includeErrors ?? []).length === 0) {
+    const compiled = compileInkEntry(inkEntryPath);
+    story = compiled.story;
+    for (const err of compiled.errors) {
       addDiag({
         severity: 'error',
         code: 'INK_COMPILE_ERROR',
-        file: 'story.ink',
-        line,
-        message: errText,
+        file: err.file,
+        line: err.line,
+        message: err.message,
       });
     }
   }
@@ -246,13 +252,11 @@ export function validateSingleGame(
   const referencedKnots = new Set<string>();
   const referencedAssets = new Set<string>();
 
-  const inkAnalysis = analyzeInkSource(inkSource);
-
   for (const endRef of inkAnalysis.forbiddenEnds) {
     addDiag({
       severity: 'error',
       code: 'INK_FORBIDDEN_END',
-      file: 'story.ink',
+      file: endRef.file ?? 'story.ink',
       line: endRef.line,
       column: endRef.column,
       message: 'Ink 节点禁止使用 -> END，请改为 -> DONE',
@@ -262,13 +266,14 @@ export function validateSingleGame(
 
   for (const call of inkAnalysis.calls) {
     const ctx = call.knot ? { knot: call.knot } : undefined;
+    const callFile = call.file ?? 'story.ink';
     if (call.fn === 'has_item' || call.fn === 'add_item' || call.fn === 'remove_item') {
       const itemId = call.args[0];
       if (!itemId || !declaredItems.has(itemId)) {
         addDiag({
           severity: 'error',
           code: 'INK_UNKNOWN_ITEM',
-          file: 'story.ink',
+          file: callFile,
           line: call.line,
           column: call.column,
           message: `${call.fn}() 引用了未定义物品 "${itemId ?? ''}"（未在 items.yaml 中声明）`,
@@ -281,7 +286,7 @@ export function validateSingleGame(
         addDiag({
           severity: 'error',
           code: 'INK_UNKNOWN_FLAG',
-          file: 'story.ink',
+          file: callFile,
           line: call.line,
           column: call.column,
           message: `${call.fn}() 引用了未声明旗标 "${flagPath ?? ''}"（未在 region.yaml -> flags 中声明）`,
@@ -294,7 +299,7 @@ export function validateSingleGame(
         addDiag({
           severity: 'error',
           code: 'INK_UNKNOWN_QUEST',
-          file: 'story.ink',
+          file: callFile,
           line: call.line,
           column: call.column,
           message: `${call.fn}() 引用了未定义任务 "${questId ?? ''}"（未在 quests.yaml 中声明）`,
@@ -309,7 +314,7 @@ export function validateSingleGame(
         addDiag({
           severity: 'error',
           code: 'INK_UNKNOWN_QUEST',
-          file: 'story.ink',
+          file: callFile,
           line: call.line,
           column: call.column,
           message: `${call.fn}() 引用了未定义任务 "${questId ?? ''}"`,
@@ -319,7 +324,7 @@ export function validateSingleGame(
         addDiag({
           severity: 'error',
           code: 'INK_UNKNOWN_OBJECTIVE',
-          file: 'story.ink',
+          file: callFile,
           line: call.line,
           column: call.column,
           message: `${call.fn}() 引用了未知子目标 "${questId}.${objId ?? ''}"（未在 quests.yaml 中声明）`,
@@ -331,12 +336,13 @@ export function validateSingleGame(
 
   for (const tag of inkAnalysis.tags) {
     const ctx = tag.knot ? { knot: tag.knot } : undefined;
+    const tagFile = tag.file ?? 'story.ink';
     if (tag.key === 'speaker') {
       if (tag.value && tag.value !== 'narrator' && !declaredSpeakers.has(tag.value)) {
         addDiag({
           severity: 'error',
           code: 'INK_UNKNOWN_SPEAKER',
-          file: 'story.ink',
+          file: tagFile,
           line: tag.line,
           column: tag.column,
           message: `# speaker 引用了未定义发言人 "${tag.value}"（未在 region.yaml -> speakers 中声明）`,
@@ -348,7 +354,7 @@ export function validateSingleGame(
         addDiag({
           severity: 'error',
           code: 'INK_UNKNOWN_RETURN_LOCATION',
-          file: 'story.ink',
+          file: tagFile,
           line: tag.line,
           column: tag.column,
           message: `# returnToMap 引用了未知房间 "${tag.value}"`,
@@ -360,7 +366,7 @@ export function validateSingleGame(
         addDiag({
           severity: 'error',
           code: 'INK_INVALID_FLASH',
-          file: 'story.ink',
+          file: tagFile,
           line: tag.line,
           column: tag.column,
           message: `# flash 不支持色调 "${tag.value}"（仅支持 white|red|blue|amber）`,
@@ -372,7 +378,7 @@ export function validateSingleGame(
         addDiag({
           severity: 'error',
           code: 'MODULE_REQUIRED',
-          file: 'story.ink',
+          file: tagFile,
           line: tag.line,
           column: tag.column,
           message: 'story.ink 使用了 # puzzle 指令，但 game.yaml -> modules 未启用 "puzzle-lock"',
@@ -384,7 +390,7 @@ export function validateSingleGame(
         addDiag({
           severity: 'error',
           code: 'INK_PUZZLE_INVALID',
-          file: 'story.ink',
+          file: tagFile,
           line: tag.line,
           column: tag.column,
           message: `# puzzle 标签字段不足（需要 7 段 ;; 分隔）: ${tag.value}`,
@@ -397,7 +403,7 @@ export function validateSingleGame(
         addDiag({
           severity: 'error',
           code: 'INK_PUZZLE_INVALID',
-          file: 'story.ink',
+          file: tagFile,
           line: tag.line,
           column: tag.column,
           message: `# puzzle 模式无效 "${mode}"（仅支持 symbols|code|safe）`,
@@ -412,7 +418,7 @@ export function validateSingleGame(
         addDiag({
           severity: 'error',
           code: 'INK_PUZZLE_UNKNOWN_KNOT',
-          file: 'story.ink',
+          file: tagFile,
           line: tag.line,
           column: tag.column,
           message: `# puzzle okKnot 不存在: "${okKnot}"`,
@@ -423,7 +429,7 @@ export function validateSingleGame(
         addDiag({
           severity: 'error',
           code: 'INK_PUZZLE_UNKNOWN_KNOT',
-          file: 'story.ink',
+          file: tagFile,
           line: tag.line,
           column: tag.column,
           message: `# puzzle failKnot 不存在: "${failKnot}"`,
@@ -692,6 +698,8 @@ export function validateSingleGame(
   }
 
   // Locations & hotspots
+  const floors = getRegionFloors(region);
+  const floorIds = new Set(floors.map((f) => f.id));
   const seenLocationIds = new Set<string>();
   const seenHotspotIds = new Set<string>();
 
@@ -710,6 +718,30 @@ export function validateSingleGame(
       });
     }
     seenLocationIds.add(loc.id);
+
+    if (loc.floor && !floorIds.has(loc.floor)) {
+      const pos = regionDoc.locate(['locations', locIdx, 'floor']);
+      addDiag({
+        severity: 'error',
+        code: 'UNKNOWN_FLOOR',
+        file: 'region.yaml',
+        line: pos?.line,
+        column: pos?.column,
+        message: `location.${loc.id}.floor 引用了未定义楼层 "${loc.floor}"`,
+        context: locCtx,
+      });
+    } else if (floors.length > 1 && !loc.floor) {
+      const pos = regionDoc.locate(['locations', locIdx, 'id']);
+      addDiag({
+        severity: 'error',
+        code: 'UNKNOWN_FLOOR',
+        file: 'region.yaml',
+        line: pos?.line,
+        column: pos?.column,
+        message: `多层地图模式下，房间 "${loc.id}" 必须声明 floor 字段`,
+        context: locCtx,
+      });
+    }
 
     checkAsset(
       loc.sceneImage,
@@ -905,7 +937,7 @@ export function validateSingleGame(
       addDiag({
         severity: 'warning',
         code: 'UNREFERENCED_KNOT',
-        file: 'story.ink',
+        file: decl?.file ?? 'story.ink',
         line: decl?.line,
         column: decl?.column,
         message: `Ink 节点 "${knotName}" 未被 region.yaml / items.yaml / # puzzle 或其他节点跳转引用`,

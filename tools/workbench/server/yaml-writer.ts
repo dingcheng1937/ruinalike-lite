@@ -28,6 +28,7 @@ function syncHotspotMap(doc: Document, map: YAMLMap, spot: HotspotDef): void {
   setOrDeleteScalar(map, 'hint', spot.hint);
   setOrDeleteScalar(map, 'kind', spot.kind);
   setOrDeleteScalar(map, 'exitTo', spot.exitTo);
+  setOrDeleteScalar(map, 'repeatable', spot.repeatable);
   map.set('action', spot.action);
   if (spot.when === undefined) {
     map.delete('when');
@@ -40,6 +41,7 @@ function syncHotspotMap(doc: Document, map: YAMLMap, spot: HotspotDef): void {
 function syncLocationMap(doc: Document, map: YAMLMap, loc: LocationDef): void {
   map.set('id', loc.id);
   map.set('name', loc.name);
+  setOrDeleteScalar(map, 'floor', loc.floor);
   map.set('sceneImage', loc.sceneImage);
   map.set('pos', makeFlowTuple(doc, loc.pos));
   if (loc.fogRadius) {
@@ -75,6 +77,7 @@ function syncRoadMap(doc: Document, map: YAMLMap, road: RoadDef): void {
   map.set('id', road.id);
   map.set('from', road.from);
   map.set('to', road.to);
+  setOrDeleteScalar(map, 'kind', road.kind);
   setOrDeleteScalar(map, 'bidirectional', road.bidirectional);
   setOrDeleteScalar(map, 'shortcut', road.shortcut);
   map.set('default', road.default);

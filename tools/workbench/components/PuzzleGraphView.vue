@@ -12,6 +12,7 @@ const mermaidText = ref('');
 const copied = ref(false);
 const showMermaid = ref(false);
 const filterKind = ref<string>('all');
+const filterFloor = ref<string>('all');
 
 const KIND_ORDER: Record<PuzzleGraphNode['kind'], number> = {
   room: 0,
@@ -67,6 +68,7 @@ const layout = computed(() => {
   const columns: PuzzleGraphNode[][] = [[], [], [], [], [], []];
   for (const n of g.nodes) {
     if (filterKind.value !== 'all' && n.kind !== filterKind.value) continue;
+    if (filterFloor.value !== 'all' && n.kind === 'room' && n.floor !== filterFloor.value) continue;
     const colIdx = KIND_ORDER[n.kind] ?? 0;
     columns[colIdx].push(n);
   }
@@ -130,6 +132,10 @@ async function copyMermaid() {
       </div>
 
       <div style="display: flex; align-items: center; gap: 8px">
+        <select v-if="(graph?.floors?.length ?? 0) > 1" v-model="filterFloor" class="wb-select" style="padding: 3px 6px">
+          <option value="all">全部楼层</option>
+          <option v-for="fl in graph?.floors ?? []" :key="fl.id" :value="fl.id">{{ fl.label }}</option>
+        </select>
         <select v-model="filterKind" class="wb-select" style="padding: 3px 6px">
           <option value="all">显示全部节点</option>
           <option value="room">仅房间</option>
@@ -180,7 +186,7 @@ async function copyMermaid() {
             stroke-width="1.5"
           />
           <text x="8" y="14" :fill="KIND_COLORS[node.kind]" font-size="10" font-weight="700">
-            {{ KIND_LABELS[node.kind] }}
+            {{ KIND_LABELS[node.kind] }}{{ node.floor ? ` · ${node.floor}` : node.crossFloor ? ' · 跨层' : '' }}
           </text>
           <text x="8" y="29" fill="#e5edf8" font-size="11">
             {{ node.label.length > 15 ? `${node.label.slice(0, 15)}…` : node.label }}

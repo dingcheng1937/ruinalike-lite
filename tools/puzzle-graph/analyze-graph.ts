@@ -18,7 +18,12 @@ import {
   evaluateCondition,
   writeFlag,
 } from '../../packages/core/engine/conditions.ts';
-import { stripInkCommentsPreserveLines } from '../validator/ink-analyzer.ts';
+import {
+  getLocationFloorId,
+  getRegionFloors,
+  isCrossFloorRoad,
+} from '../../packages/core/engine/routes.ts';
+import { collectInkSources, stripInkCommentsPreserveLines } from '../shared/ink-loader.ts';
 
 export type GraphNodeKind = 'room' | 'hotspot' | 'combine' | 'item' | 'flag' | 'road' | 'quest';
 export type GraphEdgeKind = 'contains' | 'produces' | 'requires' | 'unlocks' | 'connects' | 'completes';
@@ -28,6 +33,8 @@ export interface PuzzleGraphNode {
   kind: GraphNodeKind;
   label: string;
   reachable: boolean;
+  floor?: string;
+  crossFloor?: boolean;
 }
 
 export interface PuzzleGraphEdge {
@@ -45,6 +52,7 @@ export interface PuzzleGraphIssue {
 
 export interface PuzzleGraphReport {
   gameDir: string;
+  floors?: Array<{ id: string; label: string }>;
   nodes: PuzzleGraphNode[];
   edges: PuzzleGraphEdge[];
   issues: PuzzleGraphIssue[];
@@ -109,13 +117,8 @@ function extractPositiveConditionDeps(
   }
 }
 
-function parseKnotFlows(inkSource: string): Map<string, KnotFlowInfo> {
-  const clean = stripInkCommentsPreserveLines(inkSource);
-  const lines = clean.split(/\r?\n/);
+function parseKnotFlows(inkSources: string[]): Map<string, KnotFlowInfo> {
   const result = new Map<string, KnotFlowInfo>();
-
-  let currentKnot: string | null = null;
-  let scopeStack: Array<{ items: string[]; flags: string[] }> = [];
 
   const getFlow = (name: string): KnotFlowInfo => {
     let info = result.get(name);
@@ -126,7 +129,13 @@ function parseKnotFlows(inkSource: string): Map<string, KnotFlowInfo> {
     return info;
   };
 
-  for (const rawLine of lines) {
+  for (const inkSource of inkSources) {
+    const clean = stripInkCommentsPreserveLines(inkSource);
+    const lines = clean.split(/\r?\n/);
+    let currentKnot: string | null = null;
+    let scopeStack: Array<{ items: string[]; flags: string[] }> = [];
+
+    for (const rawLine of lines) {
     const knotMatch = rawLine.match(/^\s*={2,}\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*=*\s*$/);
     if (knotMatch) {
       currentKnot = knotMatch[1];
@@ -217,6 +226,7 @@ function parseKnotFlows(inkSource: string): Map<string, KnotFlowInfo> {
       flow.diverts.push(divMatch[1]);
     }
   }
+  }
 
   return result;
 }
@@ -264,18 +274,28 @@ export function analyzePuzzleGraph(gamesRoot: string, gameDirName: string): Puzz
   const quests: QuestsCatalog = QuestsCatalogSchema.parse(
     yaml.load(fs.readFileSync(path.join(gameDir, 'quests.yaml'), 'utf8')),
   );
-  const inkSource = fs.readFileSync(path.join(gameDir, 'story.ink'), 'utf8');
-  const knotFlows = parseKnotFlows(inkSource);
+  const { files: inkFiles } = collectInkSources(path.join(gameDir, 'story.ink'));
+  const knotFlows = parseKnotFlows(inkFiles.map((f) => f.source));
+  const floors = getRegionFloors(region);
 
   const nodeMap = new Map<string, PuzzleGraphNode>();
   const edges: PuzzleGraphEdge[] = [];
   const edgeKeys = new Set<string>();
 
-  const addNode = (id: string, kind: GraphNodeKind, label: string, reachable = false) => {
-    if (!nodeMap.has(id)) {
-      nodeMap.set(id, { id, kind, label, reachable });
-    } else if (reachable) {
-      nodeMap.get(id)!.reachable = true;
+  const addNode = (
+    id: string,
+    kind: GraphNodeKind,
+    label: string,
+    reachable = false,
+    extra?: { floor?: string; crossFloor?: boolean },
+  ) => {
+    const existing = nodeMap.get(id);
+    if (!existing) {
+      nodeMap.set(id, { id, kind, label, reachable, ...extra });
+    } else {
+      if (reachable) existing.reachable = true;
+      if (extra?.floor && !existing.floor) existing.floor = extra.floor;
+      if (extra?.crossFloor) existing.crossFloor = true;
     }
   };
 
@@ -288,7 +308,8 @@ export function analyzePuzzleGraph(gamesRoot: string, gameDirName: string): Puzz
 
   // Register base nodes
   for (const loc of region.locations) {
-    addNode(`room:${loc.id}`, 'room', loc.name, loc.id === region.startLocation);
+    const floorId = getLocationFloorId(region, loc);
+    addNode(`room:${loc.id}`, 'room', loc.name, loc.id === region.startLocation, { floor: floorId });
     for (const spot of loc.hotspots) {
       addNode(`spot:${spot.id}`, 'hotspot', spot.text, false);
       addEdge(`room:${loc.id}`, `spot:${spot.id}`, 'contains');
@@ -308,7 +329,8 @@ export function analyzePuzzleGraph(gamesRoot: string, gameDirName: string): Puzz
   }
   for (const road of region.roads) {
     const label = road.lockBadge?.label ?? `${road.from} → ${road.to}`;
-    addNode(`road:${road.id}`, 'road', label, road.default === 'open');
+    const crossFloor = isCrossFloorRoad(region, road);
+    addNode(`road:${road.id}`, 'road', label, road.default === 'open', crossFloor ? { crossFloor: true } : undefined);
     addEdge(`road:${road.id}`, `room:${road.to}`, 'connects');
     if (road.bidirectional !== false) {
       addEdge(`road:${road.id}`, `room:${road.from}`, 'connects');
@@ -580,6 +602,7 @@ export function analyzePuzzleGraph(gamesRoot: string, gameDirName: string): Puzz
 
   return {
     gameDir: gameDirName,
+    floors: floors.map((f) => ({ id: f.id, label: f.label })),
     nodes: [...nodeMap.values()],
     edges,
     issues,
@@ -600,7 +623,26 @@ function sanitizeMermaidId(raw: string): string {
 
 export function renderGraphMermaid(report: PuzzleGraphReport): string {
   const lines: string[] = ['flowchart TD'];
+  const multiFloor = (report.floors?.length ?? 0) > 1;
+  const renderedIds = new Set<string>();
+
+  if (multiFloor && report.floors) {
+    for (const floor of report.floors) {
+      const floorRooms = report.nodes.filter((n) => n.kind === 'room' && n.floor === floor.id);
+      if (floorRooms.length === 0) continue;
+      lines.push(`  subgraph floor_${sanitizeMermaidId(floor.id)}["${floor.label.replace(/"/g, "'")}"]`);
+      for (const n of floorRooms) {
+        const safeId = sanitizeMermaidId(n.id);
+        const label = n.label.replace(/"/g, "'");
+        lines.push(`    ${safeId}["${n.kind}: ${label}"]`);
+        renderedIds.add(n.id);
+      }
+      lines.push('  end');
+    }
+  }
+
   for (const n of report.nodes) {
+    if (renderedIds.has(n.id)) continue;
     const safeId = sanitizeMermaidId(n.id);
     const label = n.label.replace(/"/g, "'");
     lines.push(`  ${safeId}["${n.kind}: ${label}"]`);

@@ -1,11 +1,21 @@
+import {
+  collectInkSources,
+  stripInkCommentsPreserveLines,
+  type InkIncludeError,
+} from '../shared/ink-loader.ts';
+
+export { stripInkCommentsPreserveLines };
+
 export interface InkExternalDecl {
   name: string;
+  file?: string;
   line: number;
   column: number;
 }
 
 export interface InkKnotDecl {
   name: string;
+  file?: string;
   line: number;
   column: number;
 }
@@ -13,6 +23,7 @@ export interface InkKnotDecl {
 export interface InkFunctionCall {
   fn: string;
   args: string[];
+  file?: string;
   line: number;
   column: number;
   knot?: string;
@@ -22,12 +33,14 @@ export interface InkTagRef {
   key: string;
   value: string;
   raw: string;
+  file?: string;
   line: number;
   column: number;
   knot?: string;
 }
 
 export interface InkLineRef {
+  file?: string;
   line: number;
   column: number;
   knot?: string;
@@ -35,6 +48,7 @@ export interface InkLineRef {
 
 export interface InkDivertRef {
   target: string;
+  file?: string;
   line: number;
   column: number;
   knot?: string;
@@ -47,6 +61,7 @@ export interface InkAnalysisResult {
   tags: InkTagRef[];
   diverts: InkDivertRef[];
   forbiddenEnds: InkLineRef[];
+  includeErrors?: InkIncludeError[];
 }
 
 const TRACKED_FUNCTIONS = new Set([
@@ -61,73 +76,6 @@ const TRACKED_FUNCTIONS = new Set([
   'start_objective',
   'complete_objective',
 ]);
-
-/**
- * Strip `//` line comments and `/* ... * /` block comments while preserving
- * exact line numbers and character offsets (replacing stripped characters with spaces).
- */
-export function stripInkCommentsPreserveLines(source: string): string {
-  const out: string[] = [];
-  const len = source.length;
-  let i = 0;
-  let inString = false;
-
-  while (i < len) {
-    const ch = source[i];
-    const next = i + 1 < len ? source[i + 1] : '';
-
-    if (inString) {
-      out.push(ch);
-      if (ch === '\\' && i + 1 < len) {
-        out.push(next);
-        i += 2;
-        continue;
-      }
-      if (ch === '"') {
-        inString = false;
-      }
-      i++;
-      continue;
-    }
-
-    if (ch === '"') {
-      inString = true;
-      out.push(ch);
-      i++;
-      continue;
-    }
-
-    if (ch === '/' && next === '/') {
-      out.push(' ', ' ');
-      i += 2;
-      while (i < len && source[i] !== '\n' && source[i] !== '\r') {
-        out.push(' ');
-        i++;
-      }
-      continue;
-    }
-
-    if (ch === '/' && next === '*') {
-      out.push(' ', ' ');
-      i += 2;
-      while (i < len) {
-        if (source[i] === '*' && i + 1 < len && source[i + 1] === '/') {
-          out.push(' ', ' ');
-          i += 2;
-          break;
-        }
-        out.push(source[i] === '\n' || source[i] === '\r' ? source[i] : ' ');
-        i++;
-      }
-      continue;
-    }
-
-    out.push(ch);
-    i++;
-  }
-
-  return out.join('');
-}
 
 function buildLineStarts(source: string): number[] {
   const starts = [0];
@@ -194,7 +142,7 @@ function parseCallArgs(rawArgs: string): string[] {
   return args;
 }
 
-export function analyzeInkSource(source: string): InkAnalysisResult {
+export function analyzeInkSource(source: string, file = 'story.ink'): InkAnalysisResult {
   const clean = stripInkCommentsPreserveLines(source);
   const lineStarts = buildLineStarts(clean);
   const lines = clean.split(/\r?\n/);
@@ -218,7 +166,7 @@ export function analyzeInkSource(source: string): InkAnalysisResult {
     if (knotMatch) {
       activeKnot = knotMatch[1];
       const col = text.indexOf(activeKnot) + 1;
-      knots.set(activeKnot, { name: activeKnot, line: lineNo, column: col });
+      knots.set(activeKnot, { name: activeKnot, file, line: lineNo, column: col });
     }
     lineKnot[lineNo] = activeKnot;
 
@@ -226,6 +174,7 @@ export function analyzeInkSource(source: string): InkAnalysisResult {
     if (extMatch) {
       externals.push({
         name: extMatch[1],
+        file,
         line: lineNo,
         column: text.indexOf(extMatch[1]) + 1,
       });
@@ -243,6 +192,7 @@ export function analyzeInkSource(source: string): InkAnalysisResult {
         key,
         value,
         raw: rawTag,
+        file,
         line: lineNo,
         column: hashIdx + 1,
         knot: activeKnot,
@@ -254,6 +204,7 @@ export function analyzeInkSource(source: string): InkAnalysisResult {
     let endMatch: RegExpExecArray | null;
     while ((endMatch = endRe.exec(text)) !== null) {
       forbiddenEnds.push({
+        file,
         line: lineNo,
         column: endMatch.index + 1,
         knot: activeKnot,
@@ -268,6 +219,7 @@ export function analyzeInkSource(source: string): InkAnalysisResult {
       if (target === 'DONE' || target === 'END') continue;
       diverts.push({
         target,
+        file,
         line: lineNo,
         column: divMatch.index + 1,
         knot: activeKnot,
@@ -289,6 +241,7 @@ export function analyzeInkSource(source: string): InkAnalysisResult {
     calls.push({
       fn,
       args: parseCallArgs(callMatch[2]),
+      file,
       line: pos.line,
       column: pos.column,
       knot: lineKnot[pos.line],
@@ -302,5 +255,37 @@ export function analyzeInkSource(source: string): InkAnalysisResult {
     tags,
     diverts,
     forbiddenEnds,
+  };
+}
+
+export function analyzeInkProject(entryPath: string): InkAnalysisResult {
+  const { files, includeErrors } = collectInkSources(entryPath);
+  const externals: InkExternalDecl[] = [];
+  const knots = new Map<string, InkKnotDecl>();
+  const calls: InkFunctionCall[] = [];
+  const tags: InkTagRef[] = [];
+  const diverts: InkDivertRef[] = [];
+  const forbiddenEnds: InkLineRef[] = [];
+
+  for (const file of files) {
+    const part = analyzeInkSource(file.source, file.relPath);
+    externals.push(...part.externals);
+    for (const [k, v] of part.knots) {
+      if (!knots.has(k)) knots.set(k, v);
+    }
+    calls.push(...part.calls);
+    tags.push(...part.tags);
+    diverts.push(...part.diverts);
+    forbiddenEnds.push(...part.forbiddenEnds);
+  }
+
+  return {
+    externals,
+    knots,
+    calls,
+    tags,
+    diverts,
+    forbiddenEnds,
+    includeErrors,
   };
 }

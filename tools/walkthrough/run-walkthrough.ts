@@ -3,7 +3,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
 import yaml from 'js-yaml';
-import { Compiler } from 'inkjs/full';
 import {
   formatZodIssues,
   GameManifestSchema,
@@ -16,6 +15,7 @@ import {
 } from '../../packages/schema/index.ts';
 import type { HeadlessModuleHooks } from '../../packages/core/engine/module-hooks.ts';
 import { runWalkthroughSteps, type WalkthroughRunResult } from '../../packages/core/engine/session.ts';
+import { compileInkEntry } from '../shared/ink-loader.ts';
 
 export function loadGameBundleFromDisk(gameDir: string): {
   bundle: GameBundle;
@@ -34,13 +34,12 @@ export function loadGameBundleFromDisk(gameDir: string): {
     yaml.load(fs.readFileSync(path.join(gameDir, 'quests.yaml'), 'utf8')),
   );
 
-  const inkSource = fs.readFileSync(path.join(gameDir, 'story.ink'), 'utf8');
-  const compiler = new Compiler(inkSource);
-  const compiled = compiler.Compile();
-  if (compiler.errors.length > 0 || !compiled) {
-    throw new Error(`Ink 编译失败:\n${compiler.errors.join('\n')}`);
+  const compiled = compileInkEntry(path.join(gameDir, 'story.ink'));
+  if (compiled.errors.length > 0 || !compiled.storyJsonText) {
+    const msg = compiled.errors.map((e) => `${e.file}${e.line ? `:${e.line}` : ''}: ${e.message}`).join('\n');
+    throw new Error(`Ink 编译失败:\n${msg}`);
   }
-  const story = JSON.parse(compiled.ToJson() ?? '{}') as Record<string, unknown>;
+  const story = JSON.parse(compiled.storyJsonText) as Record<string, unknown>;
 
   const walkthroughPath = path.join(gameDir, 'walkthrough.yaml');
   if (!fs.existsSync(walkthroughPath)) {

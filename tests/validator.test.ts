@@ -132,3 +132,72 @@ test('validator catches YAML condition typos with line numbers and missing modul
     assert.equal(modDiag.file, 'story.ink');
   });
 });
+
+test('validator resolves Ink INCLUDE files and pinpoints sub-file line numbers and include cycles', () => {
+  withTempGame((tmpGamesRoot, gameDir) => {
+    const subDir = path.join(gameDir, 'ink');
+    fs.mkdirSync(subDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(subDir, 'extra.ink'),
+      [
+        '=== rpd_d_sub_test ===',
+        '~ add_item("nonexistent_sub_item", 1)',
+        '-> END',
+      ].join('\n'),
+      'utf8',
+    );
+    const inkPath = path.join(gameDir, 'story.ink');
+    const baseInk = fs.readFileSync(inkPath, 'utf8');
+    fs.writeFileSync(inkPath, `INCLUDE ink/extra.ink\n${baseInk}`, 'utf8');
+
+    const res = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    const itemDiag = res.diagnostics.find((d) => d.code === 'INK_UNKNOWN_ITEM');
+    assert.equal(itemDiag?.file, 'ink/extra.ink');
+    assert.equal(itemDiag?.line, 2);
+
+    const endDiag = res.diagnostics.find((d) => d.code === 'INK_FORBIDDEN_END');
+    assert.equal(endDiag?.file, 'ink/extra.ink');
+    assert.equal(endDiag?.line, 3);
+
+    // Cycle check
+    fs.writeFileSync(
+      path.join(subDir, 'extra.ink'),
+      'INCLUDE story.ink\n=== rpd_d_sub_test ===\n-> DONE\n',
+      'utf8',
+    );
+    const cycleRes = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    assert.ok(
+      cycleRes.diagnostics.some((d) => d.code === 'INK_INCLUDE_CYCLE'),
+      `Expected INK_INCLUDE_CYCLE, got: ${cycleRes.errors.join('; ')}`,
+    );
+  });
+});
+
+test('validator checks UNKNOWN_FLOOR when region uses multi-floor maps', () => {
+  withTempGame((tmpGamesRoot, gameDir) => {
+    const regionPath = path.join(gameDir, 'region.yaml');
+    const raw = fs.readFileSync(regionPath, 'utf8');
+    const replaced = raw.replace(
+      /^map:\n([\s\S]*?)^speakers:/m,
+      [
+        'maps:',
+        '  - id: rpd_1f',
+        '    label: 1F',
+        '    size: [1152, 864]',
+        '    image: img/map_rpd_west_1f.svg',
+        '  - id: rpd_2f',
+        '    label: 2F',
+        '    size: [1152, 864]',
+        '    image: img/map_rpd_west_1f.svg',
+        'speakers:',
+      ].join('\n'),
+    );
+    fs.writeFileSync(regionPath, replaced, 'utf8');
+
+    const res = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    assert.ok(
+      res.diagnostics.some((d) => d.code === 'UNKNOWN_FLOOR'),
+      `Expected UNKNOWN_FLOOR when locations lack floor in multi-floor mode, got: ${res.errors.join('; ')}`,
+    );
+  });
+});
