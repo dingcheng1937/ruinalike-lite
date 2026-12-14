@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240">
+  <defs>
+    <linearGradient id="bgL" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#132234"/>
+      <stop offset="100%" stop-color="#091019"/>
+    </linearGradient>
+    <linearGradient id="skinL" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ebd0bc"/>
+      <stop offset="100%" stop-color="#cfa487"/>
+    </linearGradient>
+    <linearGradient id="vestL" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#283d59"/>
+      <stop offset="100%" stop-color="#152234"/>
+    </linearGradient>
+  </defs>
+  <rect width="240" height="240" fill="url(#bgL)"/>
+  <circle cx="48" cy="48" r="76" fill="#4f9cd6" opacity="0.14"/>
+  <!-- Shoulders & RPD Rookie Uniform -->
+  <path d="M26 240 C32 182 70 162 120 162 C170 162 208 182 214 240 Z" fill="url(#vestL)" stroke="#4c74a1" stroke-width="2.5"/>
+  <path d="M78 166 L102 240 L138 240 L162 166" fill="#1b2a3e"/>
+  <rect x="104" y="144" width="32" height="32" rx="10" fill="#c5997d"/>
+  <!-- Face -->
+  <path d="M78 96 C78 62 162 62 162 96 C162 132 146 156 120 158 C94 156 78 132 78 96 Z" fill="url(#skinL)"/>
+  <!-- Cheek/jaw shadow -->
+  <path d="M126 84 C148 92 156 122 134 152 C149 148 161 128 161 98 Z" fill="#a87c62" opacity="0.28"/>
+  <!-- Eyes & Brows -->
+  <path d="M90 100 L108 97 M132 97 L150 100" stroke="#4f3727" stroke-width="3.2" stroke-linecap="round"/>
+  <ellipse cx="99" cy="107" rx="5.2" ry="3.8" fill="#1e2a38"/>
+  <ellipse cx="141" cy="107" rx="5.2" ry="3.8" fill="#1e2a38"/>
+  <circle cx="97.5" cy="105.8" r="1.4" fill="#d8ecff"/>
+  <circle cx="139.5" cy="105.8" r="1.4" fill="#d8ecff"/>
+  <!-- Nose & Mouth -->
+  <path d="M120 105 L117 124 L124 126" fill="none" stroke="#a6795f" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M108 138 Q120 142 132 137" fill="none" stroke="#8d5e4b" stroke-width="2.6" stroke-linecap="round"/>
+  <!-- Signature Ash-Brown Parted Hair -->
+  <path d="M72 98 C70 54 102 36 130 40 C162 44 174 68 168 102 C164 84 154 74 142 74 C128 88 108 94 94 76 C84 82 78 92 72 98 Z" fill="#6b4e38"/>
+  <path d="M120 44 C112 66 96 86 75 94 C86 70 102 52 120 44 Z" fill="#826148"/>
+  <!-- Police Badge Highlight -->
+  <polygon points="164,190 172,195 169,205 159,205 156,195" fill="#d9b25a" stroke="#fff0c0" stroke-width="1"/>
+</svg>

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+  <defs>
+    <radialGradient id="amberGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f7c868" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#f7c868" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="coolGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#6cc4ff" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#6cc4ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="floorDark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0d131b"/>
+      <stop offset="100%" stop-color="#172230"/>
+    </linearGradient>
+    <linearGradient id="wallBrick" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2c1d18"/>
+      <stop offset="100%" stop-color="#191210"/>
+    </linearGradient>
+  </defs>
+  
+  <rect width="1280" height="720" fill="#090d14"/>
+  <polygon points="0,720 1280,720 1000,495 280,495" fill="#19212c"/>
+  <rect x="260" y="95" width="760" height="400" fill="#121b26" stroke="#364a62" stroke-width="3"/>
+  <!-- Goddess Statue slid right + Secret Descending Illuminated Passage -->
+  <g>
+    <rect x="520" y="280" width="165" height="235" fill="#0b1016" stroke="#f0c368" stroke-width="4"/>
+    <ellipse cx="602" cy="395" rx="140" ry="110" fill="url(#amberGlow)" opacity="0.85"/>
+    <rect x="536" y="340" width="132" height="16" fill="#4f432e" stroke="#b9924b"/><rect x="542" y="366" width="120" height="16" fill="#4f432e" stroke="#b9924b"/><rect x="548" y="392" width="108" height="16" fill="#4f432e" stroke="#b9924b"/><rect x="554" y="418" width="96" height="16" fill="#4f432e" stroke="#b9924b"/><rect x="560" y="444" width="84" height="16" fill="#4f432e" stroke="#b9924b"/><rect x="566" y="470" width="72" height="16" fill="#4f432e" stroke="#b9924b"/>
+  </g>
+  <rect x="700" y="210" width="95" height="260" fill="#3a404a" stroke="#7d8794" stroke-width="2"/>
+  <circle cx="748" cy="185" r="32" fill="#4f5661"/>
+  <!-- Open Shutter & Spade Door preserved -->
+  <rect x="290" y="310" width="140" height="175" fill="#1a2430" stroke="#e0b254" stroke-width="3"/>
+  <rect x="295" y="135" width="115" height="145" fill="#362418" stroke="#c89b44" stroke-width="3"/>
+
+</svg>

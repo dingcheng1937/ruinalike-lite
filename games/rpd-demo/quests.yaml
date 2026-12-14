@@ -1,0 +1,21 @@
+quests:
+  rpd_demo_escape:
+    title: 浣熊市警局 · 西翼视觉闭环体验版
+    description: 仅凭观察场景画面与门道标记，推进 5 房间精简闭环：接应马文划开西闸门、解开办公桌字符锁、组合 C4 引爆作战室砖墙，取回狮子徽章并打通两条高回报捷径开启地下暗道。
+    succeededDescription: 狮子徽章严丝合缝嵌入女神像底座，警局地下的秘密通道已为你敞开。
+    objectives:
+      rpd_d_obj_shutter:
+        description: 观察中央大厅寻找马文拿到小刀，再点击西侧铁闸入口退回地图
+        succeededDescription: 你用战斗小刀划开铁闸警戒带，西侧接待走廊已显现在地图上。
+      rpd_d_obj_office:
+        description: 进入西侧接待走廊并北上西侧办公室，解开字母锁取得黑桃钥匙与电池
+        succeededDescription: NED 密码锁开启，黑桃钥匙、电池与断线钳均已到手。
+      rpd_d_obj_ops:
+        description: 剪断接待走廊铁链进作战室看黑板线索，组合 C4 炸开裂纹砖墙
+        succeededDescription: 组合电池与电子装置后成功炸开裂墙，雕像保管室近在眼前。
+      rpd_d_obj_medallion:
+        description: 踏入雕像保管室解开狮子石像浮雕锁，拔开紧急侧门捷径栓返回
+        succeededDescription: 狮子徽章到手，经保管室侧门与黑桃门两条捷径即可直返中央大厅。
+      rpd_d_obj_finale:
+        description: 回到 1F 中央大厅将狮子徽章嵌入女神像底座开启地下暗道
+        succeededDescription: 女神雕像轰然退开，地下阶梯的暖光照亮了大厅。

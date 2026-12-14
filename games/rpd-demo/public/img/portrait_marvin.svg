@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240">
+  <defs>
+    <linearGradient id="bgM" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2b1e14"/>
+      <stop offset="100%" stop-color="#100d0b"/>
+    </linearGradient>
+    <linearGradient id="skinM" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#8c5f46"/>
+      <stop offset="100%" stop-color="#694330"/>
+    </linearGradient>
+  </defs>
+  <rect width="240" height="240" fill="url(#bgM)"/>
+  <circle cx="185" cy="52" r="82" fill="#f0a24b" opacity="0.16"/>
+  <!-- Shoulders & Sergeant Uniform + Bandage -->
+  <path d="M22 240 C28 182 68 162 120 162 C172 162 212 182 218 240 Z" fill="#1d2b3c" stroke="#476385" stroke-width="2.5"/>
+  <path d="M52 188 L178 240 L146 240 L42 204 Z" fill="#d7d2c6" opacity="0.92"/>
+  <path d="M56 196 L154 236" stroke="#9e3932" stroke-width="5" opacity="0.8"/>
+  <rect x="103" y="144" width="34" height="30" rx="10" fill="#6d4633"/>
+  <!-- Head & Short Hair/Beard -->
+  <path d="M77 92 C77 54 163 54 163 92 C163 130 147 156 120 158 C93 156 77 130 77 92 Z" fill="url(#skinM)"/>
+  <path d="M78 86 C80 54 102 44 120 44 C138 44 160 54 162 86 C152 68 88 68 78 86 Z" fill="#1f1b1a"/>
+  <!-- Mustache & Goatee -->
+  <path d="M98 129 Q120 121 142 129 Q138 148 120 151 Q102 148 98 129 Z" fill="#231c1a" opacity="0.88"/>
+  <!-- Eyes & Brows -->
+  <path d="M89 96 L108 98 M132 98 L151 96" stroke="#181210" stroke-width="3.4" stroke-linecap="round"/>
+  <ellipse cx="98" cy="105" rx="5.2" ry="3.8" fill="#15100f"/>
+  <ellipse cx="142" cy="105" rx="5.2" ry="3.8" fill="#15100f"/>
+  <circle cx="97" cy="104" r="1.4" fill="#ffe4bc"/>
+  <circle cx="141" cy="104" r="1.4" fill="#ffe4bc"/>
+  <path d="M120 103 L116 120 L125 122" fill="none" stroke="#4e3021" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M108 136 Q120 138 132 136" fill="none" stroke="#d5a68e" stroke-width="2" stroke-linecap="round"/>
+  <!-- Sergeant Badge -->
+  <polygon points="164,186 173,191 170,202 158,202 155,191" fill="#e6be5c" stroke="#fff3c8" stroke-width="1"/>
+</svg>
