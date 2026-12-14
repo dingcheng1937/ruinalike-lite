@@ -41,3 +41,38 @@ export interface GamePayload {
   validation: ValidationReport;
   assets: string[];
 }
+
+export interface PuzzleGraphNode {
+  id: string;
+  kind: 'room' | 'hotspot' | 'combine' | 'item' | 'flag' | 'road' | 'quest';
+  label: string;
+  reachable: boolean;
+}
+
+export interface PuzzleGraphEdge {
+  from: string;
+  to: string;
+  kind: 'contains' | 'produces' | 'requires' | 'unlocks' | 'connects' | 'completes';
+  label?: string;
+}
+
+export interface PuzzleGraphIssue {
+  code: string;
+  message: string;
+  nodeIds: string[];
+}
+
+export interface PuzzleGraphReport {
+  gameDir: string;
+  nodes: PuzzleGraphNode[];
+  edges: PuzzleGraphEdge[];
+  issues: PuzzleGraphIssue[];
+  summary: {
+    roomsTotal: number;
+    roomsReachable: number;
+    itemsTotal: number;
+    itemsObtainable: number;
+    questsTotal: number;
+    questsCompletable: number;
+  };
+}

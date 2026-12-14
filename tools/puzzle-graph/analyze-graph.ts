@@ -1,0 +1,665 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import yaml from 'js-yaml';
+import {
+  ItemsCatalogSchema,
+  QuestsCatalogSchema,
+  RegionDefSchema,
+  type ConditionExpr,
+  type FlagTree,
+  type ItemsCatalog,
+  type QuestsCatalog,
+  type RegionDef,
+} from '../../packages/schema/index.ts';
+import {
+  addFlagNumber,
+  buildFlagTree,
+  evaluateCondition,
+  writeFlag,
+} from '../../packages/core/engine/conditions.ts';
+import { stripInkCommentsPreserveLines } from '../validator/ink-analyzer.ts';
+
+export type GraphNodeKind = 'room' | 'hotspot' | 'combine' | 'item' | 'flag' | 'road' | 'quest';
+export type GraphEdgeKind = 'contains' | 'produces' | 'requires' | 'unlocks' | 'connects' | 'completes';
+
+export interface PuzzleGraphNode {
+  id: string;
+  kind: GraphNodeKind;
+  label: string;
+  reachable: boolean;
+}
+
+export interface PuzzleGraphEdge {
+  from: string;
+  to: string;
+  kind: GraphEdgeKind;
+  label?: string;
+}
+
+export interface PuzzleGraphIssue {
+  code: 'UNREACHABLE_ROOM_BY_LOGIC' | 'UNOBTAINABLE_ITEM' | 'DEPENDENCY_CYCLE';
+  message: string;
+  nodeIds: string[];
+}
+
+export interface PuzzleGraphReport {
+  gameDir: string;
+  nodes: PuzzleGraphNode[];
+  edges: PuzzleGraphEdge[];
+  issues: PuzzleGraphIssue[];
+  summary: {
+    roomsTotal: number;
+    roomsReachable: number;
+    itemsTotal: number;
+    itemsObtainable: number;
+    questsTotal: number;
+    questsCompletable: number;
+  };
+}
+
+interface ProductionEffect {
+  kind: 'item' | 'flag' | 'flagAdd' | 'quest';
+  target: string;
+  value?: boolean | number | string | null;
+  reqItems: Set<string>;
+  reqFlags: Set<string>;
+}
+
+interface KnotFlowInfo {
+  effects: ProductionEffect[];
+  puzzleOkKnot?: string;
+  diverts: string[];
+}
+
+function extractPositiveConditionDeps(
+  expr: ConditionExpr | undefined,
+  outFlags: Set<string>,
+  outItems: Set<string>,
+  inNegation = false,
+): void {
+  if (!expr) return;
+  if ('not' in expr) {
+    extractPositiveConditionDeps(expr.not, outFlags, outItems, true);
+    return;
+  }
+  if (inNegation) return;
+  if ('flag' in expr) {
+    outFlags.add(expr.flag);
+    return;
+  }
+  if ('eq' in expr) {
+    outFlags.add(expr.eq[0]);
+    return;
+  }
+  if ('gte' in expr) {
+    outFlags.add(expr.gte[0]);
+    return;
+  }
+  if ('item' in expr) {
+    outItems.add(typeof expr.item === 'string' ? expr.item : expr.item.id);
+    return;
+  }
+  if ('all' in expr) {
+    expr.all.forEach((sub) => extractPositiveConditionDeps(sub, outFlags, outItems, false));
+    return;
+  }
+  if ('any' in expr) {
+    expr.any.forEach((sub) => extractPositiveConditionDeps(sub, outFlags, outItems, false));
+  }
+}
+
+function parseKnotFlows(inkSource: string): Map<string, KnotFlowInfo> {
+  const clean = stripInkCommentsPreserveLines(inkSource);
+  const lines = clean.split(/\r?\n/);
+  const result = new Map<string, KnotFlowInfo>();
+
+  let currentKnot: string | null = null;
+  let scopeStack: Array<{ items: string[]; flags: string[] }> = [];
+
+  const getFlow = (name: string): KnotFlowInfo => {
+    let info = result.get(name);
+    if (!info) {
+      info = { effects: [], diverts: [] };
+      result.set(name, info);
+    }
+    return info;
+  };
+
+  for (const rawLine of lines) {
+    const knotMatch = rawLine.match(/^\s*={2,}\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*=*\s*$/);
+    if (knotMatch) {
+      currentKnot = knotMatch[1];
+      scopeStack = [];
+      getFlow(currentKnot);
+      continue;
+    }
+    if (!currentKnot) continue;
+    const flow = getFlow(currentKnot);
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    // Check closing brace at line start or end
+    if (line === '}' || line.startsWith('}')) {
+      if (scopeStack.length > 0) scopeStack.pop();
+    }
+
+    // Check opening condition block `{ ... :`
+    const openBraceMatch = line.match(/^\{([^:]+):$/);
+    if (openBraceMatch) {
+      const condText = openBraceMatch[1];
+      const items = [...condText.matchAll(/\bhas_item\(\s*"([^"]+)"/g)].map((m) => m[1]);
+      const flags = [...condText.matchAll(/\bhas_flag\(\s*"([^"]+)"/g)].map((m) => m[1]);
+      scopeStack.push({ items, flags });
+      continue;
+    }
+
+    const collectReqs = () => {
+      const reqItems = new Set<string>();
+      const reqFlags = new Set<string>();
+      for (const s of scopeStack) {
+        s.items.forEach((id) => reqItems.add(id));
+        s.flags.forEach((f) => reqFlags.add(f));
+      }
+      return { reqItems, reqFlags };
+    };
+
+    const addItemMatch = line.match(/~\s*add_item\(\s*"([^"]+)"/);
+    if (addItemMatch) {
+      const { reqItems, reqFlags } = collectReqs();
+      flow.effects.push({ kind: 'item', target: addItemMatch[1], reqItems, reqFlags });
+    }
+
+    const setFlagMatch = line.match(/~\s*set_flag\(\s*"([^"]+)"\s*,\s*(true|false|-?\d+(?:\.\d+)?|"[^"]*")\s*\)/);
+    if (setFlagMatch) {
+      const rawVal = setFlagMatch[2];
+      const val: boolean | number | string =
+        rawVal === 'true'
+          ? true
+          : rawVal === 'false'
+            ? false
+            : rawVal.startsWith('"')
+              ? rawVal.slice(1, -1)
+              : Number(rawVal);
+      if (val !== false) {
+        const { reqItems, reqFlags } = collectReqs();
+        flow.effects.push({ kind: 'flag', target: setFlagMatch[1], value: val, reqItems, reqFlags });
+      }
+    }
+
+    const addFlagMatch = line.match(/~\s*add_flag\(\s*"([^"]+)"\s*,\s*(-?\d+(?:\.\d+)?)\s*\)/);
+    if (addFlagMatch) {
+      const delta = Number(addFlagMatch[2]);
+      if (delta > 0) {
+        const { reqItems, reqFlags } = collectReqs();
+        flow.effects.push({ kind: 'flagAdd', target: addFlagMatch[1], value: delta, reqItems, reqFlags });
+      }
+    }
+
+    const completeQuestMatch = line.match(/~\s*complete_quest\(\s*"([^"]+)"\s*\)/);
+    if (completeQuestMatch) {
+      const { reqItems, reqFlags } = collectReqs();
+      flow.effects.push({ kind: 'quest', target: completeQuestMatch[1], reqItems, reqFlags });
+    }
+
+    if (line.startsWith('#')) {
+      const puzzleMatch = line.match(/^#\s*puzzle:\s*(.+)$/);
+      if (puzzleMatch) {
+        const parts = puzzleMatch[1].split(';;').map((s) => s.trim());
+        if (parts.length >= 7) {
+          flow.puzzleOkKnot = parts[parts.length - 2];
+        }
+      }
+    }
+
+    const divMatch = line.match(/->\s*([a-zA-Z_][a-zA-Z0-9_]*)/);
+    if (divMatch && divMatch[1] !== 'DONE' && divMatch[1] !== 'END') {
+      flow.diverts.push(divMatch[1]);
+    }
+  }
+
+  return result;
+}
+
+function collectKnotClosureEffects(
+  rootKnot: string,
+  flows: Map<string, KnotFlowInfo>,
+): ProductionEffect[] {
+  const visited = new Set<string>();
+  const queue = [rootKnot];
+  const allEffects: ProductionEffect[] = [];
+
+  while (queue.length > 0) {
+    const k = queue.shift()!;
+    if (visited.has(k)) continue;
+    visited.add(k);
+    const info = flows.get(k);
+    if (!info) continue;
+    allEffects.push(...info.effects);
+    if (info.puzzleOkKnot) queue.push(info.puzzleOkKnot);
+    for (const d of info.diverts) queue.push(d);
+  }
+
+  // Filter out self-guard flags (e.g., `has_flag(F)` inside a knot that sets `F`)
+  const producedFlags = new Set(
+    allEffects
+      .filter((e) => e.kind === 'flag' || e.kind === 'flagAdd')
+      .map((e) => e.target),
+  );
+
+  return allEffects.map((e) => ({
+    ...e,
+    reqFlags: new Set([...e.reqFlags].filter((f) => !producedFlags.has(f) || f !== e.target)),
+  }));
+}
+
+export function analyzePuzzleGraph(gamesRoot: string, gameDirName: string): PuzzleGraphReport {
+  const gameDir = path.join(gamesRoot, gameDirName);
+  const region: RegionDef = RegionDefSchema.parse(
+    yaml.load(fs.readFileSync(path.join(gameDir, 'region.yaml'), 'utf8')),
+  );
+  const items: ItemsCatalog = ItemsCatalogSchema.parse(
+    yaml.load(fs.readFileSync(path.join(gameDir, 'items.yaml'), 'utf8')),
+  );
+  const quests: QuestsCatalog = QuestsCatalogSchema.parse(
+    yaml.load(fs.readFileSync(path.join(gameDir, 'quests.yaml'), 'utf8')),
+  );
+  const inkSource = fs.readFileSync(path.join(gameDir, 'story.ink'), 'utf8');
+  const knotFlows = parseKnotFlows(inkSource);
+
+  const nodeMap = new Map<string, PuzzleGraphNode>();
+  const edges: PuzzleGraphEdge[] = [];
+  const edgeKeys = new Set<string>();
+
+  const addNode = (id: string, kind: GraphNodeKind, label: string, reachable = false) => {
+    if (!nodeMap.has(id)) {
+      nodeMap.set(id, { id, kind, label, reachable });
+    } else if (reachable) {
+      nodeMap.get(id)!.reachable = true;
+    }
+  };
+
+  const addEdge = (from: string, to: string, kind: GraphEdgeKind, label?: string) => {
+    const key = `${from}|${to}|${kind}|${label ?? ''}`;
+    if (edgeKeys.has(key)) return;
+    edgeKeys.add(key);
+    edges.push({ from, to, kind, label });
+  };
+
+  // Register base nodes
+  for (const loc of region.locations) {
+    addNode(`room:${loc.id}`, 'room', loc.name, loc.id === region.startLocation);
+    for (const spot of loc.hotspots) {
+      addNode(`spot:${spot.id}`, 'hotspot', spot.text, false);
+      addEdge(`room:${loc.id}`, `spot:${spot.id}`, 'contains');
+    }
+  }
+  for (const [itemId, def] of Object.entries(items.items)) {
+    addNode(`item:${itemId}`, 'item', def.name, false);
+  }
+  for (const combine of items.combines ?? []) {
+    addNode(`combine:${combine.id}`, 'combine', combine.label ?? combine.id, false);
+    for (const inp of combine.inputs) {
+      addEdge(`item:${inp}`, `combine:${combine.id}`, 'requires');
+    }
+  }
+  for (const [qId, qDef] of Object.entries(quests.quests)) {
+    addNode(`quest:${qId}`, 'quest', qDef.title, false);
+  }
+  for (const road of region.roads) {
+    const label = road.lockBadge?.label ?? `${road.from} → ${road.to}`;
+    addNode(`road:${road.id}`, 'road', label, road.default === 'open');
+    addEdge(`road:${road.id}`, `room:${road.to}`, 'connects');
+    if (road.bidirectional !== false) {
+      addEdge(`road:${road.id}`, `room:${road.from}`, 'connects');
+    }
+    const rFlags = new Set<string>();
+    const rItems = new Set<string>();
+    extractPositiveConditionDeps(road.when, rFlags, rItems);
+    for (const f of rFlags) {
+      addNode(`flag:${f}`, 'flag', f, false);
+      addEdge(`flag:${f}`, `road:${road.id}`, 'unlocks');
+    }
+    for (const itemId of rItems) {
+      addEdge(`item:${itemId}`, `road:${road.id}`, 'unlocks');
+    }
+  }
+
+  // Extract hotspot & combine effects + prerequisites
+  const hotspotEffects = new Map<string, { yamlFlags: Set<string>; yamlItems: Set<string>; effects: ProductionEffect[] }>();
+  for (const loc of region.locations) {
+    for (const spot of loc.hotspots) {
+      const yamlFlags = new Set<string>();
+      const yamlItems = new Set<string>();
+      extractPositiveConditionDeps(spot.when, yamlFlags, yamlItems);
+      for (const f of yamlFlags) {
+        addNode(`flag:${f}`, 'flag', f, false);
+        addEdge(`flag:${f}`, `spot:${spot.id}`, 'requires');
+      }
+      for (const itemId of yamlItems) {
+        addEdge(`item:${itemId}`, `spot:${spot.id}`, 'requires');
+      }
+
+      const effects = collectKnotClosureEffects(spot.action, knotFlows);
+      hotspotEffects.set(spot.id, { yamlFlags, yamlItems, effects });
+
+      for (const eff of effects) {
+        for (const reqItem of eff.reqItems) {
+          addEdge(`item:${reqItem}`, `spot:${spot.id}`, 'requires');
+        }
+        for (const reqFlag of eff.reqFlags) {
+          addNode(`flag:${reqFlag}`, 'flag', reqFlag, false);
+          addEdge(`flag:${reqFlag}`, `spot:${spot.id}`, 'requires');
+        }
+        if (eff.kind === 'item') {
+          addEdge(`spot:${spot.id}`, `item:${eff.target}`, 'produces');
+        } else if (eff.kind === 'flag' || eff.kind === 'flagAdd') {
+          addNode(`flag:${eff.target}`, 'flag', eff.target, false);
+          addEdge(`spot:${spot.id}`, `flag:${eff.target}`, 'produces');
+        } else if (eff.kind === 'quest') {
+          addEdge(`spot:${spot.id}`, `quest:${eff.target}`, 'completes');
+        }
+      }
+    }
+  }
+
+  const combineEffects = new Map<string, ProductionEffect[]>();
+  for (const combine of items.combines ?? []) {
+    const effects = collectKnotClosureEffects(combine.action, knotFlows);
+    combineEffects.set(combine.id, effects);
+    for (const eff of effects) {
+      if (eff.kind === 'item') {
+        addEdge(`combine:${combine.id}`, `item:${eff.target}`, 'produces');
+      } else if (eff.kind === 'flag' || eff.kind === 'flagAdd') {
+        addNode(`flag:${eff.target}`, 'flag', eff.target, false);
+        addEdge(`combine:${combine.id}`, `flag:${eff.target}`, 'produces');
+      } else if (eff.kind === 'quest') {
+        addEdge(`combine:${combine.id}`, `quest:${eff.target}`, 'completes');
+      }
+    }
+  }
+
+  // Fixed-point monotonic reachability simulation
+  const reachableRooms = new Set<string>([region.startLocation]);
+  const obtainableItems = new Set<string>();
+  const inventorySim: Record<string, number> = {};
+  const flagsSim: FlagTree = buildFlagTree(region.flags);
+  const activeTrueFlags = new Set<string>(
+    Object.entries(region.flags ?? {})
+      .filter(([, v]) => Boolean(v))
+      .map(([k]) => k),
+  );
+  const completableQuests = new Set<string>();
+
+  if (region.onStart) {
+    for (const eff of collectKnotClosureEffects(region.onStart, knotFlows)) {
+      if (eff.kind === 'item') {
+        obtainableItems.add(eff.target);
+        inventorySim[eff.target] = (inventorySim[eff.target] ?? 0) + 1;
+      } else if (eff.kind === 'flag' && eff.value !== undefined) {
+        activeTrueFlags.add(eff.target);
+        writeFlag(flagsSim, eff.target, eff.value);
+      }
+    }
+  }
+
+  const applyEffect = (eff: ProductionEffect): boolean => {
+    for (const reqI of eff.reqItems) {
+      if (!obtainableItems.has(reqI)) return false;
+    }
+    for (const reqF of eff.reqFlags) {
+      if (!activeTrueFlags.has(reqF)) return false;
+    }
+    let changed = false;
+    if (eff.kind === 'item' && !obtainableItems.has(eff.target)) {
+      obtainableItems.add(eff.target);
+      inventorySim[eff.target] = (inventorySim[eff.target] ?? 0) + 1;
+      changed = true;
+    } else if (eff.kind === 'flag' && eff.value !== undefined) {
+      if (!activeTrueFlags.has(eff.target)) {
+        activeTrueFlags.add(eff.target);
+        changed = true;
+      }
+      writeFlag(flagsSim, eff.target, eff.value);
+    } else if (eff.kind === 'flagAdd') {
+      if (!activeTrueFlags.has(eff.target)) {
+        activeTrueFlags.add(eff.target);
+        changed = true;
+      }
+      addFlagNumber(flagsSim, eff.target, typeof eff.value === 'number' ? eff.value : 1);
+    } else if (eff.kind === 'quest' && !completableQuests.has(eff.target)) {
+      completableQuests.add(eff.target);
+      changed = true;
+    }
+    return changed;
+  };
+
+  let progress = true;
+  while (progress) {
+    progress = false;
+
+    for (const loc of region.locations) {
+      if (!reachableRooms.has(loc.id)) continue;
+      for (const spot of loc.hotspots) {
+        const info = hotspotEffects.get(spot.id);
+        if (!info) continue;
+        // Positive YAML when requirements
+        let yamlOk = true;
+        for (const f of info.yamlFlags) if (!activeTrueFlags.has(f)) yamlOk = false;
+        for (const i of info.yamlItems) if (!obtainableItems.has(i)) yamlOk = false;
+        if (!yamlOk) continue;
+
+        addNode(`spot:${spot.id}`, 'hotspot', spot.text, true);
+        for (const eff of info.effects) {
+          if (applyEffect(eff)) progress = true;
+        }
+      }
+    }
+
+    for (const combine of items.combines ?? []) {
+      if (combine.inputs.every((inp) => obtainableItems.has(inp))) {
+        addNode(`combine:${combine.id}`, 'combine', combine.label ?? combine.id, true);
+        for (const eff of combineEffects.get(combine.id) ?? []) {
+          if (applyEffect(eff)) progress = true;
+        }
+      }
+    }
+
+    const evalCtx = { flags: flagsSim, inventory: inventorySim };
+    for (const road of region.roads) {
+      const roadOpen = road.default === 'open' || evaluateCondition(road.when, evalCtx);
+      if (!roadOpen) continue;
+      addNode(`road:${road.id}`, 'road', road.lockBadge?.label ?? road.id, true);
+      if (reachableRooms.has(road.from) && !reachableRooms.has(road.to)) {
+        reachableRooms.add(road.to);
+        progress = true;
+      }
+      if (road.bidirectional !== false && reachableRooms.has(road.to) && !reachableRooms.has(road.from)) {
+        reachableRooms.add(road.from);
+        progress = true;
+      }
+    }
+  }
+
+  // Update reachability on nodes
+  for (const r of reachableRooms) addNode(`room:${r}`, 'room', r, true);
+  for (const itemId of obtainableItems) addNode(`item:${itemId}`, 'item', itemId, true);
+  for (const f of activeTrueFlags) {
+    if (nodeMap.has(`flag:${f}`)) nodeMap.get(`flag:${f}`)!.reachable = true;
+  }
+  for (const q of completableQuests) addNode(`quest:${q}`, 'quest', q, true);
+
+  // Detect logic unreachability & cycles
+  const issues: PuzzleGraphIssue[] = [];
+
+  for (const loc of region.locations) {
+    if (!reachableRooms.has(loc.id)) {
+      issues.push({
+        code: 'UNREACHABLE_ROOM_BY_LOGIC',
+        message: `逻辑死锁：房间 "${loc.name}" (${loc.id}) 的前置解锁条件无法从起点 "${region.startLocation}" 达成`,
+        nodeIds: [`room:${loc.id}`],
+      });
+    }
+  }
+
+  // Items that are referenced as required by any hotspot/combine/road must be obtainable
+  const requiredItemIds = new Set(
+    edges
+      .filter((e) => (e.kind === 'requires' || e.kind === 'unlocks') && e.from.startsWith('item:'))
+      .map((e) => e.from.slice('item:'.length)),
+  );
+  for (const itemId of requiredItemIds) {
+    if (!obtainableItems.has(itemId)) {
+      const def = items.items[itemId];
+      issues.push({
+        code: 'UNOBTAINABLE_ITEM',
+        message: `关键物品不可获取："${def?.name ?? itemId}" (${itemId}) 被推进路径依赖，但无法在可达流程中取得`,
+        nodeIds: [`item:${itemId}`],
+      });
+    }
+  }
+
+  // Directed cycle detection over dependency subgraph (excluding room<->road structural containment, focusing on item/flag/hotspot/combine/road)
+  // Specifically: room -> spot is only an obstacle if the room itself is gated by a road, so include `connects` & `unlocks` & `requires` & `produces`!
+  const adj = new Map<string, string[]>();
+  for (const e of edges) {
+    if (e.kind === 'completes') continue;
+    // Skip bidirectional open roads from cycle search to avoid trivial room<->room back-edges
+    if (e.kind === 'connects') {
+      const roadId = e.from.slice('road:'.length);
+      const roadDef = region.roads.find((r) => r.id === roadId);
+      if (!roadDef || roadDef.default === 'open') continue;
+    }
+    const list = adj.get(e.from) ?? [];
+    list.push(e.to);
+    adj.set(e.from, list);
+  }
+
+  // Only flag cycles that involve at least one unreachable/unobtainable node (true deadlock cycle, not harmless bidirectional shortcuts between already-reachable rooms!)
+  const unreachableNodes = new Set(
+    [...nodeMap.values()].filter((n) => !n.reachable).map((n) => n.id),
+  );
+  if (unreachableNodes.size > 0) {
+    const color = new Map<string, 0 | 1 | 2>();
+    const stack: string[] = [];
+    const seenCycles = new Set<string>();
+
+    const dfs = (u: string) => {
+      color.set(u, 1);
+      stack.push(u);
+      for (const v of adj.get(u) ?? []) {
+        const c = color.get(v) ?? 0;
+        if (c === 1) {
+          const idx = stack.indexOf(v);
+          const cycle = stack.slice(idx);
+          if (cycle.some((id) => unreachableNodes.has(id))) {
+            const key = [...cycle].sort().join('|');
+            if (!seenCycles.has(key)) {
+              seenCycles.add(key);
+              issues.push({
+                code: 'DEPENDENCY_CYCLE',
+                message: `检测到死锁循环依赖: ${cycle.join(' -> ')} -> ${v}`,
+                nodeIds: cycle,
+              });
+            }
+          }
+        } else if (c === 0) {
+          dfs(v);
+        }
+      }
+      stack.pop();
+      color.set(u, 2);
+    };
+
+    for (const id of unreachableNodes) {
+      if ((color.get(id) ?? 0) === 0) {
+        dfs(id);
+      }
+    }
+  }
+
+  return {
+    gameDir: gameDirName,
+    nodes: [...nodeMap.values()],
+    edges,
+    issues,
+    summary: {
+      roomsTotal: region.locations.length,
+      roomsReachable: reachableRooms.size,
+      itemsTotal: Object.keys(items.items).length,
+      itemsObtainable: obtainableItems.size,
+      questsTotal: Object.keys(quests.quests).length,
+      questsCompletable: completableQuests.size,
+    },
+  };
+}
+
+function sanitizeMermaidId(raw: string): string {
+  return raw.replace(/[^a-zA-Z0-9_]/g, '_');
+}
+
+export function renderGraphMermaid(report: PuzzleGraphReport): string {
+  const lines: string[] = ['flowchart TD'];
+  for (const n of report.nodes) {
+    const safeId = sanitizeMermaidId(n.id);
+    const label = n.label.replace(/"/g, "'");
+    lines.push(`  ${safeId}["${n.kind}: ${label}"]`);
+  }
+  for (const e of report.edges) {
+    const fromId = sanitizeMermaidId(e.from);
+    const toId = sanitizeMermaidId(e.to);
+    lines.push(`  ${fromId} -->|${e.kind}| ${toId}`);
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+const isCliEntry =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (isCliEntry) {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const gamesRoot = path.join(root, 'games');
+  const args = process.argv.slice(2);
+  const check = args.includes('--check');
+  const formatIdx = args.indexOf('--format');
+  const format = formatIdx >= 0 ? args[formatIdx + 1] : 'mermaid';
+  const outIdx = args.indexOf('--out');
+  const outPath = outIdx >= 0 ? args[outIdx + 1] : undefined;
+  const runAll = args.includes('--all');
+
+  const targets = runAll
+    ? fs
+        .readdirSync(gamesRoot, { withFileTypes: true })
+        .filter((d) => d.isDirectory())
+        .map((d) => d.name)
+    : [process.env.GAME || 'rpd-demo'];
+
+  let failed = false;
+  for (const target of targets) {
+    const report = analyzePuzzleGraph(gamesRoot, target);
+    if (report.issues.length > 0) {
+      failed = true;
+      console.error(`FAIL graph [${target}]:`);
+      for (const issue of report.issues) {
+        console.error(`  - [${issue.code}] ${issue.message}`);
+      }
+    } else if (check) {
+      console.log(
+        `PASS graph [${target}]: ${report.summary.roomsReachable}/${report.summary.roomsTotal} rooms reachable, ${report.summary.itemsObtainable}/${report.summary.itemsTotal} items obtainable, ${report.summary.questsCompletable}/${report.summary.questsTotal} quests completable`,
+      );
+    }
+
+    if (!check || outPath) {
+      const rendered =
+        format === 'json' ? JSON.stringify(report, null, 2) : renderGraphMermaid(report);
+      if (outPath) {
+        fs.mkdirSync(path.dirname(outPath), { recursive: true });
+        fs.writeFileSync(outPath, rendered, 'utf8');
+      } else if (!check) {
+        console.log(rendered);
+      }
+    }
+  }
+
+  if (failed) process.exit(1);
+}

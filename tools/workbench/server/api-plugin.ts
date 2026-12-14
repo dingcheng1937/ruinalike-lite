@@ -9,6 +9,7 @@ import {
   RegionDefSchema,
 } from '../../../packages/schema/index.ts';
 import { validateSingleGame } from '../../validator/core.ts';
+import { analyzePuzzleGraph, renderGraphMermaid } from '../../puzzle-graph/analyze-graph.ts';
 import { writeRegionYamlFile } from './yaml-writer.ts';
 
 const MIME_TYPES: Record<string, string> = {
@@ -176,6 +177,14 @@ export function workbenchApiPlugin(repoRoot: string): Plugin {
               validation,
               knots: validation.knots,
             });
+            return;
+          }
+
+          // GET /api/games/:gameId/graph
+          if (req.method === 'GET' && rest === 'graph') {
+            const graph = analyzePuzzleGraph(gamesRoot, gameId);
+            const mermaid = renderGraphMermaid(graph);
+            sendJson(res, 200, { graph, mermaid });
             return;
           }
 

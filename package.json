@@ -15,9 +15,10 @@
     "validate": "node --experimental-strip-types tools/validator/validate-game.ts",
     "create-game": "node --experimental-strip-types tools/create-game/create-game.ts",
     "export:schemas": "node --experimental-strip-types tools/schema-export/export-schemas.ts",
+    "graph": "node --experimental-strip-types tools/puzzle-graph/analyze-graph.ts",
     "typecheck": "vue-tsc --noEmit && tsc --noEmit -p tools/tsconfig.json",
     "lint": "oxlint packages games tools tests vite.config.ts",
-    "test": "node --experimental-strip-types --test tests/engine.test.ts tests/workbench.test.ts tests/validator.test.ts tests/create-game.test.ts tests/walkthrough.test.ts tests/schema-export.test.ts",
+    "test": "node --experimental-strip-types --test tests/engine.test.ts tests/workbench.test.ts tests/validator.test.ts tests/create-game.test.ts tests/walkthrough.test.ts tests/schema-export.test.ts tests/puzzle-graph.test.ts",
     "test:walkthrough": "node --experimental-strip-types tools/walkthrough/run-walkthrough.ts",
     "test:e2e": "node --experimental-strip-types tests/e2e/rpd-demo.mjs",
     "workbench": "vite --config tools/workbench/vite.config.ts --host 127.0.0.1"

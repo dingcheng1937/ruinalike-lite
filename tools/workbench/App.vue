@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import type { RegionDef } from '@schema/index';
 import HotspotEditor from './components/HotspotEditor.vue';
 import MapEditor from './components/MapEditor.vue';
+import PuzzleGraphView from './components/PuzzleGraphView.vue';
 import type { GameListItem, GamePayload, ValidationDiagnostic, ValidationReport } from './types';
 
 const games = ref<GameListItem[]>([]);
@@ -11,7 +12,7 @@ const region = ref<RegionDef | null>(null);
 const knots = ref<string[]>([]);
 const validation = ref<ValidationReport | null>(null);
 
-const activeTab = ref<'hotspots' | 'map'>('hotspots');
+const activeTab = ref<'hotspots' | 'map' | 'graph'>('hotspots');
 const dirty = ref(false);
 const saving = ref(false);
 const showDiagnostics = ref(false);
@@ -250,6 +251,14 @@ onUnmounted(() => {
         >
           平面地图与道路
         </button>
+        <button
+          type="button"
+          class="wb-tab"
+          :class="{ active: activeTab === 'graph' }"
+          @click="activeTab = 'graph'"
+        >
+          谜题依赖图
+        </button>
       </nav>
 
       <div class="wb-actions">
@@ -287,13 +296,17 @@ onUnmounted(() => {
         @select-location="(id) => { currentLocationId = id; }"
       />
       <MapEditor
-        v-else
+        v-else-if="activeTab === 'map'"
         :game-id="activeGameId"
         :region="region"
         :focus-location-id="focusLocationId"
         :focus-road-id="focusRoadId"
         @dirty="onRegionDirty"
         @select-location="(id) => { currentLocationId = id; }"
+      />
+      <PuzzleGraphView
+        v-else
+        :game-id="activeGameId"
       />
     </template>
 
