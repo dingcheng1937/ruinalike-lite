@@ -562,7 +562,18 @@ export function validateSingleGame(
   };
 
   // Map, speakers, HUD
-  checkAsset(region.map.image, 'region.map.image', 'region.yaml', regionDoc, ['map', 'image']);
+  if (region.map) {
+    checkAsset(region.map.image, 'region.map.image', 'region.yaml', regionDoc, ['map', 'image']);
+  }
+  (region.maps ?? []).forEach((floorMap, floorIdx) => {
+    checkAsset(
+      floorMap.image,
+      `region.maps[${floorIdx}].image`,
+      'region.yaml',
+      regionDoc,
+      ['maps', floorIdx, 'image'],
+    );
+  });
   for (const [speakerId, speaker] of Object.entries(region.speakers ?? {})) {
     checkAsset(
       speaker.portrait,

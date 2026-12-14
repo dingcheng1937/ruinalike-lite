@@ -33,14 +33,15 @@ let panOriginY = 0;
 const draggingLocId = ref<string | null>(null);
 const draggingWaypointIdx = ref<number | null>(null);
 
-const mapW = computed(() => props.region.map.size[0]);
-const mapH = computed(() => props.region.map.size[1]);
+const activeMapDef = computed(() => props.region.maps?.[0] ?? props.region.map);
+const mapW = computed(() => activeMapDef.value?.size[0] ?? 1152);
+const mapH = computed(() => activeMapDef.value?.size[1] ?? 864);
 const mapImgSrc = computed(() => {
-  const clean = props.region.map.image.replace(/^\.?\//, '');
+  const clean = (activeMapDef.value?.image ?? '').replace(/^\.?\//, '');
   return `/api/games/${encodeURIComponent(props.gameId)}/assets/${clean}`;
 });
 const defaultFogRadius = computed<[number, number]>(
-  () => props.region.map.fog?.defaultRadius ?? [160, 120],
+  () => activeMapDef.value?.fog?.defaultRadius ?? [160, 120],
 );
 
 const locById = computed(() => {

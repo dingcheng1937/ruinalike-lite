@@ -7,6 +7,7 @@ export type {
   DigestDef,
   FlagPrimitive,
   FlagTree,
+  FloorMapDef,
   FogDef,
   GameBundle,
   GameManifest,

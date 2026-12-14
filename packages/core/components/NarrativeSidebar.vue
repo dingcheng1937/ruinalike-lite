@@ -124,6 +124,7 @@ function openLoad() {
           :key="item.id"
           type="button"
           class="hud-inv-chip"
+          :class="{ active: store.inspectedItemId === item.id }"
           :data-testid="`ruina-inv-icon-${item.id}`"
           :title="`${item.name}：${item.description}`"
           @click="store.openInventoryModal(item.id)"
@@ -132,6 +133,24 @@ function openLoad() {
           <span class="hud-inv-chip-name">{{ item.name }}</span>
         </button>
         <span v-if="store.ownedItems.length === 0" class="hud-inv-empty">暂无证物</span>
+      </div>
+      <div
+        v-if="store.inspectedItem"
+        class="hud-inv-inspect-card"
+        data-testid="ruina-inv-inspect-card"
+      >
+        <div class="hud-inv-inspect-head">
+          <strong>{{ store.inspectedItem.name }}</strong>
+          <button
+            type="button"
+            class="btn-mini"
+            data-testid="ruina-inv-inspect-close"
+            @click="store.inspectedItemId = ''"
+          >
+            收起
+          </button>
+        </div>
+        <p>{{ store.inspectedItem.description }}</p>
       </div>
     </footer>
   </aside>

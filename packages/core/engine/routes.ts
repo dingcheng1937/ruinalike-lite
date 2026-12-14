@@ -1,11 +1,63 @@
 import { evaluateCondition } from './conditions.ts';
-import type { EvalContext, LocationDef, RegionDef, RoadDef } from './types.ts';
+import type { EvalContext, FloorMapDef, LocationDef, RegionDef, RoadDef } from './types.ts';
+
+export type RoomCompletionStatus = 'unexplored' | 'incomplete' | 'cleared';
 
 export interface RouteResult {
   allowed: boolean;
   path: string[];
   message: string;
   directRoad?: RoadDef;
+}
+
+export function getRegionFloors(region: RegionDef): FloorMapDef[] {
+  if (region.maps && region.maps.length > 0) {
+    return region.maps
+      .map((m, idx) => ({ m, idx }))
+      .sort((a, b) => (a.m.order ?? a.idx) - (b.m.order ?? b.idx))
+      .map(({ m }) => m);
+  }
+  if (region.map) {
+    return [
+      {
+        id: 'default',
+        label: region.hud?.areaLabel ?? '平面图',
+        shortLabel: '1F',
+        order: 0,
+        ...region.map,
+      },
+    ];
+  }
+  return [];
+}
+
+export function getLocationFloorId(region: RegionDef, loc: LocationDef | undefined): string {
+  const floors = getRegionFloors(region);
+  const fallback = floors[0]?.id ?? 'default';
+  if (!loc?.floor) return fallback;
+  return floors.some((f) => f.id === loc.floor) ? loc.floor : fallback;
+}
+
+export function isCrossFloorRoad(region: RegionDef, road: RoadDef): boolean {
+  const from = region.locations.find((l) => l.id === road.from);
+  const to = region.locations.find((l) => l.id === road.to);
+  if (!from || !to) return false;
+  return getLocationFloorId(region, from) !== getLocationFloorId(region, to);
+}
+
+export function getRoomCompletionStatus(
+  loc: LocationDef,
+  ctx: EvalContext,
+  visited: Record<string, boolean>,
+): RoomCompletionStatus {
+  if (!visited[loc.id]) return 'unexplored';
+  if (loc.resolvedWhen) {
+    return evaluateCondition(loc.resolvedWhen, ctx) ? 'cleared' : 'incomplete';
+  }
+  const hasPendingInspect = loc.hotspots.some(
+    (spot) => spot.kind !== 'exit' && !spot.repeatable && evaluateCondition(spot.when, ctx),
+  );
+  return hasPendingInspect ? 'incomplete' : 'cleared';
 }
 
 export function isLocationVisible(

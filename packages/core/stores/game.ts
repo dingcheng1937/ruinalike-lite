@@ -54,6 +54,7 @@ export const useGameStore = defineStore('game', () => {
   const activePuzzle = ref<PuzzleRequest | null>(null);
   const inventoryOpen = ref(false);
   const inventorySelectedId = ref('');
+  const inspectedItemId = ref('');
   const saveModalMode = ref<'save' | 'load' | null>(null);
   const saveSlots = ref<Record<string, SaveSlotSummary | null>>(listSaves(gameId));
   const itemBanner = ref<{ id: string; name: string; icon: string; count: number; key: number } | null>(null);
@@ -205,6 +206,16 @@ export const useGameStore = defineStore('game', () => {
       };
     });
   });
+
+  const hasInventoryModule = computed(() =>
+    getActiveModules().some((mod) => mod.id === 'item-combine'),
+  );
+
+  const inspectedItem = computed(() =>
+    inspectedItemId.value
+      ? ownedItems.value.find((item) => item.id === inspectedItemId.value) ?? null
+      : null,
+  );
 
   const hasAnySave = computed(() =>
     Object.values(saveSlots.value).some((slot) => slot !== null),
@@ -391,6 +402,7 @@ export const useGameStore = defineStore('game', () => {
     activeChoices.value = [];
     activePuzzle.value = null;
     inventoryOpen.value = false;
+    inspectedItemId.value = '';
     saveModalMode.value = null;
     highlightedMapTarget.value = null;
     screen.value = 'playing';
@@ -416,6 +428,7 @@ export const useGameStore = defineStore('game', () => {
     activeChoices.value = [];
     activePuzzle.value = null;
     inventoryOpen.value = false;
+    inspectedItemId.value = '';
     saveModalMode.value = null;
     highlightedMapTarget.value = null;
     itemBanner.value = null;
@@ -544,8 +557,14 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function openInventoryModal(itemId = '') {
-    inventorySelectedId.value = itemId;
-    inventoryOpen.value = true;
+    if (hasInventoryModule.value) {
+      inventorySelectedId.value = itemId;
+      inventoryOpen.value = true;
+      return;
+    }
+    const targetId = itemId || ownedItems.value[0]?.id || '';
+    if (!targetId) return;
+    inspectedItemId.value = inspectedItemId.value === targetId ? '' : targetId;
   }
 
   function debugTeleport(locId: string) {
@@ -555,6 +574,7 @@ export const useGameStore = defineStore('game', () => {
     activeChoices.value = [];
     activePuzzle.value = null;
     inventoryOpen.value = false;
+    inspectedItemId.value = '';
     saveModalMode.value = null;
     highlightedMapTarget.value = null;
     screen.value = 'playing';
@@ -601,6 +621,7 @@ export const useGameStore = defineStore('game', () => {
     activeChoices.value = [];
     activePuzzle.value = null;
     inventoryOpen.value = false;
+    inspectedItemId.value = '';
     saveModalMode.value = null;
     highlightedMapTarget.value = null;
     screen.value = 'playing';
@@ -624,6 +645,9 @@ export const useGameStore = defineStore('game', () => {
     activePuzzle,
     inventoryOpen,
     inventorySelectedId,
+    inspectedItemId,
+    inspectedItem,
+    hasInventoryModule,
     saveModalMode,
     saveSlots,
     itemBanner,

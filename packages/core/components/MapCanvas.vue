@@ -1,20 +1,33 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { evaluateCondition } from '@core/engine/conditions';
-import { isRoadOpen } from '@core/engine/routes';
-import type { LocationDef, RoadDef } from '@core/engine/types';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import {
+  getLocationFloorId,
+  getRegionFloors,
+  getRoomCompletionStatus,
+  isCrossFloorRoad,
+  isRoadOpen,
+} from '@core/engine/routes';
+import type { FloorMapDef, LocationDef, RoadDef } from '@core/engine/types';
 import { resolveAsset, useGameStore } from '@core/stores/game';
 
 const store = useGameStore();
 const viewportEl = ref<HTMLElement | null>(null);
 const fogCanvasEl = ref<HTMLCanvasElement | null>(null);
 
-const mapDef = computed(() => store.bundle.region.map);
-const mapW = computed(() => mapDef.value.size[0]);
-const mapH = computed(() => mapDef.value.size[1]);
-const mapImgSrc = computed(() => resolveAsset(mapDef.value.image));
+const floors = computed<FloorMapDef[]>(() => getRegionFloors(store.bundle.region));
+const currentFloorId = computed(() =>
+  getLocationFloorId(store.bundle.region, store.curLocation),
+);
+const activeFloorId = ref<string>(currentFloorId.value);
+const activeFloor = computed<FloorMapDef>(
+  () => floors.value.find((f) => f.id === activeFloorId.value) ?? floors.value[0],
+);
 
-const zoom = ref(mapDef.value.initialZoom ?? 0.72);
+const mapW = computed(() => activeFloor.value?.size[0] ?? 1152);
+const mapH = computed(() => activeFloor.value?.size[1] ?? 864);
+const mapImgSrc = computed(() => resolveAsset(activeFloor.value?.image ?? ''));
+
+const zoom = ref(activeFloor.value?.initialZoom ?? 0.72);
 const panX = ref(0);
 const panY = ref(0);
 let dragging = false;
@@ -29,14 +42,30 @@ function locById(id: string): LocationDef | undefined {
   return store.bundle.region.locations.find((l) => l.id === id);
 }
 
+function selectFloor(floorId: string) {
+  if (activeFloorId.value === floorId) return;
+  activeFloorId.value = floorId;
+  void nextTick(() => {
+    centerOnMap();
+    drawFog();
+  });
+}
+
+function incompleteCountForFloor(floorId: string): number {
+  return store.visibleLocations.filter((loc) => {
+    if (getLocationFloorId(store.bundle.region, loc) !== floorId) return false;
+    return getRoomCompletionStatus(loc, store.evalCtx, store.visited) === 'incomplete';
+  }).length;
+}
+
 function centerOnMap() {
   const el = viewportEl.value;
   if (!el) return;
   const rect = el.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return;
   const fitZoom = Math.min(rect.width / mapW.value, rect.height / mapH.value) * 0.94;
-  const minZ = mapDef.value.minZoom ?? 0.5;
-  const maxZ = mapDef.value.maxZoom ?? 1.5;
+  const minZ = activeFloor.value?.minZoom ?? 0.5;
+  const maxZ = activeFloor.value?.maxZoom ?? 1.5;
   const nextZoom = Math.max(minZ, Math.min(maxZ, fitZoom));
   zoom.value = Number(nextZoom.toFixed(3));
   panX.value = Math.round((rect.width - mapW.value * nextZoom) / 2);
@@ -45,8 +74,8 @@ function centerOnMap() {
 
 function adjustZoom(delta: number) {
   const el = viewportEl.value;
-  const minZ = mapDef.value.minZoom ?? 0.5;
-  const maxZ = mapDef.value.maxZoom ?? 1.5;
+  const minZ = activeFloor.value?.minZoom ?? 0.5;
+  const maxZ = activeFloor.value?.maxZoom ?? 1.5;
   const prevZoom = zoom.value;
   const nextZoom = Math.max(minZ, Math.min(maxZ, Number((prevZoom + delta).toFixed(3))));
   if (!el || nextZoom === prevZoom) {
@@ -100,11 +129,18 @@ interface RenderedRoad {
   showBadge: boolean;
 }
 
+const floorLocations = computed<LocationDef[]>(() =>
+  store.visibleLocations.filter(
+    (loc) => getLocationFloorId(store.bundle.region, loc) === activeFloorId.value,
+  ),
+);
+
 const renderedRoads = computed<RenderedRoad[]>(() => {
-  const visibleIds = new Set(store.visibleLocations.map((l) => l.id));
+  const visibleIds = new Set(floorLocations.value.map((l) => l.id));
   const out: RenderedRoad[] = [];
 
   for (const road of store.bundle.region.roads) {
+    if (isCrossFloorRoad(store.bundle.region, road)) continue;
     const from = locById(road.from);
     const to = locById(road.to);
     if (!from || !to) continue;
@@ -143,13 +179,97 @@ const renderedRoads = computed<RenderedRoad[]>(() => {
   return out;
 });
 
+interface CrossFloorPortal {
+  road: RoadDef;
+  anchor: LocationDef;
+  target: LocationDef;
+  targetFloor: FloorMapDef;
+  pos: [number, number];
+  directionIcon: string;
+  open: boolean;
+  oneWayLockedReverse: boolean;
+  label: string;
+}
+
+const crossFloorPortals = computed<CrossFloorPortal[]>(() => {
+  const floorIndex = new Map(floors.value.map((f, i) => [f.id, i]));
+  const curOrder = floorIndex.get(activeFloorId.value) ?? 0;
+  const visibleMap = new Map(store.visibleLocations.map((l) => [l.id, l]));
+  const perAnchorCount = new Map<string, number>();
+  const portals: CrossFloorPortal[] = [];
+
+  for (const road of store.bundle.region.roads) {
+    if (!isCrossFloorRoad(store.bundle.region, road)) continue;
+    const from = locById(road.from);
+    const to = locById(road.to);
+    if (!from || !to) continue;
+
+    const fromFloor = getLocationFloorId(store.bundle.region, from);
+    const toFloor = getLocationFloorId(store.bundle.region, to);
+    let anchor: LocationDef;
+    let target: LocationDef;
+    let targetFloorId: string;
+    let oneWayLockedReverse = false;
+
+    if (fromFloor === activeFloorId.value) {
+      anchor = from;
+      target = to;
+      targetFloorId = toFloor;
+    } else if (toFloor === activeFloorId.value) {
+      anchor = to;
+      target = from;
+      targetFloorId = fromFloor;
+      oneWayLockedReverse = road.bidirectional === false;
+    } else {
+      continue;
+    }
+
+    if (!visibleMap.has(anchor.id)) continue;
+    const open = isRoadOpen(road, store.evalCtx);
+    const anchorVisited = Boolean(store.visited[anchor.id]);
+    const targetVisited = Boolean(store.visited[target.id]);
+    if (!open && !anchorVisited && !targetVisited) continue;
+    if (oneWayLockedReverse && !targetVisited && !anchorVisited) continue;
+
+    const targetFloor = floors.value.find((f) => f.id === targetFloorId) ?? floors.value[0];
+    const targetOrder = floorIndex.get(targetFloorId) ?? 0;
+    const directionIcon =
+      road.kind === 'drop'
+        ? oneWayLockedReverse
+          ? '⛔'
+          : '⤵'
+        : targetOrder > curOrder
+          ? '▲'
+          : targetOrder < curOrder
+            ? '▼'
+            : '⇅';
+    const slotIdx = perAnchorCount.get(anchor.id) ?? 0;
+    perAnchorCount.set(anchor.id, slotIdx + 1);
+
+    portals.push({
+      road,
+      anchor,
+      target,
+      targetFloor,
+      pos: [anchor.pos[0], anchor.pos[1] + 29 + slotIdx * 24],
+      directionIcon,
+      open: open && !oneWayLockedReverse,
+      oneWayLockedReverse,
+      label: `${directionIcon} ${targetFloor.shortLabel ?? targetFloor.label} · ${target.name}`,
+    });
+  }
+  return portals;
+});
+
 function pinMeta(loc: LocationDef) {
   const isCurrent = loc.id === store.currentLocation;
-  const visited = Boolean(store.visited[loc.id]);
-  const resolved = Boolean(loc.resolvedWhen && evaluateCondition(loc.resolvedWhen, store.evalCtx));
-  const frontier = !visited && !isCurrent;
+  const status = getRoomCompletionStatus(loc, store.evalCtx, store.visited);
+  const visited = status !== 'unexplored';
+  const resolved = status === 'cleared';
+  const frontier = status === 'unexplored' && !isCurrent;
+  const incomplete = status === 'incomplete';
   const highlighted = store.highlightedMapTarget === loc.id;
-  return { isCurrent, visited, resolved, frontier, highlighted };
+  return { isCurrent, visited, resolved, frontier, incomplete, status, highlighted };
 }
 
 function drawFog() {
@@ -160,7 +280,7 @@ function drawFog() {
 
   const w = mapW.value;
   const h = mapH.value;
-  const fog = mapDef.value.fog;
+  const fog = activeFloor.value?.fog;
   const fogColor = fog?.color ?? '#090d14';
   const baseOpacity = fog?.opacity ?? 0.9;
   const exploredOpacity = fog?.exploredOpacity ?? 0.34;
@@ -191,10 +311,12 @@ function drawFog() {
   };
 
   for (const road of store.bundle.region.roads) {
+    if (isCrossFloorRoad(store.bundle.region, road)) continue;
     if (!isRoadOpen(road, store.evalCtx)) continue;
     const from = locById(road.from);
     const to = locById(road.to);
     if (!from || !to) continue;
+    if (getLocationFloorId(store.bundle.region, from) !== activeFloorId.value) continue;
     if (!store.visited[from.id] && !store.visited[to.id]) continue;
     const pts = [from.pos, ...(road.waypoints ?? []), to.pos];
     ctx.save();
@@ -209,7 +331,7 @@ function drawFog() {
     ctx.restore();
   }
 
-  for (const loc of store.visibleLocations) {
+  for (const loc of floorLocations.value) {
     const isCur = loc.id === store.currentLocation;
     const isVisited = Boolean(store.visited[loc.id]);
     if (!isCur && !isVisited) continue;
@@ -225,7 +347,20 @@ function handlePinClick(locId: string) {
 }
 
 watch(
-  [() => store.currentLocation, () => store.visited, () => store.flags, () => store.viewMode],
+  [() => store.currentLocation, () => store.viewMode],
+  () => {
+    if (store.viewMode === 'map' || currentFloorId.value !== activeFloorId.value) {
+      activeFloorId.value = currentFloorId.value;
+      void nextTick(() => {
+        centerOnMap();
+        drawFog();
+      });
+    }
+  },
+);
+
+watch(
+  [() => store.currentLocation, () => store.visited, () => store.flags, () => store.viewMode, activeFloorId],
   () => {
     window.requestAnimationFrame(drawFog);
   },
@@ -254,6 +389,31 @@ onUnmounted(() => {
     <header class="map-toolbar">
       <div class="map-toolbar-title">
         <span class="map-toolbar-badge">平面图模式</span>
+        <div v-if="floors.length > 1" class="map-floor-tabs" role="tablist" aria-label="楼层切换">
+          <button
+            v-for="fl in floors"
+            :key="fl.id"
+            type="button"
+            role="tab"
+            :aria-selected="activeFloorId === fl.id"
+            class="map-floor-tab"
+            :class="{
+              active: activeFloorId === fl.id,
+              'has-player': currentFloorId === fl.id,
+            }"
+            :data-testid="`map-floor-tab-${fl.id}`"
+            @click="selectFloor(fl.id)"
+          >
+            <span>{{ fl.shortLabel ?? fl.label }}</span>
+            <span
+              v-if="incompleteCountForFloor(fl.id) > 0"
+              class="map-floor-pending"
+              :title="`${incompleteCountForFloor(fl.id)} 个未清空房间`"
+            >
+              {{ incompleteCountForFloor(fl.id) }}
+            </span>
+          </button>
+        </div>
         <strong>{{ store.curLocation?.name ?? store.bundle.manifest.title }}</strong>
         <span v-if="store.autoWalkHint" class="map-walk-hint">{{ store.autoWalkHint }}</span>
       </div>
@@ -328,24 +488,44 @@ onUnmounted(() => {
         </div>
 
         <button
-          v-for="loc in store.visibleLocations"
+          v-for="portal in crossFloorPortals"
+          :key="`portal-${portal.road.id}`"
+          type="button"
+          class="iso-cross-floor-btn"
+          :class="{ locked: !portal.open }"
+          :data-testid="`iso-cross-floor-${portal.road.id}`"
+          :style="{ left: `${portal.pos[0]}px`, top: `${portal.pos[1]}px` }"
+          :title="portal.oneWayLockedReverse ? '单向通路（无法由此返回）' : `前往 ${portal.target.name}`"
+          @click="handlePinClick(portal.target.id)"
+        >
+          {{ portal.open ? portal.label : `🔒 ${portal.label}` }}
+        </button>
+
+        <button
+          v-for="loc in floorLocations"
           :key="loc.id"
           type="button"
           class="iso-pin"
           :class="{
             'is-current': pinMeta(loc).isCurrent,
             'is-frontier': pinMeta(loc).frontier,
+            'is-unexplored': pinMeta(loc).status === 'unexplored',
+            'is-incomplete': pinMeta(loc).incomplete,
+            'is-cleared': pinMeta(loc).resolved,
             'is-resolved': pinMeta(loc).resolved,
             'is-highlighted': pinMeta(loc).highlighted,
           }"
+          :data-status="pinMeta(loc).status"
           :data-testid="`iso-pin-${loc.id}`"
           :style="{ left: `${loc.pos[0]}px`, top: `${loc.pos[1]}px` }"
           @click="handlePinClick(loc.id)"
         >
           <span class="iso-pin-dot" aria-hidden="true" />
           <span class="iso-pin-label">{{ loc.name }}</span>
-          <span v-if="pinMeta(loc).frontier" class="iso-pin-tag">未探索</span>
-          <span v-else-if="pinMeta(loc).isCurrent" class="iso-pin-tag cur">当前</span>
+          <span v-if="pinMeta(loc).isCurrent" class="iso-pin-tag cur">当前</span>
+          <span v-else-if="pinMeta(loc).frontier" class="iso-pin-tag">未探索</span>
+          <span v-else-if="pinMeta(loc).incomplete" class="iso-pin-tag incomplete">未清空</span>
+          <span v-else-if="pinMeta(loc).resolved" class="iso-pin-tag cleared">已清空</span>
         </button>
       </div>
     </div>

@@ -26,16 +26,23 @@ const moduleContext: ModuleContext = {
   openInventoryModal: (itemId) => store.openInventoryModal(itemId),
   triggerHotspot: (spot) => store.triggerHotspot(spot),
   travelTo: (targetId) => store.travelTo(targetId),
-  isModalOpen: () => Boolean(store.activePuzzle || store.inventoryOpen || store.saveModalMode),
+  isModalOpen: () =>
+    Boolean(
+      store.activePuzzle ||
+        store.inventoryOpen ||
+        store.inspectedItemId ||
+        store.saveModalMode,
+    ),
 };
 
 function onKeyDown(e: KeyboardEvent) {
   if (store.screen !== 'playing') return;
   const tag = (e.target as HTMLElement | null)?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-  if (store.activePuzzle || store.inventoryOpen || store.saveModalMode) {
+  if (store.activePuzzle || store.inventoryOpen || store.inspectedItemId || store.saveModalMode) {
     if (e.key === 'Escape') {
       store.saveModalMode = null;
+      store.inspectedItemId = '';
     }
     return;
   }
