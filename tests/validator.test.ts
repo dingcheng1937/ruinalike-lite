@@ -294,3 +294,86 @@ test('validator verifies puzzle presets, keypad mode, and status-resource module
     );
   });
 });
+
+function buildMinimalPngHeader(width: number, height: number): Buffer {
+  const buf = Buffer.alloc(24);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(buf, 0);
+  buf.writeUInt32BE(13, 8);
+  buf.write('IHDR', 12, 'ascii');
+  buf.writeUInt32BE(width, 16);
+  buf.writeUInt32BE(height, 20);
+  return buf;
+}
+
+test('validator checks 16:9 aspect ratio, minimum resolution, and corrupt scene images', () => {
+  withTempGame((tmpGamesRoot, gameDir) => {
+    const regionPath = path.join(gameDir, 'region.yaml');
+    const originalRegion = fs.readFileSync(regionPath, 'utf8');
+    const sceneLine = findLineNumber(originalRegion, 'sceneImage: img/scene_main_hall.jpg');
+
+    // 1. 4:3 PNG (800x600) -> ASSET_ASPECT_RATIO_INVALID with exact line number
+    const png43 = path.join(gameDir, 'public', 'img', 'test_43.png');
+    fs.writeFileSync(png43, buildMinimalPngHeader(800, 600));
+    fs.writeFileSync(
+      regionPath,
+      originalRegion.replace('sceneImage: img/scene_main_hall.jpg', 'sceneImage: img/test_43.png'),
+      'utf8',
+    );
+    const res43 = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    const diag43 = res43.diagnostics.find((d) => d.code === 'ASSET_ASPECT_RATIO_INVALID');
+    assert.ok(diag43, `Expected ASSET_ASPECT_RATIO_INVALID for 800x600 PNG, got: ${res43.errors.join('; ')}`);
+    assert.equal(diag43.file, 'region.yaml');
+    assert.equal(diag43.line, sceneLine);
+
+    // 2. 4:3 SVG (viewBox="0 0 800 600") -> ASSET_ASPECT_RATIO_INVALID
+    const svg43 = path.join(gameDir, 'public', 'img', 'test_43.svg');
+    fs.writeFileSync(svg43, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600"></svg>', 'utf8');
+    fs.writeFileSync(
+      regionPath,
+      originalRegion.replace('sceneImage: img/scene_main_hall.jpg', 'sceneImage: img/test_43.svg'),
+      'utf8',
+    );
+    const resSvg = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    assert.ok(
+      resSvg.diagnostics.some((d) => d.code === 'ASSET_ASPECT_RATIO_INVALID'),
+      `Expected ASSET_ASPECT_RATIO_INVALID for 4:3 SVG, got: ${resSvg.errors.join('; ')}`,
+    );
+
+    // 3. Low-res 16:9 PNG (320x180) -> ASSET_RESOLUTION_TOO_LOW warning
+    const pngLow = path.join(gameDir, 'public', 'img', 'test_low.png');
+    fs.writeFileSync(pngLow, buildMinimalPngHeader(320, 180));
+    fs.writeFileSync(
+      regionPath,
+      originalRegion.replace('sceneImage: img/scene_main_hall.jpg', 'sceneImage: img/test_low.png'),
+      'utf8',
+    );
+    const resLow = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    assert.ok(
+      resLow.diagnostics.some((d) => d.severity === 'warning' && d.code === 'ASSET_RESOLUTION_TOO_LOW'),
+      `Expected ASSET_RESOLUTION_TOO_LOW warning, got: ${resLow.warnings.join('; ')}`,
+    );
+
+    // 4. Corrupt JPEG bytes -> ASSET_IMAGE_INVALID error
+    const badJpg = path.join(gameDir, 'public', 'img', 'test_corrupt.jpg');
+    fs.writeFileSync(badJpg, Buffer.from('not-a-jpeg'));
+    fs.writeFileSync(
+      regionPath,
+      originalRegion.replace('sceneImage: img/scene_main_hall.jpg', 'sceneImage: img/test_corrupt.jpg'),
+      'utf8',
+    );
+    const resBad = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    assert.ok(
+      resBad.diagnostics.some((d) => d.severity === 'error' && d.code === 'ASSET_IMAGE_INVALID'),
+      `Expected ASSET_IMAGE_INVALID error, got: ${resBad.errors.join('; ')}`,
+    );
+  });
+});
+
+test('all shipped games pass strict validation with zero scene image errors or warnings', () => {
+  const gamesRoot = path.join(root, 'games');
+  for (const gameId of ['amber-lighthouse', 'rpd-demo', 'rpd-prologue']) {
+    const res = validateSingleGame(gamesRoot, modulesRoot, gameId);
+    assert.deepEqual(res.errors, [], `${gameId} should have zero errors`);
+    assert.deepEqual(res.warnings, [], `${gameId} should have zero warnings`);
+  }
+});

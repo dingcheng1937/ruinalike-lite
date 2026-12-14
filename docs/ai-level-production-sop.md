@@ -76,3 +76,4 @@ $env:GAME='<game-id>'; pnpm validate -- --strict; pnpm graph -- --check; pnpm te
 | 忘记在 `game.yaml` 开启对应模块却写了 `# puzzle:` / `combines` / `damage_hp` | `pnpm validate` → `[MODULE_REQUIRED]` |
 | 钥匙放在它自己打开的门后面（含跨层死锁） | `pnpm graph -- --check` → `[DEPENDENCY_CYCLE]` / `[UNREACHABLE_ROOM_BY_LOGIC]` |
 | 某房间热点条件写错导致主线或分段卡死 | `pnpm test:walkthrough` → 精准报出分段、步骤序号与差值 |
+| 场景图损坏或非 16:9 比例 / 分辨率过低 / 体积过大 | `pnpm validate -- --strict` → `[ASSET_IMAGE_INVALID]` / `[ASSET_ASPECT_RATIO_INVALID]` / `[ASSET_RESOLUTION_TOO_LOW]` / `[ASSET_FILE_TOO_LARGE]` |

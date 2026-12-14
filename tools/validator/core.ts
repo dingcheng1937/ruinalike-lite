@@ -14,6 +14,7 @@ import {
 } from '../../packages/schema/index.ts';
 import { getRegionFloors } from '../../packages/core/engine/routes.ts';
 import { compileInkEntry } from '../shared/ink-loader.ts';
+import { readImageDimensions } from './image-dimensions.ts';
 import { analyzeInkProject } from './ink-analyzer.ts';
 import { parseYamlWithLocations, type ParsedYamlDoc } from './yaml-locator.ts';
 
@@ -532,6 +533,7 @@ export function validateSingleGame(
     doc: ParsedYamlDoc,
     yamlPath: ReadonlyArray<string | number>,
     ctx?: DiagnosticContext,
+    assetKind: 'scene' | 'other' = 'other',
   ) => {
     const pos = doc.locate(yamlPath);
     if (!relPath) {
@@ -548,7 +550,8 @@ export function validateSingleGame(
     }
     const clean = relPath.replace(/^\.?\//, '');
     referencedAssets.add(clean);
-    if (!fs.existsSync(path.join(publicDir, clean))) {
+    const fullAssetPath = path.join(publicDir, clean);
+    if (!fs.existsSync(fullAssetPath)) {
       addDiag({
         severity: 'error',
         code: 'ASSET_MISSING',
@@ -558,6 +561,59 @@ export function validateSingleGame(
         message: `${label} 引用的资源不存在: public/${clean}`,
         context: ctx,
       });
+      return;
+    }
+    if (assetKind === 'scene') {
+      const dims = readImageDimensions(fullAssetPath);
+      if (!dims) {
+        addDiag({
+          severity: 'error',
+          code: 'ASSET_IMAGE_INVALID',
+          file: yamlFile,
+          line: pos?.line,
+          column: pos?.column,
+          message: `${label} 场景图无法解析有效图片尺寸: public/${clean}`,
+          context: ctx,
+        });
+        return;
+      }
+      const ratio = dims.width / dims.height;
+      if (Math.abs(ratio - 16 / 9) > 0.02) {
+        addDiag({
+          severity: 'error',
+          code: 'ASSET_ASPECT_RATIO_INVALID',
+          file: yamlFile,
+          line: pos?.line,
+          column: pos?.column,
+          message: `${label} 场景图宽高比须为 16:9（允许误差 ±0.02），当前为 ${dims.width}×${dims.height}（ratio=${ratio.toFixed(4)}）: public/${clean}`,
+          context: ctx,
+        });
+      }
+      if (dims.format !== 'svg') {
+        if (dims.width < 640 || dims.height < 360) {
+          addDiag({
+            severity: 'warning',
+            code: 'ASSET_RESOLUTION_TOO_LOW',
+            file: yamlFile,
+            line: pos?.line,
+            column: pos?.column,
+            message: `${label} 场景光栅图分辨率低于推荐下限 640×360，当前为 ${dims.width}×${dims.height}: public/${clean}`,
+            context: ctx,
+          });
+        }
+        const byteSize = fs.statSync(fullAssetPath).size;
+        if (byteSize > 512 * 1024) {
+          addDiag({
+            severity: 'warning',
+            code: 'ASSET_FILE_TOO_LARGE',
+            file: yamlFile,
+            line: pos?.line,
+            column: pos?.column,
+            message: `${label} 场景光栅图体积超过 512 KB（${Math.round(byteSize / 1024)} KB），建议压缩: public/${clean}`,
+            context: ctx,
+          });
+        }
+      }
     }
   };
 
@@ -907,6 +963,7 @@ export function validateSingleGame(
       regionDoc,
       ['locations', locIdx, 'sceneImage'],
       locCtx,
+      'scene',
     );
 
     if (loc.visitedFlag && !declaredFlags.has(loc.visitedFlag)) {
@@ -954,6 +1011,7 @@ export function validateSingleGame(
         regionDoc,
         ['locations', locIdx, 'variants', varIdx, 'sceneImage'],
         locCtx,
+        'scene',
       );
       checkConditionExpr(
         variant.when,
