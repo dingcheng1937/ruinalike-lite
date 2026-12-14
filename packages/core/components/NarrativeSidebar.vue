@@ -47,6 +47,34 @@ function openLoad() {
           </span>
         </div>
         <div class="hud-sys-btns">
+          <button
+            v-if="store.hasFilesCatalog"
+            type="button"
+            class="btn-mini"
+            data-testid="btn-open-files"
+            title="档案线索册 (F)"
+            @click="store.openFilesModal()"
+          >
+            档案<span v-if="store.unreadFileIds.length > 0" class="hud-unread-count">{{ store.unreadFileIds.length }}</span>
+          </button>
+          <button
+            type="button"
+            class="btn-mini"
+            data-testid="btn-open-quests"
+            title="任务与阶段目标 (J)"
+            @click="store.questLogOpen = true"
+          >
+            任务
+          </button>
+          <button
+            type="button"
+            class="btn-mini"
+            data-testid="btn-open-backlog"
+            title="对话回顾 (L)"
+            @click="store.backlogOpen = true"
+          >
+            回顾
+          </button>
           <button type="button" class="btn-mini" data-testid="btn-open-save" @click="openSave">存档</button>
           <button type="button" class="btn-mini" data-testid="btn-open-load-hud" @click="openLoad">读档</button>
         </div>
@@ -93,10 +121,29 @@ function openLoad() {
     </section>
 
     <!-- Quest Objective Strip -->
-    <section v-if="store.activeQuestSummary" class="hud-quest-strip">
+    <button
+      v-if="store.activeQuestSummary"
+      type="button"
+      class="hud-quest-strip"
+      data-testid="hud-quest-strip-btn"
+      title="点击展开任务与阶段目标 (J)"
+      @click="store.questLogOpen = true"
+    >
       <span class="hud-quest-tag">{{ store.activeQuestSummary.completed ? '已完成' : '当前目标' }}</span>
       <span class="hud-quest-text">{{ store.activeQuestSummary.objectiveText }}</span>
-    </section>
+    </button>
+
+    <!-- File Unlock Banner -->
+    <button
+      v-if="store.fileBanner"
+      type="button"
+      class="hud-item-banner hud-file-banner"
+      data-testid="ruina-file-banner"
+      role="status"
+      @click="store.openFilesModal(store.fileBanner.id)"
+    >
+      <span>📄 收录档案：<strong>{{ store.fileBanner.title }}</strong>（点击查阅）</span>
+    </button>
 
     <!-- Item Gain Banner -->
     <div v-if="store.itemBanner" class="hud-item-banner" data-testid="ruina-item-banner" role="status">

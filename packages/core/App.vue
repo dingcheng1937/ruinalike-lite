@@ -4,8 +4,11 @@ import devTools from 'virtual:dev-tools';
 import { getActiveModules } from '@core/modules/registry';
 import type { ModuleContext } from '@core/modules/types';
 import { useGameStore } from '@core/stores/game';
+import BacklogModal from './components/BacklogModal.vue';
+import FilesModal from './components/FilesModal.vue';
 import MapCanvas from './components/MapCanvas.vue';
 import NarrativeSidebar from './components/NarrativeSidebar.vue';
+import QuestLogModal from './components/QuestLogModal.vue';
 import SaveLoadModal from './components/SaveLoadModal.vue';
 import SceneOverlay from './components/SceneOverlay.vue';
 import ScreenEffects from './components/ScreenEffects.vue';
@@ -31,6 +34,9 @@ const moduleContext: ModuleContext = {
       store.activePuzzle ||
         store.inventoryOpen ||
         store.inspectedItemId ||
+        store.filesOpen ||
+        store.questLogOpen ||
+        store.backlogOpen ||
         store.saveModalMode,
     ),
 };
@@ -39,15 +45,41 @@ function onKeyDown(e: KeyboardEvent) {
   if (store.screen !== 'playing') return;
   const tag = (e.target as HTMLElement | null)?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-  if (store.activePuzzle || store.inventoryOpen || store.inspectedItemId || store.saveModalMode) {
+  if (
+    store.activePuzzle ||
+    store.inventoryOpen ||
+    store.inspectedItemId ||
+    store.filesOpen ||
+    store.questLogOpen ||
+    store.backlogOpen ||
+    store.saveModalMode
+  ) {
     if (e.key === 'Escape') {
       store.saveModalMode = null;
       store.inspectedItemId = '';
+      store.filesOpen = false;
+      store.questLogOpen = false;
+      store.backlogOpen = false;
     }
     return;
   }
 
   const key = e.key.toLowerCase();
+  if (key === 'f' && store.hasFilesCatalog) {
+    e.preventDefault();
+    store.openFilesModal();
+    return;
+  }
+  if (key === 'j') {
+    e.preventDefault();
+    store.questLogOpen = true;
+    return;
+  }
+  if (key === 'l') {
+    e.preventDefault();
+    store.backlogOpen = true;
+    return;
+  }
   if (key === 'h' && store.viewMode === 'scene') {
     e.preventDefault();
     store.showHotspotLabels = !store.showHotspotLabels;
@@ -88,6 +120,7 @@ onMounted(() => {
           flags: store.flags,
           inventory: store.inventory,
           quests: store.quests,
+          unlockedFiles: store.unlockedFiles,
           logCount: store.log.length,
         }),
       },
@@ -116,6 +149,9 @@ onUnmounted(() => {
     </main>
 
     <SaveLoadModal />
+    <FilesModal />
+    <QuestLogModal />
+    <BacklogModal />
     <component
       :is="mod.modalComponent"
       v-for="mod in activeModules"

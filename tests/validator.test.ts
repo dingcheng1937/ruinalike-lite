@@ -201,3 +201,45 @@ test('validator checks UNKNOWN_FLOOR when region uses multi-floor maps', () => {
     );
   });
 });
+
+test('validator validates files.yaml diagrams and catches INK_UNKNOWN_FILE in story.ink', () => {
+  withTempGame((tmpGamesRoot, gameDir) => {
+    fs.writeFileSync(
+      path.join(gameDir, 'files.yaml'),
+      [
+        'files:',
+        '  doc_notebook:',
+        '    title: 警官笔记本',
+        '    category: clue',
+        '    pages:',
+        '      - body: 测试内容',
+        '        diagram: img/missing_diagram.svg',
+      ].join('\n'),
+      'utf8',
+    );
+    const inkPath = path.join(gameDir, 'story.ink');
+    const originalInk = fs.readFileSync(inkPath, 'utf8');
+    fs.writeFileSync(
+      inkPath,
+      [
+        'EXTERNAL unlock_file(id)',
+        'EXTERNAL has_file(id)',
+        originalInk.replace(
+          '~ set_flag("event.rpd_d_laptop_seen", true)',
+          '~ set_flag("event.rpd_d_laptop_seen", true)\n~ unlock_file("doc_typo")',
+        ),
+      ].join('\n'),
+      'utf8',
+    );
+
+    const res = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    assert.ok(
+      res.diagnostics.some((d) => d.code === 'ASSET_MISSING' && d.file === 'files.yaml'),
+      `Expected ASSET_MISSING in files.yaml, got: ${res.errors.join('; ')}`,
+    );
+    assert.ok(
+      res.diagnostics.some((d) => d.code === 'INK_UNKNOWN_FILE' && d.file === 'story.ink'),
+      `Expected INK_UNKNOWN_FILE in story.ink, got: ${res.errors.join('; ')}`,
+    );
+  });
+});

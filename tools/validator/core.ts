@@ -3,11 +3,13 @@ import path from 'node:path';
 import yaml from 'js-yaml';
 import type { z } from 'zod';
 import {
+  FilesCatalogSchema,
   GameManifestSchema,
   ItemsCatalogSchema,
   QuestsCatalogSchema,
   RegionDefSchema,
   type ConditionExpr,
+  type FilesCatalog,
   type RegionDef,
 } from '../../packages/schema/index.ts';
 import { getRegionFloors } from '../../packages/core/engine/routes.ts';
@@ -141,17 +143,24 @@ export function validateSingleGame(
   const manifestDoc = loadYamlDoc(path.join(gameDir, 'game.yaml'));
   const itemsDoc = loadYamlDoc(path.join(gameDir, 'items.yaml'));
   const questsDoc = loadYamlDoc(path.join(gameDir, 'quests.yaml'));
+  const filesYamlPath = path.join(gameDir, 'files.yaml');
+  const filesDoc = fs.existsSync(filesYamlPath) ? loadYamlDoc(filesYamlPath) : null;
   const regionDoc =
     options?.regionOverride !== undefined
       ? parseYamlWithLocations(yaml.dump(options.regionOverride, { lineWidth: -1 }))
       : loadYamlDoc(path.join(gameDir, 'region.yaml'));
 
-  for (const [fileName, doc] of [
+  const yamlPairs: Array<readonly [string, ParsedYamlDoc]> = [
     ['game.yaml', manifestDoc],
     ['region.yaml', regionDoc],
     ['items.yaml', itemsDoc],
     ['quests.yaml', questsDoc],
-  ] as const) {
+  ];
+  if (filesDoc) {
+    yamlPairs.push(['files.yaml', filesDoc]);
+  }
+
+  for (const [fileName, doc] of yamlPairs) {
     for (const err of doc.errors) {
       addDiag({
         severity: 'error',
@@ -179,7 +188,23 @@ export function validateSingleGame(
   const questsRes = QuestsCatalogSchema.safeParse(questsDoc.data);
   if (!questsRes.success) pushZodDiagnostics(diagnostics, 'quests.yaml', questsRes.error, questsDoc);
 
-  if (!manifestRes.success || !regionRes.success || !itemsRes.success || !questsRes.success) {
+  let filesData: FilesCatalog = { files: {} };
+  if (filesDoc) {
+    const filesRes = FilesCatalogSchema.safeParse(filesDoc.data);
+    if (!filesRes.success) {
+      pushZodDiagnostics(diagnostics, 'files.yaml', filesRes.error, filesDoc);
+    } else {
+      filesData = filesRes.data;
+    }
+  }
+
+  if (
+    !manifestRes.success ||
+    !regionRes.success ||
+    !itemsRes.success ||
+    !questsRes.success ||
+    diagnostics.length > 0
+  ) {
     return finalize();
   }
 
@@ -247,6 +272,7 @@ export function validateSingleGame(
 
   const declaredFlags = new Set(Object.keys(region.flags ?? {}));
   const declaredItems = new Set(Object.keys(items.items));
+  const declaredFiles = new Set(Object.keys(filesData.files));
   const locationIds = new Set(region.locations.map((l) => l.id));
   const declaredSpeakers = new Set(Object.keys(region.speakers ?? {}));
   const referencedKnots = new Set<string>();
@@ -328,6 +354,19 @@ export function validateSingleGame(
           line: call.line,
           column: call.column,
           message: `${call.fn}() 引用了未知子目标 "${questId}.${objId ?? ''}"（未在 quests.yaml 中声明）`,
+          context: ctx,
+        });
+      }
+    } else if (call.fn === 'has_file' || call.fn === 'unlock_file') {
+      const fileId = call.args[0];
+      if (!fileId || !declaredFiles.has(fileId)) {
+        addDiag({
+          severity: 'error',
+          code: 'INK_UNKNOWN_FILE',
+          file: callFile,
+          line: call.line,
+          column: call.column,
+          message: `${call.fn}() 引用了未定义档案 "${fileId ?? ''}"（未在 files.yaml 中声明）`,
           context: ctx,
         });
       }
@@ -447,7 +486,7 @@ export function validateSingleGame(
   const checkAsset = (
     relPath: string | undefined,
     label: string,
-    yamlFile: 'region.yaml' | 'items.yaml',
+    yamlFile: 'region.yaml' | 'items.yaml' | 'files.yaml',
     doc: ParsedYamlDoc,
     yamlPath: ReadonlyArray<string | number>,
     ctx?: DiagnosticContext,
@@ -617,6 +656,21 @@ export function validateSingleGame(
   // Items & combines
   for (const [itemId, item] of Object.entries(items.items)) {
     checkAsset(item.icon, `items.${itemId}.icon`, 'items.yaml', itemsDoc, ['items', itemId, 'icon']);
+  }
+  if (filesDoc) {
+    for (const [fileId, fileDef] of Object.entries(filesData.files)) {
+      fileDef.pages.forEach((page, pageIdx) => {
+        if (page.diagram) {
+          checkAsset(
+            page.diagram,
+            `files.${fileId}.pages[${pageIdx}].diagram`,
+            'files.yaml',
+            filesDoc,
+            ['files', fileId, 'pages', pageIdx, 'diagram'],
+          );
+        }
+      });
+    }
   }
   if ((items.combines?.length ?? 0) > 0 && !enabledModules.has('item-combine')) {
     const pos = itemsDoc.locate(['combines']);

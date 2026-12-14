@@ -77,13 +77,21 @@ function activeGamePlugin(gameDirName: string, enableDevTools: boolean): Plugin 
           throw new Error(`未找到游戏目录: ${gameDir}`);
         }
         const p = (file: string) => toPosix(path.join(gameDir, file));
+        const filesYamlPath = path.join(gameDir, 'files.yaml');
+        const hasFiles = fs.existsSync(filesYamlPath);
+        if (hasFiles) {
+          this.addWatchFile(filesYamlPath);
+        }
         return [
           `import manifest from ${JSON.stringify(p('game.yaml'))};`,
           `import region from ${JSON.stringify(p('region.yaml'))};`,
           `import items from ${JSON.stringify(p('items.yaml'))};`,
           `import quests from ${JSON.stringify(p('quests.yaml'))};`,
+          hasFiles
+            ? `import files from ${JSON.stringify(p('files.yaml'))};`
+            : 'const files = { files: {} };',
           `import story from ${JSON.stringify(p('story.ink'))};`,
-          `export default { manifest, region, items, quests, story };`,
+          `export default { manifest, region, items, quests, files, story };`,
         ].join('\n');
       }
 

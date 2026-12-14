@@ -786,8 +786,19 @@ button:disabled {
 
 .hud-sys-btns {
   display: flex;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 5px;
   flex-shrink: 0;
+}
+
+.hud-unread-count {
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent-danger);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
 }
 
 .hud-speaker-card {
@@ -887,7 +898,10 @@ button:disabled {
 
 .hud-quest-strip {
   flex: 0 0 auto;
+  width: 100%;
+  text-align: left;
   padding: 7px 14px;
+  border: 0;
   border-top: 1px solid var(--border-subtle);
   background: rgba(15, 22, 34, 0.9);
   font-size: 11.5px;
@@ -895,6 +909,17 @@ button:disabled {
   align-items: flex-start;
   gap: 7px;
   line-height: 1.4;
+}
+
+.hud-quest-strip:hover {
+  background: rgba(24, 34, 52, 0.96);
+}
+
+.hud-file-banner {
+  width: calc(100% - 24px);
+  text-align: left;
+  border-color: rgba(111, 227, 242, 0.55);
+  background: rgba(21, 64, 82, 0.35);
 }
 
 .hud-quest-tag {
@@ -1090,10 +1115,258 @@ button:disabled {
 }
 
 .save-slot-meta,
+.save-slot-quest,
 .save-slot-time,
 .save-slot-empty {
   font-size: 12px;
   color: var(--text-muted);
+}
+
+.save-slot-quest {
+  color: var(--accent-cyan);
+}
+
+/* --- Files / QuestLog / Backlog Modals --- */
+.files-modal,
+.quest-log-modal,
+.backlog-modal {
+  width: min(760px, 95vw);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  padding: 20px 22px;
+  border-radius: 12px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8);
+}
+
+.files-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 14px;
+  min-height: 320px;
+  overflow: hidden;
+}
+
+.files-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.files-list-item {
+  text-align: left;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12.5px;
+}
+
+.files-list-item.active {
+  border-color: var(--accent-amber);
+  background: rgba(244, 203, 114, 0.12);
+}
+
+.files-list-item small {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.files-list-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.files-cat {
+  font-size: 10px;
+  color: var(--accent-cyan);
+}
+
+.files-unread-dot {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--accent-danger);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.files-reader {
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.files-reader-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 8px;
+}
+
+.files-reader-head h4 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.files-subtitle {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.files-page-indicator {
+  font-size: 11.5px;
+  color: var(--accent-amber);
+  white-space: nowrap;
+}
+
+.files-page-heading {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--accent-cyan);
+}
+
+.files-page-body {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-line;
+}
+
+.files-diagram-img {
+  max-width: 100%;
+  max-height: 240px;
+  object-fit: contain;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-deep);
+  padding: 6px;
+}
+
+.files-pager {
+  margin-top: auto;
+  padding-top: 8px;
+  display: flex;
+  justify-content: space-between;
+}
+
+.files-empty {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.quest-log-list,
+.backlog-entries {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.quest-card {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+}
+
+.quest-card.completed {
+  border-color: rgba(110, 231, 168, 0.45);
+}
+
+.quest-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.quest-status-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: rgba(244, 203, 114, 0.16);
+  color: var(--accent-amber);
+}
+
+.quest-status-pill.done {
+  background: rgba(110, 231, 168, 0.16);
+  color: var(--accent-emerald);
+}
+
+.quest-card-desc {
+  margin: 6px 0 10px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.quest-obj-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.quest-obj-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.quest-obj-item.active {
+  color: var(--text-main);
+  font-weight: 600;
+}
+
+.quest-obj-item.done {
+  color: var(--accent-emerald);
+}
+
+.quest-obj-mark {
+  width: 14px;
+  flex-shrink: 0;
+}
+
+.backlog-filters {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.backlog-search,
+.backlog-loc-select {
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-main);
+  font-size: 12.5px;
+}
+
+.backlog-search {
+  flex: 1;
 }
 
 .save-slot-actions {

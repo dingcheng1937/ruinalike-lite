@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import {
+  FilesCatalogSchema,
   GameManifestSchema,
   ItemsCatalogSchema,
   QuestsCatalogSchema,
@@ -15,6 +16,7 @@ const SCHEMA_TARGETS: Array<{ filename: string; title: string; schema: z.ZodType
   { filename: 'region.schema.json', title: 'Ruinalike Lite Region Topology', schema: RegionDefSchema },
   { filename: 'items.schema.json', title: 'Ruinalike Lite Items Catalog', schema: ItemsCatalogSchema },
   { filename: 'quests.schema.json', title: 'Ruinalike Lite Quests Catalog', schema: QuestsCatalogSchema },
+  { filename: 'files.schema.json', title: 'Ruinalike Lite Files & Clues Catalog', schema: FilesCatalogSchema },
   {
     filename: 'walkthrough.schema.json',
     title: 'Ruinalike Lite Headless Walkthrough',

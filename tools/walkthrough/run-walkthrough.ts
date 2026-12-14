@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
 import yaml from 'js-yaml';
 import {
+  FilesCatalogSchema,
   formatZodIssues,
   GameManifestSchema,
   ItemsCatalogSchema,
@@ -33,6 +34,10 @@ export function loadGameBundleFromDisk(gameDir: string): {
   const quests = QuestsCatalogSchema.parse(
     yaml.load(fs.readFileSync(path.join(gameDir, 'quests.yaml'), 'utf8')),
   );
+  const filesPath = path.join(gameDir, 'files.yaml');
+  const files = fs.existsSync(filesPath)
+    ? FilesCatalogSchema.parse(yaml.load(fs.readFileSync(filesPath, 'utf8')))
+    : { files: {} };
 
   const compiled = compileInkEntry(path.join(gameDir, 'story.ink'));
   if (compiled.errors.length > 0 || !compiled.storyJsonText) {
@@ -52,7 +57,7 @@ export function loadGameBundleFromDisk(gameDir: string): {
   }
 
   return {
-    bundle: { manifest, region, items, quests, story },
+    bundle: { manifest, region, items, quests, files, story },
     walkthrough: wtRes.data,
   };
 }

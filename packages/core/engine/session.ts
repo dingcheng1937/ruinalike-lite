@@ -47,6 +47,7 @@ export interface HeadlessGameSession {
   getVisibleLocations: () => LocationDef[];
   getFlag: (path: string) => FlagPrimitive | undefined;
   getItemCount: (id: string) => number;
+  getUnlockedFiles: () => string[];
   getLog: () => LogEntry[];
   clickHotspot: (hotspotId: string, opts?: HotspotRunOptions) => Promise<void>;
   travelTo: (targetId: string) => { allowed: boolean; path: string[]; message: string };
@@ -73,6 +74,7 @@ export function createGameSession(
   let flags: FlagTree = buildFlagTree(bundle.region.flags);
   let inventory: Record<string, number> = {};
   let quests: Record<string, QuestProgress> = {};
+  let unlockedFiles: string[] = [];
   let log: LogEntry[] = [];
   let nextLogId = 1;
   let activeChoices: ChoiceOption[] = [];
@@ -134,6 +136,10 @@ export function createGameSession(
       completeQuest: (questId) => {
         const q = quests[questId];
         if (q) q.completed = true;
+      },
+      hasFile: (id) => unlockedFiles.includes(id),
+      unlockFile: (id) => {
+        if (!unlockedFiles.includes(id)) unlockedFiles.push(id);
       },
       onLine: (speakerId, text) => {
         appendLog(speakerId, text);
@@ -204,6 +210,7 @@ export function createGameSession(
     flags = buildFlagTree(bundle.region.flags);
     inventory = {};
     quests = {};
+    unlockedFiles = [];
     log = [];
     nextLogId = 1;
     activeChoices = [];
@@ -296,6 +303,7 @@ export function createGameSession(
       flags: JSON.parse(JSON.stringify(flags)) as FlagTree,
       inventory: JSON.parse(JSON.stringify(inventory)) as Record<string, number>,
       quests: JSON.parse(JSON.stringify(quests)) as Record<string, QuestProgress>,
+      unlockedFiles: [...unlockedFiles],
       log: JSON.parse(JSON.stringify(log)) as LogEntry[],
       nextLogId,
       inkStateJson: host.exportStateJson(),
@@ -310,6 +318,7 @@ export function createGameSession(
     flags = JSON.parse(JSON.stringify(data.flags)) as FlagTree;
     inventory = JSON.parse(JSON.stringify(data.inventory)) as Record<string, number>;
     quests = JSON.parse(JSON.stringify(data.quests)) as Record<string, QuestProgress>;
+    unlockedFiles = Array.isArray(data.unlockedFiles) ? [...data.unlockedFiles] : [];
     log = JSON.parse(JSON.stringify(data.log)) as LogEntry[];
     nextLogId = data.nextLogId;
     host.importStateJson(data.inkStateJson);
@@ -326,6 +335,7 @@ export function createGameSession(
     getVisibleLocations,
     getFlag: (path) => readFlag(flags, path),
     getItemCount: (id) => inventory[id] ?? 0,
+    getUnlockedFiles: () => [...unlockedFiles],
     getLog: () => [...log],
     clickHotspot,
     travelTo,

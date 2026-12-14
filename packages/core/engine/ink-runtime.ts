@@ -13,6 +13,8 @@ export interface InkCallbacks {
   startObjective: (questId: string, objId: string) => void;
   completeObjective: (questId: string, objId: string) => void;
   completeQuest: (questId: string) => void;
+  hasFile?: (id: string) => boolean;
+  unlockFile?: (id: string) => void;
   onLine: (speakerId: string, text: string) => void;
   onFlash: (tone: 'white' | 'red' | 'blue' | 'amber') => void;
   onTitleCard: (eyebrow: string, title: string, subtitle: string) => void;
@@ -76,6 +78,11 @@ export function createInkHost(
     (id: string, count: number) => cb.hasItem(String(id), Number(count ?? 1)),
     true,
   );
+  story.BindExternalFunction(
+    'has_file',
+    (id: string) => cb.hasFile?.(String(id)) ?? false,
+    true,
+  );
 
   story.BindExternalFunction(
     'set_flag',
@@ -130,6 +137,13 @@ export function createInkHost(
     'complete_quest',
     (questId: string) => {
       cb.completeQuest(String(questId));
+    },
+    false,
+  );
+  story.BindExternalFunction(
+    'unlock_file',
+    (id: string) => {
+      cb.unlockFile?.(String(id));
     },
     false,
   );

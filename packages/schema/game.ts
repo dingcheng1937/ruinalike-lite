@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ConditionExprSchema, FlagPrimitiveSchema } from './conditions.ts';
+import { FilesCatalogSchema } from './files.ts';
 
 const CoordTupleSchema = z.tuple([z.number(), z.number()]);
 const PinTupleSchema = z.tuple([z.number().min(0).max(100), z.number().min(0).max(100)]);
@@ -200,6 +201,7 @@ export const GameBundleSchema = z.object({
   region: RegionDefSchema,
   items: ItemsCatalogSchema,
   quests: QuestsCatalogSchema,
+  files: FilesCatalogSchema.optional(),
   story: z.record(z.string(), z.unknown()),
 });
 

@@ -56,7 +56,10 @@ function onLoad(slotId: string) {
             <strong>{{ slotLabels[slotId] }}</strong>
             <template v-if="store.saveSlots[slotId]">
               <span class="save-slot-meta">
-                {{ store.saveSlots[slotId]?.locationName }} · {{ store.saveSlots[slotId]?.summary }}
+                <template v-if="store.saveSlots[slotId]?.floorLabel">[{{ store.saveSlots[slotId]?.floorLabel }}] </template>{{ store.saveSlots[slotId]?.locationName }} · {{ store.saveSlots[slotId]?.summary }}
+              </span>
+              <span v-if="store.saveSlots[slotId]?.questSummary" class="save-slot-quest">
+                目标：{{ store.saveSlots[slotId]?.questSummary }}
               </span>
               <small class="save-slot-time">{{ formatTime(store.saveSlots[slotId]!.savedAt) }}</small>
             </template>

@@ -75,6 +75,8 @@ const TRACKED_FUNCTIONS = new Set([
   'complete_quest',
   'start_objective',
   'complete_objective',
+  'has_file',
+  'unlock_file',
 ]);
 
 function buildLineStarts(source: string): number[] {

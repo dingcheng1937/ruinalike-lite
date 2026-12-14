@@ -4,8 +4,13 @@ import activeGame from 'virtual:active-game';
 import { addFlagNumber, buildFlagTree, evaluateCondition, readFlag, writeFlag } from '@core/engine/conditions';
 import { createInkHost, type InkHost } from '@core/engine/ink-runtime';
 import { getActiveModules } from '@core/modules/registry';
-import { findRoutePath, isLocationVisible } from '@core/engine/routes';
-import { deleteSave, listSaves, readSave, writeSave } from '@core/engine/save';
+import {
+  findRoutePath,
+  getLocationFloorId,
+  getRegionFloors,
+  isLocationVisible,
+} from '@core/engine/routes';
+import { deleteSave, hydrateSaveData, listSaves, readSave, writeSave } from '@core/engine/save';
 import type {
   ChoiceOption,
   CombineRecipe,
@@ -42,6 +47,8 @@ export const useGameStore = defineStore('game', () => {
   const flags = ref<FlagTree>(buildFlagTree(bundle.region.flags));
   const inventory = ref<Record<string, number>>({});
   const quests = ref<Record<string, QuestProgress>>({});
+  const unlockedFiles = ref<string[]>([]);
+  const unreadFileIds = ref<string[]>([]);
   const log = ref<LogEntry[]>([]);
   const nextLogId = ref(1);
 
@@ -55,9 +62,14 @@ export const useGameStore = defineStore('game', () => {
   const inventoryOpen = ref(false);
   const inventorySelectedId = ref('');
   const inspectedItemId = ref('');
+  const filesOpen = ref(false);
+  const selectedFileId = ref('');
+  const questLogOpen = ref(false);
+  const backlogOpen = ref(false);
   const saveModalMode = ref<'save' | 'load' | null>(null);
   const saveSlots = ref<Record<string, SaveSlotSummary | null>>(listSaves(gameId));
   const itemBanner = ref<{ id: string; name: string; icon: string; count: number; key: number } | null>(null);
+  const fileBanner = ref<{ id: string; title: string; key: number } | null>(null);
   const screenFlash = ref<{ tone: 'white' | 'red' | 'blue' | 'amber'; key: number } | null>(null);
   const titleCard = ref<{ eyebrow: string; title: string; subtitle: string; key: number } | null>(null);
   const highlightedMapTarget = ref<string | null>(null);
@@ -65,6 +77,7 @@ export const useGameStore = defineStore('game', () => {
 
   let inkHost: InkHost | null = null;
   let itemBannerTimer: number | undefined;
+  let fileBannerTimer: number | undefined;
   let hintTimer: number | undefined;
 
   const evalCtx = computed<EvalContext>(() => ({
@@ -217,6 +230,55 @@ export const useGameStore = defineStore('game', () => {
       : null,
   );
 
+  const hasFilesCatalog = computed(
+    () => Object.keys(bundle.files?.files ?? {}).length > 0,
+  );
+
+  const unlockedFileEntries = computed(() => {
+    const catalog = bundle.files?.files ?? {};
+    return unlockedFiles.value
+      .map((id) => {
+        const def = catalog[id];
+        if (!def) return null;
+        return {
+          id,
+          ...def,
+          unread: unreadFileIds.value.includes(id),
+        };
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+  });
+
+  const questEntries = computed(() =>
+    Object.entries(bundle.quests.quests).map(([id, def]) => {
+      const progress = quests.value[id];
+      return {
+        id,
+        title: def.title,
+        description:
+          progress?.completed && def.succeededDescription
+            ? def.succeededDescription
+            : def.description,
+        started: Boolean(progress?.started),
+        completed: Boolean(progress?.completed),
+        objectives: Object.entries(def.objectives).map(([objId, objDef]) => {
+          const objProg = progress?.objectives[objId];
+          const completed = Boolean(objProg?.completed);
+          const started = Boolean(objProg?.started);
+          return {
+            id: objId,
+            description:
+              completed && objDef.succeededDescription
+                ? objDef.succeededDescription
+                : objDef.description,
+            started,
+            completed,
+          };
+        }),
+      };
+    }),
+  );
+
   const hasAnySave = computed(() =>
     Object.values(saveSlots.value).some((slot) => slot !== null),
   );
@@ -266,6 +328,42 @@ export const useGameStore = defineStore('game', () => {
     itemBannerTimer = window.setTimeout(() => {
       if (itemBanner.value?.key === key) itemBanner.value = null;
     }, 3400);
+  }
+
+  function showFileGain(id: string) {
+    const def = bundle.files?.files?.[id];
+    const key = ++fxSeq;
+    fileBanner.value = {
+      id,
+      title: def?.title ?? id,
+      key,
+    };
+    if (fileBannerTimer) window.clearTimeout(fileBannerTimer);
+    fileBannerTimer = window.setTimeout(() => {
+      if (fileBanner.value?.key === key) fileBanner.value = null;
+    }, 3400);
+  }
+
+  function unlockFile(id: string) {
+    if (!unlockedFiles.value.includes(id)) {
+      unlockedFiles.value.push(id);
+      if (!unreadFileIds.value.includes(id)) {
+        unreadFileIds.value.push(id);
+      }
+      showFileGain(id);
+    }
+  }
+
+  function markFileRead(id: string) {
+    unreadFileIds.value = unreadFileIds.value.filter((f) => f !== id);
+  }
+
+  function openFilesModal(fileId = '') {
+    if (!hasFilesCatalog.value) return;
+    const target = fileId || unlockedFileEntries.value[0]?.id || '';
+    selectedFileId.value = target;
+    if (target) markFileRead(target);
+    filesOpen.value = true;
   }
 
   function flashWalkHint(text: string) {
@@ -321,6 +419,10 @@ export const useGameStore = defineStore('game', () => {
         const q = quests.value[questId];
         if (q) q.completed = true;
       },
+      hasFile: (id) => unlockedFiles.value.includes(id),
+      unlockFile: (id) => {
+        unlockFile(id);
+      },
       onLine: (speakerId, text) => {
         appendLog(speakerId, text);
       },
@@ -360,14 +462,23 @@ export const useGameStore = defineStore('game', () => {
     saveSlots.value = listSaves(gameId);
   }
 
+  function currentFloorLabel(): string {
+    const floors = getRegionFloors(bundle.region);
+    const floorId = getLocationFloorId(bundle.region, curLocation.value);
+    const fl = floors.find((f) => f.id === floorId);
+    return fl?.shortLabel ?? fl?.label ?? '';
+  }
+
   function saveToSlot(slotId: string) {
     if (!inkHost) return;
     const snap: SaveSnapshot = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       gameId,
       slotId,
       savedAt: new Date().toISOString(),
       locationName: curLocation.value?.name ?? currentLocation.value,
+      floorLabel: currentFloorLabel() || undefined,
+      questSummary: activeQuestSummary.value?.objectiveText || undefined,
       summary: buildSummaryText(),
       data: {
         currentLocation: currentLocation.value,
@@ -375,6 +486,7 @@ export const useGameStore = defineStore('game', () => {
         flags: JSON.parse(JSON.stringify(flags.value)) as FlagTree,
         inventory: JSON.parse(JSON.stringify(inventory.value)) as Record<string, number>,
         quests: JSON.parse(JSON.stringify(quests.value)) as Record<string, QuestProgress>,
+        unlockedFiles: [...unlockedFiles.value],
         log: JSON.parse(JSON.stringify(log.value)) as LogEntry[],
         nextLogId: nextLogId.value,
         inkStateJson: inkHost.exportStateJson(),
@@ -387,22 +499,28 @@ export const useGameStore = defineStore('game', () => {
   function loadFromSlot(slotId: string): boolean {
     const snap = readSave(gameId, slotId);
     if (!snap) return false;
+    const hydrated = hydrateSaveData(snap.data, bundle);
     inkHost = null;
     const host = ensureInkHost();
-    currentLocation.value = snap.data.currentLocation;
-    visited.value = JSON.parse(JSON.stringify(snap.data.visited)) as Record<string, boolean>;
-    visitCounts.value = { [snap.data.currentLocation]: 1 };
-    flags.value = JSON.parse(JSON.stringify(snap.data.flags)) as FlagTree;
-    inventory.value = JSON.parse(JSON.stringify(snap.data.inventory)) as Record<string, number>;
-    quests.value = JSON.parse(JSON.stringify(snap.data.quests)) as Record<string, QuestProgress>;
-    log.value = JSON.parse(JSON.stringify(snap.data.log)) as LogEntry[];
-    nextLogId.value = snap.data.nextLogId;
-    host.importStateJson(snap.data.inkStateJson);
+    currentLocation.value = hydrated.currentLocation;
+    visited.value = hydrated.visited;
+    visitCounts.value = { [hydrated.currentLocation]: 1 };
+    flags.value = hydrated.flags;
+    inventory.value = hydrated.inventory;
+    quests.value = hydrated.quests;
+    unlockedFiles.value = hydrated.unlockedFiles ?? [];
+    unreadFileIds.value = [];
+    log.value = hydrated.log;
+    nextLogId.value = hydrated.nextLogId;
+    host.importStateJson(hydrated.inkStateJson);
 
     activeChoices.value = [];
     activePuzzle.value = null;
     inventoryOpen.value = false;
     inspectedItemId.value = '';
+    filesOpen.value = false;
+    questLogOpen.value = false;
+    backlogOpen.value = false;
     saveModalMode.value = null;
     highlightedMapTarget.value = null;
     screen.value = 'playing';
@@ -423,15 +541,21 @@ export const useGameStore = defineStore('game', () => {
     flags.value = buildFlagTree(bundle.region.flags);
     inventory.value = {};
     quests.value = {};
+    unlockedFiles.value = [];
+    unreadFileIds.value = [];
     log.value = [];
     nextLogId.value = 1;
     activeChoices.value = [];
     activePuzzle.value = null;
     inventoryOpen.value = false;
     inspectedItemId.value = '';
+    filesOpen.value = false;
+    questLogOpen.value = false;
+    backlogOpen.value = false;
     saveModalMode.value = null;
     highlightedMapTarget.value = null;
     itemBanner.value = null;
+    fileBanner.value = null;
     screen.value = 'playing';
     viewMode.value = 'scene';
 
@@ -606,22 +730,28 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function debugApplyState(data: import('@core/engine/types').SaveStateData) {
+    const hydrated = hydrateSaveData(data, bundle);
     inkHost = null;
     const host = ensureInkHost();
-    currentLocation.value = data.currentLocation;
-    visited.value = JSON.parse(JSON.stringify(data.visited)) as Record<string, boolean>;
-    visitCounts.value = { [data.currentLocation]: 1 };
-    flags.value = JSON.parse(JSON.stringify(data.flags)) as FlagTree;
-    inventory.value = JSON.parse(JSON.stringify(data.inventory)) as Record<string, number>;
-    quests.value = JSON.parse(JSON.stringify(data.quests)) as Record<string, QuestProgress>;
-    log.value = JSON.parse(JSON.stringify(data.log)) as LogEntry[];
-    nextLogId.value = data.nextLogId;
-    host.importStateJson(data.inkStateJson);
+    currentLocation.value = hydrated.currentLocation;
+    visited.value = hydrated.visited;
+    visitCounts.value = { [hydrated.currentLocation]: 1 };
+    flags.value = hydrated.flags;
+    inventory.value = hydrated.inventory;
+    quests.value = hydrated.quests;
+    unlockedFiles.value = hydrated.unlockedFiles ?? [];
+    unreadFileIds.value = [];
+    log.value = hydrated.log;
+    nextLogId.value = hydrated.nextLogId;
+    host.importStateJson(hydrated.inkStateJson);
 
     activeChoices.value = [];
     activePuzzle.value = null;
     inventoryOpen.value = false;
     inspectedItemId.value = '';
+    filesOpen.value = false;
+    questLogOpen.value = false;
+    backlogOpen.value = false;
     saveModalMode.value = null;
     highlightedMapTarget.value = null;
     screen.value = 'playing';
@@ -636,6 +766,8 @@ export const useGameStore = defineStore('game', () => {
     flags,
     inventory,
     quests,
+    unlockedFiles,
+    unreadFileIds,
     log,
     screen,
     viewMode,
@@ -648,9 +780,14 @@ export const useGameStore = defineStore('game', () => {
     inspectedItemId,
     inspectedItem,
     hasInventoryModule,
+    filesOpen,
+    selectedFileId,
+    questLogOpen,
+    backlogOpen,
     saveModalMode,
     saveSlots,
     itemBanner,
+    fileBanner,
     screenFlash,
     titleCard,
     highlightedMapTarget,
@@ -663,6 +800,9 @@ export const useGameStore = defineStore('game', () => {
     visibleLocations,
     ownedItems,
     readyCombines,
+    hasFilesCatalog,
+    unlockedFileEntries,
+    questEntries,
     activeQuestSummary,
     latestSpeaker,
     hudBadge,
@@ -675,6 +815,9 @@ export const useGameStore = defineStore('game', () => {
     chooseNarrativeOption,
     travelTo,
     resolvePuzzle,
+    unlockFile,
+    markFileRead,
+    openFilesModal,
     saveToSlot,
     loadFromSlot,
     removeSaveSlot,

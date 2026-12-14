@@ -32,17 +32,20 @@ export const SaveStateDataSchema = z.object({
   flags: FlagTreeSchema,
   inventory: z.record(z.string(), z.number()),
   quests: z.record(z.string(), QuestProgressSchema),
+  unlockedFiles: z.array(z.string().min(1)).optional(),
   log: z.array(LogEntrySchema),
   nextLogId: z.number().int().nonnegative(),
   inkStateJson: z.string(),
 });
 
 export const SaveSnapshotSchema = z.object({
-  schemaVersion: z.literal(1),
+  schemaVersion: z.union([z.literal(1), z.literal(2)]),
   gameId: z.string().min(1),
   slotId: z.string().min(1),
   savedAt: z.string().min(1),
   locationName: z.string(),
+  floorLabel: z.string().optional(),
+  questSummary: z.string().optional(),
   summary: z.string(),
   data: SaveStateDataSchema,
 });
@@ -51,6 +54,9 @@ export const SaveSlotSummarySchema = z.object({
   slotId: z.string().min(1),
   savedAt: z.string().min(1),
   locationName: z.string(),
+  floorLabel: z.string().optional(),
+  questSummary: z.string().optional(),
+  schemaVersion: z.union([z.literal(1), z.literal(2)]).optional(),
   summary: z.string(),
 });
 
