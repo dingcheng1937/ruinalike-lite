@@ -1,0 +1,598 @@
+import { computed, ref } from 'vue';
+import { defineStore } from 'pinia';
+import activeGame from 'virtual:active-game';
+import { addFlagNumber, buildFlagTree, evaluateCondition, readFlag, writeFlag } from '@core/engine/conditions';
+import { createInkHost, type InkHost } from '@core/engine/ink-runtime';
+import { findRoutePath, isLocationVisible } from '@core/engine/routes';
+import { deleteSave, listSaves, readSave, writeSave } from '@core/engine/save';
+import type {
+  ChoiceOption,
+  CombineRecipe,
+  EvalContext,
+  FlagPrimitive,
+  FlagTree,
+  GameBundle,
+  HotspotDef,
+  LocationDef,
+  LogEntry,
+  PuzzleRequest,
+  QuestProgress,
+  SaveSlotSummary,
+  SaveSnapshot,
+} from '@core/engine/types';
+
+export function resolveAsset(relPath: string | undefined | null): string {
+  if (!relPath) return '';
+  if (/^(https?:|data:|blob:|\/)/.test(relPath)) return relPath;
+  const base = import.meta.env.BASE_URL || '/';
+  return `${base.endsWith('/') ? base : `${base}/`}${relPath.replace(/^\.?\//, '')}`;
+}
+
+let fxSeq = 0;
+
+export const useGameStore = defineStore('game', () => {
+  const bundle: GameBundle = activeGame;
+  const gameId = bundle.manifest.id;
+
+  // Persistent state
+  const currentLocation = ref<string>(bundle.region.startLocation);
+  const visited = ref<Record<string, boolean>>({});
+  const visitCounts = ref<Record<string, number>>({});
+  const flags = ref<FlagTree>(buildFlagTree(bundle.region.flags));
+  const inventory = ref<Record<string, number>>({});
+  const quests = ref<Record<string, QuestProgress>>({});
+  const log = ref<LogEntry[]>([]);
+  const nextLogId = ref(1);
+
+  // Transient UI state
+  const screen = ref<'title' | 'playing'>('title');
+  const viewMode = ref<'scene' | 'map'>('scene');
+  const showHotspotLabels = ref(false);
+  const busy = ref(false);
+  const activeChoices = ref<ChoiceOption[]>([]);
+  const activePuzzle = ref<PuzzleRequest | null>(null);
+  const inventoryOpen = ref(false);
+  const inventorySelectedId = ref('');
+  const saveModalMode = ref<'save' | 'load' | null>(null);
+  const saveSlots = ref<Record<string, SaveSlotSummary | null>>(listSaves(gameId));
+  const itemBanner = ref<{ id: string; name: string; icon: string; count: number; key: number } | null>(null);
+  const screenFlash = ref<{ tone: 'white' | 'red' | 'blue' | 'amber'; key: number } | null>(null);
+  const titleCard = ref<{ eyebrow: string; title: string; subtitle: string; key: number } | null>(null);
+  const highlightedMapTarget = ref<string | null>(null);
+  const autoWalkHint = ref('');
+
+  let inkHost: InkHost | null = null;
+  let itemBannerTimer: number | undefined;
+  let hintTimer: number | undefined;
+
+  const evalCtx = computed<EvalContext>(() => ({
+    flags: flags.value,
+    inventory: inventory.value,
+  }));
+
+  const curLocation = computed<LocationDef | undefined>(() =>
+    bundle.region.locations.find((loc) => loc.id === currentLocation.value),
+  );
+
+  const curSceneImage = computed<string>(() => {
+    const loc = curLocation.value;
+    if (!loc) return '';
+    if (loc.variants) {
+      for (const variant of loc.variants) {
+        if (evaluateCondition(variant.when, evalCtx.value)) {
+          return resolveAsset(variant.sceneImage);
+        }
+      }
+    }
+    return resolveAsset(loc.sceneImage);
+  });
+
+  const curDigest = computed<string>(() => {
+    const loc = curLocation.value;
+    if (!loc?.digest) return '';
+    if (typeof loc.digest === 'string') return loc.digest;
+    if (loc.digest.when) {
+      for (const rule of loc.digest.when) {
+        if (evaluateCondition(rule.condition, evalCtx.value)) {
+          return rule.text;
+        }
+      }
+    }
+    if ((visitCounts.value[loc.id] ?? 1) > 1 && loc.digest.revisit) {
+      return loc.digest.revisit;
+    }
+    return loc.digest.default;
+  });
+
+  const curHotspots = computed<HotspotDef[]>(() => {
+    const loc = curLocation.value;
+    if (!loc) return [];
+    return loc.hotspots.filter((spot) => evaluateCondition(spot.when, evalCtx.value));
+  });
+
+  const visibleLocations = computed<LocationDef[]>(() =>
+    bundle.region.locations.filter((loc) => isLocationVisible(loc, evalCtx.value, visited.value)),
+  );
+
+  const ownedItems = computed(() =>
+    Object.entries(inventory.value)
+      .filter(([, amount]) => amount > 0)
+      .map(([id, amount]) => {
+        const def = bundle.items.items[id];
+        return {
+          id,
+          name: def?.name ?? id,
+          description: def?.description ?? '',
+          icon: resolveAsset(def?.icon),
+          category: def?.category ?? '',
+          amount,
+        };
+      }),
+  );
+
+  const readyCombines = computed<CombineRecipe[]>(() =>
+    (bundle.items.combines ?? []).filter(
+      (recipe) =>
+        (inventory.value[recipe.inputs[0]] ?? 0) > 0 &&
+        (inventory.value[recipe.inputs[1]] ?? 0) > 0,
+    ),
+  );
+
+  const activeQuestSummary = computed(() => {
+    for (const [qId, progress] of Object.entries(quests.value)) {
+      if (!progress.started) continue;
+      const def = bundle.quests.quests[qId];
+      if (!def) continue;
+      const activeObjEntry = Object.entries(progress.objectives).find(
+        ([, obj]) => obj.started && !obj.completed,
+      );
+      const objDesc = activeObjEntry
+        ? def.objectives[activeObjEntry[0]]?.description ?? ''
+        : progress.completed
+          ? def.succeededDescription ?? def.description
+          : def.description;
+      return {
+        id: qId,
+        title: def.title,
+        completed: progress.completed,
+        objectiveText: objDesc,
+      };
+    }
+    return null;
+  });
+
+  const latestSpeaker = computed(() => {
+    const last = log.value[log.value.length - 1];
+    const speakerId = last?.speakerId ?? 'marvin';
+    const def = bundle.region.speakers?.[speakerId] ?? bundle.region.speakers?.leon;
+    return {
+      id: speakerId,
+      name: def?.name ?? last?.speakerName ?? '里昂',
+      portrait: resolveAsset(def?.portrait),
+    };
+  });
+
+  const hudBadge = computed(() => {
+    const badge = bundle.region.hud?.badge;
+    if (!badge) return { text: '', alert: false };
+    const alert = Boolean(badge.alertFlag && readFlag(flags.value, badge.alertFlag));
+    return {
+      text: alert ? badge.alertLabel ?? badge.default : badge.default,
+      alert,
+    };
+  });
+
+  const hudPills = computed(() => {
+    const defs = bundle.region.hud?.pills ?? [];
+    return defs.map((pill) => {
+      const val = readFlag(flags.value, pill.path);
+      if (pill.type === 'boolean') {
+        const isTrue = Boolean(val);
+        return {
+          id: pill.id,
+          label: isTrue ? pill.trueLabel ?? '1/1' : pill.falseLabel ?? '0/1',
+          lit: isTrue && pill.trueTone === 'lit',
+        };
+      }
+      const num = typeof val === 'number' ? val : 0;
+      return {
+        id: pill.id,
+        label: `${pill.prefix ?? ''} ${num}${pill.suffix ?? ''}`.trim(),
+        lit: num > 0,
+      };
+    });
+  });
+
+  const hasAnySave = computed(() =>
+    Object.values(saveSlots.value).some((slot) => slot !== null),
+  );
+
+  function appendLog(speakerId: string, text: string) {
+    const loc = curLocation.value;
+    const speakerDef = bundle.region.speakers?.[speakerId];
+    log.value.push({
+      id: nextLogId.value++,
+      speakerId,
+      speakerName: speakerDef?.name ?? (speakerId === 'narrator' ? '旁白' : speakerId),
+      text,
+      locationId: currentLocation.value,
+      locationName: loc?.name ?? currentLocation.value,
+    });
+  }
+
+  function triggerFlash(tone: 'white' | 'red' | 'blue' | 'amber') {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+    const key = ++fxSeq;
+    screenFlash.value = { tone, key };
+    window.setTimeout(() => {
+      if (screenFlash.value?.key === key) screenFlash.value = null;
+    }, 420);
+  }
+
+  function triggerTitleCard(eyebrow: string, title: string, subtitle: string) {
+    const key = ++fxSeq;
+    titleCard.value = { eyebrow, title, subtitle, key };
+    const ms = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 120 : 2100;
+    window.setTimeout(() => {
+      if (titleCard.value?.key === key) titleCard.value = null;
+    }, ms);
+  }
+
+  function showItemGain(id: string, count: number) {
+    const def = bundle.items.items[id];
+    const key = ++fxSeq;
+    itemBanner.value = {
+      id,
+      name: def?.name ?? id,
+      icon: resolveAsset(def?.icon),
+      count,
+      key,
+    };
+    if (itemBannerTimer) window.clearTimeout(itemBannerTimer);
+    itemBannerTimer = window.setTimeout(() => {
+      if (itemBanner.value?.key === key) itemBanner.value = null;
+    }, 3400);
+  }
+
+  function flashWalkHint(text: string) {
+    autoWalkHint.value = text;
+    if (hintTimer) window.clearTimeout(hintTimer);
+    hintTimer = window.setTimeout(() => {
+      autoWalkHint.value = '';
+    }, 3400);
+  }
+
+  function ensureInkHost(): InkHost {
+    if (inkHost) return inkHost;
+    inkHost = createInkHost(bundle.story, {
+      hasFlag: (path) => Boolean(readFlag(flags.value, path)),
+      setFlag: (path, val: FlagPrimitive) => {
+        writeFlag(flags.value, path, val);
+      },
+      addFlag: (path, delta) => {
+        addFlagNumber(flags.value, path, delta);
+      },
+      hasItem: (id, count) => (inventory.value[id] ?? 0) >= count,
+      addItem: (id, count) => {
+        inventory.value[id] = (inventory.value[id] ?? 0) + count;
+        showItemGain(id, count);
+      },
+      removeItem: (id, count) => {
+        const next = Math.max(0, (inventory.value[id] ?? 0) - count);
+        if (next === 0) delete inventory.value[id];
+        else inventory.value[id] = next;
+      },
+      startQuest: (questId) => {
+        const def = bundle.quests.quests[questId];
+        const objectives: Record<string, { started: boolean; completed: boolean }> = {};
+        if (def) {
+          const objKeys = Object.keys(def.objectives);
+          objKeys.forEach((k, idx) => {
+            objectives[k] = { started: idx === 0, completed: false };
+          });
+        }
+        quests.value[questId] = { started: true, completed: false, objectives };
+      },
+      startObjective: (questId, objId) => {
+        const q = quests.value[questId];
+        if (!q) return;
+        q.objectives[objId] = { started: true, completed: q.objectives[objId]?.completed ?? false };
+      },
+      completeObjective: (questId, objId) => {
+        const q = quests.value[questId];
+        if (!q) return;
+        q.objectives[objId] = { started: true, completed: true };
+      },
+      completeQuest: (questId) => {
+        const q = quests.value[questId];
+        if (q) q.completed = true;
+      },
+      onLine: (speakerId, text) => {
+        appendLog(speakerId, text);
+      },
+      onFlash: (tone) => {
+        triggerFlash(tone);
+      },
+      onTitleCard: (eyebrow, title, subtitle) => {
+        triggerTitleCard(eyebrow, title, subtitle);
+      },
+      onChoices: (choices) => {
+        activeChoices.value = choices;
+      },
+      onReturnToMap: (targetId) => {
+        viewMode.value = 'map';
+        highlightedMapTarget.value = targetId ?? null;
+      },
+      openPuzzle: (req) =>
+        new Promise<boolean>((resolve) => {
+          activePuzzle.value = { ...req, resolve };
+        }),
+    });
+    return inkHost;
+  }
+
+  function resolvePuzzle(ok: boolean) {
+    const req = activePuzzle.value;
+    activePuzzle.value = null;
+    req?.resolve(ok);
+  }
+
+  function buildSummaryText(): string {
+    const pills = hudPills.value.map((p) => p.label).join(' · ');
+    return pills || bundle.manifest.title;
+  }
+
+  function refreshSaveList() {
+    saveSlots.value = listSaves(gameId);
+  }
+
+  function saveToSlot(slotId: string) {
+    if (!inkHost) return;
+    const snap: SaveSnapshot = {
+      schemaVersion: 1,
+      gameId,
+      slotId,
+      savedAt: new Date().toISOString(),
+      locationName: curLocation.value?.name ?? currentLocation.value,
+      summary: buildSummaryText(),
+      data: {
+        currentLocation: currentLocation.value,
+        visited: JSON.parse(JSON.stringify(visited.value)) as Record<string, boolean>,
+        flags: JSON.parse(JSON.stringify(flags.value)) as FlagTree,
+        inventory: JSON.parse(JSON.stringify(inventory.value)) as Record<string, number>,
+        quests: JSON.parse(JSON.stringify(quests.value)) as Record<string, QuestProgress>,
+        log: JSON.parse(JSON.stringify(log.value)) as LogEntry[],
+        nextLogId: nextLogId.value,
+        inkStateJson: inkHost.exportStateJson(),
+      },
+    };
+    writeSave(gameId, slotId, snap);
+    refreshSaveList();
+  }
+
+  function loadFromSlot(slotId: string): boolean {
+    const snap = readSave(gameId, slotId);
+    if (!snap) return false;
+    inkHost = null;
+    const host = ensureInkHost();
+    currentLocation.value = snap.data.currentLocation;
+    visited.value = JSON.parse(JSON.stringify(snap.data.visited)) as Record<string, boolean>;
+    visitCounts.value = { [snap.data.currentLocation]: 1 };
+    flags.value = JSON.parse(JSON.stringify(snap.data.flags)) as FlagTree;
+    inventory.value = JSON.parse(JSON.stringify(snap.data.inventory)) as Record<string, number>;
+    quests.value = JSON.parse(JSON.stringify(snap.data.quests)) as Record<string, QuestProgress>;
+    log.value = JSON.parse(JSON.stringify(snap.data.log)) as LogEntry[];
+    nextLogId.value = snap.data.nextLogId;
+    host.importStateJson(snap.data.inkStateJson);
+
+    activeChoices.value = [];
+    activePuzzle.value = null;
+    inventoryOpen.value = false;
+    saveModalMode.value = null;
+    highlightedMapTarget.value = null;
+    screen.value = 'playing';
+    viewMode.value = 'scene';
+    return true;
+  }
+
+  function removeSaveSlot(slotId: string) {
+    deleteSave(gameId, slotId);
+    refreshSaveList();
+  }
+
+  async function startNewGame() {
+    inkHost = null;
+    currentLocation.value = bundle.region.startLocation;
+    visited.value = { [bundle.region.startLocation]: true };
+    visitCounts.value = { [bundle.region.startLocation]: 1 };
+    flags.value = buildFlagTree(bundle.region.flags);
+    inventory.value = {};
+    quests.value = {};
+    log.value = [];
+    nextLogId.value = 1;
+    activeChoices.value = [];
+    activePuzzle.value = null;
+    inventoryOpen.value = false;
+    saveModalMode.value = null;
+    highlightedMapTarget.value = null;
+    itemBanner.value = null;
+    screen.value = 'playing';
+    viewMode.value = 'scene';
+
+    const host = ensureInkHost();
+    if (bundle.region.onStart) {
+      busy.value = true;
+      try {
+        await host.runKnot(bundle.region.onStart);
+      } finally {
+        busy.value = false;
+      }
+    }
+    saveToSlot('auto');
+  }
+
+  function continueLatestSave(): boolean {
+    const slots = ['slot-1', 'slot-2', 'slot-3', 'auto'];
+    let latest: { slotId: string; ts: number } | null = null;
+    for (const id of slots) {
+      const s = saveSlots.value[id];
+      if (!s) continue;
+      const ts = Date.parse(s.savedAt) || 0;
+      if (!latest || ts >= latest.ts) latest = { slotId: id, ts };
+    }
+    return latest ? loadFromSlot(latest.slotId) : false;
+  }
+
+  async function triggerHotspot(spot: HotspotDef) {
+    if (busy.value) return;
+    const host = ensureInkHost();
+    busy.value = true;
+    try {
+      await host.runKnot(spot.action);
+      saveToSlot('auto');
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  async function triggerCombine(recipe: CombineRecipe) {
+    if (busy.value) return;
+    const host = ensureInkHost();
+    inventoryOpen.value = false;
+    busy.value = true;
+    try {
+      await host.runKnot(recipe.action);
+      saveToSlot('auto');
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  async function chooseNarrativeOption(index: number) {
+    if (busy.value) return;
+    const host = ensureInkHost();
+    busy.value = true;
+    try {
+      await host.choose(index);
+      saveToSlot('auto');
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  function enterLocation(locId: string) {
+    currentLocation.value = locId;
+    visited.value[locId] = true;
+    visitCounts.value[locId] = (visitCounts.value[locId] ?? 0) + 1;
+    const loc = bundle.region.locations.find((l) => l.id === locId);
+    if (loc?.visitedFlag) {
+      writeFlag(flags.value, loc.visitedFlag, true);
+    }
+  }
+
+  async function travelTo(targetId: string) {
+    if (busy.value) return;
+    if (targetId === currentLocation.value) {
+      viewMode.value = 'scene';
+      highlightedMapTarget.value = null;
+      return;
+    }
+
+    const route = findRoutePath(bundle.region, currentLocation.value, targetId, evalCtx.value);
+    if (!route.allowed) {
+      appendLog('leon', route.message);
+      return;
+    }
+
+    const steps = route.path.slice(1);
+    if (steps.length === 1) {
+      enterLocation(steps[0]);
+      if (route.message) appendLog('leon', route.message);
+      viewMode.value = 'scene';
+      highlightedMapTarget.value = null;
+      saveToSlot('auto');
+      return;
+    }
+
+    busy.value = true;
+    const fast = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    const stepDelayMs = fast ? 20 : 120;
+    try {
+      for (let i = 0; i < steps.length; i++) {
+        const nextId = steps[i];
+        await new Promise((r) => window.setTimeout(r, stepDelayMs));
+        enterLocation(nextId);
+
+        const isIntermediate = i < steps.length - 1;
+        if (isIntermediate) {
+          const midLoc = bundle.region.locations.find((l) => l.id === nextId);
+          if (midLoc?.resolvedWhen && !evaluateCondition(midLoc.resolvedWhen, evalCtx.value)) {
+            flashWalkHint(`途经【${midLoc.name}】有未完成事件，已自动停步。`);
+            break;
+          }
+        }
+      }
+      viewMode.value = 'scene';
+      highlightedMapTarget.value = null;
+      saveToSlot('auto');
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  function openInventoryModal(itemId = '') {
+    inventorySelectedId.value = itemId;
+    inventoryOpen.value = true;
+  }
+
+  return {
+    bundle,
+    gameId,
+    currentLocation,
+    visited,
+    flags,
+    inventory,
+    quests,
+    log,
+    screen,
+    viewMode,
+    showHotspotLabels,
+    busy,
+    activeChoices,
+    activePuzzle,
+    inventoryOpen,
+    inventorySelectedId,
+    saveModalMode,
+    saveSlots,
+    itemBanner,
+    screenFlash,
+    titleCard,
+    highlightedMapTarget,
+    autoWalkHint,
+    evalCtx,
+    curLocation,
+    curSceneImage,
+    curDigest,
+    curHotspots,
+    visibleLocations,
+    ownedItems,
+    readyCombines,
+    activeQuestSummary,
+    latestSpeaker,
+    hudBadge,
+    hudPills,
+    hasAnySave,
+    startNewGame,
+    continueLatestSave,
+    triggerHotspot,
+    triggerCombine,
+    chooseNarrativeOption,
+    travelTo,
+    resolvePuzzle,
+    saveToSlot,
+    loadFromSlot,
+    removeSaveSlot,
+    refreshSaveList,
+    openInventoryModal,
+  };
+});
