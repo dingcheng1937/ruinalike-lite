@@ -27,7 +27,20 @@ declare module 'virtual:active-modules' {
   export default modules;
 }
 
+declare const __RUINALIKE_DEV_TOOLS__: boolean;
+declare const __RUINALIKE_TEST_HOOK__: boolean;
+
 declare module 'virtual:active-theme' {
   const hasTheme: boolean;
   export default hasTheme;
+}
+
+declare module 'virtual:dev-tools' {
+  import type { Component } from 'vue';
+  import type { WalkthroughDef } from '@core/engine/types';
+  const devTools: {
+    DebugDrawer: Component | null;
+    walkthrough: WalkthroughDef | null;
+  };
+  export default devTools;
 }

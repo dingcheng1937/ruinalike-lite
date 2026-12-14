@@ -52,13 +52,15 @@ function inkPlugin(): Plugin {
   };
 }
 
-function activeGamePlugin(gameDirName: string): Plugin {
+function activeGamePlugin(gameDirName: string, enableDevTools: boolean): Plugin {
   const virtualGameId = 'virtual:active-game';
   const resolvedGameId = `\0${virtualGameId}`;
   const virtualModulesId = 'virtual:active-modules';
   const resolvedModulesId = `\0${virtualModulesId}`;
   const virtualThemeId = 'virtual:active-theme';
   const resolvedThemeId = `\0${virtualThemeId}`;
+  const virtualDevToolsId = 'virtual:dev-tools';
+  const resolvedDevToolsId = `\0${virtualDevToolsId}`;
 
   const gameDir = path.resolve(root, 'games', gameDirName);
   const modulesRoot = path.resolve(root, 'packages', 'modules');
@@ -70,6 +72,7 @@ function activeGamePlugin(gameDirName: string): Plugin {
       if (id === virtualGameId) return resolvedGameId;
       if (id === virtualModulesId) return resolvedModulesId;
       if (id === virtualThemeId) return resolvedThemeId;
+      if (id === virtualDevToolsId) return resolvedDevToolsId;
       return null;
     },
     load(id) {
@@ -120,24 +123,53 @@ function activeGamePlugin(gameDirName: string): Plugin {
         return `export default false;`;
       }
 
+      if (id === resolvedDevToolsId) {
+        if (!enableDevTools) {
+          return 'export default { DebugDrawer: null, walkthrough: null };';
+        }
+        const drawerPath = toPosix(path.resolve(root, 'packages', 'core', 'dev', 'DebugDrawer.vue'));
+        const walkthroughPath = path.join(gameDir, 'walkthrough.yaml');
+        const hasWalkthrough = fs.existsSync(walkthroughPath);
+        if (hasWalkthrough) {
+          this.addWatchFile(walkthroughPath);
+        }
+        return [
+          `import DebugDrawer from ${JSON.stringify(drawerPath)};`,
+          hasWalkthrough
+            ? `import walkthrough from ${JSON.stringify(toPosix(walkthroughPath))};`
+            : 'const walkthrough = null;',
+          'export default { DebugDrawer, walkthrough };',
+        ].join('\n');
+      }
+
       return null;
     },
   };
 }
 
-export default defineConfig({
-  plugins: [vue(), yamlPlugin(), inkPlugin(), activeGamePlugin(activeGame)],
-  publicDir: path.resolve(root, 'games', activeGame, 'public'),
-  resolve: {
-    alias: {
-      '@schema': path.resolve(root, 'packages/schema'),
-      '@core': path.resolve(root, 'packages/core'),
-      '@modules': path.resolve(root, 'packages/modules'),
-      '@games': path.resolve(root, 'games'),
+export default defineConfig(({ command }) => {
+  const isRelease = process.env.RUINALIKE_RELEASE === '1';
+  const isDevServe = command === 'serve' && !isRelease;
+  const enableTestHook = !isRelease;
+
+  return {
+    plugins: [vue(), yamlPlugin(), inkPlugin(), activeGamePlugin(activeGame, isDevServe)],
+    publicDir: path.resolve(root, 'games', activeGame, 'public'),
+    define: {
+      __RUINALIKE_DEV_TOOLS__: JSON.stringify(isDevServe),
+      __RUINALIKE_TEST_HOOK__: JSON.stringify(enableTestHook),
     },
-  },
-  server: {
-    port: 5173,
-    strictPort: false,
-  },
+    resolve: {
+      alias: {
+        '@schema': path.resolve(root, 'packages/schema'),
+        '@core': path.resolve(root, 'packages/core'),
+        '@modules': path.resolve(root, 'packages/modules'),
+        '@games': path.resolve(root, 'games'),
+      },
+    },
+    server: {
+      port: 5173,
+      strictPort: false,
+    },
+  };
 });

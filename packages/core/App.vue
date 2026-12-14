@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted } from 'vue';
+import devTools from 'virtual:dev-tools';
 import { getActiveModules } from '@core/modules/registry';
 import { useGameStore } from '@core/stores/game';
 import MapCanvas from './components/MapCanvas.vue';
@@ -11,6 +12,7 @@ import TitleScreen from './components/TitleScreen.vue';
 
 const store = useGameStore();
 const activeModules = getActiveModules();
+const devToolsEnabled = __RUINALIKE_DEV_TOOLS__;
 
 function onKeyDown(e: KeyboardEvent) {
   if (store.screen !== 'playing') return;
@@ -39,19 +41,21 @@ function onKeyDown(e: KeyboardEvent) {
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown);
   document.title = store.bundle.manifest.title;
-  Object.assign(window, {
-    __ruinalikeLite: {
-      getState: () => ({
-        screen: store.screen,
-        viewMode: store.viewMode,
-        currentLocation: store.currentLocation,
-        flags: store.flags,
-        inventory: store.inventory,
-        quests: store.quests,
-        logCount: store.log.length,
-      }),
-    },
-  });
+  if (__RUINALIKE_TEST_HOOK__) {
+    Object.assign(window, {
+      __ruinalikeLite: {
+        getState: () => ({
+          screen: store.screen,
+          viewMode: store.viewMode,
+          currentLocation: store.currentLocation,
+          flags: store.flags,
+          inventory: store.inventory,
+          quests: store.quests,
+          logCount: store.log.length,
+        }),
+      },
+    });
+  }
 });
 
 onUnmounted(() => {
@@ -78,5 +82,10 @@ onUnmounted(() => {
       :key="mod.id"
     />
     <ScreenEffects />
+    <component
+      :is="devTools.DebugDrawer"
+      v-if="devToolsEnabled && devTools.DebugDrawer"
+      :walkthrough="devTools.walkthrough"
+    />
   </div>
 </template>

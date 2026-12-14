@@ -161,13 +161,15 @@ export const useGameStore = defineStore('game', () => {
     return null;
   });
 
+  const defaultSpeakerId = computed(() => Object.keys(bundle.region.speakers ?? {})[0] ?? 'narrator');
+
   const latestSpeaker = computed(() => {
     const last = log.value[log.value.length - 1];
-    const speakerId = last?.speakerId ?? 'marvin';
-    const def = bundle.region.speakers?.[speakerId] ?? bundle.region.speakers?.leon;
+    const speakerId = last?.speakerId ?? defaultSpeakerId.value;
+    const def = bundle.region.speakers?.[speakerId] ?? bundle.region.speakers?.[defaultSpeakerId.value];
     return {
       id: speakerId,
-      name: def?.name ?? last?.speakerName ?? '里昂',
+      name: def?.name ?? last?.speakerName ?? '旁白',
       portrait: resolveAsset(def?.portrait),
     };
   });
@@ -500,14 +502,14 @@ export const useGameStore = defineStore('game', () => {
 
     const route = findRoutePath(bundle.region, currentLocation.value, targetId, evalCtx.value);
     if (!route.allowed) {
-      appendLog('leon', route.message);
+      appendLog(defaultSpeakerId.value, route.message);
       return;
     }
 
     const steps = route.path.slice(1);
     if (steps.length === 1) {
       enterLocation(steps[0]);
-      if (route.message) appendLog('leon', route.message);
+      if (route.message) appendLog(defaultSpeakerId.value, route.message);
       viewMode.value = 'scene';
       highlightedMapTarget.value = null;
       saveToSlot('auto');
@@ -543,6 +545,65 @@ export const useGameStore = defineStore('game', () => {
   function openInventoryModal(itemId = '') {
     inventorySelectedId.value = itemId;
     inventoryOpen.value = true;
+  }
+
+  function debugTeleport(locId: string) {
+    if (!bundle.region.locations.some((l) => l.id === locId)) return;
+    ensureInkHost();
+    enterLocation(locId);
+    activeChoices.value = [];
+    activePuzzle.value = null;
+    inventoryOpen.value = false;
+    saveModalMode.value = null;
+    highlightedMapTarget.value = null;
+    screen.value = 'playing';
+    viewMode.value = 'scene';
+  }
+
+  async function debugRunKnot(knotName: string) {
+    if (busy.value) return;
+    const host = ensureInkHost();
+    if (!host.hasKnot(knotName)) return;
+    screen.value = 'playing';
+    busy.value = true;
+    try {
+      await host.runKnot(knotName);
+      saveToSlot('auto');
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  function debugSetFlag(path: string, val: FlagPrimitive) {
+    writeFlag(flags.value, path, val);
+  }
+
+  function debugSetItem(id: string, count: number) {
+    const next = Math.max(0, Math.floor(count));
+    if (next === 0) delete inventory.value[id];
+    else inventory.value[id] = next;
+  }
+
+  function debugApplyState(data: import('@core/engine/types').SaveStateData) {
+    inkHost = null;
+    const host = ensureInkHost();
+    currentLocation.value = data.currentLocation;
+    visited.value = JSON.parse(JSON.stringify(data.visited)) as Record<string, boolean>;
+    visitCounts.value = { [data.currentLocation]: 1 };
+    flags.value = JSON.parse(JSON.stringify(data.flags)) as FlagTree;
+    inventory.value = JSON.parse(JSON.stringify(data.inventory)) as Record<string, number>;
+    quests.value = JSON.parse(JSON.stringify(data.quests)) as Record<string, QuestProgress>;
+    log.value = JSON.parse(JSON.stringify(data.log)) as LogEntry[];
+    nextLogId.value = data.nextLogId;
+    host.importStateJson(data.inkStateJson);
+
+    activeChoices.value = [];
+    activePuzzle.value = null;
+    inventoryOpen.value = false;
+    saveModalMode.value = null;
+    highlightedMapTarget.value = null;
+    screen.value = 'playing';
+    viewMode.value = 'scene';
   }
 
   return {
@@ -594,5 +655,10 @@ export const useGameStore = defineStore('game', () => {
     removeSaveSlot,
     refreshSaveList,
     openInventoryModal,
+    debugTeleport,
+    debugRunKnot,
+    debugSetFlag,
+    debugSetItem,
+    debugApplyState,
   };
 });
