@@ -77,6 +77,8 @@ export function resolvePuzzlePreset(
     options: def.options ?? [],
     title: def.title,
     hint: def.hint,
+    image: def.image,
+    imageHint: def.imageHint,
     okKnot: def.okKnot,
     failKnot: def.failKnot,
   };

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { useGameStore } from '@core/stores/game';
+import { resolveAsset, useGameStore } from '@core/stores/game';
 
 const SYMBOL_GLYPHS: Record<string, string> = {
   狮子: '🦁',
@@ -222,6 +222,26 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
         <button type="button" class="btn-mini" data-testid="puzzle-cancel-top" @click="cancel">离开机关</button>
       </header>
 
+      <figure
+        v-if="req.image"
+        class="puzzle-closeup-frame"
+        data-testid="puzzle-closeup-frame"
+      >
+        <img
+          :src="resolveAsset(req.image)"
+          :alt="req.imageHint || req.title"
+          class="puzzle-closeup-img"
+          data-testid="puzzle-closeup-img"
+        />
+        <figcaption
+          v-if="req.imageHint"
+          class="puzzle-closeup-caption"
+          data-testid="puzzle-closeup-caption"
+        >
+          {{ req.imageHint }}
+        </figcaption>
+      </figure>
+
       <p v-if="req.hint" class="puzzle-lock-hint">{{ req.hint }}</p>
 
       <div v-if="req.mode === 'keypad'" class="puzzle-keypad-wrap" data-testid="puzzle-keypad-panel">
@@ -381,6 +401,59 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
   margin: 0 0 14px;
   font-size: 13px;
   color: var(--text-muted);
+}
+
+.puzzle-closeup-frame {
+  position: relative;
+  margin: 0 0 14px;
+  border-radius: 9px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  background: #05080f;
+}
+
+.puzzle-closeup-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(to top, rgba(4, 7, 13, 0.85) 0%, rgba(4, 7, 13, 0.12) 48%, transparent 100%);
+}
+
+.puzzle-closeup-img {
+  display: block;
+  width: 100%;
+  max-height: 210px;
+  object-fit: cover;
+}
+
+.puzzle-closeup-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  padding: 6px 10px;
+  font-size: 11.5px;
+  color: var(--text-main);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .puzzle-closeup-img {
+    animation: puzzleCloseupIn 320ms ease-out;
+  }
+}
+
+@keyframes puzzleCloseupIn {
+  from {
+    opacity: 0.75;
+    transform: scale(1.04);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 .puzzle-dials {

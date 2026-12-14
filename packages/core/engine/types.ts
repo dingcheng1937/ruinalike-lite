@@ -52,6 +52,8 @@ export interface PuzzleRequest {
   options: string[];
   title: string;
   hint?: string;
+  image?: string;
+  imageHint?: string;
   okKnot: string;
   failKnot: string;
   resolve: (ok: boolean) => void;

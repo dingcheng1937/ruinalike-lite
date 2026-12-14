@@ -143,6 +143,8 @@ export const PuzzlePresetDefSchema = z.object({
   options: z.array(z.string()).optional(),
   title: z.string().min(1),
   hint: z.string().optional(),
+  image: z.string().min(1).optional(),
+  imageHint: z.string().optional(),
   okKnot: z.string().min(1),
   failKnot: z.string().min(1),
 });

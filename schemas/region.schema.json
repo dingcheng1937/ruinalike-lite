@@ -338,6 +338,13 @@
           "hint": {
             "type": "string"
           },
+          "image": {
+            "type": "string",
+            "minLength": 1
+          },
+          "imageHint": {
+            "type": "string"
+          },
           "okKnot": {
             "type": "string",
             "minLength": 1

@@ -79,6 +79,8 @@ puzzles:
     answer: NED
     title: 里昂办公桌 · 左侧字母锁
     hint: 查阅《新人报道指南》：左侧三位同事名字首字母
+    image: img/puzzles/desk_left.svg
+    imageHint: 办公桌左侧抽屉铜锁 · 刻有三枚英文字母滚轮
     okKnot: rpd_p_act_desk_left_ok
     failKnot: rpd_p_act_desk_left_fail
   desk_right:

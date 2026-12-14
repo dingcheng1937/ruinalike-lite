@@ -326,12 +326,34 @@ async function main() {
     assert.match(await page.getByTestId('backlog-modal').innerText(), /艾略特/);
     await page.getByTestId('backlog-close').click();
 
-    // 西侧办公室三把锁（NED / MRG / 9|15|7）
+    // 西侧办公室三把锁（NED 含机关特写图 / MRG 无特写图 / 9|15|7）
     await clickHotspot('p_spot_wh_to_office');
     await travelPin('west_office');
     await assertSceneLoaded('scene_west_office.jpg');
-    await solveCode('p_spot_desk_left', 'NED');
-    await solveCode('p_spot_desk_right', 'MRG');
+
+    await clickHotspot('p_spot_desk_left');
+    await page.getByTestId('puzzle-lock-modal').waitFor({ state: 'visible' });
+    await page.getByTestId('puzzle-closeup-frame').waitFor({ state: 'visible' });
+    await page.waitForFunction(
+      () => {
+        const el = document.querySelector('[data-testid="puzzle-closeup-img"]');
+        return Boolean(el && el.src.endsWith('desk_left.svg') && el.complete && el.naturalWidth > 0);
+      },
+      null,
+      { timeout: 5000 },
+    );
+    assert.match(await page.getByTestId('puzzle-closeup-caption').innerText(), /铜锁/);
+    await page.getByTestId('puzzle-code-input').fill('NED');
+    await page.getByTestId('puzzle-submit').click();
+    await page.getByTestId('puzzle-lock-modal').waitFor({ state: 'hidden' });
+
+    await clickHotspot('p_spot_desk_right');
+    await page.getByTestId('puzzle-lock-modal').waitFor({ state: 'visible' });
+    assert.equal(await page.getByTestId('puzzle-closeup-frame').count(), 0, '未配置 image 的机关不应渲染特写图容器');
+    await page.getByTestId('puzzle-code-input').fill('MRG');
+    await page.getByTestId('puzzle-submit').click();
+    await page.getByTestId('puzzle-lock-modal').waitFor({ state: 'hidden' });
+
     await solveSafe('p_spot_west_safe', [9, 15, 7]);
 
     // 保管室按键终端（验证 2/3 禁用并输入 106）

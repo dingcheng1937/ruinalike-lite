@@ -533,7 +533,7 @@ export function validateSingleGame(
     doc: ParsedYamlDoc,
     yamlPath: ReadonlyArray<string | number>,
     ctx?: DiagnosticContext,
-    assetKind: 'scene' | 'other' = 'other',
+    assetKind: 'scene' | 'puzzle' | 'other' = 'other',
   ) => {
     const pos = doc.locate(yamlPath);
     if (!relPath) {
@@ -563,7 +563,7 @@ export function validateSingleGame(
       });
       return;
     }
-    if (assetKind === 'scene') {
+    if (assetKind === 'scene' || assetKind === 'puzzle') {
       const dims = readImageDimensions(fullAssetPath);
       if (!dims) {
         addDiag({
@@ -572,32 +572,41 @@ export function validateSingleGame(
           file: yamlFile,
           line: pos?.line,
           column: pos?.column,
-          message: `${label} 场景图无法解析有效图片尺寸: public/${clean}`,
+          message: `${label} ${assetKind === 'scene' ? '场景图' : '机关特写图'}无法解析有效图片尺寸: public/${clean}`,
           context: ctx,
         });
         return;
       }
       const ratio = dims.width / dims.height;
-      if (Math.abs(ratio - 16 / 9) > 0.02) {
+      const ratioOk =
+        assetKind === 'scene'
+          ? Math.abs(ratio - 16 / 9) <= 0.02
+          : Math.abs(ratio - 16 / 9) <= 0.02 || Math.abs(ratio - 4 / 3) <= 0.02;
+      if (!ratioOk) {
         addDiag({
           severity: 'error',
           code: 'ASSET_ASPECT_RATIO_INVALID',
           file: yamlFile,
           line: pos?.line,
           column: pos?.column,
-          message: `${label} 场景图宽高比须为 16:9（允许误差 ±0.02），当前为 ${dims.width}×${dims.height}（ratio=${ratio.toFixed(4)}）: public/${clean}`,
+          message:
+            assetKind === 'scene'
+              ? `${label} 场景图宽高比须为 16:9（允许误差 ±0.02），当前为 ${dims.width}×${dims.height}（ratio=${ratio.toFixed(4)}）: public/${clean}`
+              : `${label} 机关特写图宽高比须为 16:9 或 4:3（允许误差 ±0.02），当前为 ${dims.width}×${dims.height}（ratio=${ratio.toFixed(4)}）: public/${clean}`,
           context: ctx,
         });
       }
       if (dims.format !== 'svg') {
-        if (dims.width < 640 || dims.height < 360) {
+        const minW = assetKind === 'scene' ? 640 : 480;
+        const minH = 360;
+        if (dims.width < minW || dims.height < minH) {
           addDiag({
             severity: 'warning',
             code: 'ASSET_RESOLUTION_TOO_LOW',
             file: yamlFile,
             line: pos?.line,
             column: pos?.column,
-            message: `${label} 场景光栅图分辨率低于推荐下限 640×360，当前为 ${dims.width}×${dims.height}: public/${clean}`,
+            message: `${label} ${assetKind === 'scene' ? '场景' : '机关特写'}光栅图分辨率低于推荐下限 ${minW}×${minH}，当前为 ${dims.width}×${dims.height}: public/${clean}`,
             context: ctx,
           });
         }
@@ -609,7 +618,7 @@ export function validateSingleGame(
             file: yamlFile,
             line: pos?.line,
             column: pos?.column,
-            message: `${label} 场景光栅图体积超过 512 KB（${Math.round(byteSize / 1024)} KB），建议压缩: public/${clean}`,
+            message: `${label} ${assetKind === 'scene' ? '场景' : '机关特写'}光栅图体积超过 512 KB（${Math.round(byteSize / 1024)} KB），建议压缩: public/${clean}`,
             context: ctx,
           });
         }
@@ -791,6 +800,17 @@ export function validateSingleGame(
     });
   }
   for (const [puzzleId, preset] of Object.entries(region.puzzles ?? {})) {
+    if (preset.image) {
+      checkAsset(
+        preset.image,
+        `puzzles.${puzzleId}.image`,
+        'region.yaml',
+        regionDoc,
+        ['puzzles', puzzleId, 'image'],
+        undefined,
+        'puzzle',
+      );
+    }
     referencedKnots.add(preset.okKnot);
     referencedKnots.add(preset.failKnot);
     if (!hasKnot(preset.okKnot)) {

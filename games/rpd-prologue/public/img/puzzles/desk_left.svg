@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480">
+  <defs>
+    <radialGradient id="spotlight" cx="50%" cy="42%" r="60%">
+      <stop offset="0%" stop-color="#283548"/>
+      <stop offset="70%" stop-color="#111824"/>
+      <stop offset="100%" stop-color="#070a10"/>
+    </radialGradient>
+    <linearGradient id="brass" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#e8c26d"/>
+      <stop offset="50%" stop-color="#b48332"/>
+      <stop offset="100%" stop-color="#6e4b16"/>
+    </linearGradient>
+    <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#9aa8bd"/>
+      <stop offset="50%" stop-color="#5a687d"/>
+      <stop offset="100%" stop-color="#353f4e"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="480" fill="url(#spotlight)"/>
+  <rect x="40" y="34" width="560" height="340" rx="14" fill="#18120e" stroke="#3c2a1d" stroke-width="3"/>
+  <path d="M40 120 H600 M40 240 H600 M40 320 H600" stroke="#241a13" stroke-width="2" opacity="0.65"/>
+  <!-- Shackle -->
+  <path d="M245 148 V105 C245 62 395 62 395 105 V148" fill="none" stroke="url(#steel)" stroke-width="22" stroke-linecap="round"/>
+  <!-- Brass Lock Body -->
+  <rect x="200" y="138" width="240" height="196" rx="18" fill="url(#brass)" stroke="#f6da92" stroke-width="2"/>
+  <rect x="216" y="154" width="208" height="164" rx="12" fill="#171b24" stroke="#8f6724" stroke-width="2"/>
+  <!-- Engraved RPD Plate -->
+  <rect x="262" y="166" width="116" height="24" rx="4" fill="#2a2216" stroke="#c89a44" stroke-width="1"/>
+  <text x="320" y="182" text-anchor="middle" fill="#f4cb72" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700" letter-spacing="2">R.P.D. DESK-L</text>
+  <!-- 3 Letter Dial Wheels -->
+  <g font-family="ui-monospace, Consolas, monospace" font-weight="700" text-anchor="middle">
+    <rect x="234" y="206" width="46" height="84" rx="6" fill="#0b0f17" stroke="#c89a44" stroke-width="1.5"/>
+    <text x="257" y="226" fill="#64748b" font-size="13">M</text>
+    <text x="257" y="256" fill="#f4cb72" font-size="24">N</text>
+    <text x="257" y="280" fill="#64748b" font-size="13">O</text>
+
+    <rect x="297" y="206" width="46" height="84" rx="6" fill="#0b0f17" stroke="#c89a44" stroke-width="1.5"/>
+    <text x="320" y="226" fill="#64748b" font-size="13">D</text>
+    <text x="320" y="256" fill="#f4cb72" font-size="24">E</text>
+    <text x="320" y="280" fill="#64748b" font-size="13">F</text>
+
+    <rect x="360" y="206" width="46" height="84" rx="6" fill="#0b0f17" stroke="#c89a44" stroke-width="1.5"/>
+    <text x="383" y="226" fill="#64748b" font-size="13">C</text>
+    <text x="383" y="256" fill="#f4cb72" font-size="24">D</text>
+    <text x="383" y="280" fill="#64748b" font-size="13">E</text>
+  </g>
+  <line x1="224" y1="248" x2="416" y2="248" stroke="#f4cb72" stroke-width="1" stroke-dasharray="4 4" opacity="0.45"/>
+</svg>

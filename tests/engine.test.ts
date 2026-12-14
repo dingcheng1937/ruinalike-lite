@@ -30,7 +30,7 @@ import {
   writeSave,
   type StorageLike,
 } from '../packages/core/engine/save.ts';
-import { createGameSession, runWalkthroughSuite } from '../packages/core/engine/session.ts';
+import { createGameSession, resolvePuzzlePreset, runWalkthroughSuite } from '../packages/core/engine/session.ts';
 import type { FlagTree, GameBundle, RegionDef, SaveSnapshot, WalkthroughDef } from '../packages/core/engine/types.ts';
 import { parsePuzzleTag, puzzleLockHooks } from '../packages/modules/puzzle-lock/hooks.ts';
 import { statusResourceHooks } from '../packages/modules/status-resource/hooks.ts';
@@ -678,4 +678,26 @@ test('LocationDefSchema validates optional motion and vignette fields', () => {
   assert.equal(LocationDefSchema.safeParse({ ...baseLoc, motion: 'shake' }).success, false);
   assert.equal(LocationDefSchema.safeParse({ ...baseLoc, vignette: -0.1 }).success, false);
   assert.equal(LocationDefSchema.safeParse({ ...baseLoc, vignette: 1.5 }).success, false);
+});
+
+test('resolvePuzzlePreset forwards optional closeup image and imageHint', () => {
+  const withImage = resolvePuzzlePreset(
+    {
+      ...rpdRegion,
+      puzzles: {
+        desk_left: {
+          mode: 'code',
+          answer: 'NED',
+          title: 'Desk Lock',
+          image: 'img/puzzles/desk_left.svg',
+          imageHint: 'Three brass dials',
+          okKnot: 'ok',
+          failKnot: 'fail',
+        },
+      },
+    },
+    'desk_left',
+  );
+  assert.equal(withImage?.image, 'img/puzzles/desk_left.svg');
+  assert.equal(withImage?.imageHint, 'Three brass dials');
 });

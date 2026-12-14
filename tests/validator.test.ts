@@ -377,3 +377,62 @@ test('all shipped games pass strict validation with zero scene image errors or w
     assert.deepEqual(res.warnings, [], `${gameId} should have zero warnings`);
   }
 });
+
+test('validator validates puzzle closeup images (16:9 or 4:3, missing, low-res)', () => {
+  withTempGame((tmpGamesRoot, gameDir) => {
+    const regionPath = path.join(gameDir, 'region.yaml');
+    const originalRegion = fs.readFileSync(regionPath, 'utf8');
+
+    const svg43 = path.join(gameDir, 'public', 'img', 'puzzle_43.svg');
+    fs.writeFileSync(svg43, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480"></svg>', 'utf8');
+    const svg169 = path.join(gameDir, 'public', 'img', 'puzzle_169.svg');
+    fs.writeFileSync(svg169, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720"></svg>', 'utf8');
+    const svgSquare = path.join(gameDir, 'public', 'img', 'puzzle_11.svg');
+    fs.writeFileSync(svgSquare, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"></svg>', 'utf8');
+    const pngLow43 = path.join(gameDir, 'public', 'img', 'puzzle_low.png');
+    fs.writeFileSync(pngLow43, buildMinimalPngHeader(320, 240));
+
+    const injectPuzzle = (imagePath: string) =>
+      originalRegion.replace(
+        'flags:',
+        [
+          'puzzles:',
+          '  desk_lock:',
+          '    mode: code',
+          '    answer: NED',
+          '    title: Test Lock',
+          `    image: ${imagePath}`,
+          '    okKnot: rpd_d_act_safe_ok',
+          '    failKnot: rpd_d_act_safe_fail',
+          'flags:',
+        ].join('\n'),
+      );
+
+    // 4:3 passes with zero errors/warnings on puzzle image
+    fs.writeFileSync(regionPath, injectPuzzle('img/puzzle_43.svg'), 'utf8');
+    const res43 = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    assert.deepEqual(res43.errors, []);
+
+    // 16:9 passes with zero errors
+    fs.writeFileSync(regionPath, injectPuzzle('img/puzzle_169.svg'), 'utf8');
+    const res169 = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    assert.deepEqual(res169.errors, []);
+
+    // 1:1 fails with ASSET_ASPECT_RATIO_INVALID
+    fs.writeFileSync(regionPath, injectPuzzle('img/puzzle_11.svg'), 'utf8');
+    const res11 = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    assert.ok(res11.diagnostics.some((d) => d.code === 'ASSET_ASPECT_RATIO_INVALID'));
+
+    // Missing image fails with ASSET_MISSING
+    fs.writeFileSync(regionPath, injectPuzzle('img/puzzle_missing.jpg'), 'utf8');
+    const resMiss = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    assert.ok(resMiss.diagnostics.some((d) => d.code === 'ASSET_MISSING'));
+
+    // Low-res raster warns with ASSET_RESOLUTION_TOO_LOW
+    fs.writeFileSync(regionPath, injectPuzzle('img/puzzle_low.png'), 'utf8');
+    const resLow = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    assert.ok(
+      resLow.diagnostics.some((d) => d.severity === 'warning' && d.code === 'ASSET_RESOLUTION_TOO_LOW'),
+    );
+  });
+});
