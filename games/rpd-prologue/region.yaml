@@ -259,7 +259,7 @@ locations:
         kind: inspect
         repeatable: true
         action: rpd_p_act_laptop
-        pin: [58, 62]
+        pin: [74, 54]
       - id: p_spot_marvin
         text: 服务台旁的马文
         hint: 汇报东翼状况并接过防身小刀
@@ -268,20 +268,20 @@ locations:
         when:
           not:
             flag: event.marvin_knife
-        pin: [72, 68]
+        pin: [62, 66]
       - id: p_spot_goddess
         text: 女神像三徽章底座
         hint: 集齐狮子、独角兽、少女三枚徽章后开启暗门
         kind: inspect
         action: rpd_p_act_goddess
-        pin: [50, 42]
+        pin: [55, 38]
       - id: p_spot_hall_east
         text: 东侧 Keep Out 卷帘门
         hint: 前往 1F 东侧走廊
         kind: exit
         exitTo: east_corridor_1f
         action: rpd_p_act_hall_east
-        pin: [84, 54]
+        pin: [88, 52]
       - id: p_spot_hall_west
         text: 西侧黄胶带电箱卷帘门
         hint: 需用战斗小刀割开胶带前往西翼
@@ -295,7 +295,7 @@ locations:
         kind: exit
         exitTo: main_hall_2f
         action: rpd_p_act_hall_to_2f
-        pin: [50, 22]
+        pin: [42, 24]
 
   - id: east_corridor_1f
     name: 1F 东侧走廊
@@ -370,7 +370,7 @@ locations:
         when:
           not:
             flag: event.notebook_taken
-        pin: [48, 58]
+        pin: [36, 52]
       - id: p_spot_watchman_to_east
         text: 撤回东侧走廊
         hint: 退回东侧走廊
@@ -633,7 +633,7 @@ locations:
         when:
           not:
             flag: event.desk_left_open
-        pin: [34, 60]
+        pin: [24, 52]
       - id: p_spot_desk_right
         text: 办公桌右侧字母锁
         hint: 三字母铜锁（线索见《新人报道指南》）
@@ -642,7 +642,7 @@ locations:
         when:
           not:
             flag: event.desk_right_open
-        pin: [54, 60]
+        pin: [76, 46]
       - id: p_spot_west_safe
         text: 角落转盘保险柜
         hint: 三刻度旋转锁（线索见《指挥室调拨备忘》）
@@ -651,21 +651,21 @@ locations:
         when:
           not:
             flag: event.west_safe_open
-        pin: [76, 48]
+        pin: [52, 76]
       - id: p_spot_spade_west_office
         text: 黑桃捷径门 ①（直通大厅）
         hint: 需黑桃钥匙开启的捷径门
         kind: exit
         exitTo: main_hall_1f
         action: rpd_p_act_spade_west_office
-        pin: [88, 34]
+        pin: [88, 24]
       - id: p_spot_wo_to_wh
         text: 返回西侧走廊
         hint: 回到西侧走廊
         kind: exit
         exitTo: west_hallway_1f
         action: rpd_p_act_wo_to_wh
-        pin: [16, 74]
+        pin: [14, 78]
 
   - id: safety_deposit_room
     name: 1F 保管室
@@ -691,7 +691,7 @@ locations:
         when:
           not:
             flag: event.locker_note_taken
-        pin: [34, 62]
+        pin: [16, 62]
       - id: p_spot_sdr_keypad
         text: 保管室数字按键面板
         hint: 输入可用编号开启补给柜
@@ -700,14 +700,14 @@ locations:
         when:
           not:
             flag: event.sdr_locker_open
-        pin: [62, 52]
+        pin: [88, 56]
       - id: p_spot_sdr_to_wh
         text: 返回西侧走廊
         hint: 回到西侧走廊
         kind: exit
         exitTo: west_hallway_1f
         action: rpd_p_act_sdr_to_wh
-        pin: [16, 74]
+        pin: [48, 82]
 
   - id: dark_room_1f
     name: 1F 暗房安全屋
@@ -730,21 +730,21 @@ locations:
         kind: inspect
         repeatable: true
         action: rpd_p_act_dark_rest
-        pin: [52, 58]
+        pin: [80, 56]
       - id: p_spot_dark_stairs_2f
         text: 西侧楼梯（上行 2F）
         hint: 沿西侧楼梯登上 2F 淋浴间储物廊
         kind: exit
         exitTo: shower_room_2f
         action: rpd_p_act_dark_to_2f
-        pin: [80, 32]
+        pin: [54, 24]
       - id: p_spot_dark_to_wh
         text: 返回西侧走廊
         hint: 推门回到西侧走廊
         kind: exit
         exitTo: west_hallway_1f
         action: rpd_p_act_dark_to_wh
-        pin: [16, 74]
+        pin: [16, 76]
 
   - id: main_hall_2f
     name: 2F 大厅二层
@@ -944,21 +944,21 @@ locations:
         when:
           not:
             flag: event.unicorn_taken
-        pin: [50, 48]
+        pin: [48, 50]
       - id: p_spot_lounge_to_lib
         text: 东侧门 · 2F 图书室
         hint: 前往图书室打通回大厅二层的捷径
         kind: exit
         exitTo: library_2f
         action: rpd_p_act_lounge_to_lib
-        pin: [84, 52]
+        pin: [84, 56]
       - id: p_spot_lounge_to_shower
         text: 返回淋浴间储物廊
         hint: 北上返回 2F 淋浴间
         kind: exit
         exitTo: shower_room_2f
         action: rpd_p_act_lounge_to_shower
-        pin: [18, 28]
+        pin: [16, 26]
 
   - id: library_2f
     name: 2F 图书室
@@ -1109,7 +1109,7 @@ locations:
         when:
           not:
             flag: event.maiden_taken
-        pin: [50, 48]
+        pin: [74, 70]
       - id: p_spot_maiden_back
         text: 返回 3F 西侧储藏室
         hint: 穿过爆破缺口回到储藏室

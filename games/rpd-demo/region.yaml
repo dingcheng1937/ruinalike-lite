@@ -223,14 +223,14 @@ locations:
         when:
           not:
             flag: event.rpd_d_notebook
-        pin: [46, 62]
+        pin: [56, 48]
       - id: rpd_d_spot_watchman_back
         text: 返回东侧走廊
         hint: 丧尸破门而入，赶紧撤离
         kind: exit
         exitTo: rpd_d_east_hall
         action: rpd_d_act_watchman_back
-        pin: [82, 76]
+        pin: [84, 78]
 
   - id: rpd_d_reception
     name: 1F 西侧接待区
@@ -293,28 +293,28 @@ locations:
         when:
           not:
             flag: event.rpd_d_board_seen
-        pin: [42, 38]
+        pin: [56, 54]
       - id: rpd_d_spot_safe_memo
         text: 桌面上的保险柜备忘便笺
         hint: 记有西侧办公室转盘保险柜的开启刻度
         kind: inspect
         repeatable: true
         action: rpd_d_act_safe_memo
-        pin: [62, 58]
+        pin: [46, 68]
       - id: rpd_d_spot_ops_to_office
         text: 通往西侧办公室的门
         hint: 从侧门进入里昂的办公室
         kind: exit
         exitTo: rpd_d_west_office
         action: rpd_d_act_ops_to_office
-        pin: [80, 50]
+        pin: [82, 54]
       - id: rpd_d_spot_ops_to_rec
         text: 返回接待区
         hint: 推门回到红门外的走廊
         kind: exit
         exitTo: rpd_d_reception
         action: rpd_d_act_ops_to_rec
-        pin: [16, 72]
+        pin: [16, 76]
 
   - id: rpd_d_west_office
     name: 西侧办公室
@@ -398,14 +398,14 @@ locations:
         when:
           not:
             flag: event.rpd_d_darkroom_done
-        pin: [50, 58]
+        pin: [72, 74]
       - id: rpd_d_spot_dark_to_office
         text: 返回西侧办公室
         hint: 推门回到绿台灯的房间
         kind: exit
         exitTo: rpd_d_west_office
         action: rpd_d_act_dark_to_office
-        pin: [14, 76]
+        pin: [14, 72]
 
 roads:
   - id: rpd_d_r_hall_east
