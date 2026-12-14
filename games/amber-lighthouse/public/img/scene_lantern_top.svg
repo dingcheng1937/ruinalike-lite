@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
+  <rect width="1280" height="720" fill="#141a22"/>
+  <rect x="140" y="150" width="1000" height="460" rx="12" fill="#1d2633" stroke="#e5a93c" stroke-width="2" stroke-opacity="0.55"/>
+  <circle cx="420" cy="370" r="65" fill="none" stroke="#e5a93c" stroke-width="6"/>
+  <rect x="920" y="210" width="140" height="310" fill="#111821" stroke="#58c4dc" stroke-width="2"/>
+  <text x="640" y="105" text-anchor="middle" fill="#f3e6cf" font-size="32" font-family="sans-serif">值班塔室 · 齿轮工作台与海崖侧梯</text>
+</svg>

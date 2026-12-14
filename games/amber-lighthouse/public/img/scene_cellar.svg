@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
+  <rect width="1280" height="720" fill="#090e14"/>
+  <rect x="180" y="140" width="920" height="470" fill="#111923" stroke="#334155" stroke-width="3"/>
+  <path d="M900 540 L1060 220 L1140 220 L1020 540 Z" fill="#1a2430"/>
+  <rect x="440" y="370" width="200" height="120" fill="#1d2836" stroke="#e5a93c" stroke-width="2"/>
+  <text x="640" y="100" text-anchor="middle" fill="#f3e6cf" font-size="32" font-family="sans-serif">潮汐地窖 · 漆黑盘旋石阶</text>
+</svg>

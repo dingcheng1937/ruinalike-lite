@@ -1,0 +1,34 @@
+items:
+  lh_gate_key:
+    name: 铁闸钥匙
+    description: 守塔人留下的铜质旧钥匙，可开启雾港石堤通往旧艇库的铁栅门。
+    icon: img/icons/gate_key.svg
+    category: key
+  lh_oil_can:
+    name: 鲸油壶
+    description: 装满清澈灯油的铁皮壶，可用于补充风暴提灯。
+    icon: img/icons/oil_can.svg
+    category: material
+  lh_flint_striker:
+    name: 黄铜打火石
+    description: 即使在海风潮气中也能打出明火的防水打火器。
+    icon: img/icons/flint_striker.svg
+    category: material
+  lh_storm_lantern:
+    name: 点亮的风暴提灯
+    description: 注入鲸油并点燃的琥珀提灯，可驱散潮汐地窖阶梯的浓黑海雾。
+    icon: img/icons/storm_lantern.svg
+    category: tool
+  lh_brass_gear:
+    name: 菲涅尔黄铜齿轮
+    description: 驱动灯塔顶层旋转棱镜的关键机械齿轮。
+    icon: img/icons/brass_gear.svg
+    category: key
+
+combines:
+  - id: lh_comb_lantern
+    inputs:
+      - lh_oil_can
+      - lh_flint_striker
+    label: 注油并点燃风暴提灯
+    action: lh_combine_lantern

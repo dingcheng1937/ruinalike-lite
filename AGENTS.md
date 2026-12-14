@@ -18,11 +18,16 @@
 每次修改后运行：
 
 ```powershell
-pnpm validate && pnpm typecheck && pnpm lint && pnpm test
+pnpm validate -- --all --strict && pnpm export:schemas -- --check && pnpm graph -- --all --check && pnpm typecheck && pnpm lint && pnpm test && pnpm test:walkthrough -- --all
 ```
 
 涉及界面交互、样式主题或剧情闭环时运行 `pnpm build && pnpm test:e2e -- --production`。
 
-## 3. Git 规范
+## 3. AI 关卡量产与 Schema 规范
+
+- AI 编写关卡数据前必须对照 [schemas/](schemas/region.schema.json) 下的导出 JSON Schema，并严格遵循 [AI 分步关卡生产规范](docs/ai-level-production-sop.md)（脚手架 → 世界清单 → 无环拓扑 → Ink 脚本 → 通关脚本 → 三合一门禁）。
+- 修改 `packages/schema/` 后必须同步执行 `pnpm export:schemas` 更新 JSON Schema。
+
+## 4. Git 规范
 
 仅做本地按职责拆分的原子提交，撰写清晰中文说明（本批做什么 / 为什么单独成批 / 怎么验证没坏），未经要求不推送远程。

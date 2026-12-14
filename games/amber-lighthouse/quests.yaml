@@ -1,0 +1,18 @@
+quests:
+  lh_relight_beacon:
+    title: 点亮雾港琥珀灯塔
+    description: 穿过雾港石堤与旧艇库，在地窖组装风暴提灯、取回菲涅尔黄铜齿轮并放回海崖捷径梯，赶在涨潮前重启灯塔主灯。
+    succeededDescription: 菲涅尔透镜重新旋转，温暖的琥珀光柱划破浓雾指引远海归航船只。
+    objectives:
+      lh_obj_pier:
+        description: 从守塔人处拿取铁闸钥匙，打开雾港石堤通往旧艇库的铁栅门
+        succeededDescription: 铁栅门顺利开启，已进入旧艇库。
+      lh_obj_lantern:
+        description: 收集鲸油壶与打火石并在证物箱组合风暴提灯，照亮通往值班塔室的阶梯
+        succeededDescription: 风暴提灯照亮了潮汐阶梯，通往值班塔室的路已敞开。
+      lh_obj_gear:
+        description: 在值班塔室取回菲涅尔黄铜齿轮并放下海崖捷径侧梯
+        succeededDescription: 齿轮已到手，海崖捷径也已直连雾港石堤。
+      lh_obj_beacon:
+        description: 登上灯塔顶层安装黄铜齿轮并引燃主灯塔火源
+        succeededDescription: 琥珀主灯重新亮起！

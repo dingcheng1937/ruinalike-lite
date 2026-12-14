@@ -1,0 +1,315 @@
+startLocation: lh_pier
+onStart: lh_init
+map:
+  size: [1152, 864]
+  image: img/map_lighthouse.svg
+  initialZoom: 0.72
+  minZoom: 0.58
+  maxZoom: 1.4
+  fog:
+    color: "#081018"
+    opacity: 0.88
+    exploredOpacity: 0.32
+    corridorWidth: 52
+    defaultRadius: [170, 130]
+speakers:
+  claire:
+    name: 克莱尔 · 港务导航员
+    portrait: img/portrait_claire.svg
+  keeper:
+    name: 老林 · 守塔人
+    portrait: img/portrait_keeper.svg
+hud:
+  areaLabel: 雾港 · 琥珀灯塔（5 房间版）
+  badge:
+    default: 浓雾预警
+    alertFlag: event.lh_beacon_lit
+    alertLabel: 主灯已复明
+  pills:
+    - id: lh_gear_pill
+      type: boolean
+      path: event.lh_gear_taken
+      trueLabel: 棱镜齿轮 1/1
+      falseLabel: 棱镜齿轮 0/1
+      trueTone: lit
+    - id: lh_shortcut_pill
+      type: number
+      path: phase.lh_shortcuts
+      prefix: 捷径
+      suffix: " / 1"
+flags:
+  visited.lh_pier: true
+  visited.lh_boathouse: false
+  visited.lh_cellar: false
+  visited.lh_watchroom: false
+  visited.lh_lantern_top: false
+  world.lh_reveal_boathouse: false
+  world.lh_reveal_cellar: false
+  world.lh_reveal_watchroom: false
+  world.lh_reveal_top: false
+  unlock.lh_pier_gate: false
+  unlock.lh_dark_stairs: false
+  unlock.lh_tower_hatch: false
+  unlock.lh_dock_shortcut: false
+  event.lh_gate_key_taken: false
+  event.lh_oil_taken: false
+  event.lh_flint_taken: false
+  event.lh_lantern_crafted: false
+  event.lh_gear_taken: false
+  event.lh_beacon_lit: false
+  phase.lh_shortcuts: 0
+locations:
+  - id: lh_pier
+    name: 雾港石堤
+    sceneImage: img/scene_pier.svg
+    pos: [200, 620]
+    critical: true
+    pinStyle: safe
+    visitedFlag: visited.lh_pier
+    resolvedWhen:
+      flag: unlock.lh_pier_gate
+    digest:
+      default: 海雾裹着湿冷咸风扑来，石堤尽头的铁栅门上着锁，守塔人老林把备用钥匙盒留在石墩旁。
+      revisit: 雾港石堤的铁栅门与海崖捷径梯都已贯通，可迅速往返塔顶与码头。
+    hotspots:
+      - id: lh_spot_keeper
+        text: 石墩旁的守塔人留言盒
+        hint: 取走铁闸钥匙
+        kind: inspect
+        action: lh_act_keeper_key
+        when:
+          not:
+            flag: event.lh_gate_key_taken
+        pin: [24, 52]
+      - id: lh_spot_pier_gate
+        text: 通往旧艇库的铁栅门
+        hint: 需要铁闸钥匙解锁
+        kind: exit
+        exitTo: lh_boathouse
+        action: lh_act_pier_gate
+        pin: [78, 48]
+      - id: lh_spot_pier_ladder
+        text: 海崖应急侧梯底部
+        hint: 需先从上方值班塔室放下来
+        kind: exit
+        exitTo: lh_watchroom
+        action: lh_act_pier_ladder
+        pin: [62, 32]
+
+  - id: lh_boathouse
+    name: 旧艇库
+    sceneImage: img/scene_boathouse.svg
+    pos: [450, 620]
+    visitedFlag: visited.lh_boathouse
+    mapVisibleWhen:
+      flag: world.lh_reveal_boathouse
+    resolvedWhen:
+      flag: event.lh_oil_taken
+    digest:
+      default: 搁浅救生艇旁堆着维修油桶架，深处矮门直通潮汐地窖。
+      revisit: 旧艇库的油桶架已搜查完毕。
+    hotspots:
+      - id: lh_spot_oil_can
+        text: 油桶架上的鲸油壶
+        hint: 拾取灯油用于点燃提灯
+        kind: inspect
+        action: lh_act_oil_can
+        when:
+          not:
+            flag: event.lh_oil_taken
+        pin: [30, 50]
+      - id: lh_spot_to_cellar
+        text: 通往潮汐地窖的矮门
+        hint: 退回地图并标出地窖入口
+        kind: exit
+        exitTo: lh_cellar
+        action: lh_act_to_cellar
+        pin: [72, 50]
+      - id: lh_spot_back_pier
+        text: 返回雾港石堤铁栅门
+        hint: 回到雾港石堤
+        kind: exit
+        exitTo: lh_pier
+        action: lh_act_back_pier
+        pin: [16, 62]
+
+  - id: lh_cellar
+    name: 潮汐地窖
+    sceneImage: img/scene_cellar.svg
+    pos: [720, 620]
+    visitedFlag: visited.lh_cellar
+    mapVisibleWhen:
+      flag: world.lh_reveal_cellar
+    resolvedWhen:
+      all:
+        - flag: event.lh_flint_taken
+        - flag: unlock.lh_dark_stairs
+    digest:
+      default: 海潮声在地窖石壁间回荡，工作台放着防水打火石，但通往塔室的盘旋石阶伸手不见五指。
+      revisit: 提灯余温照亮了潮汐地窖通往塔室的石阶。
+    hotspots:
+      - id: lh_spot_flint
+        text: 工作台上的黄铜打火石
+        hint: 与鲸油壶组合可点燃风暴提灯
+        kind: inspect
+        action: lh_act_flint
+        when:
+          not:
+            flag: event.lh_flint_taken
+        pin: [42, 60]
+      - id: lh_spot_dark_stairs
+        text: 漆黑的塔室盘旋石阶
+        hint: 需先组合点亮的风暴提灯
+        kind: exit
+        exitTo: lh_watchroom
+        action: lh_act_dark_stairs
+        pin: [78, 45]
+      - id: lh_spot_back_boathouse
+        text: 返回旧艇库
+        hint: 退回旧艇库
+        kind: exit
+        exitTo: lh_boathouse
+        action: lh_act_back_boathouse
+        pin: [18, 56]
+
+  - id: lh_watchroom
+    name: 值班塔室
+    sceneImage: img/scene_watchroom.svg
+    pos: [650, 320]
+    critical: true
+    pinStyle: treasure
+    visitedFlag: visited.lh_watchroom
+    mapVisibleWhen:
+      flag: world.lh_reveal_watchroom
+    resolvedWhen:
+      all:
+        - flag: event.lh_gear_taken
+        - flag: unlock.lh_dock_shortcut
+        - flag: unlock.lh_tower_hatch
+    digest:
+      default: 齿轮工作台上摆着备用的菲涅尔黄铜齿轮，南窗外挂着通往雾港石堤的应急侧梯绞盘。
+      revisit: 值班塔室的应急侧梯与顶层舱口均已畅通。
+    hotspots:
+      - id: lh_spot_brass_gear
+        text: 菲涅尔黄铜齿轮
+        hint: 驱动灯塔顶层主灯透镜的关键零件
+        kind: inspect
+        action: lh_act_brass_gear
+        when:
+          not:
+            flag: event.lh_gear_taken
+        pin: [34, 52]
+      - id: lh_spot_dock_shortcut
+        text: 海崖应急侧梯绞盘
+        hint: 放下直通雾港石堤的近道侧梯
+        kind: exit
+        exitTo: lh_pier
+        action: lh_act_dock_shortcut
+        pin: [76, 52]
+      - id: lh_spot_tower_hatch
+        text: 通往灯塔顶层的维修舱口
+        hint: 需携带菲涅尔黄铜齿轮攀登
+        kind: exit
+        exitTo: lh_lantern_top
+        action: lh_act_tower_hatch
+        pin: [50, 26]
+      - id: lh_spot_back_cellar
+        text: 下行返回潮汐地窖
+        hint: 回到潮汐地窖
+        kind: exit
+        exitTo: lh_cellar
+        action: lh_act_back_cellar
+        pin: [20, 74]
+
+  - id: lh_lantern_top
+    name: 灯塔顶层
+    sceneImage: img/scene_lantern_top.svg
+    pos: [360, 180]
+    critical: true
+    pinStyle: boss
+    visitedFlag: visited.lh_lantern_top
+    mapVisibleWhen:
+      flag: world.lh_reveal_top
+    resolvedWhen:
+      flag: event.lh_beacon_lit
+    digest:
+      default: 巨大的菲涅尔玻璃透镜安静悬在塔顶，只待装回黄铜齿轮并引燃主灯火源。
+      when:
+        - condition:
+            flag: event.lh_beacon_lit
+          text: 琥珀色主灯光柱正稳定旋转，穿透整片海湾浓雾。
+    variants:
+      - id: lh_lantern_lit
+        when:
+          flag: event.lh_beacon_lit
+        sceneImage: img/scene_lantern_lit.svg
+    hotspots:
+      - id: lh_spot_ignite_beacon
+        text: 菲涅尔主灯机械底座
+        hint: 安装黄铜齿轮并用风暴提灯引燃主灯
+        kind: inspect
+        action: lh_act_ignite_beacon
+        pin: [50, 48]
+      - id: lh_spot_back_watchroom
+        text: 返回值班塔室
+        hint: 沿着爬梯回到值班塔室
+        kind: exit
+        exitTo: lh_watchroom
+        action: lh_act_back_watchroom
+        pin: [82, 68]
+
+roads:
+  - id: lh_r_pier_boathouse
+    from: lh_pier
+    to: lh_boathouse
+    bidirectional: true
+    default: locked
+    when:
+      flag: unlock.lh_pier_gate
+    lockBadge:
+      kind: key
+      label: 铁栅门 · 需铁闸钥匙
+    message: 铁栅门紧锁，先查看石墩旁的守塔人留言盒。
+
+  - id: lh_r_boathouse_cellar
+    from: lh_boathouse
+    to: lh_cellar
+    bidirectional: true
+    default: open
+
+  - id: lh_r_cellar_watchroom
+    from: lh_cellar
+    to: lh_watchroom
+    bidirectional: true
+    default: locked
+    when:
+      flag: unlock.lh_dark_stairs
+    lockBadge:
+      kind: lantern
+      label: 漆黑石阶 · 需风暴提灯
+    message: 阶梯浓雾漆黑一片，需先用鲸油壶和打火石点亮风暴提灯。
+
+  - id: lh_r_watchroom_top
+    from: lh_watchroom
+    to: lh_lantern_top
+    bidirectional: true
+    default: locked
+    when:
+      flag: unlock.lh_tower_hatch
+    lockBadge:
+      kind: gear
+      label: 塔顶舱口 · 需菲涅尔齿轮
+    message: 先在值班塔室取下菲涅尔黄铜齿轮再登上灯塔顶层。
+
+  - id: lh_r_watchroom_pier_shortcut
+    from: lh_watchroom
+    to: lh_pier
+    bidirectional: true
+    shortcut: true
+    default: locked
+    when:
+      flag: unlock.lh_dock_shortcut
+    lockBadge:
+      kind: ladder
+      label: 海崖侧梯捷径
+    message: 须从上方值班塔室放下海崖应急侧梯。

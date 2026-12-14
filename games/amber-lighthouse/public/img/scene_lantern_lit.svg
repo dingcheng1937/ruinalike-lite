@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
+  <rect width="1280" height="720" fill="#151b24"/>
+  <polygon points="0,240 640,340 0,440" fill="#f4cb72" opacity="0.28"/>
+  <polygon points="1280,220 640,340 1280,460" fill="#f4cb72" opacity="0.28"/>
+  <circle cx="640" cy="340" r="145" fill="#3a2f1d" stroke="#f4cb72" stroke-width="5"/>
+  <circle cx="640" cy="340" r="75" fill="#fef08a"/>
+  <text x="640" y="105" text-anchor="middle" fill="#fef08a" font-size="32" font-family="sans-serif">灯塔顶层 · 琥珀灯塔光柱穿透浓雾</text>
+</svg>

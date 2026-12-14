@@ -1,0 +1,21 @@
+/*
+ * 琥珀灯塔 · 雾夜复明 专属海港暖琥珀皮肤 (nautical)
+ */
+
+:root,
+.app-shell[data-theme='nautical'] {
+  color-scheme: dark;
+  --bg-deep: #07111a;
+  --bg-panel: #0e1d2b;
+  --bg-card: #142738;
+  --bg-elevated: #1c3348;
+  --border-subtle: rgba(140, 179, 204, 0.2);
+  --border-strong: rgba(229, 169, 60, 0.55);
+  --text-main: #f3ece0;
+  --text-muted: #98b0c4;
+  --accent-amber: #e5a93c;
+  --accent-cyan: #58c4dc;
+  --accent-danger: #f07167;
+  --accent-emerald: #63d49b;
+  --font-sans: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
