@@ -1,4 +1,4 @@
-import type { ExplorerModule } from '@core/engine/types';
+import type { ExplorerModule } from '@core/modules/types';
 import InventoryModal from './InventoryModal.vue';
 
 const itemCombineModule: ExplorerModule = {

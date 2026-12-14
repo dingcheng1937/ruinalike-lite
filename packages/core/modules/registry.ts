@@ -1,5 +1,5 @@
 import { markRaw } from 'vue';
-import type { ExplorerModule } from '@core/engine/types';
+import type { ExplorerModule } from './types';
 import puzzleLockModule from '@modules/puzzle-lock';
 import itemCombineModule from '@modules/item-combine';
 

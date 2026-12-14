@@ -1,0 +1,62 @@
+import { z } from 'zod';
+import { FlagTreeSchema } from './conditions.ts';
+
+export const QuestObjectiveProgressSchema = z.object({
+  started: z.boolean(),
+  completed: z.boolean(),
+});
+
+export const QuestProgressSchema = z.object({
+  started: z.boolean(),
+  completed: z.boolean(),
+  objectives: z.record(z.string(), QuestObjectiveProgressSchema),
+});
+
+export const LogEntrySchema = z.object({
+  id: z.number().int(),
+  speakerId: z.string(),
+  speakerName: z.string(),
+  text: z.string(),
+  locationId: z.string(),
+  locationName: z.string(),
+});
+
+export const ChoiceOptionSchema = z.object({
+  index: z.number().int().nonnegative(),
+  text: z.string(),
+});
+
+export const SaveStateDataSchema = z.object({
+  currentLocation: z.string().min(1),
+  visited: z.record(z.string(), z.boolean()),
+  flags: FlagTreeSchema,
+  inventory: z.record(z.string(), z.number()),
+  quests: z.record(z.string(), QuestProgressSchema),
+  log: z.array(LogEntrySchema),
+  nextLogId: z.number().int().nonnegative(),
+  inkStateJson: z.string(),
+});
+
+export const SaveSnapshotSchema = z.object({
+  schemaVersion: z.literal(1),
+  gameId: z.string().min(1),
+  slotId: z.string().min(1),
+  savedAt: z.string().min(1),
+  locationName: z.string(),
+  summary: z.string(),
+  data: SaveStateDataSchema,
+});
+
+export const SaveSlotSummarySchema = z.object({
+  slotId: z.string().min(1),
+  savedAt: z.string().min(1),
+  locationName: z.string(),
+  summary: z.string(),
+});
+
+export type QuestProgress = z.infer<typeof QuestProgressSchema>;
+export type LogEntry = z.infer<typeof LogEntrySchema>;
+export type ChoiceOption = z.infer<typeof ChoiceOptionSchema>;
+export type SaveStateData = z.infer<typeof SaveStateDataSchema>;
+export type SaveSnapshot = z.infer<typeof SaveSnapshotSchema>;
+export type SaveSlotSummary = z.infer<typeof SaveSlotSummarySchema>;

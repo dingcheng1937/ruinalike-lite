@@ -5,6 +5,12 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
 import { Compiler } from 'inkjs/full';
+import {
+  GameManifestSchema,
+  ItemsCatalogSchema,
+  QuestsCatalogSchema,
+  RegionDefSchema,
+} from '../packages/schema/index.ts';
 import { addFlagNumber, buildFlagTree, evaluateCondition, readFlag, writeFlag } from '../packages/core/engine/conditions.ts';
 import { createInkHost } from '../packages/core/engine/ink-runtime.ts';
 import { findRoutePath } from '../packages/core/engine/routes.ts';
@@ -194,4 +200,27 @@ test('save storage writes, lists, and restores JSON snapshots cleanly', () => {
   const restored = readSave('rpd_demo', 'slot-1', storage);
   assert.deepEqual(restored?.data.inventory, { re2_lion_medallion: 1 });
   assert.equal(restored?.data.inkStateJson, '{"inkVersion":21}');
+
+  // Corrupted / unsupported schemaVersion snapshot must safely return null
+  storage.setItem('ruinalike-lite:rpd_demo:saves:v1:slot-2', JSON.stringify({ ...snap, schemaVersion: 99 }));
+  assert.equal(readSave('rpd_demo', 'slot-2', storage), null);
+});
+
+test('zod schemas validate rpd-demo YAML files and reject malformed configs', () => {
+  const manifest = yaml.load(fs.readFileSync(path.join(rpdDir, 'game.yaml'), 'utf8'));
+  const items = yaml.load(fs.readFileSync(path.join(rpdDir, 'items.yaml'), 'utf8'));
+  const quests = yaml.load(fs.readFileSync(path.join(rpdDir, 'quests.yaml'), 'utf8'));
+
+  assert.equal(GameManifestSchema.safeParse(manifest).success, true);
+  assert.equal(RegionDefSchema.safeParse(rpdRegion).success, true);
+  assert.equal(ItemsCatalogSchema.safeParse(items).success, true);
+  assert.equal(QuestsCatalogSchema.safeParse(quests).success, true);
+
+  // Reject out-of-range hotspot pin [150, 50]
+  const badRegion = structuredClone(rpdRegion);
+  badRegion.locations[0].hotspots[0].pin = [150, 50];
+  assert.equal(RegionDefSchema.safeParse(badRegion).success, false);
+
+  // Reject empty manifest id
+  assert.equal(GameManifestSchema.safeParse({ id: '', title: 'bad' }).success, false);
 });

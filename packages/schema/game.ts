@@ -1,0 +1,201 @@
+import { z } from 'zod';
+import { ConditionExprSchema, FlagPrimitiveSchema } from './conditions.ts';
+
+const CoordTupleSchema = z.tuple([z.number(), z.number()]);
+const PinTupleSchema = z.tuple([z.number().min(0).max(100), z.number().min(0).max(100)]);
+
+export const GameManifestSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  subtitle: z.string().optional(),
+  theme: z.string().min(1).optional(),
+  modules: z.array(z.string().min(1)).optional(),
+});
+
+export const FogDefSchema = z.object({
+  color: z.string().optional(),
+  opacity: z.number().min(0).max(1).optional(),
+  exploredOpacity: z.number().min(0).max(1).optional(),
+  corridorWidth: z.number().positive().optional(),
+  defaultRadius: CoordTupleSchema.optional(),
+});
+
+export const MapDefSchema = z.object({
+  size: z.tuple([z.number().positive(), z.number().positive()]),
+  image: z.string().min(1),
+  initialZoom: z.number().positive().optional(),
+  minZoom: z.number().positive().optional(),
+  maxZoom: z.number().positive().optional(),
+  fog: FogDefSchema.optional(),
+});
+
+export const SpeakerDefSchema = z.object({
+  name: z.string().min(1),
+  portrait: z.string().min(1),
+});
+
+export const HudPillDefSchema = z.object({
+  id: z.string().min(1),
+  type: z.enum(['boolean', 'number']),
+  path: z.string().min(1),
+  trueLabel: z.string().optional(),
+  falseLabel: z.string().optional(),
+  trueTone: z.string().optional(),
+  prefix: z.string().optional(),
+  suffix: z.string().optional(),
+});
+
+export const HudDefSchema = z.object({
+  areaLabel: z.string().optional(),
+  badge: z
+    .object({
+      default: z.string().min(1),
+      alertFlag: z.string().min(1).optional(),
+      alertLabel: z.string().min(1).optional(),
+    })
+    .optional(),
+  pills: z.array(HudPillDefSchema).optional(),
+});
+
+export const HotspotDefSchema = z.object({
+  id: z.string().min(1),
+  text: z.string().min(1),
+  hint: z.string().optional(),
+  kind: z.enum(['inspect', 'exit']).optional(),
+  exitTo: z.string().min(1).optional(),
+  action: z.string().min(1),
+  when: ConditionExprSchema.optional(),
+  pin: PinTupleSchema,
+});
+
+export const LocationVariantDefSchema = z.object({
+  id: z.string().min(1),
+  when: ConditionExprSchema,
+  sceneImage: z.string().min(1),
+});
+
+export const DigestDefSchema = z.object({
+  default: z.string().min(1),
+  revisit: z.string().optional(),
+  when: z
+    .array(
+      z.object({
+        condition: ConditionExprSchema,
+        text: z.string().min(1),
+      }),
+    )
+    .optional(),
+});
+
+export const LocationDefSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  sceneImage: z.string().min(1),
+  pos: CoordTupleSchema,
+  fogRadius: CoordTupleSchema.optional(),
+  critical: z.boolean().optional(),
+  pinStyle: z.enum(['safe', 'enemy', 'treasure', 'boss', 'exit']).optional(),
+  visitedFlag: z.string().min(1).optional(),
+  mapVisibleWhen: ConditionExprSchema.optional(),
+  resolvedWhen: ConditionExprSchema.optional(),
+  digest: z.union([z.string().min(1), DigestDefSchema]).optional(),
+  variants: z.array(LocationVariantDefSchema).optional(),
+  hotspots: z.array(HotspotDefSchema),
+});
+
+export const RoadDefSchema = z.object({
+  id: z.string().min(1),
+  from: z.string().min(1),
+  to: z.string().min(1),
+  bidirectional: z.boolean().optional(),
+  shortcut: z.boolean().optional(),
+  default: z.enum(['open', 'locked']),
+  when: ConditionExprSchema.optional(),
+  lockBadge: z
+    .object({
+      kind: z.string().min(1),
+      label: z.string().min(1),
+    })
+    .optional(),
+  waypoints: z.array(CoordTupleSchema).optional(),
+  message: z.string().optional(),
+  reverseMessage: z.string().optional(),
+  travelMessage: z.string().optional(),
+  reverseTravelMessage: z.string().optional(),
+});
+
+export const RegionDefSchema = z.object({
+  startLocation: z.string().min(1),
+  onStart: z.string().min(1).optional(),
+  map: MapDefSchema,
+  speakers: z.record(z.string(), SpeakerDefSchema).optional(),
+  hud: HudDefSchema.optional(),
+  flags: z.record(z.string(), FlagPrimitiveSchema).optional(),
+  locations: z.array(LocationDefSchema).min(1),
+  roads: z.array(RoadDefSchema),
+});
+
+export const ItemDefSchema = z.object({
+  name: z.string().min(1),
+  description: z.string().min(1),
+  icon: z.string().min(1),
+  category: z.string().optional(),
+});
+
+export const CombineRecipeSchema = z.object({
+  id: z.string().min(1),
+  inputs: z.tuple([z.string().min(1), z.string().min(1)]),
+  label: z.string().optional(),
+  action: z.string().min(1),
+});
+
+export const ItemsCatalogSchema = z.object({
+  items: z.record(z.string(), ItemDefSchema),
+  combines: z.array(CombineRecipeSchema).optional(),
+});
+
+export const QuestObjectiveDefSchema = z.object({
+  description: z.string().min(1),
+  succeededDescription: z.string().optional(),
+});
+
+export const QuestDefSchema = z.object({
+  title: z.string().min(1),
+  description: z.string().min(1),
+  succeededDescription: z.string().optional(),
+  objectives: z.record(z.string(), QuestObjectiveDefSchema),
+});
+
+export const QuestsCatalogSchema = z.object({
+  quests: z.record(z.string(), QuestDefSchema).refine((obj) => Object.keys(obj).length > 0, {
+    message: 'quests.yaml 至少需要定义一个任务',
+  }),
+});
+
+export const GameBundleSchema = z.object({
+  manifest: GameManifestSchema,
+  region: RegionDefSchema,
+  items: ItemsCatalogSchema,
+  quests: QuestsCatalogSchema,
+  story: z.record(z.string(), z.unknown()),
+});
+
+export type GameManifest = z.infer<typeof GameManifestSchema>;
+export type FogDef = z.infer<typeof FogDefSchema>;
+export type MapDef = z.infer<typeof MapDefSchema>;
+export type SpeakerDef = z.infer<typeof SpeakerDefSchema>;
+export type HudPillDef = z.infer<typeof HudPillDefSchema>;
+export type HudDef = z.infer<typeof HudDefSchema>;
+export type HotspotDef = z.infer<typeof HotspotDefSchema>;
+export type LocationVariantDef = z.infer<typeof LocationVariantDefSchema>;
+export type DigestDef = z.infer<typeof DigestDefSchema>;
+export type LocationDef = z.infer<typeof LocationDefSchema>;
+export type RoadDef = z.infer<typeof RoadDefSchema>;
+export type RegionDef = z.infer<typeof RegionDefSchema>;
+export type ItemDef = z.infer<typeof ItemDefSchema>;
+export type CombineRecipe = z.infer<typeof CombineRecipeSchema>;
+export type ItemsCatalog = z.infer<typeof ItemsCatalogSchema>;
+export type QuestObjectiveDef = z.infer<typeof QuestObjectiveDefSchema>;
+export type QuestDef = z.infer<typeof QuestDefSchema>;
+export type QuestsCatalog = z.infer<typeof QuestsCatalogSchema>;
+export type GameBundle = z.infer<typeof GameBundleSchema>;

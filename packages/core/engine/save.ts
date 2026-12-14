@@ -1,3 +1,4 @@
+import { SaveSnapshotSchema } from '../../schema/index.ts';
 import type { SaveSnapshot, SaveSlotSummary } from './types.ts';
 
 export interface StorageLike {
@@ -15,20 +16,6 @@ export function saveKey(gameId: string, slotId: string): string {
 
 function getDefaultStorage(): StorageLike {
   return window.localStorage;
-}
-
-function isValidSnapshot(raw: unknown): raw is SaveSnapshot {
-  if (!raw || typeof raw !== 'object') return false;
-  const obj = raw as Partial<SaveSnapshot>;
-  return (
-    obj.schemaVersion === 1 &&
-    typeof obj.gameId === 'string' &&
-    typeof obj.slotId === 'string' &&
-    typeof obj.savedAt === 'string' &&
-    Boolean(obj.data) &&
-    typeof obj.data?.currentLocation === 'string' &&
-    typeof obj.data?.inkStateJson === 'string'
-  );
 }
 
 export function writeSave(
@@ -49,7 +36,8 @@ export function readSave(
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as unknown;
-    return isValidSnapshot(parsed) ? parsed : null;
+    const result = SaveSnapshotSchema.safeParse(parsed);
+    return result.success ? result.data : null;
   } catch {
     return null;
   }
