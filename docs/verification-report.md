@@ -1,10 +1,10 @@
 # Ruinalike Lite 图文验证报告
 
-- 验证日期：2026-12-14
+- 验证日期：2026-12-15
 - 验证对象：当前工作树全部三个游戏包——`games/rpd-demo`（7 房间 RPD 初期流程）、`games/rpd-prologue`（1F–3F / 20 房间三徽章立体回环）、`games/amber-lighthouse`（5 房间示例）
-- 验证范围：AGENTS.md 全量门禁 → 两个游戏的生产构建与真实浏览器 e2e → 42 张关键界面截图（图文验收覆盖 `rpd-demo` 与 `rpd-prologue`；`amber-lighthouse` 仅做门禁覆盖）
+- 验证范围：AGENTS.md 全量门禁（含场景图 16:9 与分辨率自动校验） → 两个游戏的生产构建与真实浏览器 e2e（含 `rpd-prologue` 22 场景解码断言） → 42 张关键界面截图（图文验收覆盖 `rpd-demo` 与 `rpd-prologue`；`amber-lighthouse` 仅做门禁覆盖）
 - 环境：Node `v22.14.0`、pnpm `10.33.2`、Playwright `1.59.0` Chromium headless（`rpd-demo` 用 `1280×720`，`rpd-prologue` 用 `1280×800`，两者另测 `900×600`）
-- 结论：**全部通过，无阻塞问题**；新增 RE2 攻略流程核对与 11 张实景素材替换；仅有依赖侧与运行时的非阻塞提示（见第八节）
+- 结论：**全部通过，无阻塞问题**；完成 P0–P4 闭环（逐图来源/授权清单、场景图 16:9 自动门禁、热点 pin 视觉校准、`rpd-prologue` 全 22 场景实景统一与 e2e 解码断言、P3 差异取舍留档与截图重采）；仅有依赖侧与运行时的非阻塞提示（见第八节）
 
 ## 一、全量门禁结果
 
@@ -16,12 +16,12 @@ pnpm validate -- --all --strict && pnpm export:schemas -- --check && pnpm graph 
 
 | 门禁 | 结果 | 关键输出 |
 | --- | --- | --- |
-| `validate --all --strict` | 通过 | `amber-lighthouse`：5 房间 / 5 道路 / 17 Ink knots；`rpd-demo`：7 房间 / 6 道路 / 31 Ink knots；`rpd-prologue`：20 房间 / 23 道路 / 92 Ink knots |
+| `validate --all --strict` | 通过 | `amber-lighthouse`：5 房间 / 5 道路 / 17 Ink knots；`rpd-demo`：7 房间 / 6 道路 / 31 Ink knots；`rpd-prologue`：20 房间 / 23 道路 / 92 Ink knots（含全部场景图 16:9 ±0.02、≥640×360、≤512 KB 自动校验） |
 | `export:schemas --check` | 通过 | 6 份 JSON Schema 与 Zod 定义零漂移 |
 | `graph --all --check` | 通过 | `amber-lighthouse`：5/5 房间、5/5 道具、1/1 任务；`rpd-demo`：7/7 房间、7/7 道具、1/1 任务；`rpd-prologue`：20/20 房间、12/12 道具、1/1 任务；三包均可达、无死锁 |
 | `typecheck` | 通过 | `vue-tsc` 与工具链 `tsc` 均无错误 |
-| `lint` | 通过 | 0 warning、0 error；71 文件 / 96 规则 |
-| `test` | 通过 | 28/28 用例通过，0 fail / 0 skipped，耗时 1225.36 ms（含多楼层路由、档案册、v2 存档迁移、四类机关锁、分段通关、INCLUDE 分片校验、发布审计等） |
+| `lint` | 通过 | 0 warning、0 error；72 文件 / 96 规则 |
+| `test` | 通过 | 30/30 用例通过，0 fail / 0 skipped，耗时 980.68 ms（含场景图 16:9/损坏/低分辨率校验、多楼层路由、档案册、v2 存档迁移、四类机关锁、分段通关、INCLUDE 分片校验、发布审计等） |
 | `test:walkthrough --all` | 通过 | `amber-lighthouse` 18 步；`rpd-demo` 33 步；`rpd-prologue` 176 步（main 93 + 东翼 20 + 西翼 24 + 上层徽章 39） |
 
 ## 二、生产构建与浏览器回归
@@ -36,14 +36,14 @@ $env:GAME='rpd-prologue'; pnpm exec vite build; node --experimental-strip-types 
 
 | 构建 | 结果 |
 | --- | --- |
-| `rpd-demo` | Vite 7.3.7，161 模块，1.64 s；`index.html` 0.42 kB（gzip 0.31 kB）、CSS 23.82 kB（gzip 5.18 kB）、JS 399.77 kB（gzip 119.45 kB，map 1,760.73 kB）；按 `game.yaml` 仅打包 `puzzle-lock` |
-| `rpd-prologue` | Vite 7.3.7，172 模块，1.63 s；`index.html` 0.42 kB（gzip 0.32 kB）、CSS 26.80 kB（gzip 5.67 kB）、JS 460.34 kB（gzip 132.43 kB，map 1,838.06 kB）；按 `game.yaml` 打包 `puzzle-lock`、`item-combine`、`status-resource` |
+| `rpd-demo` | Vite 7.3.7，161 模块，1.02 s；`index.html` 0.42 kB（gzip 0.31 kB）、CSS 23.82 kB（gzip 5.18 kB）、JS 399.77 kB（gzip 119.44 kB，map 1,760.73 kB）；按 `game.yaml` 仅打包 `puzzle-lock` |
+| `rpd-prologue` | Vite 7.3.7，172 模块，1.12 s；`index.html` 0.42 kB（gzip 0.31 kB）、CSS 26.80 kB（gzip 5.67 kB）、JS 460.34 kB（gzip 132.45 kB，map 1,838.07 kB）；按 `game.yaml` 打包 `puzzle-lock`、`item-combine`、`status-resource` |
 
-- `pnpm test:e2e -- --production`：`PASS rpd-demo (production): 7-room RPD opening, NED/safe puzzle locks, dark-room finale & reload verified`。覆盖 7 房间主线、NED 字符锁与 9-15-7 三转盘保险柜的错误/正确输入、暗房终局、跨浏览器上下文存读档及 `900×600` 布局。
-- `tests/e2e/rpd-prologue.mjs --production`：`PASS rpd-prologue (production): 3 floors / 20 rooms / 4 lock modes / files & v2 save / 900x600 clean`。覆盖三层 20 房间、四种机关锁（字符 / 转盘 / 保险柜 / 损坏按键键盘）、档案册与简图、任务日志与对话回顾、道具组合/丢弃生命周期、状态资源与 v2 存档跨页面恢复。
+- `pnpm test:e2e -- --production`：`PASS rpd-demo (production): 7-room RPD opening, NED/safe puzzle locks, dark-room finale & reload verified`。覆盖 7 房间主线与实景加载、NED 字符锁与 9-15-7 三转盘保险柜的错误/正确输入、暗房终局、跨浏览器上下文存读档及 `900×600` 布局。
+- `tests/e2e/rpd-prologue.mjs --production`：`PASS rpd-prologue (production): 3 floors / 20 rooms / 22 scenes / 4 lock modes / files & v2 save / 900x600 clean`。覆盖三层 20 房间及 2 个状态变体共 **22 张实景场景图**（校验 `data-scene-src` 后缀、`naturalWidth >= 640 && naturalHeight >= 360` 与 `16:9` 比例）、四种机关锁（字符 / 转盘 / 保险柜 / 损坏按键键盘）、档案册与简图、任务日志与对话回顾、道具组合/丢弃生命周期、状态资源与 v2 存档跨页面恢复。
 - 两个 e2e 均未捕获页面错误、控制台错误或失败 HTTP 请求。
-- 发布审计：`pnpm release -- --game rpd-demo --zip` 与 `--game rpd-prologue --zip` 均 `audit=CLEAN`，分别产出 21 文件（950 KB）与 45 文件（1191 KB）的独立包；无开发工具残留、未启用模块残留或跨游戏素材泄漏。
-- 注意：最后一次构建是 `rpd-prologue`，因此当前根 `dist/` 内容对应第三包；独立发布包在 `dist/releases/<game>/web/`。如需恢复默认包，重跑 `pnpm build` 即可。
+- 发布审计：`pnpm release -- --game rpd-demo --zip` 与 `--game rpd-prologue --zip` 均 `audit=CLEAN`，分别产出 21 文件（950 KB，zip 656 KB）与 45 文件（1999 KB，zip 1654 KB）的独立包；无开发工具残留、未启用模块残留或跨游戏素材泄漏。
+- 根 `dist/` 已在终验末尾通过 `pnpm build` 恢复为默认包 `rpd-demo`；独立发布包位于 `dist/releases/<game>/web/` 与 `dist/releases/<game>/<game>-web.zip`。
 
 ## 三、RE2 攻略流程核对与素材补充
 
@@ -75,31 +75,57 @@ $env:GAME='rpd-prologue'; pnpm exec vite build; node --experimental-strip-types 
 | 暗房打字机存档、结束第一章 | `rpd_d_spot_typewriter` | `p_spot_dark_rest` | demo 一致；prologue 作为上楼中继 |
 | 三徽章（狮子/独角兽/少女）→ 女神像秘道 | 仅作为剧情钩子 | 三枚徽章 + 黑桃门 + C4 完整闭环 | prologue 与攻略一致；demo 范围外 |
 
-差异记录（本批次只记录，不改逻辑）：`rpd-demo` 把 9-15-7 线索放在指挥室而非 S.T.A.R.S. 办公室便笺；`rpd-demo` 无档案册；`rpd-prologue` 按钮机只实现 106，攻略中的 102/208 未实现。
+差异记录：
 
-### 3. 新增美术素材与逐图来源清单
+#### 2.1 差异处置结论（保留现状与设计取舍）
 
-从攻略截图裁去水印区、统一缩放到 `1280×720`（`16:9`），写入对应游戏包并删除被替换的 SVG；所有新图均被 YAML 引用，`validate --all --strict` 零未引用警告。以下同时补齐 `rpd-demo` 既有 4 张与本次新增 11 张（共 15 张）的逐图来源与授权边界基线：
+经 P3 核对确认，以下三项差异属于**体量定位与功能演示边界的有意取舍**，本轮保持游戏逻辑与通关脚本不变，仅留档说明：
+
+1. **`rpd-demo` 将 `9-15-7` 保险柜线索放在 1F 指挥室**：`rpd-demo` 为“1F 7 房间 · 开局 30 分钟”单层精简演示包，未包含 2F S.T.A.R.S. 办公室；将线索前置在指挥室便笺可在单层闭环内自洽完成谜题且通过 `puzzle-graph` 无死锁校验。
+2. **`rpd-demo` 不启用 `files.yaml` 档案册**：`rpd-demo` 保持极简“道具 + 旗标 + 机关锁”入门架构，完整 `files.yaml` 档案线索册与 SVG 简图体验由 `rpd-prologue` 承载。
+3. **`rpd-prologue` 保管室按键终端仅实现 `106`**：保管室 `keypad` 旨在集中演示“损坏禁用键（`disabled:2,3`）与有效编号校验”机制；若扩展 `102`/`208` 须新增便携式保险箱备用按键支线，偏离当前三徽章主线节奏，故维持 `106` 单主线解。
+
+### 3. 美术素材与全量逐图来源清单（29 张实景图）
+
+`rpd-demo`（7 房间 / 7 张）与 `rpd-prologue`（20 房间 + 2 状态变体 / 22 张）已**全部统一为 `1280×720`（`16:9`）去水印 RE2 实景 JPG**（`33–115 KB`），`rpd-prologue` 已无任何残留 SVG 场景标题卡；全部 29 张图均通过 `validate --all --strict` 尺寸/比例/体积校验及浏览器 E2E 加载解码校验。
 
 | 游戏 | 文件路径 | 分辨率/比例 | 画面内容 | 攻略页 URL | 原图直链 URL / 核验状态 | 授权边界 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `rpd-demo` | `games/rpd-demo/public/img/scene_main_hall.jpg` | `1280×720` (16:9) | 1F 中央大厅（克莱尔视角） | 历史既有素材（见第 4/29 批提交） | 历史既有裁剪图；原直链待核补 | 仅限个人学习与内部测试；公开发布前须替换为已授权素材 |
-| `rpd-demo` | `games/rpd-demo/public/img/scene_east_hall.jpg` | `1280×720` (16:9) | 1F 东侧走廊（手电照明与 Keep Out 胶带） | 历史既有素材（见第 29 批提交） | 历史既有裁剪图；原直链待核补 | 同上 |
-| `rpd-demo` | `games/rpd-demo/public/img/scene_reception.jpg` | `1280×720` (16:9) | 1F 西侧接待区与走廊 | 历史既有素材（见第 29 批提交） | 历史既有裁剪图；原直链待核补 | 同上 |
-| `rpd-demo` | `games/rpd-demo/public/img/scene_west_office.jpg` | `1280×720` (16:9) | 1F 西侧办公室保险柜开柜瞬间 | 历史既有素材（见第 29 批提交） | 历史既有裁剪图；原直链待核补 | 同上 |
-| `rpd-demo` | `games/rpd-demo/public/img/scene_watchman.jpg` | `1280×720` (16:9) | 警卫室受伤警员特写（已裁去底部字幕与水印） | https://www.gamersky.com/handbook/201901/1148410_4.shtml | http://img1.gamersky.com/image2019/01/20190125_syj_380_13/image077.jpg | 同上 |
+| `rpd-demo` | `games/rpd-demo/public/img/scene_main_hall.jpg` | `1280×720` (16:9) | 1F 中央大厅（克莱尔视角） | 历史既有素材（第 4/29 批提交） | 历史既有裁剪图；原直链待核补 | 仅限个人学习与内部测试；公开发布前须替换为已授权素材 |
+| `rpd-demo` | `games/rpd-demo/public/img/scene_east_hall.jpg` | `1280×720` (16:9) | 1F 东侧走廊（手电照明与 Keep Out 胶带） | 历史既有素材（第 29 批提交） | 历史既有裁剪图；原直链待核补 | 同上 |
+| `rpd-demo` | `games/rpd-demo/public/img/scene_reception.jpg` | `1280×720` (16:9) | 1F 西侧接待区与走廊 | 历史既有素材（第 29 批提交） | 历史既有裁剪图；原直链待核补 | 同上 |
+| `rpd-demo` | `games/rpd-demo/public/img/scene_west_office.jpg` | `1280×720` (16:9) | 1F 西侧办公室保险柜开柜瞬间 | 历史既有素材（第 29 批提交） | 历史既有裁剪图；原直链待核补 | 同上 |
+| `rpd-demo` | `games/rpd-demo/public/img/scene_watchman.jpg` | `1280×720` (16:9) | 警卫室受伤警员特写（已裁去字幕与水印） | https://www.gamersky.com/handbook/201901/1148410_4.shtml | http://img1.gamersky.com/image2019/01/20190125_syj_380_13/image077.jpg | 同上 |
 | `rpd-demo` | `games/rpd-demo/public/img/scene_operations.jpg` | `1280×720` (16:9) | 西翼办公区 Welcome Leon 标牌与桌柜（已裁去 HUD/水印） | https://www.gamersky.com/handbook/201901/1148410_7.shtml | http://img1.gamersky.com/image2019/01/20190125_syj_380_13/image149.jpg | 同上 |
 | `rpd-demo` | `games/rpd-demo/public/img/scene_dark_room.jpg` | `1280×720` (16:9) | 暗房红灯与冲洗区（已裁去水印） | https://www.gamersky.com/handbook/201901/1148410_8.shtml | http://img1.gamersky.com/image2019/01/20190125_syj_380_13/image199.jpg | 同上 |
 | `rpd-prologue` | `games/rpd-prologue/public/img/scene_main_hall_1f.jpg` | `1280×720` (16:9) | 1F 中央大厅全景（已裁去水印） | https://www.gamersky.com/handbook/201901/1148410_4.shtml | http://img1.gamersky.com/image2019/01/20190125_syj_380_13/image039.jpg | 同上 |
-| `rpd-prologue` | `games/rpd-prologue/public/img/scene_main_hall_1f_open.jpg` | `1280×720` (16:9) | 三枚徽章嵌入后的女神像底座 | https://www.vg247.com/resident-evil-2-remake-lion-maiden-unicorn-statue-puzzle-solutions-three-medallions | 攻略页已核验（客户端渲染媒体，原图 CDN 直链待核补） | 同上 |
-| `rpd-prologue` | `games/rpd-prologue/public/img/scene_watchmans_room.jpg` | `1280×720` (16:9) | 马文与卷帘门剧情（已裁去底部字幕与水印） | https://www.gamersky.com/handbook/201901/1149490_3.shtml | http://img1.gamersky.com/image2019/01/20190129_syj_380_1/image046.jpg | 同上 |
+| `rpd-prologue` | `games/rpd-prologue/public/img/scene_main_hall_1f_open.jpg` | `1280×720` (16:9) | 三枚徽章嵌入后的女神像底座 | https://www.vg247.com/resident-evil-2-remake-lion-maiden-unicorn-statue-puzzle-solutions-three-medallions | 攻略页已核验（客户端渲染媒体，原 CDN 直链待核补） | 同上 |
+| `rpd-prologue` | `games/rpd-prologue/public/img/scene_east_corridor_1f.jpg` | `1280×720` (16:9) | 1F 东侧走廊倒柜挡路实景（裁去底部 12% 水印） | https://www.gamersky.com/handbook/201901/1148410_4.shtml | http://img1.gamersky.com/image2019/01/20190125_syj_380_13/image057.jpg | 同上 |
+| `rpd-prologue` | `games/rpd-prologue/public/img/scene_watchmans_room.jpg` | `1280×720` (16:9) | 马文与卷帘门剧情（已裁去字幕与水印） | https://www.gamersky.com/handbook/201901/1149490_3.shtml | http://img1.gamersky.com/image2019/01/20190129_syj_380_1/image046.jpg | 同上 |
+| `rpd-prologue` | `games/rpd-prologue/public/img/scene_east_office_1f.jpg` | `1280×720` (16:9) | 1F 东侧办公室沙发与桌台实景（裁去底部 12% 水印） | https://www.gamersky.com/handbook/201901/1148410_13.shtml | http://img1.gamersky.com/image2019/01/20190125_syj_380_13/image324.jpg | 同上 |
+| `rpd-prologue` | `games/rpd-prologue/public/img/scene_east_fire_escape.jpg` | `1280×720` (16:9) | 1F 东侧防火梯雨夜场景（裁去底部 12% 水印） | https://www.gamersky.com/handbook/201901/1148410_12.shtml | http://img1.gamersky.com/image2019/01/20190125_syj_380_13/image314.jpg | 同上 |
+| `rpd-prologue` | `games/rpd-prologue/public/img/scene_reception_1f.jpg` | `1280×720` (16:9) | 1F 西侧卷帘门电箱与接待处入口（裁去底部 12% 水印） | https://www.gamersky.com/handbook/201901/1148410_5.shtml | http://img1.gamersky.com/image2019/01/20190125_syj_380_13/image085.jpg | 同上 |
+| `rpd-prologue` | `games/rpd-prologue/public/img/scene_operations_room.jpg` | `1280×720` (16:9) | 1F 作战室黑板与地图全景（裁去底部 12% 水印） | https://www.gamersky.com/handbook/201901/1148410_5.shtml | http://img1.gamersky.com/image2019/01/20190125_syj_380_13/image109.jpg | 同上 |
+| `rpd-prologue` | `games/rpd-prologue/public/img/scene_west_hallway_1f.jpg` | `1280×720` (16:9) | 1F 西侧走廊雷雨高窗（裁去底部 12% 水印） | https://www.gamersky.com/handbook/201901/1148410_8.shtml | http://img1.gamersky.com/image2019/01/20190125_syj_380_13/image179.jpg | 同上 |
 | `rpd-prologue` | `games/rpd-prologue/public/img/scene_west_office.jpg` | `1280×720` (16:9) | 办公桌 Leon S. Kennedy 铭牌与弹匣（已裁去水印） | https://www.gamersky.com/handbook/201901/1148410_7.shtml | http://img1.gamersky.com/image2019/01/20190125_syj_380_13/image173.jpg | 同上 |
 | `rpd-prologue` | `games/rpd-prologue/public/img/scene_safety_deposit_room.jpg` | `1280×720` (16:9) | 1F 保管室按键终端与台面巡检表（已裁去水印） | https://www.gamersky.com/handbook/201901/1148410_6.shtml | http://img1.gamersky.com/image2019/01/20190125_syj_380_13/image123.jpg | 同上 |
 | `rpd-prologue` | `games/rpd-prologue/public/img/scene_dark_room_1f.jpg` | `1280×720` (16:9) | 暗房安全屋打字机与存档台（已裁去水印） | https://www.gamersky.com/handbook/201901/1148410_8.shtml | http://img1.gamersky.com/image2019/01/20190125_syj_380_13/image187.jpg | 同上 |
-| `rpd-prologue` | `games/rpd-prologue/public/img/scene_lounge_2f.jpg` | `1280×720` (16:9) | 雕像符号滚轮特写（含 Eurogamer 角标） | Vintage is the New Old / Eurogamer 攻略（原页 URL 待核补） | 原直链待 P2 核补/替换为无水印实景 | 同上 |
-| `rpd-prologue` | `games/rpd-prologue/public/img/scene_maiden_chamber_3f.jpg` | `1280×720` (16:9) | 栏杆后的少女雕像（右下含攻略组水印） | 哔哩哔哩 / 游民攻略（原页 URL 待核补） | 原直链待 P2 核补/替换 | 同上 |
+| `rpd-prologue` | `games/rpd-prologue/public/img/scene_main_hall_2f.jpg` | `1280×720` (16:9) | 2F 大厅二层狮子雕像底座（4K 原图无水印缩放） | https://www.vg247.com/resident-evil-2-remake-lion-maiden-unicorn-statue-puzzle-solutions-three-medallions | https://assetsio.gnwcdn.com/resident-evil-2_20190116095801.png | 同上 |
+| `rpd-prologue` | `games/rpd-prologue/public/img/scene_waiting_room_2f.jpg` | `1280×720` (16:9) | 2F 候客室茶几与皮沙发（裁去底部 12% 水印） | https://www.gamersky.com/handbook/201901/1148410_12.shtml | http://img1.gamersky.com/image2019/01/20190125_syj_380_13/image280.jpg | 同上 |
+| `rpd-prologue` | `games/rpd-prologue/public/img/scene_shower_room_2f.jpg` | `1280×720` (16:9) | 2F 淋浴间更衣柜走廊（裁去底部 12% 水印） | https://www.gamersky.com/handbook/201901/1148410_14.shtml | http://img1.gamersky.com/image2019/01/20190126_syj_380_14/image009.jpg | 同上 |
+| `rpd-prologue` | `games/rpd-prologue/public/img/scene_stars_office_2f.jpg` | `1280×720` (16:9) | 2F S.T.A.R.S. 队长办公室与电池盒（裁去底部 12% 水印） | https://www.gamersky.com/handbook/201901/1148410_14.shtml | http://img1.gamersky.com/image2019/01/20190126_syj_380_14/image015.jpg | 同上 |
+| `rpd-prologue` | `games/rpd-prologue/public/img/scene_lounge_2f.jpg` | `1280×720` (16:9) | 2F 休息室独角兽雕像（替换原带 Eurogamer 水印错图，裁去底部 12% 水印） | https://www.gamersky.com/handbook/201901/1148410_11.shtml | http://img1.gamersky.com/image2019/01/20190125_syj_380_13/image259.jpg | 同上 |
+| `rpd-prologue` | `games/rpd-prologue/public/img/scene_library_2f.jpg` | `1280×720` (16:9) | 2F 图书室阅览长桌（裁去底部 12% 水印） | https://www.gamersky.com/handbook/201901/1148410_11.shtml | http://img1.gamersky.com/image2019/01/20190125_syj_380_13/image251.jpg | 同上 |
+| `rpd-prologue` | `games/rpd-prologue/public/img/scene_west_stairs_3f.jpg` | `1280×720` (16:9) | 3F 西侧楼梯走廊与通道（裁去底部 12% 水印） | https://www.gamersky.com/handbook/201901/1148410_9.shtml | http://img1.gamersky.com/image2019/01/20190125_syj_380_13/image225.jpg | 同上 |
+| `rpd-prologue` | `games/rpd-prologue/public/img/scene_west_storage_3f.jpg` | `1280×720` (16:9) | 3F 西侧储藏室（C4 爆破前，裁去底部 12% 水印） | https://www.gamersky.com/handbook/201901/1148410_10.shtml | http://img1.gamersky.com/image2019/01/20190125_syj_380_13/image235.jpg | 同上 |
+| `rpd-prologue` | `games/rpd-prologue/public/img/scene_west_storage_3f_blasted.jpg` | `1280×720` (16:9) | 3F 西侧储藏室（C4 爆破后倒柜缺口，裁去底部 12% 水印） | https://www.gamersky.com/handbook/201901/1148410_15.shtml | http://img1.gamersky.com/image2019/01/20190126_syj_380_14/image037.jpg | 同上 |
+| `rpd-prologue` | `games/rpd-prologue/public/img/scene_maiden_chamber_3f.jpg` | `1280×720` (16:9) | 3F 少女雕像密室全景（重采并裁去底部 12% 水印） | https://www.gamersky.com/handbook/201901/1148410_15.shtml | http://img1.gamersky.com/image2019/01/20190126_syj_380_14/image039.jpg | 同上 |
 
 用途声明：这些图片来自公开攻略，按用户决定仅用于个人学习与测试；若项目日后公开发布，须替换为已授权素材并保留来源署名。
+
+### 4. 热点坐标视觉校准说明
+
+已对 `rpd-demo`（3 处新实景图）与 `rpd-prologue`（全部 20 房间 + 2 变体）生成 10% 坐标系网格叠加图逐张核查并校准 `region.yaml` 中的 `pin: [x, y]` 百分比坐标（使物件光点落于对应实体、门道光点落于对应通道且相互拉开间距）；如需结合个人偏好进一步微调，运行 `pnpm workbench` 拖拽光点并保存即可（保留 YAML 注释写回）。
 
 ## 四、图文验收 · `rpd-demo`（7 房间 RPD 初期流程）
 
@@ -218,7 +244,7 @@ $env:GAME='rpd-prologue'; pnpm exec vite build; node --experimental-strip-types 
 
 ## 五、图文验收 · `rpd-prologue`（三层 20 房间）
 
-截图目录：`docs/verification-report-assets/prologue/`。本包原为 20 张纯 SVG 标题卡；本次按攻略替换其中 8 个关键场景为实景图，仍保留其余 SVG。启用 `puzzle-lock`、`item-combine`、`status-resource` 三个模块。
+截图目录：`docs/verification-report-assets/prologue/`。本包已将全部 20 个房间与 2 个状态变体（共 22 张场景图）统一替换为 `1280×720` 去水印 RE2 实景 JPG，并删除全部旧 SVG 场景标题卡。启用 `puzzle-lock`、`item-combine`、`status-resource` 三个模块。
 
 ### 1. 初始状态与三层地图
 
@@ -367,4 +393,4 @@ pnpm release -- --game rpd-prologue --zip
 
 1. 构建输出来自 `zod@4.6.7` 的 Rollup 注释告警（`v4/core/util.js:400`、`v4/core/regexes.js:74`），Rollup 会自动移除该注释，不影响产物与运行。
 2. 多条 `ExperimentalWarning: Type Stripping is an experimental feature` 来自 Node 22 直接执行 `.ts` 工具脚本，属于环境提示，所有命令退出码均为 0。
-3. 本次新增的 11 张实景图来自公开 RE2 图文攻略，按用户决定仅用于个人学习与测试；报告保留来源链接，若日后公开发布应替换为授权素材。`rpd-prologue` 其余 13 个房间 / 14 张场景文件仍为 SVG 标题卡（将在 P2 阶段统一替换并补充 E2E 断言）。
+3. 本次入库的全部 29 张 RE2 实景场景图均来自公开图文攻略，按用户决定仅用于个人学习与内部测试；报告保留逐图来源链接与授权边界声明，若项目日后公开发布须替换为已授权素材并保留来源署名。`rpd-prologue` 全 20 房间 / 22 张场景图已无 SVG 标题卡残留，均受 `validate --all --strict` 与 `tests/e2e/rpd-prologue.mjs` 双重校验守护。
