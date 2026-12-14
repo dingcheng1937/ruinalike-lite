@@ -436,3 +436,57 @@ test('validator validates puzzle closeup images (16:9 or 4:3, missing, low-res)'
     );
   });
 });
+
+test('validator validates speaker mood portraits and # mood ink tags', () => {
+  withTempGame((tmpGamesRoot, gameDir) => {
+    const regionPath = path.join(gameDir, 'region.yaml');
+    const originalRegion = fs.readFileSync(regionPath, 'utf8');
+    const inkPath = path.join(gameDir, 'story.ink');
+    const originalInk = fs.readFileSync(inkPath, 'utf8');
+
+    // 1. Missing mood portrait file triggers ASSET_MISSING
+    fs.writeFileSync(
+      regionPath,
+      originalRegion.replace(
+        'portrait: img/portrait_leon.svg',
+        'portrait: img/portrait_leon.svg\n    portraits:\n      alert: img/portrait_leon_missing.svg',
+      ),
+      'utf8',
+    );
+    const missingRes = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    assert.ok(
+      missingRes.diagnostics.some(
+        (d) => d.code === 'ASSET_MISSING' && d.message.includes('speakers.leon.portraits.alert'),
+      ),
+    );
+
+    // 2. Valid mood portrait + # mood: typo warning & empty # mood: error
+    fs.writeFileSync(
+      regionPath,
+      originalRegion.replace(
+        'portrait: img/portrait_leon.svg',
+        'portrait: img/portrait_leon.svg\n    portraits:\n      alert: img/portrait_leon.svg',
+      ),
+      'utf8',
+    );
+    const badMoodLine = findLineNumber(originalInk, '# speaker: leon');
+    fs.writeFileSync(
+      inkPath,
+      originalInk.replace('# speaker: leon', '# speaker: leon\n# mood: typo_mood'),
+      'utf8',
+    );
+    const typoRes = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    const typoDiag = typoRes.diagnostics.find((d) => d.code === 'INK_UNKNOWN_MOOD');
+    assert.ok(typoDiag, `Expected INK_UNKNOWN_MOOD, got: ${typoRes.warnings.join('; ')}`);
+    assert.equal(typoDiag.file, 'story.ink');
+    assert.equal(typoDiag.line, badMoodLine + 1);
+
+    fs.writeFileSync(
+      inkPath,
+      originalInk.replace('# speaker: leon', '# speaker: leon\n# mood:'),
+      'utf8',
+    );
+    const emptyRes = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    assert.ok(emptyRes.diagnostics.some((d) => d.code === 'INK_INVALID_MOOD'));
+  });
+});

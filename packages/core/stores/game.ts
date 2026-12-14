@@ -190,10 +190,13 @@ export const useGameStore = defineStore('game', () => {
     const last = log.value[log.value.length - 1];
     const speakerId = last?.speakerId ?? defaultSpeakerId.value;
     const def = bundle.region.speakers?.[speakerId] ?? bundle.region.speakers?.[defaultSpeakerId.value];
+    const mood = last?.mood;
+    const portraitPath = (mood && def?.portraits?.[mood]) || def?.portrait;
     return {
       id: speakerId,
+      mood: mood ?? 'default',
       name: def?.name ?? last?.speakerName ?? '旁白',
-      portrait: resolveAsset(def?.portrait),
+      portrait: resolveAsset(portraitPath),
     };
   });
 
@@ -291,13 +294,14 @@ export const useGameStore = defineStore('game', () => {
     Object.values(saveSlots.value).some((slot) => slot !== null),
   );
 
-  function appendLog(speakerId: string, text: string) {
+  function appendLog(speakerId: string, text: string, mood?: string) {
     const loc = curLocation.value;
     const speakerDef = bundle.region.speakers?.[speakerId];
     log.value.push({
       id: nextLogId.value++,
       speakerId,
       speakerName: speakerDef?.name ?? (speakerId === 'narrator' ? '旁白' : speakerId),
+      ...(mood ? { mood } : {}),
       text,
       locationId: currentLocation.value,
       locationName: loc?.name ?? currentLocation.value,
@@ -435,8 +439,8 @@ export const useGameStore = defineStore('game', () => {
       unlockFile: (id) => {
         unlockFile(id);
       },
-      onLine: (speakerId, text) => {
-        appendLog(speakerId, text);
+      onLine: (speakerId, text, mood) => {
+        appendLog(speakerId, text, mood);
       },
       onFlash: (tone) => {
         triggerFlash(tone);

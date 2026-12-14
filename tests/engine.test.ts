@@ -701,3 +701,76 @@ test('resolvePuzzlePreset forwards optional closeup image and imageHint', () => 
   assert.equal(withImage?.image, 'img/puzzles/desk_left.svg');
   assert.equal(withImage?.imageHint, 'Three brass dials');
 });
+
+test('ink-runtime parses # mood tags and session records mood on LogEntry', async () => {
+  const compiler = new Compiler(
+    [
+      '=== k_mood ===',
+      '# speaker: leon',
+      '# mood: alert',
+      'Watch out!',
+      '-> DONE',
+    ].join('\n'),
+  );
+  const compiled = compiler.Compile();
+  assert.deepEqual(compiler.errors, []);
+  const storyObj = JSON.parse(compiled!.ToJson()!) as Record<string, unknown>;
+
+  const seen: Array<{ speaker: string; text: string; mood?: string }> = [];
+  const host = createInkHost(storyObj, {
+    hasFlag: () => false,
+    setFlag: () => {},
+    addFlag: () => {},
+    hasItem: () => false,
+    addItem: () => {},
+    removeItem: () => {},
+    startQuest: () => {},
+    startObjective: () => {},
+    completeObjective: () => {},
+    completeQuest: () => {},
+    onLine: (speaker, text, mood) => {
+      seen.push({ speaker, text, mood });
+    },
+    onFlash: () => {},
+    onTitleCard: () => {},
+    onChoices: () => {},
+    onReturnToMap: () => {},
+    openPuzzle: async () => false,
+  });
+  await host.runKnot('k_mood');
+  assert.deepEqual(seen, [{ speaker: 'leon', text: 'Watch out!', mood: 'alert' }]);
+
+  const bundle: GameBundle = {
+    manifest: { id: 'mood_test', title: 'Mood Test' },
+    region: {
+      startLocation: 'r1',
+      map: { size: [400, 300], image: 'img/map.svg' },
+      speakers: {
+        leon: {
+          name: 'Leon',
+          portrait: 'img/leon.svg',
+          portraits: { alert: 'img/leon_alert.svg' },
+        },
+      },
+      locations: [
+        {
+          id: 'r1',
+          name: 'Room',
+          sceneImage: 'img/r1.jpg',
+          pos: [100, 100],
+          hotspots: [{ id: 'h1', text: 'Look', action: 'k_mood', pin: [50, 50] }],
+        },
+      ],
+      roads: [],
+    },
+    items: { items: {} },
+    quests: { quests: { q1: { title: 'Q', description: 'D', objectives: { o1: { description: 'O1' } } } } },
+    story: storyObj,
+  };
+  const session = createGameSession(bundle);
+  await session.start();
+  await session.clickHotspot('h1');
+  const lastLog = session.getLog().at(-1);
+  assert.equal(lastLog?.speakerId, 'leon');
+  assert.equal(lastLog?.mood, 'alert');
+});

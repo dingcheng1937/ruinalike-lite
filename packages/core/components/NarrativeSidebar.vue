@@ -1,11 +1,33 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue';
+import { nextTick, onUnmounted, ref, watch } from 'vue';
 import { getActiveModules } from '@core/modules/registry';
 import { useGameStore } from '@core/stores/game';
 
 const store = useGameStore();
 const activeModules = getActiveModules();
 const logSlotEl = ref<HTMLElement | null>(null);
+const speakerPulse = ref(false);
+let speakerPulseTimer: number | undefined;
+
+watch(
+  [() => store.log.length, () => store.latestSpeaker.id, () => store.latestSpeaker.mood],
+  ([logLen]) => {
+    if (logLen <= 0) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+    speakerPulse.value = false;
+    window.clearTimeout(speakerPulseTimer);
+    window.requestAnimationFrame(() => {
+      speakerPulse.value = true;
+      speakerPulseTimer = window.setTimeout(() => {
+        speakerPulse.value = false;
+      }, 650);
+    });
+  },
+);
+
+onUnmounted(() => {
+  window.clearTimeout(speakerPulseTimer);
+});
 
 watch(
   [() => store.log.length, () => store.activeChoices.length],
@@ -90,13 +112,24 @@ function openLoad() {
     />
 
     <!-- Current Speaker Card -->
-    <section class="hud-speaker-card" data-testid="ruina-speaker-card">
-      <img
-        v-if="store.latestSpeaker.portrait"
-        :src="store.latestSpeaker.portrait"
-        :alt="store.latestSpeaker.name"
-        class="hud-speaker-portrait"
-      />
+    <section
+      class="hud-speaker-card"
+      :class="{ 'is-speaking': speakerPulse }"
+      :data-speaker-id="store.latestSpeaker.id"
+      :data-speaker-mood="store.latestSpeaker.mood"
+      data-testid="ruina-speaker-card"
+    >
+      <div v-if="store.latestSpeaker.portrait" class="hud-speaker-portrait-wrap">
+        <Transition name="portrait-swap" mode="out-in">
+          <img
+            :key="`${store.latestSpeaker.id}:${store.latestSpeaker.mood}:${store.latestSpeaker.portrait}`"
+            :src="store.latestSpeaker.portrait"
+            :alt="store.latestSpeaker.name"
+            class="hud-speaker-portrait"
+            data-testid="ruina-speaker-portrait"
+          />
+        </Transition>
+      </div>
       <div class="hud-speaker-info">
         <span class="hud-speaker-eyebrow">SPEAKER</span>
         <strong data-testid="ruina-speaker-name">{{ store.latestSpeaker.name }}</strong>

@@ -112,13 +112,14 @@ export function createGameSession(
   let inkHost: InkHost | null = null;
   let pendingPuzzleHandler: ((req: Omit<PuzzleRequest, 'resolve'>) => boolean) | null = null;
 
-  function appendLog(speakerId: string, text: string) {
+  function appendLog(speakerId: string, text: string, mood?: string) {
     const loc = bundle.region.locations.find((l) => l.id === currentLocation);
     const speakerDef = bundle.region.speakers?.[speakerId];
     log.push({
       id: nextLogId++,
       speakerId,
       speakerName: speakerDef?.name ?? (speakerId === 'narrator' ? '旁白' : speakerId),
+      ...(mood ? { mood } : {}),
       text,
       locationId: currentLocation,
       locationName: loc?.name ?? currentLocation,
@@ -176,8 +177,8 @@ export function createGameSession(
       unlockFile: (id) => {
         if (!unlockedFiles.includes(id)) unlockedFiles.push(id);
       },
-      onLine: (speakerId, text) => {
-        appendLog(speakerId, text);
+      onLine: (speakerId, text, mood) => {
+        appendLog(speakerId, text, mood);
       },
       onFlash: () => {},
       onTitleCard: () => {},

@@ -14,6 +14,7 @@
 ~ set_flag("event.laptop_seen", true)
 # flash: blue
 # speaker: leon
+# mood: alert
 雪花屏中传出求救信号——东侧警卫室里有一名受伤警员被困！
 -> DONE
 

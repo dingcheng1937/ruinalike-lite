@@ -16,7 +16,7 @@ export interface InkCallbacks {
   completeQuest: (questId: string) => void;
   hasFile?: (id: string) => boolean;
   unlockFile?: (id: string) => void;
-  onLine: (speakerId: string, text: string) => void;
+  onLine: (speakerId: string, text: string, mood?: string) => void;
   onFlash: (tone: 'white' | 'red' | 'blue' | 'amber') => void;
   onTitleCard: (eyebrow: string, title: string, subtitle: string) => void;
   onChoices: (choices: ChoiceOption[]) => void;
@@ -179,6 +179,7 @@ export function createInkHost(
       const rawLine = story.Continue() ?? '';
       const tags = story.currentTags ?? [];
       let speaker = 'narrator';
+      let mood: string | undefined;
       const pendingModuleTags: Array<{
         handler: (value: string, ctx: HeadlessModuleContext) => Promise<void> | void;
         value: string;
@@ -188,6 +189,8 @@ export function createInkHost(
         const { key, value } = parseTag(t);
         if (key === 'speaker' && value) {
           speaker = value;
+        } else if (key === 'mood' && value) {
+          mood = value;
         } else if (key === 'flash') {
           const tone = value === 'red' || value === 'blue' || value === 'amber' ? value : 'white';
           cb.onFlash(tone);
@@ -207,7 +210,7 @@ export function createInkHost(
 
       const trimmed = rawLine.trim();
       if (trimmed && trimmed !== '[PUZZLE]' && trimmed !== '[CMD]') {
-        cb.onLine(speaker, trimmed);
+        cb.onLine(speaker, trimmed, mood);
       }
 
       for (const item of pendingModuleTags) {

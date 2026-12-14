@@ -50,6 +50,9 @@ speakers:
   leon:
     name: 里昂 · 肯尼迪
     portrait: img/portrait_leon.svg
+    portraits:
+      normal: img/portrait_leon.svg
+      alert: img/portrait_leon_alert.svg
   marvin:
     name: 马文 · 布拉纳警长
     portrait: img/portrait_marvin.svg

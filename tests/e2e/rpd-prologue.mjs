@@ -231,6 +231,16 @@ async function main() {
 
     // === 里程碑 1：大厅与东翼 ===
     await clickHotspot('p_spot_laptop');
+    assert.match(await page.getByTestId('ruina-speaker-name').innerText(), /里昂/);
+    assert.equal(await page.getByTestId('ruina-speaker-card').getAttribute('data-speaker-mood'), 'alert');
+    await page.waitForFunction(
+      () => {
+        const el = document.querySelector('[data-testid="ruina-speaker-portrait"]');
+        return Boolean(el && el.src.endsWith('portrait_leon_alert.svg') && el.complete && el.naturalWidth > 0);
+      },
+      null,
+      { timeout: 5000 },
+    );
     await clickHotspot('p_spot_hall_east');
     await travelPin('east_corridor_1f', 'rpd_1f');
     await assertSceneLoaded('scene_east_corridor_1f.jpg');

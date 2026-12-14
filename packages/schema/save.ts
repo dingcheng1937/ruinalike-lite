@@ -16,6 +16,7 @@ export const LogEntrySchema = z.object({
   id: z.number().int(),
   speakerId: z.string(),
   speakerName: z.string(),
+  mood: z.string().min(1).optional(),
   text: z.string(),
   locationId: z.string(),
   locationName: z.string(),

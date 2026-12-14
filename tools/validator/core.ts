@@ -397,22 +397,78 @@ export function validateSingleGame(
     }
   }
 
+  // Group contiguous tag lines within the same file/knot so # speaker + # mood pairs validate accurately
+  const tagClusters: Array<typeof inkAnalysis.tags> = [];
   for (const tag of inkAnalysis.tags) {
-    const ctx = tag.knot ? { knot: tag.knot } : undefined;
-    const tagFile = tag.file ?? 'story.ink';
-    if (tag.key === 'speaker') {
-      if (tag.value && tag.value !== 'narrator' && !declaredSpeakers.has(tag.value)) {
-        addDiag({
-          severity: 'error',
-          code: 'INK_UNKNOWN_SPEAKER',
-          file: tagFile,
-          line: tag.line,
-          column: tag.column,
-          message: `# speaker 引用了未定义发言人 "${tag.value}"（未在 region.yaml -> speakers 中声明）`,
-          context: ctx,
-        });
-      }
-    } else if (tag.key === 'returnToMap') {
+    const prevCluster = tagClusters[tagClusters.length - 1];
+    const prevTag = prevCluster?.[prevCluster.length - 1];
+    if (
+      prevTag &&
+      prevTag.file === tag.file &&
+      prevTag.knot === tag.knot &&
+      tag.line === prevTag.line + 1
+    ) {
+      prevCluster.push(tag);
+    } else {
+      tagClusters.push([tag]);
+    }
+  }
+
+  for (const cluster of tagClusters) {
+    const speakerInCluster = cluster.find((t) => t.key === 'speaker')?.value;
+    for (const tag of cluster) {
+      const ctx = tag.knot ? { knot: tag.knot } : undefined;
+      const tagFile = tag.file ?? 'story.ink';
+      if (tag.key === 'speaker') {
+        if (tag.value && tag.value !== 'narrator' && !declaredSpeakers.has(tag.value)) {
+          addDiag({
+            severity: 'error',
+            code: 'INK_UNKNOWN_SPEAKER',
+            file: tagFile,
+            line: tag.line,
+            column: tag.column,
+            message: `# speaker 引用了未定义发言人 "${tag.value}"（未在 region.yaml -> speakers 中声明）`,
+            context: ctx,
+          });
+        }
+      } else if (tag.key === 'mood') {
+        if (!tag.value) {
+          addDiag({
+            severity: 'error',
+            code: 'INK_INVALID_MOOD',
+            file: tagFile,
+            line: tag.line,
+            column: tag.column,
+            message: '# mood 标签缺少表情名称（格式: # mood: <expression>）',
+            context: ctx,
+          });
+        } else if (tag.value !== 'default') {
+          if (!speakerInCluster || speakerInCluster === 'narrator') {
+            addDiag({
+              severity: 'warning',
+              code: 'INK_UNKNOWN_MOOD',
+              file: tagFile,
+              line: tag.line,
+              column: tag.column,
+              message: `# mood "${tag.value}" 建议搭配已声明发言人的 # speaker 标签使用`,
+              context: ctx,
+            });
+          } else if (declaredSpeakers.has(speakerInCluster)) {
+            const portraits = region.speakers?.[speakerInCluster]?.portraits;
+            if (!portraits || !portraits[tag.value]) {
+              addDiag({
+                severity: 'warning',
+                code: 'INK_UNKNOWN_MOOD',
+                file: tagFile,
+                line: tag.line,
+                column: tag.column,
+                message: `# mood "${tag.value}" 未在 speakers.${speakerInCluster}.portraits 中声明`,
+                context: ctx,
+              });
+            }
+          }
+        }
+      } else if (tag.key === 'returnToMap') {
       if (tag.value && !locationIds.has(tag.value)) {
         addDiag({
           severity: 'error',
@@ -519,6 +575,7 @@ export function validateSingleGame(
         });
       }
     }
+  }
   }
 
   for (const div of inkAnalysis.diverts) {
@@ -736,6 +793,15 @@ export function validateSingleGame(
       regionDoc,
       ['speakers', speakerId, 'portrait'],
     );
+    for (const [moodId, moodPath] of Object.entries(speaker.portraits ?? {})) {
+      checkAsset(
+        moodPath,
+        `speakers.${speakerId}.portraits.${moodId}`,
+        'region.yaml',
+        regionDoc,
+        ['speakers', speakerId, 'portraits', moodId],
+      );
+    }
   }
   if (region.hud?.badge?.alertFlag && !declaredFlags.has(region.hud.badge.alertFlag)) {
     const pos = regionDoc.locate(['hud', 'badge', 'alertFlag']);

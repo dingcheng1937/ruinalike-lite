@@ -40,6 +40,7 @@ export const FloorMapDefSchema = MapDefSchema.extend({
 export const SpeakerDefSchema = z.object({
   name: z.string().min(1),
   portrait: z.string().min(1),
+  portraits: z.record(z.string().min(1), z.string().min(1)).optional(),
 });
 
 export const HudPillDefSchema = z.object({
