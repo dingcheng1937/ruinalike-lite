@@ -2,78 +2,211 @@ import fs from 'node:fs';
 import path from 'node:path';
 import yaml from 'js-yaml';
 import { Compiler } from 'inkjs/full';
+import type { z } from 'zod';
 import {
-  formatZodIssues,
   GameManifestSchema,
   ItemsCatalogSchema,
   QuestsCatalogSchema,
   RegionDefSchema,
+  type ConditionExpr,
+  type RegionDef,
 } from '../../packages/schema/index.ts';
+import { analyzeInkSource } from './ink-analyzer.ts';
+import { parseYamlWithLocations, type ParsedYamlDoc } from './yaml-locator.ts';
+
+export interface DiagnosticContext {
+  locationId?: string;
+  hotspotId?: string;
+  roadId?: string;
+  knot?: string;
+}
+
+export interface ValidationDiagnostic {
+  severity: 'error' | 'warning';
+  code: string;
+  file: string;
+  line?: number;
+  column?: number;
+  message: string;
+  context?: DiagnosticContext;
+}
+
+export interface ValidateGameOptions {
+  regionOverride?: unknown;
+}
 
 export interface GameValidationResult {
   errors: string[];
+  warnings: string[];
+  diagnostics: ValidationDiagnostic[];
   locationsCount: number;
   roadsCount: number;
   knotsCount: number;
   knots: string[];
 }
 
-function loadYaml(filePath: string): unknown {
+export function formatDiagnostic(d: ValidationDiagnostic): string {
+  const loc =
+    d.line != null ? `:${d.line}${d.column != null ? `:${d.column}` : ''}` : '';
+  return `${d.file}${loc} [${d.code}] ${d.message}`;
+}
+
+function listFilesRecursive(dir: string, relBase = ''): string[] {
+  if (!fs.existsSync(dir)) return [];
+  const results: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const rel = relBase ? `${relBase}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      results.push(...listFilesRecursive(path.join(dir, entry.name), rel));
+    } else {
+      results.push(rel);
+    }
+  }
+  return results;
+}
+
+function loadYamlDoc(filePath: string): ParsedYamlDoc {
   const raw = fs.readFileSync(filePath, 'utf8');
-  return yaml.load(raw);
+  return parseYamlWithLocations(raw);
+}
+
+function pushZodDiagnostics(
+  diagnostics: ValidationDiagnostic[],
+  file: string,
+  error: z.ZodError,
+  doc: ParsedYamlDoc | null,
+): void {
+  for (const issue of error.issues) {
+    const pathSegments = issue.path.filter(
+      (seg): seg is string | number => typeof seg === 'string' || typeof seg === 'number',
+    );
+    const pos = doc?.locate(pathSegments) ?? null;
+    const fieldPath = pathSegments.length > 0 ? `.${pathSegments.join('.')}` : '';
+    diagnostics.push({
+      severity: 'error',
+      code: 'SCHEMA_INVALID',
+      file,
+      line: pos?.line,
+      column: pos?.column,
+      message: `${file}${fieldPath}: ${issue.message}`,
+    });
+  }
 }
 
 export function validateSingleGame(
   gamesRoot: string,
   modulesRoot: string,
   gameDirName: string,
+  options?: ValidateGameOptions,
 ): GameValidationResult {
-  const errors: string[] = [];
+  const diagnostics: ValidationDiagnostic[] = [];
   const gameDir = path.join(gamesRoot, gameDirName);
   const publicDir = path.join(gameDir, 'public');
 
+  const finalize = (
+    locationsCount = 0,
+    roadsCount = 0,
+    knotsCount = 0,
+    knots: string[] = [],
+  ): GameValidationResult => ({
+    errors: diagnostics.filter((d) => d.severity === 'error').map(formatDiagnostic),
+    warnings: diagnostics.filter((d) => d.severity === 'warning').map(formatDiagnostic),
+    diagnostics,
+    locationsCount,
+    roadsCount,
+    knotsCount,
+    knots,
+  });
+
+  const addDiag = (diag: ValidationDiagnostic) => {
+    diagnostics.push(diag);
+  };
+
   for (const reqFile of ['game.yaml', 'region.yaml', 'items.yaml', 'quests.yaml', 'story.ink']) {
     if (!fs.existsSync(path.join(gameDir, reqFile))) {
-      errors.push(`[${gameDirName}] 缺少必需文件: ${reqFile}`);
+      addDiag({
+        severity: 'error',
+        code: 'MISSING_FILE',
+        file: reqFile,
+        message: `[${gameDirName}] 缺少必需文件: ${reqFile}`,
+      });
     }
   }
-  if (errors.length > 0) {
-    return { errors, locationsCount: 0, roadsCount: 0, knotsCount: 0, knots: [] };
+  if (diagnostics.length > 0) {
+    return finalize();
   }
 
-  // Stage 1: Zod Schema validation (single source of truth shared with runtime)
-  const manifestRes = GameManifestSchema.safeParse(loadYaml(path.join(gameDir, 'game.yaml')));
-  if (!manifestRes.success) errors.push(...formatZodIssues('game.yaml', manifestRes.error));
+  // Stage 1: Parse YAML + locate positions + Zod Schema validation
+  const manifestDoc = loadYamlDoc(path.join(gameDir, 'game.yaml'));
+  const itemsDoc = loadYamlDoc(path.join(gameDir, 'items.yaml'));
+  const questsDoc = loadYamlDoc(path.join(gameDir, 'quests.yaml'));
+  const regionDoc =
+    options?.regionOverride !== undefined
+      ? parseYamlWithLocations(yaml.dump(options.regionOverride, { lineWidth: -1 }))
+      : loadYamlDoc(path.join(gameDir, 'region.yaml'));
 
-  const regionRes = RegionDefSchema.safeParse(loadYaml(path.join(gameDir, 'region.yaml')));
-  if (!regionRes.success) errors.push(...formatZodIssues('region.yaml', regionRes.error));
+  for (const [fileName, doc] of [
+    ['game.yaml', manifestDoc],
+    ['region.yaml', regionDoc],
+    ['items.yaml', itemsDoc],
+    ['quests.yaml', questsDoc],
+  ] as const) {
+    for (const err of doc.errors) {
+      addDiag({
+        severity: 'error',
+        code: 'YAML_SYNTAX_ERROR',
+        file: fileName,
+        line: err.line,
+        column: err.column,
+        message: err.message,
+      });
+    }
+  }
+  if (diagnostics.length > 0) {
+    return finalize();
+  }
 
-  const itemsRes = ItemsCatalogSchema.safeParse(loadYaml(path.join(gameDir, 'items.yaml')));
-  if (!itemsRes.success) errors.push(...formatZodIssues('items.yaml', itemsRes.error));
+  const manifestRes = GameManifestSchema.safeParse(manifestDoc.data);
+  if (!manifestRes.success) pushZodDiagnostics(diagnostics, 'game.yaml', manifestRes.error, manifestDoc);
 
-  const questsRes = QuestsCatalogSchema.safeParse(loadYaml(path.join(gameDir, 'quests.yaml')));
-  if (!questsRes.success) errors.push(...formatZodIssues('quests.yaml', questsRes.error));
+  const regionRes = RegionDefSchema.safeParse(regionDoc.data);
+  if (!regionRes.success) pushZodDiagnostics(diagnostics, 'region.yaml', regionRes.error, regionDoc);
+
+  const itemsRes = ItemsCatalogSchema.safeParse(itemsDoc.data);
+  if (!itemsRes.success) pushZodDiagnostics(diagnostics, 'items.yaml', itemsRes.error, itemsDoc);
+
+  const questsRes = QuestsCatalogSchema.safeParse(questsDoc.data);
+  if (!questsRes.success) pushZodDiagnostics(diagnostics, 'quests.yaml', questsRes.error, questsDoc);
 
   if (!manifestRes.success || !regionRes.success || !itemsRes.success || !questsRes.success) {
-    return { errors, locationsCount: 0, roadsCount: 0, knotsCount: 0, knots: [] };
+    return finalize();
   }
 
   const manifest = manifestRes.data;
-  const region = regionRes.data;
+  const region: RegionDef = regionRes.data;
   const items = itemsRes.data;
+  const quests = questsRes.data;
   const inkSource = fs.readFileSync(path.join(gameDir, 'story.ink'), 'utf8');
 
   // Stage 2: Module declarations
-  for (const modId of manifest.modules ?? []) {
+  const enabledModules = new Set(manifest.modules ?? []);
+  for (let i = 0; i < (manifest.modules ?? []).length; i++) {
+    const modId = manifest.modules![i];
     const modEntry = path.join(modulesRoot, modId, 'index.ts');
     if (!fs.existsSync(modEntry)) {
-      errors.push(
-        `game.yaml 声明了不存在的可选模块: "${modId}" (期望存在 packages/modules/${modId}/index.ts)`,
-      );
+      const pos = manifestDoc.locate(['modules', i]);
+      addDiag({
+        severity: 'error',
+        code: 'MODULE_NOT_FOUND',
+        file: 'game.yaml',
+        line: pos?.line,
+        column: pos?.column,
+        message: `game.yaml 声明了不存在的可选模块: "${modId}" (期望存在 packages/modules/${modId}/index.ts)`,
+      });
     }
   }
 
-  // Compile Ink story in pure Node
+  // Stage 3: Compile Ink story + static cross-reference scan
   const compiler = new Compiler(inkSource);
   let story: ReturnType<Compiler['Compile']> | null = null;
   try {
@@ -82,7 +215,17 @@ export function validateSingleGame(
     /* errors collected in compiler.errors */
   }
   if (compiler.errors.length > 0 || !story) {
-    errors.push(`story.ink 编译失败:\n${compiler.errors.join('\n')}`);
+    for (const errText of compiler.errors) {
+      const lineMatch = errText.match(/line\s+(\d+)/i);
+      const line = lineMatch ? Number.parseInt(lineMatch[1], 10) : undefined;
+      addDiag({
+        severity: 'error',
+        code: 'INK_COMPILE_ERROR',
+        file: 'story.ink',
+        line,
+        message: errText,
+      });
+    }
   }
 
   const knots = story
@@ -96,67 +239,624 @@ export function validateSingleGame(
     return Boolean(story.mainContentContainer.namedContent.get(knot));
   };
 
-  const checkAsset = (relPath: string | undefined, label: string) => {
+  const declaredFlags = new Set(Object.keys(region.flags ?? {}));
+  const declaredItems = new Set(Object.keys(items.items));
+  const locationIds = new Set(region.locations.map((l) => l.id));
+  const declaredSpeakers = new Set(Object.keys(region.speakers ?? {}));
+  const referencedKnots = new Set<string>();
+  const referencedAssets = new Set<string>();
+
+  const inkAnalysis = analyzeInkSource(inkSource);
+
+  for (const endRef of inkAnalysis.forbiddenEnds) {
+    addDiag({
+      severity: 'error',
+      code: 'INK_FORBIDDEN_END',
+      file: 'story.ink',
+      line: endRef.line,
+      column: endRef.column,
+      message: 'Ink 节点禁止使用 -> END，请改为 -> DONE',
+      context: endRef.knot ? { knot: endRef.knot } : undefined,
+    });
+  }
+
+  for (const call of inkAnalysis.calls) {
+    const ctx = call.knot ? { knot: call.knot } : undefined;
+    if (call.fn === 'has_item' || call.fn === 'add_item' || call.fn === 'remove_item') {
+      const itemId = call.args[0];
+      if (!itemId || !declaredItems.has(itemId)) {
+        addDiag({
+          severity: 'error',
+          code: 'INK_UNKNOWN_ITEM',
+          file: 'story.ink',
+          line: call.line,
+          column: call.column,
+          message: `${call.fn}() 引用了未定义物品 "${itemId ?? ''}"（未在 items.yaml 中声明）`,
+          context: ctx,
+        });
+      }
+    } else if (call.fn === 'has_flag' || call.fn === 'set_flag' || call.fn === 'add_flag') {
+      const flagPath = call.args[0];
+      if (!flagPath || !declaredFlags.has(flagPath)) {
+        addDiag({
+          severity: 'error',
+          code: 'INK_UNKNOWN_FLAG',
+          file: 'story.ink',
+          line: call.line,
+          column: call.column,
+          message: `${call.fn}() 引用了未声明旗标 "${flagPath ?? ''}"（未在 region.yaml -> flags 中声明）`,
+          context: ctx,
+        });
+      }
+    } else if (call.fn === 'start_quest' || call.fn === 'complete_quest') {
+      const questId = call.args[0];
+      if (!questId || !quests.quests[questId]) {
+        addDiag({
+          severity: 'error',
+          code: 'INK_UNKNOWN_QUEST',
+          file: 'story.ink',
+          line: call.line,
+          column: call.column,
+          message: `${call.fn}() 引用了未定义任务 "${questId ?? ''}"（未在 quests.yaml 中声明）`,
+          context: ctx,
+        });
+      }
+    } else if (call.fn === 'start_objective' || call.fn === 'complete_objective') {
+      const questId = call.args[0];
+      const objId = call.args[1];
+      const questDef = questId ? quests.quests[questId] : undefined;
+      if (!questDef) {
+        addDiag({
+          severity: 'error',
+          code: 'INK_UNKNOWN_QUEST',
+          file: 'story.ink',
+          line: call.line,
+          column: call.column,
+          message: `${call.fn}() 引用了未定义任务 "${questId ?? ''}"`,
+          context: ctx,
+        });
+      } else if (!objId || !questDef.objectives[objId]) {
+        addDiag({
+          severity: 'error',
+          code: 'INK_UNKNOWN_OBJECTIVE',
+          file: 'story.ink',
+          line: call.line,
+          column: call.column,
+          message: `${call.fn}() 引用了未知子目标 "${questId}.${objId ?? ''}"（未在 quests.yaml 中声明）`,
+          context: ctx,
+        });
+      }
+    }
+  }
+
+  for (const tag of inkAnalysis.tags) {
+    const ctx = tag.knot ? { knot: tag.knot } : undefined;
+    if (tag.key === 'speaker') {
+      if (tag.value && tag.value !== 'narrator' && !declaredSpeakers.has(tag.value)) {
+        addDiag({
+          severity: 'error',
+          code: 'INK_UNKNOWN_SPEAKER',
+          file: 'story.ink',
+          line: tag.line,
+          column: tag.column,
+          message: `# speaker 引用了未定义发言人 "${tag.value}"（未在 region.yaml -> speakers 中声明）`,
+          context: ctx,
+        });
+      }
+    } else if (tag.key === 'returnToMap') {
+      if (tag.value && !locationIds.has(tag.value)) {
+        addDiag({
+          severity: 'error',
+          code: 'INK_UNKNOWN_RETURN_LOCATION',
+          file: 'story.ink',
+          line: tag.line,
+          column: tag.column,
+          message: `# returnToMap 引用了未知房间 "${tag.value}"`,
+          context: ctx,
+        });
+      }
+    } else if (tag.key === 'flash') {
+      if (tag.value && !['white', 'red', 'blue', 'amber'].includes(tag.value)) {
+        addDiag({
+          severity: 'error',
+          code: 'INK_INVALID_FLASH',
+          file: 'story.ink',
+          line: tag.line,
+          column: tag.column,
+          message: `# flash 不支持色调 "${tag.value}"（仅支持 white|red|blue|amber）`,
+          context: ctx,
+        });
+      }
+    } else if (tag.key === 'puzzle') {
+      if (!enabledModules.has('puzzle-lock')) {
+        addDiag({
+          severity: 'error',
+          code: 'MODULE_REQUIRED',
+          file: 'story.ink',
+          line: tag.line,
+          column: tag.column,
+          message: 'story.ink 使用了 # puzzle 指令，但 game.yaml -> modules 未启用 "puzzle-lock"',
+          context: ctx,
+        });
+      }
+      const parts = tag.value.split(';;').map((s) => s.trim());
+      if (parts.length < 7) {
+        addDiag({
+          severity: 'error',
+          code: 'INK_PUZZLE_INVALID',
+          file: 'story.ink',
+          line: tag.line,
+          column: tag.column,
+          message: `# puzzle 标签字段不足（需要 7 段 ;; 分隔）: ${tag.value}`,
+          context: ctx,
+        });
+        continue;
+      }
+      const mode = parts[0];
+      if (!['symbols', 'code', 'safe'].includes(mode)) {
+        addDiag({
+          severity: 'error',
+          code: 'INK_PUZZLE_INVALID',
+          file: 'story.ink',
+          line: tag.line,
+          column: tag.column,
+          message: `# puzzle 模式无效 "${mode}"（仅支持 symbols|code|safe）`,
+          context: ctx,
+        });
+      }
+      const okKnot = parts[parts.length - 2];
+      const failKnot = parts[parts.length - 1];
+      referencedKnots.add(okKnot);
+      referencedKnots.add(failKnot);
+      if (!hasKnot(okKnot)) {
+        addDiag({
+          severity: 'error',
+          code: 'INK_PUZZLE_UNKNOWN_KNOT',
+          file: 'story.ink',
+          line: tag.line,
+          column: tag.column,
+          message: `# puzzle okKnot 不存在: "${okKnot}"`,
+          context: ctx,
+        });
+      }
+      if (!hasKnot(failKnot)) {
+        addDiag({
+          severity: 'error',
+          code: 'INK_PUZZLE_UNKNOWN_KNOT',
+          file: 'story.ink',
+          line: tag.line,
+          column: tag.column,
+          message: `# puzzle failKnot 不存在: "${failKnot}"`,
+          context: ctx,
+        });
+      }
+    }
+  }
+
+  for (const div of inkAnalysis.diverts) {
+    referencedKnots.add(div.target);
+  }
+
+  // Stage 4: YAML <-> YAML / Ink / Assets cross checks
+  const checkAsset = (
+    relPath: string | undefined,
+    label: string,
+    yamlFile: 'region.yaml' | 'items.yaml',
+    doc: ParsedYamlDoc,
+    yamlPath: ReadonlyArray<string | number>,
+    ctx?: DiagnosticContext,
+  ) => {
+    const pos = doc.locate(yamlPath);
     if (!relPath) {
-      errors.push(`${label} 缺少资源路径`);
+      addDiag({
+        severity: 'error',
+        code: 'ASSET_MISSING',
+        file: yamlFile,
+        line: pos?.line,
+        column: pos?.column,
+        message: `${label} 缺少资源路径`,
+        context: ctx,
+      });
       return;
     }
     const clean = relPath.replace(/^\.?\//, '');
+    referencedAssets.add(clean);
     if (!fs.existsSync(path.join(publicDir, clean))) {
-      errors.push(`${label} 引用的资源不存在: public/${clean}`);
+      addDiag({
+        severity: 'error',
+        code: 'ASSET_MISSING',
+        file: yamlFile,
+        line: pos?.line,
+        column: pos?.column,
+        message: `${label} 引用的资源不存在: public/${clean}`,
+        context: ctx,
+      });
     }
   };
 
-  // Validate map & speakers assets
-  checkAsset(region.map.image, 'region.map.image');
+  const checkConditionExpr = (
+    expr: ConditionExpr | undefined,
+    yamlPath: ReadonlyArray<string | number>,
+    label: string,
+    ctx?: DiagnosticContext,
+  ): void => {
+    if (!expr) return;
+    if ('flag' in expr) {
+      if (!declaredFlags.has(expr.flag)) {
+        const pos = regionDoc.locate([...yamlPath, 'flag']);
+        addDiag({
+          severity: 'error',
+          code: 'YAML_UNKNOWN_FLAG',
+          file: 'region.yaml',
+          line: pos?.line,
+          column: pos?.column,
+          message: `${label} 引用了未声明旗标 "${expr.flag}"`,
+          context: ctx,
+        });
+      }
+      return;
+    }
+    if ('item' in expr) {
+      const itemId = typeof expr.item === 'string' ? expr.item : expr.item.id;
+      if (!declaredItems.has(itemId)) {
+        const subPath =
+          typeof expr.item === 'string' ? [...yamlPath, 'item'] : [...yamlPath, 'item', 'id'];
+        const pos = regionDoc.locate(subPath);
+        addDiag({
+          severity: 'error',
+          code: 'YAML_UNKNOWN_ITEM',
+          file: 'region.yaml',
+          line: pos?.line,
+          column: pos?.column,
+          message: `${label} 引用了未定义物品 "${itemId}"`,
+          context: ctx,
+        });
+      }
+      return;
+    }
+    if ('eq' in expr) {
+      if (!declaredFlags.has(expr.eq[0])) {
+        const pos = regionDoc.locate([...yamlPath, 'eq', 0]);
+        addDiag({
+          severity: 'error',
+          code: 'YAML_UNKNOWN_FLAG',
+          file: 'region.yaml',
+          line: pos?.line,
+          column: pos?.column,
+          message: `${label} eq 引用了未声明旗标 "${expr.eq[0]}"`,
+          context: ctx,
+        });
+      }
+      return;
+    }
+    if ('gte' in expr) {
+      if (!declaredFlags.has(expr.gte[0])) {
+        const pos = regionDoc.locate([...yamlPath, 'gte', 0]);
+        addDiag({
+          severity: 'error',
+          code: 'YAML_UNKNOWN_FLAG',
+          file: 'region.yaml',
+          line: pos?.line,
+          column: pos?.column,
+          message: `${label} gte 引用了未声明旗标 "${expr.gte[0]}"`,
+          context: ctx,
+        });
+      }
+      return;
+    }
+    if ('not' in expr) {
+      checkConditionExpr(expr.not, [...yamlPath, 'not'], label, ctx);
+      return;
+    }
+    if ('all' in expr) {
+      expr.all.forEach((sub, idx) =>
+        checkConditionExpr(sub, [...yamlPath, 'all', idx], label, ctx),
+      );
+      return;
+    }
+    if ('any' in expr) {
+      expr.any.forEach((sub, idx) =>
+        checkConditionExpr(sub, [...yamlPath, 'any', idx], label, ctx),
+      );
+    }
+  };
+
+  // Map, speakers, HUD
+  checkAsset(region.map.image, 'region.map.image', 'region.yaml', regionDoc, ['map', 'image']);
   for (const [speakerId, speaker] of Object.entries(region.speakers ?? {})) {
-    checkAsset(speaker.portrait, `speakers.${speakerId}.portrait`);
+    checkAsset(
+      speaker.portrait,
+      `speakers.${speakerId}.portrait`,
+      'region.yaml',
+      regionDoc,
+      ['speakers', speakerId, 'portrait'],
+    );
   }
+  if (region.hud?.badge?.alertFlag && !declaredFlags.has(region.hud.badge.alertFlag)) {
+    const pos = regionDoc.locate(['hud', 'badge', 'alertFlag']);
+    addDiag({
+      severity: 'error',
+      code: 'YAML_UNKNOWN_FLAG',
+      file: 'region.yaml',
+      line: pos?.line,
+      column: pos?.column,
+      message: `hud.badge.alertFlag 引用了未声明旗标 "${region.hud.badge.alertFlag}"`,
+    });
+  }
+  (region.hud?.pills ?? []).forEach((pill, idx) => {
+    if (!declaredFlags.has(pill.path)) {
+      const pos = regionDoc.locate(['hud', 'pills', idx, 'path']);
+      addDiag({
+        severity: 'error',
+        code: 'YAML_UNKNOWN_FLAG',
+        file: 'region.yaml',
+        line: pos?.line,
+        column: pos?.column,
+        message: `hud.pills[${idx}] (${pill.id}) 引用了未声明旗标 "${pill.path}"`,
+      });
+    }
+  });
 
-  // Validate items & combines
+  // Items & combines
   for (const [itemId, item] of Object.entries(items.items)) {
-    checkAsset(item.icon, `items.${itemId}.icon`);
+    checkAsset(item.icon, `items.${itemId}.icon`, 'items.yaml', itemsDoc, ['items', itemId, 'icon']);
   }
-  for (const combine of items.combines ?? []) {
-    for (const inputId of combine.inputs) {
-      if (!items.items[inputId]) {
-        errors.push(`combines.${combine.id} 引用了未定义物品: ${inputId}`);
-      }
+  if ((items.combines?.length ?? 0) > 0 && !enabledModules.has('item-combine')) {
+    const pos = itemsDoc.locate(['combines']);
+    addDiag({
+      severity: 'error',
+      code: 'MODULE_REQUIRED',
+      file: 'items.yaml',
+      line: pos?.line,
+      column: pos?.column,
+      message: 'items.yaml 定义了 combines 配方，但 game.yaml -> modules 未启用 "item-combine"',
+    });
+  }
+  const seenCombineIds = new Set<string>();
+  (items.combines ?? []).forEach((combine, idx) => {
+    if (seenCombineIds.has(combine.id)) {
+      const pos = itemsDoc.locate(['combines', idx, 'id']);
+      addDiag({
+        severity: 'error',
+        code: 'DUPLICATE_ID',
+        file: 'items.yaml',
+        line: pos?.line,
+        column: pos?.column,
+        message: `重复的合成配方 ID: "${combine.id}"`,
+      });
     }
+    seenCombineIds.add(combine.id);
+    combine.inputs.forEach((inputId, inputIdx) => {
+      if (!declaredItems.has(inputId)) {
+        const pos = itemsDoc.locate(['combines', idx, 'inputs', inputIdx]);
+        addDiag({
+          severity: 'error',
+          code: 'YAML_UNKNOWN_ITEM',
+          file: 'items.yaml',
+          line: pos?.line,
+          column: pos?.column,
+          message: `combines.${combine.id} 引用了未定义物品: "${inputId}"`,
+        });
+      }
+    });
+    referencedKnots.add(combine.action);
     if (!hasKnot(combine.action)) {
-      errors.push(`combines.${combine.id} 引用了不存在的 Ink 节点: ${combine.action}`);
+      const pos = itemsDoc.locate(['combines', idx, 'action']);
+      addDiag({
+        severity: 'error',
+        code: 'UNKNOWN_KNOT',
+        file: 'items.yaml',
+        line: pos?.line,
+        column: pos?.column,
+        message: `combines.${combine.id} 引用了不存在的 Ink 节点: "${combine.action}"`,
+      });
     }
-  }
+  });
 
-  // Validate locations & hotspots
-  const locationIds = new Set(region.locations.map((l) => l.id));
+  // StartLocation & onStart
   if (!locationIds.has(region.startLocation)) {
-    errors.push(`startLocation "${region.startLocation}" 不在 locations 列表中`);
+    const pos = regionDoc.locate(['startLocation']);
+    addDiag({
+      severity: 'error',
+      code: 'UNKNOWN_LOCATION',
+      file: 'region.yaml',
+      line: pos?.line,
+      column: pos?.column,
+      message: `startLocation "${region.startLocation}" 不在 locations 列表中`,
+    });
   }
-  if (region.onStart && !hasKnot(region.onStart)) {
-    errors.push(`onStart 引用的 Ink 节点不存在: ${region.onStart}`);
+  if (region.onStart) {
+    referencedKnots.add(region.onStart);
+    if (!hasKnot(region.onStart)) {
+      const pos = regionDoc.locate(['onStart']);
+      addDiag({
+        severity: 'error',
+        code: 'UNKNOWN_KNOT',
+        file: 'region.yaml',
+        line: pos?.line,
+        column: pos?.column,
+        message: `onStart 引用的 Ink 节点不存在: "${region.onStart}"`,
+      });
+    }
   }
 
-  for (const loc of region.locations) {
-    checkAsset(loc.sceneImage, `location.${loc.id}.sceneImage`);
-    for (const variant of loc.variants ?? []) {
-      checkAsset(variant.sceneImage, `location.${loc.id}.variants.${variant.id}.sceneImage`);
+  // Locations & hotspots
+  const seenLocationIds = new Set<string>();
+  const seenHotspotIds = new Set<string>();
+
+  region.locations.forEach((loc, locIdx) => {
+    const locCtx: DiagnosticContext = { locationId: loc.id };
+    if (seenLocationIds.has(loc.id)) {
+      const pos = regionDoc.locate(['locations', locIdx, 'id']);
+      addDiag({
+        severity: 'error',
+        code: 'DUPLICATE_ID',
+        file: 'region.yaml',
+        line: pos?.line,
+        column: pos?.column,
+        message: `重复的房间 ID: "${loc.id}"`,
+        context: locCtx,
+      });
     }
-    for (const spot of loc.hotspots) {
+    seenLocationIds.add(loc.id);
+
+    checkAsset(
+      loc.sceneImage,
+      `location.${loc.id}.sceneImage`,
+      'region.yaml',
+      regionDoc,
+      ['locations', locIdx, 'sceneImage'],
+      locCtx,
+    );
+
+    if (loc.visitedFlag && !declaredFlags.has(loc.visitedFlag)) {
+      const pos = regionDoc.locate(['locations', locIdx, 'visitedFlag']);
+      addDiag({
+        severity: 'error',
+        code: 'YAML_UNKNOWN_FLAG',
+        file: 'region.yaml',
+        line: pos?.line,
+        column: pos?.column,
+        message: `location.${loc.id}.visitedFlag 引用了未声明旗标 "${loc.visitedFlag}"`,
+        context: locCtx,
+      });
+    }
+
+    checkConditionExpr(
+      loc.mapVisibleWhen,
+      ['locations', locIdx, 'mapVisibleWhen'],
+      `location.${loc.id}.mapVisibleWhen`,
+      locCtx,
+    );
+    checkConditionExpr(
+      loc.resolvedWhen,
+      ['locations', locIdx, 'resolvedWhen'],
+      `location.${loc.id}.resolvedWhen`,
+      locCtx,
+    );
+
+    if (loc.digest && typeof loc.digest === 'object' && loc.digest.when) {
+      loc.digest.when.forEach((rule, wIdx) => {
+        checkConditionExpr(
+          rule.condition,
+          ['locations', locIdx, 'digest', 'when', wIdx, 'condition'],
+          `location.${loc.id}.digest.when[${wIdx}]`,
+          locCtx,
+        );
+      });
+    }
+
+    (loc.variants ?? []).forEach((variant, varIdx) => {
+      checkAsset(
+        variant.sceneImage,
+        `location.${loc.id}.variants.${variant.id}.sceneImage`,
+        'region.yaml',
+        regionDoc,
+        ['locations', locIdx, 'variants', varIdx, 'sceneImage'],
+        locCtx,
+      );
+      checkConditionExpr(
+        variant.when,
+        ['locations', locIdx, 'variants', varIdx, 'when'],
+        `location.${loc.id}.variants.${variant.id}.when`,
+        locCtx,
+      );
+    });
+
+    loc.hotspots.forEach((spot, spotIdx) => {
+      const spotCtx: DiagnosticContext = { locationId: loc.id, hotspotId: spot.id };
+      if (seenHotspotIds.has(spot.id)) {
+        const pos = regionDoc.locate(['locations', locIdx, 'hotspots', spotIdx, 'id']);
+        addDiag({
+          severity: 'error',
+          code: 'DUPLICATE_ID',
+          file: 'region.yaml',
+          line: pos?.line,
+          column: pos?.column,
+          message: `重复的热点 ID: "${spot.id}"`,
+          context: spotCtx,
+        });
+      }
+      seenHotspotIds.add(spot.id);
+
       if (spot.exitTo && !locationIds.has(spot.exitTo)) {
-        errors.push(`hotspot.${spot.id} exitTo 引用了未知房间: ${spot.exitTo}`);
+        const pos = regionDoc.locate(['locations', locIdx, 'hotspots', spotIdx, 'exitTo']);
+        addDiag({
+          severity: 'error',
+          code: 'UNKNOWN_LOCATION',
+          file: 'region.yaml',
+          line: pos?.line,
+          column: pos?.column,
+          message: `hotspot.${spot.id}.exitTo 引用了未知房间: "${spot.exitTo}"`,
+          context: spotCtx,
+        });
       }
+      referencedKnots.add(spot.action);
       if (!hasKnot(spot.action)) {
-        errors.push(`hotspot.${spot.id} action 引用了不存在的 Ink 节点: ${spot.action}`);
+        const pos = regionDoc.locate(['locations', locIdx, 'hotspots', spotIdx, 'action']);
+        addDiag({
+          severity: 'error',
+          code: 'UNKNOWN_KNOT',
+          file: 'region.yaml',
+          line: pos?.line,
+          column: pos?.column,
+          message: `hotspot.${spot.id}.action 引用了不存在的 Ink 节点: "${spot.action}"`,
+          context: spotCtx,
+        });
       }
-    }
-  }
+      checkConditionExpr(
+        spot.when,
+        ['locations', locIdx, 'hotspots', spotIdx, 'when'],
+        `hotspot.${spot.id}.when`,
+        spotCtx,
+      );
+    });
+  });
 
-  // Validate roads & connectivity
-  for (const road of region.roads) {
-    if (!locationIds.has(road.from)) errors.push(`road.${road.id}.from 不存在: ${road.from}`);
-    if (!locationIds.has(road.to)) errors.push(`road.${road.id}.to 不存在: ${road.to}`);
-  }
+  // Roads & connectivity
+  const seenRoadIds = new Set<string>();
+  region.roads.forEach((road, roadIdx) => {
+    const roadCtx: DiagnosticContext = { roadId: road.id };
+    if (seenRoadIds.has(road.id)) {
+      const pos = regionDoc.locate(['roads', roadIdx, 'id']);
+      addDiag({
+        severity: 'error',
+        code: 'DUPLICATE_ID',
+        file: 'region.yaml',
+        line: pos?.line,
+        column: pos?.column,
+        message: `重复的道路 ID: "${road.id}"`,
+        context: roadCtx,
+      });
+    }
+    seenRoadIds.add(road.id);
+
+    if (!locationIds.has(road.from)) {
+      const pos = regionDoc.locate(['roads', roadIdx, 'from']);
+      addDiag({
+        severity: 'error',
+        code: 'UNKNOWN_LOCATION',
+        file: 'region.yaml',
+        line: pos?.line,
+        column: pos?.column,
+        message: `road.${road.id}.from 不存在: "${road.from}"`,
+        context: roadCtx,
+      });
+    }
+    if (!locationIds.has(road.to)) {
+      const pos = regionDoc.locate(['roads', roadIdx, 'to']);
+      addDiag({
+        severity: 'error',
+        code: 'UNKNOWN_LOCATION',
+        file: 'region.yaml',
+        line: pos?.line,
+        column: pos?.column,
+        message: `road.${road.id}.to 不存在: "${road.to}"`,
+        context: roadCtx,
+      });
+    }
+    checkConditionExpr(road.when, ['roads', roadIdx, 'when'], `road.${road.id}.when`, roadCtx);
+  });
 
   const visited = new Set<string>([region.startLocation]);
   const queue = [region.startLocation];
@@ -172,33 +872,48 @@ export function validateSingleGame(
       }
     }
   }
-  for (const locId of locationIds) {
-    if (!visited.has(locId)) {
-      errors.push(`房间 "${locId}" 从起点 "${region.startLocation}" 无法连通（孤立房间）`);
+  region.locations.forEach((loc, locIdx) => {
+    if (!visited.has(loc.id)) {
+      const pos = regionDoc.locate(['locations', locIdx, 'id']);
+      addDiag({
+        severity: 'error',
+        code: 'UNREACHABLE_LOCATION',
+        file: 'region.yaml',
+        line: pos?.line,
+        column: pos?.column,
+        message: `房间 "${loc.id}" 从起点 "${region.startLocation}" 无法连通（孤立房间）`,
+        context: { locationId: loc.id },
+      });
+    }
+  });
+
+  // Non-blocking warnings: unreferenced knots & unused public assets
+  for (const knotName of knots) {
+    if (!referencedKnots.has(knotName)) {
+      const decl = inkAnalysis.knots.get(knotName);
+      addDiag({
+        severity: 'warning',
+        code: 'UNREFERENCED_KNOT',
+        file: 'story.ink',
+        line: decl?.line,
+        column: decl?.column,
+        message: `Ink 节点 "${knotName}" 未被 region.yaml / items.yaml / # puzzle 或其他节点跳转引用`,
+        context: { knot: knotName },
+      });
     }
   }
 
-  // Validate puzzle tag targets inside story.ink
-  const puzzleTagRe = /^#\s*puzzle:\s*(.+)$/gm;
-  let match: RegExpExecArray | null;
-  while ((match = puzzleTagRe.exec(inkSource)) !== null) {
-    const parts = match[1].split(';;').map((s) => s.trim());
-    if (parts.length < 7) {
-      errors.push(`story.ink 中 # puzzle 标签字段不足: ${match[1]}`);
-      continue;
+  for (const relAsset of listFilesRecursive(publicDir)) {
+    if (!referencedAssets.has(relAsset)) {
+      addDiag({
+        severity: 'warning',
+        code: 'UNUSED_ASSET',
+        file: `public/${relAsset}`,
+        message: `资源文件未被配置引用: public/${relAsset}`,
+      });
     }
-    const okKnot = parts[parts.length - 2];
-    const failKnot = parts[parts.length - 1];
-    if (!hasKnot(okKnot)) errors.push(`# puzzle okKnot 不存在: ${okKnot}`);
-    if (!hasKnot(failKnot)) errors.push(`# puzzle failKnot 不存在: ${failKnot}`);
   }
 
   const knotsCount = story ? story.mainContentContainer.namedContent.size : 0;
-  return {
-    errors,
-    locationsCount: region.locations.length,
-    roadsCount: region.roads.length,
-    knotsCount,
-    knots,
-  };
+  return finalize(region.locations.length, region.roads.length, knotsCount, knots);
 }
