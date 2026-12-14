@@ -2,12 +2,14 @@
 
 ## 1. 核心原则
 
-- **四格隔离**：
-  - `packages/core/` 只放通用探索底座，不得写死任何特定游戏 ID 或题材逻辑。
-  - `packages/modules/` 只放按需挂载的可选能力包，通过 `packages/core/modules/registry.ts` 注册。
+- **分层物理隔离**：
+  - `packages/schema/` 放运行时与外置工具共享的 Zod Schema 与推导类型（唯一事实源，零 UI 依赖）。
+  - `packages/core/engine/` 必须是 100% 纯 TS 无头探索内核，不得引入 Vue/DOM 依赖，也不得写死任何特定游戏 ID 或题材逻辑。
+  - `packages/core/styles/base.css` 只放底座骨架与中性默认值；各游戏专属皮肤写在 `games/<id>/theme.css`。
+  - `packages/modules/` 只放按需挂载的可选能力包，通过 Vite 虚拟模块 `virtual:active-modules` 按 `game.yaml -> modules` 动态按需打包（未启用模块不得进入产物）。
   - `games/<id>/` 各自完全独立，禁止跨游戏引用素材或逻辑。
   - `tools/` 只做外部静态校验或开发工具，不得被运行时代码反向依赖。
-- **空间归 YAML，文字归 Ink**：地图/房间/热点/道路/道具/任务用 `*.yaml`，对白/分支/剧情用 `story.ink`。不引入代码生成中间目录。
+- **空间归 YAML，文字归 Ink**：地图/房间/热点/道路/道具/任务用 `*.yaml`（受 `packages/schema` Zod 校验），对白/分支/剧情用 `story.ink`。不引入代码生成中间目录。
 - **无头 Ink 红线**：所有会修改状态的 `EXTERNAL` 函数（`set_flag`、`add_flag`、`add_item`、`remove_item`、`start_quest`、`start_objective`、`complete_objective`、`complete_quest`）绑定时 `lookaheadSafe` 必须为 `false`；每个 Ink knot 必须以 `-> DONE` 结束（不得使用 `-> END`）。
 - **先写状态后播演出**：事件执行时先更新旗标/背包/任务，再触发闪屏、标题卡或退回地图。
 
@@ -19,7 +21,7 @@
 pnpm validate && pnpm typecheck && pnpm lint && pnpm test
 ```
 
-涉及界面交互或剧情闭环时运行 `pnpm test:e2e`（必要时加 `-- --production`）。
+涉及界面交互、样式主题或剧情闭环时运行 `pnpm build && pnpm test:e2e -- --production`。
 
 ## 3. Git 规范
 
