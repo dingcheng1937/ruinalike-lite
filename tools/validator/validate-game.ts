@@ -3,22 +3,29 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
 import { Compiler } from 'inkjs/full';
-import type {
-  GameManifest,
-  ItemsCatalog,
-  QuestsCatalog,
-  RegionDef,
-} from '../../packages/core/engine/types.ts';
+import {
+  formatZodIssues,
+  GameManifestSchema,
+  ItemsCatalogSchema,
+  QuestsCatalogSchema,
+  RegionDefSchema,
+} from '../../packages/schema/index.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const gamesRoot = path.join(root, 'games');
+const modulesRoot = path.join(root, 'packages', 'modules');
 
-function loadYaml<T>(filePath: string): T {
+function loadYaml(filePath: string): unknown {
   const raw = fs.readFileSync(filePath, 'utf8');
-  return yaml.load(raw) as T;
+  return yaml.load(raw);
 }
 
-function validateSingleGame(gameDirName: string): { errors: string[]; locationsCount: number; roadsCount: number; knotsCount: number } {
+function validateSingleGame(gameDirName: string): {
+  errors: string[];
+  locationsCount: number;
+  roadsCount: number;
+  knotsCount: number;
+} {
   const errors: string[] = [];
   const gameDir = path.join(gamesRoot, gameDirName);
   const publicDir = path.join(gameDir, 'public');
@@ -30,14 +37,35 @@ function validateSingleGame(gameDirName: string): { errors: string[]; locationsC
   }
   if (errors.length > 0) return { errors, locationsCount: 0, roadsCount: 0, knotsCount: 0 };
 
-  const manifest = loadYaml<GameManifest>(path.join(gameDir, 'game.yaml'));
-  const region = loadYaml<RegionDef>(path.join(gameDir, 'region.yaml'));
-  const items = loadYaml<ItemsCatalog>(path.join(gameDir, 'items.yaml'));
-  const quests = loadYaml<QuestsCatalog>(path.join(gameDir, 'quests.yaml'));
+  // Stage 1: Zod Schema validation (single source of truth shared with runtime)
+  const manifestRes = GameManifestSchema.safeParse(loadYaml(path.join(gameDir, 'game.yaml')));
+  if (!manifestRes.success) errors.push(...formatZodIssues('game.yaml', manifestRes.error));
+
+  const regionRes = RegionDefSchema.safeParse(loadYaml(path.join(gameDir, 'region.yaml')));
+  if (!regionRes.success) errors.push(...formatZodIssues('region.yaml', regionRes.error));
+
+  const itemsRes = ItemsCatalogSchema.safeParse(loadYaml(path.join(gameDir, 'items.yaml')));
+  if (!itemsRes.success) errors.push(...formatZodIssues('items.yaml', itemsRes.error));
+
+  const questsRes = QuestsCatalogSchema.safeParse(loadYaml(path.join(gameDir, 'quests.yaml')));
+  if (!questsRes.success) errors.push(...formatZodIssues('quests.yaml', questsRes.error));
+
+  if (!manifestRes.success || !regionRes.success || !itemsRes.success || !questsRes.success) {
+    return { errors, locationsCount: 0, roadsCount: 0, knotsCount: 0 };
+  }
+
+  const manifest = manifestRes.data;
+  const region = regionRes.data;
+  const items = itemsRes.data;
   const inkSource = fs.readFileSync(path.join(gameDir, 'story.ink'), 'utf8');
 
-  if (!manifest?.id) errors.push('game.yaml 缺少 id');
-  if (!manifest?.title) errors.push('game.yaml 缺少 title');
+  // Stage 2: Module declarations
+  for (const modId of manifest.modules ?? []) {
+    const modEntry = path.join(modulesRoot, modId, 'index.ts');
+    if (!fs.existsSync(modEntry)) {
+      errors.push(`game.yaml 声明了不存在的可选模块: "${modId}" (期望存在 packages/modules/${modId}/index.ts)`);
+    }
+  }
 
   // Compile Ink story in pure Node
   const compiler = new Compiler(inkSource);
@@ -68,18 +96,18 @@ function validateSingleGame(gameDirName: string): { errors: string[]; locationsC
   };
 
   // Validate map & speakers assets
-  checkAsset(region.map?.image, 'region.map.image');
+  checkAsset(region.map.image, 'region.map.image');
   for (const [speakerId, speaker] of Object.entries(region.speakers ?? {})) {
     checkAsset(speaker.portrait, `speakers.${speakerId}.portrait`);
   }
 
   // Validate items & combines
-  for (const [itemId, item] of Object.entries(items.items ?? {})) {
+  for (const [itemId, item] of Object.entries(items.items)) {
     checkAsset(item.icon, `items.${itemId}.icon`);
   }
   for (const combine of items.combines ?? []) {
     for (const inputId of combine.inputs) {
-      if (!items.items?.[inputId]) {
+      if (!items.items[inputId]) {
         errors.push(`combines.${combine.id} 引用了未定义物品: ${inputId}`);
       }
     }
@@ -102,21 +130,18 @@ function validateSingleGame(gameDirName: string): { errors: string[]; locationsC
     for (const variant of loc.variants ?? []) {
       checkAsset(variant.sceneImage, `location.${loc.id}.variants.${variant.id}.sceneImage`);
     }
-    for (const spot of loc.hotspots ?? []) {
+    for (const spot of loc.hotspots) {
       if (spot.exitTo && !locationIds.has(spot.exitTo)) {
         errors.push(`hotspot.${spot.id} exitTo 引用了未知房间: ${spot.exitTo}`);
       }
       if (!hasKnot(spot.action)) {
         errors.push(`hotspot.${spot.id} action 引用了不存在的 Ink 节点: ${spot.action}`);
       }
-      if (!Array.isArray(spot.pin) || spot.pin.length !== 2) {
-        errors.push(`hotspot.${spot.id} 缺少有效的百分比坐标 pin: [x, y]`);
-      }
     }
   }
 
   // Validate roads & connectivity
-  for (const road of region.roads ?? []) {
+  for (const road of region.roads) {
     if (!locationIds.has(road.from)) errors.push(`road.${road.id}.from 不存在: ${road.from}`);
     if (!locationIds.has(road.to)) errors.push(`road.${road.id}.to 不存在: ${road.to}`);
   }
@@ -125,7 +150,7 @@ function validateSingleGame(gameDirName: string): { errors: string[]; locationsC
   const queue = [region.startLocation];
   while (queue.length > 0) {
     const cur = queue.shift()!;
-    for (const road of region.roads ?? []) {
+    for (const road of region.roads) {
       let next: string | null = null;
       if (road.from === cur) next = road.to;
       else if (road.bidirectional !== false && road.to === cur) next = road.from;
@@ -154,11 +179,6 @@ function validateSingleGame(gameDirName: string): { errors: string[]; locationsC
     const failKnot = parts[parts.length - 1];
     if (!hasKnot(okKnot)) errors.push(`# puzzle okKnot 不存在: ${okKnot}`);
     if (!hasKnot(failKnot)) errors.push(`# puzzle failKnot 不存在: ${failKnot}`);
-  }
-
-  // Validate quests object exists
-  if (!quests.quests || Object.keys(quests.quests).length === 0) {
-    errors.push('quests.yaml 至少需要定义一个任务');
   }
 
   const knotsCount = story ? story.mainContentContainer.namedContent.size : 0;
