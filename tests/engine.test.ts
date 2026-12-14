@@ -8,6 +8,7 @@ import { Compiler } from 'inkjs/full';
 import {
   GameManifestSchema,
   ItemsCatalogSchema,
+  LocationDefSchema,
   QuestsCatalogSchema,
   RegionDefSchema,
 } from '../packages/schema/index.ts';
@@ -660,4 +661,21 @@ test('4 puzzle modes, item use/discard lifecycle, status-resource HP, and segmen
   });
   assert.equal(suite.ok, true, suite.segments[0]?.result.failure?.message ?? 'segment failed');
   assert.equal(suite.totalSteps, 1);
+});
+
+test('LocationDefSchema validates optional motion and vignette fields', () => {
+  const baseLoc = {
+    id: 'hall',
+    name: 'Hall',
+    sceneImage: 'img/scene_hall.jpg',
+    pos: [100, 100],
+    hotspots: [],
+  };
+  assert.equal(LocationDefSchema.safeParse(baseLoc).success, true);
+  assert.equal(LocationDefSchema.safeParse({ ...baseLoc, motion: 'still', vignette: 0 }).success, true);
+  assert.equal(LocationDefSchema.safeParse({ ...baseLoc, motion: 'pan', vignette: 0.5 }).success, true);
+  assert.equal(LocationDefSchema.safeParse({ ...baseLoc, motion: 'zoom', vignette: 1 }).success, true);
+  assert.equal(LocationDefSchema.safeParse({ ...baseLoc, motion: 'shake' }).success, false);
+  assert.equal(LocationDefSchema.safeParse({ ...baseLoc, vignette: -0.1 }).success, false);
+  assert.equal(LocationDefSchema.safeParse({ ...baseLoc, vignette: 1.5 }).success, false);
 });

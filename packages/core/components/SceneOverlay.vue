@@ -1,10 +1,16 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import type { HotspotDef } from '@core/engine/types';
 import { useGameStore } from '@core/stores/game';
 
 const store = useGameStore();
 const hoveredSpot = ref<HotspotDef | null>(null);
+
+const sceneMotion = computed<'still' | 'pan' | 'zoom'>(() => store.curLocation?.motion ?? 'zoom');
+const canvasFrameStyle = computed((): Record<string, string> | undefined => {
+  const v = store.curLocation?.vignette;
+  return v !== undefined ? { '--scene-vignette': String(v) } : undefined;
+});
 
 watch(
   () => store.currentLocation,
@@ -38,15 +44,28 @@ function onPinClick(spot: HotspotDef) {
 
     <!-- Center Band: Uncropped 16:9 Cinema Frame with 1:1 Aligned Hotspots -->
     <div class="iso-scene-frame-wrap">
-      <div class="iso-scene-canvas-frame" data-testid="iso-scene-canvas-frame">
-        <img
-          v-if="store.curSceneImage"
-          :key="store.curSceneImage"
-          :src="store.curSceneImage"
-          :alt="store.curLocation.name"
-          class="iso-scene-bg-img"
-          data-testid="iso-scene-bg-img"
-        />
+      <div
+        class="iso-scene-canvas-frame"
+        :style="canvasFrameStyle"
+        data-testid="iso-scene-canvas-frame"
+      >
+        <Transition name="scene-fade" mode="out-in">
+          <div
+            v-if="store.curSceneImage"
+            :key="store.curSceneImage"
+            class="iso-scene-bg-layer"
+          >
+            <img
+              :src="store.curSceneImage"
+              :alt="store.curLocation.name"
+              class="iso-scene-bg-img"
+              :class="`motion-${sceneMotion}`"
+              :data-motion="sceneMotion"
+              data-testid="iso-scene-bg-img"
+            />
+          </div>
+        </Transition>
+        <div class="iso-scene-flicker" aria-hidden="true" />
         <div v-if="!store.busy" class="iso-scene-pins-layer">
           <button
             v-for="spot in store.curHotspots"

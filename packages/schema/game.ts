@@ -101,6 +101,8 @@ export const LocationDefSchema = z.object({
   name: z.string().min(1),
   floor: z.string().min(1).optional(),
   sceneImage: z.string().min(1),
+  motion: z.enum(['still', 'pan', 'zoom']).optional(),
+  vignette: z.number().min(0).max(1).optional(),
   pos: CoordTupleSchema,
   fogRadius: CoordTupleSchema.optional(),
   critical: z.boolean().optional(),
