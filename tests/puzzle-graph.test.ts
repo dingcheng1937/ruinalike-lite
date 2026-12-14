@@ -12,15 +12,15 @@ const gamesRoot = path.join(root, 'games');
 test('puzzle-graph confirms rpd-demo has zero deadlocks and valid Mermaid output', () => {
   const report = analyzePuzzleGraph(gamesRoot, 'rpd-demo');
   assert.deepEqual(report.issues, []);
-  assert.equal(report.summary.roomsReachable, 5);
-  assert.equal(report.summary.roomsTotal, 5);
-  assert.equal(report.summary.itemsObtainable, 8);
+  assert.equal(report.summary.roomsReachable, 7);
+  assert.equal(report.summary.roomsTotal, 7);
+  assert.equal(report.summary.itemsObtainable, 7);
   assert.equal(report.summary.questsCompletable, 1);
 
   const mermaid = renderGraphMermaid(report);
   assert.match(mermaid, /^flowchart TD\b/);
   assert.match(mermaid, /room_rpd_d_main_hall/);
-  assert.match(mermaid, /item_re2_lion_medallion/);
+  assert.match(mermaid, /item_re2_hip_pouch/);
 });
 
 test('puzzle-graph detects deadlock cycle when key is locked behind the door it opens', () => {

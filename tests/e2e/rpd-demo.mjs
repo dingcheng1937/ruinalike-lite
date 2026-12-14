@@ -94,7 +94,15 @@ async function clickScenePin(p, spotId) {
   await settle(p);
 }
 
+async function openMapIfNeeded(p) {
+  if ((await inspectDomState(p)).sceneVisible) {
+    await p.getByTestId('iso-scene-open-map').click();
+    await settle(p);
+  }
+}
+
 async function clickMapPinExpectScene(p, locId) {
+  await openMapIfNeeded(p);
   const pin = p.getByTestId(`iso-pin-${locId}`);
   await pin.waitFor({ state: 'visible', timeout: 5000 });
   await pin.click({ force: true });
@@ -130,7 +138,7 @@ try {
   let p = await context.newPage();
   attachListeners(p);
 
-  console.log(`[rpd-demo ${mode}] running 5-room visual-overlay loop, puzzle locks, C4 combine & reload`);
+  console.log(`[rpd-demo ${mode}] running 7-room RPD opening loop, NED/safe puzzle locks, save & reload`);
   await p.goto(baseUrl);
   await p.getByTestId('btn-start-game').click();
   await p.getByTestId('iso-world-stage').waitFor({ state: 'visible' });
@@ -144,57 +152,95 @@ try {
   assert.equal(st.sceneImgLoaded, true);
   assert.ok(Math.abs(st.canvasAspect - 16 / 9) < 0.08, `16:9 canvas expected, got ${st.canvasAspect}`);
   assert.match(st.sceneSrc, /scene_main_hall\.jpg$/);
-  assert.equal(st.sidebarActionCount, 0);
   assert.equal(st.speakerCardVisible, true);
   assert.match(st.speakerName, /马文/);
   assert.equal(st.discoLogVisible, true);
   assert.equal(st.invStripVisible, true);
 
-  // Hover Marvin pin -> live caption updates; H toggles labels
-  await p.getByTestId('iso-scene-pin-rpd_d_spot_marvin').hover();
-  assert.match((await inspectDomState(p)).captionText, /服务台旁的马文/);
+  // Hover a pin -> live caption updates; H toggles labels
+  await p.getByTestId('iso-scene-pin-rpd_d_spot_laptop').hover();
+  assert.match((await inspectDomState(p)).captionText, /前台笔记本电脑/);
   await p.getByTestId('iso-scene-toggle-labels').click();
   assert.equal((await inspectDomState(p)).sceneLabelsShown, true);
   await p.keyboard.press('h');
   assert.equal((await inspectDomState(p)).sceneLabelsShown, false);
 
-  // 2. Marvin -> Combat Knife -> West Shutter returns to map revealing Reception
+  // 2. Laptop reveals the east distress call; Keep Out lever unlocks East Hall
+  await clickScenePin(p, 'rpd_d_spot_laptop');
+  assert.equal((await readState(p)).flags.event.rpd_d_laptop_seen, true);
+  await clickScenePin(p, 'rpd_d_spot_east_lever');
+  assert.equal((await readState(p)).flags.unlock.rpd_d_east_shutter, true);
+  assert.equal((await inspectDomState(p)).sceneVisible, false);
+  await p.getByTestId('iso-pin-rpd_d_east_hall').waitFor({ state: 'visible', timeout: 5000 });
+
+  // 3. East Hall: cabinet / press / restroom aid / watchman door
+  await clickMapPinExpectScene(p, 'rpd_d_east_hall');
+  st = await inspectDomState(p);
+  assert.equal(st.sceneImgLoaded, true);
+  assert.match(st.sceneSrc, /scene_east_hall\.jpg$/);
+  await clickScenePin(p, 'rpd_d_spot_cabinet');
+  await clickScenePin(p, 'rpd_d_spot_press');
+  await clickScenePin(p, 'rpd_d_spot_east_aid');
+  assert.equal((await readState(p)).flags.event.rpd_d_east_aid, true);
+  await clickScenePin(p, 'rpd_d_spot_watchman_door');
+  assert.equal((await readState(p)).flags.world.rpd_d_reveal_watchman, true);
+
+  // 4. Watchman's Room: rescue Elliot -> Officer's Notebook
+  await clickMapPinExpectScene(p, 'rpd_d_watchman');
+  st = await inspectDomState(p);
+  assert.equal(st.sceneImgLoaded, true);
+  assert.match(st.sceneSrc, /scene_watchman\.svg$/);
+  await clickScenePin(p, 'rpd_d_spot_elliot');
+  assert.equal((await readState(p)).flags.event.rpd_d_notebook, true);
+  assert.equal((await readState(p)).inventory.re2_officer_notebook, 1);
+
+  // 5. Back to Main Hall: Marvin gives knife, cut west tape
+  await clickMapPinExpectScene(p, 'rpd_d_east_hall');
+  await clickMapPinExpectScene(p, 'rpd_d_main_hall');
   await clickScenePin(p, 'rpd_d_spot_marvin');
   assert.equal((await readState(p)).flags.event.rpd_d_marvin_knife, true);
   st = await inspectDomState(p);
   assert.equal(st.knifeIconLoaded, true);
   assert.equal(st.itemBannerVisible, true);
 
+  // Regression check: clicking sidebar item without item-combine opens read-only card and Esc closes without locking shortcuts
+  await p.getByTestId('ruina-inv-icon-re2_combat_knife').click();
+  await p.getByTestId('ruina-inv-inspect-card').waitFor({ state: 'visible', timeout: 3000 });
+  await p.keyboard.press('Escape');
+  await p.getByTestId('ruina-inv-inspect-card').waitFor({ state: 'hidden', timeout: 3000 });
+  await p.keyboard.press('h');
+  assert.equal((await inspectDomState(p)).sceneLabelsShown, true);
+  await p.keyboard.press('h');
+  assert.equal((await inspectDomState(p)).sceneLabelsShown, false);
+
   await clickScenePin(p, 'rpd_d_spot_west_shutter');
   assert.equal((await readState(p)).flags.unlock.rpd_d_shutter, true);
   assert.equal((await readState(p)).flags.world.rpd_d_reveal_reception, true);
-  st = await inspectDomState(p);
-  assert.equal(st.sceneVisible, false);
-  assert.ok(st.frontierCount >= 1);
-  await p.getByTestId('iso-pin-rpd_d_reception').waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal((await inspectDomState(p)).sceneVisible, false);
 
-  // 3. Reception -> First Aid / NED clue -> locked Ops stays in room -> Office door reveals West Office
+  // 6. Reception -> 1F map in Operations
   await clickMapPinExpectScene(p, 'rpd_d_reception');
   st = await inspectDomState(p);
   assert.equal(st.sceneImgLoaded, true);
-  assert.match(st.sceneSrc, /scene_reception\.svg$/);
+  assert.match(st.sceneSrc, /scene_reception\.jpg$/);
   await clickScenePin(p, 'rpd_d_spot_rec_aid');
   assert.equal((await readState(p)).flags.event.rpd_d_rec_aid, true);
-
   await clickScenePin(p, 'rpd_d_spot_rec_to_ops');
-  assert.equal((await inspectDomState(p)).sceneVisible, true);
+  await clickMapPinExpectScene(p, 'rpd_d_operations');
+  st = await inspectDomState(p);
+  assert.equal(st.sceneImgLoaded, true);
+  assert.match(st.sceneSrc, /scene_operations\.svg$/);
+  await clickScenePin(p, 'rpd_d_spot_board');
+  assert.equal((await readState(p)).flags.event.rpd_d_board_seen, true);
+  assert.equal((await readState(p)).inventory.re2_map_1f, 1);
+  await clickScenePin(p, 'rpd_d_spot_ops_to_office');
 
-  await clickScenePin(p, 'rpd_d_spot_rec_to_office');
-  assert.equal((await readState(p)).flags.world.rpd_d_reveal_west_office, true);
-  assert.equal((await inspectDomState(p)).sceneVisible, false);
-
-  // 4. West Office -> cross-room log check -> NED lock -> Bolt Cutters -> Spade Shortcut #1
+  // 7. West Office: NED lock + 9-15-7 safe
   await clickMapPinExpectScene(p, 'rpd_d_west_office');
   st = await inspectDomState(p);
   assert.equal(st.sceneImgLoaded, true);
   assert.match(st.sceneSrc, /scene_west_office\.jpg$/);
-  assert.match(st.discoLogText, /NED/);
-  assert.match(st.discoLogText, /战斗小刀/);
+  assert.match(st.discoLogText, /里昂的办公室|台灯/);
 
   await p.getByTestId('iso-scene-pin-rpd_d_spot_leon_desk').click();
   await p.getByTestId('puzzle-lock-modal').waitFor({ state: 'visible', timeout: 3000 });
@@ -205,70 +251,36 @@ try {
   await p.getByTestId('puzzle-submit').click();
   await settle(p);
   assert.equal((await readState(p)).flags.event.rpd_d_desk_open, true);
+  assert.equal((await readState(p)).inventory.re2_speed_loader, 1);
 
-  await clickScenePin(p, 'rpd_d_spot_bolt_cutters');
-  assert.equal((await readState(p)).flags.event.rpd_d_cutters_taken, true);
-
-  await clickScenePin(p, 'rpd_d_spot_spade_office');
-  assert.equal((await readState(p)).flags.unlock.rpd_d_spade, true);
-  assert.equal((await readState(p)).flags.phase.rpd_d_shortcuts, 1);
-  assert.equal((await inspectDomState(p)).sceneVisible, false);
-
-  // 5. Return to Reception -> cut chain -> Operations -> Board + Gadget -> Combine -> C4 blast
-  await clickMapPinExpectScene(p, 'rpd_d_reception');
-  await clickScenePin(p, 'rpd_d_spot_rec_to_ops');
-  assert.equal((await readState(p)).flags.unlock.rpd_d_ops_chain, true);
-  assert.equal((await readState(p)).flags.world.rpd_d_reveal_operations, true);
-  assert.equal((await inspectDomState(p)).sceneVisible, false);
-
-  await clickMapPinExpectScene(p, 'rpd_d_operations');
-  st = await inspectDomState(p);
-  assert.equal(st.sceneImgLoaded, true);
-  assert.match(st.sceneSrc, /scene_operations\.svg$/);
-  await clickScenePin(p, 'rpd_d_spot_ops_board');
-  assert.equal((await readState(p)).flags.event.rpd_d_board_seen, true);
-  await clickScenePin(p, 'rpd_d_spot_ops_gadget');
-  assert.equal((await readState(p)).flags.event.rpd_d_gadget_taken, true);
-
-  await p.getByTestId('ruina-inv-combine-ready').waitFor({ state: 'visible', timeout: 3000 });
-  await p.getByTestId('ruina-inv-icon-re2_battery').click();
-  await p.getByTestId('field-inventory-drawer').waitFor({ state: 'visible' });
-  await p.getByTestId('inv-combine-btn').click();
-  await p.getByTestId('inv-item-re2_electronic_gadget').click();
-  await settle(p);
-  assert.equal((await readState(p)).flags.event.rpd_d_detonator_crafted, true);
-
-  await clickScenePin(p, 'rpd_d_spot_ops_c4');
-  let state = await readState(p);
-  assert.equal(state.flags.world.rpd_d_c4_blasted, true);
-  assert.equal(state.flags.world.rpd_d_reveal_vault, true);
-  assert.equal((await inspectDomState(p)).sceneVisible, false);
-
-  // 6. Vault -> Lion symbol lock -> Emergency Side Door Shortcut #2
-  await clickMapPinExpectScene(p, 'rpd_d_vault');
-  st = await inspectDomState(p);
-  assert.equal(st.sceneImgLoaded, true);
-  assert.match(st.sceneSrc, /scene_vault\.jpg$/);
-
-  await p.getByTestId('iso-scene-pin-rpd_d_spot_lion_statue').click();
+  await p.getByTestId('iso-scene-pin-rpd_d_spot_safe').click();
   await p.getByTestId('puzzle-lock-modal').waitFor({ state: 'visible', timeout: 3000 });
-  await p.getByTestId('puzzle-select-0').selectOption('飞鸟');
+  await p.getByTestId('puzzle-safe-0').fill('1');
+  await p.getByTestId('puzzle-safe-1').fill('1');
+  await p.getByTestId('puzzle-safe-2').fill('1');
   await p.getByTestId('puzzle-submit').click();
   await p.getByTestId('puzzle-error').waitFor({ state: 'visible', timeout: 2000 });
-  await p.getByTestId('puzzle-select-0').selectOption('狮子');
-  await p.getByTestId('puzzle-select-1').selectOption('枝叶');
-  await p.getByTestId('puzzle-select-2').selectOption('飞鸟');
+  await p.getByTestId('puzzle-safe-0').fill('9');
+  await p.getByTestId('puzzle-safe-1').fill('15');
+  await p.getByTestId('puzzle-safe-2').fill('7');
   await p.getByTestId('puzzle-submit').click();
   await settle(p);
-  assert.equal((await readState(p)).flags.event.rpd_d_lion_taken, true);
+  assert.equal((await readState(p)).flags.event.rpd_d_safe_open, true);
+  assert.equal((await readState(p)).inventory.re2_hip_pouch, 1);
 
-  await clickScenePin(p, 'rpd_d_spot_vault_shortcut');
-  state = await readState(p);
-  assert.equal(state.flags.unlock.rpd_d_vault_latch, true);
-  assert.equal(state.flags.phase.rpd_d_shortcuts, 2);
-  assert.equal((await inspectDomState(p)).sceneVisible, false);
+  await clickScenePin(p, 'rpd_d_spot_office_to_dark');
 
-  // 7. Manual Save -> Fresh Browser Context -> Load Save -> Multi-hop autoWalk via Dual Shortcut -> Finale!
+  // 8. Dark Room: typewriter finishes the chapter
+  await clickMapPinExpectScene(p, 'rpd_d_dark_room');
+  st = await inspectDomState(p);
+  assert.equal(st.sceneImgLoaded, true);
+  assert.match(st.sceneSrc, /scene_dark_room\.svg$/);
+  await clickScenePin(p, 'rpd_d_spot_typewriter');
+  let state = await readState(p);
+  assert.equal(state.flags.event.rpd_d_darkroom_done, true);
+  assert.equal(state.quests.rpd_demo_escape.completed, true);
+
+  // 9. Manual save -> fresh browser context -> load save -> state restored
   await p.getByTestId('btn-open-save').click();
   await p.getByTestId('save-load-modal').waitFor({ state: 'visible' });
   await p.getByTestId('save-slot-slot-1').click();
@@ -290,29 +302,13 @@ try {
   await p.getByTestId('iso-scene-stage').waitFor({ state: 'visible' });
 
   state = await readState(p);
-  assert.equal(state.currentLocation, 'rpd_d_vault');
-  assert.equal(state.flags.phase.rpd_d_shortcuts, 2);
-  assert.equal(state.flags.event.rpd_d_lion_taken, true);
+  assert.equal(state.currentLocation, 'rpd_d_dark_room');
+  assert.equal(state.flags.event.rpd_d_notebook, true);
+  assert.equal(state.flags.event.rpd_d_desk_open, true);
+  assert.equal(state.flags.event.rpd_d_safe_open, true);
+  assert.equal(state.inventory.re2_hip_pouch, 1);
 
-  // Return to map and multi-hop back to Main Hall
-  await p.getByTestId('iso-scene-open-map').click();
-  assert.equal((await inspectDomState(p)).sceneVisible, false);
-  await p.getByTestId('iso-pin-rpd_d_main_hall').click({ force: true });
-  await p.waitForFunction(
-    () => window.__ruinalikeLite?.getState()?.currentLocation === 'rpd_d_main_hall',
-    null,
-    { timeout: 6000 },
-  );
-  await p.getByTestId('iso-scene-stage').waitFor({ state: 'visible', timeout: 5000 });
-
-  await clickScenePin(p, 'rpd_d_spot_goddess');
-  state = await readState(p);
-  assert.equal(state.flags.event.rpd_d_secret_opened, true);
-  st = await inspectDomState(p);
-  assert.match(st.sceneSrc, /scene_main_hall_open\.svg$/);
-  assert.equal(st.sceneImgLoaded, true);
-
-  // 8. Compact 900x600 non-overlapping check
+  // 10. Compact 900x600 non-overlapping check
   await p.setViewportSize({ width: 900, height: 600 });
   await p.waitForTimeout(160);
   const compactOk = await p.evaluate(() => {
@@ -331,7 +327,7 @@ try {
   assert.equal(compactOk, true, 'compact 900x600 layout must keep stage and right HUD non-overlapping');
 
   assert.deepEqual(pageErrors, [], `unexpected browser errors: ${pageErrors.join('; ')}`);
-  console.log(`PASS rpd-demo (${mode}): 5-room visual-overlay loop, puzzle locks, C4 combine, dual shortcuts & reload verified`);
+  console.log(`PASS rpd-demo (${mode}): 7-room RPD opening, NED/safe puzzle locks, dark-room finale & reload verified`);
 } finally {
   for (const b of browsers) await b.close().catch(() => {});
   serverProc.kill();

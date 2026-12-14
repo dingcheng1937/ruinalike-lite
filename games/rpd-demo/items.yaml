@@ -1,49 +1,36 @@
 items:
   re2_combat_knife:
     name: 战斗小刀
-    description: 马文交给你的制式战术小刀，可割开固定西侧卷帘门开关箱的黄色胶带。
+    description: 马文交给你的制式战术小刀。可划开固定西侧电箱开关的黄色胶带。
     icon: img/icons/knife.svg
     category: tools
   re2_first_aid:
     name: 急救喷雾
-    description: 绿白喷雾罐，可在遭遇伏击后迅速稳定伤势。
+    description: 绿白喷雾罐。东侧女厕与西侧接待区各有一罐，能迅速稳定伤势。
     icon: img/icons/first_aid.svg
     category: tools
-  re2_spade_key:
-    name: 黑桃钥匙
-    description: 刻有黑桃标记的黄铜老钥匙，可开启中央大厅与西侧办公室之间的黑桃门锁。
-    icon: img/icons/spade_key.svg
-    category: tools
-  re2_battery:
-    name: 电池
-    description: 从新人欢迎桌取出的 9V 高压电池，正好适配电子引爆装置。
-    icon: img/icons/battery.svg
-    category: tools
-  re2_bolt_cutters:
-    name: 断线钳
-    description: 修理台取出的重型钢钳，能剪断作战室铁门上的锈蚀铁链。
-    icon: img/icons/bolt_cutters.svg
-    category: tools
-  re2_electronic_gadget:
-    name: 电子装置
-    description: 作战室军用箱找到的引爆电路盒，机身侧面的 9V 电池槽目前空着。
-    icon: img/icons/electronic_gadget.svg
-    category: tools
-  re2_detonator:
-    name: C4 引爆器
-    description: 由电池与电子装置组合而成的完整引爆器，可引爆作战室裂纹砖墙上的 C4 炸药。
-    icon: img/icons/detonator.svg
-    category: tools
-  re2_lion_medallion:
-    name: 狮子徽章
-    description: 从雕像保管室狮子石像取下的沉重金属徽章，用于开启中央大厅女神像密道。
-    icon: img/icons/medallion_lion.svg
+  re2_officer_notebook:
+    name: 警官笔记本
+    description: 警卫室里从艾略特手中接过的笔记本，画着狮子、独角兽、少女三座雕像的徽章提示。
+    icon: img/icons/officer_notebook.svg
     category: case
-
-combines:
-  - id: rpd_d_comb_detonator
-    inputs:
-      - re2_battery
-      - re2_electronic_gadget
-    label: 组合 C4 引爆器
-    action: rpd_d_combine_detonator
+  re2_map_1f:
+    name: 警局一楼地图
+    description: 指挥室黑板上钉着的一楼平面图，标出各房间与通道位置。
+    icon: img/icons/map_1f.svg
+    category: case
+  re2_speed_loader:
+    name: 扩容弹匣（马蒂尔达）
+    description: 里昂办公桌左侧 NED 字锁抽屉里的手枪扩容弹匣，能显著提升弹匣容量。
+    icon: img/icons/speed_loader.svg
+    category: tools
+  re2_hip_pouch:
+    name: 腰包
+    description: 办公室角落保险柜里的皮革腰包，可扩充随身物品的携带空间。
+    icon: img/icons/hip_pouch.svg
+    category: tools
+  re2_handgun_ammo:
+    name: 手枪弹药
+    description: 记者室、接待区与指挥室散落的备用弹药。
+    icon: img/icons/handgun_ammo.svg
+    category: ammo

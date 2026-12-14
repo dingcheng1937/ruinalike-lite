@@ -1,65 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
-  <defs>
-    <radialGradient id="amberGlow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#f7c868" stop-opacity="0.45"/>
-      <stop offset="100%" stop-color="#f7c868" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="coolGlow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#6cc4ff" stop-opacity="0.32"/>
-      <stop offset="100%" stop-color="#6cc4ff" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="floorDark" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#0d131b"/>
-      <stop offset="100%" stop-color="#172230"/>
-    </linearGradient>
-    <linearGradient id="wallBrick" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#2c1d18"/>
-      <stop offset="100%" stop-color="#191210"/>
-    </linearGradient>
-  </defs>
-  
-  
-  <rect width="1280" height="720" fill="#0b1016"/>
-  <polygon points="0,720 1280,720 1040,515 240,515" fill="url(#floorDark)"/>
-  <polygon points="0,0 240,180 240,515 0,720" fill="#171f29"/>
-  <polygon points="1280,0 1040,180 1040,515 1280,720" fill="#141c26"/>
-  <rect x="240" y="180" width="800" height="335" fill="#131c24" stroke="#2c3e50" stroke-width="2"/>
-
-  <!-- Center Green Chalkboard [50%, 34%] with Lion / Branch / Bird sketches -->
-  <g>
-    <rect x="440" y="195" width="400" height="175" rx="4" fill="#173828" stroke="#6d5234" stroke-width="8"/>
-    <g stroke="#e6f2e8" stroke-width="2.5" fill="none" opacity="0.9">
-      <!-- Lion icon -->
-      <circle cx="525" cy="275" r="24"/>
-      <circle cx="525" cy="275" r="34" stroke-dasharray="6 5"/>
-      <!-- Leaf Branch icon -->
-      <path d="M620,305 Q640,260 662,242 M642,278 L624,264 M648,266 L666,268"/>
-      <!-- Flying Bird icon -->
-      <path d="M735,280 Q756,248 776,272 Q794,248 814,280"/>
-    </g>
-  </g>
-
-  <!-- Military Crate + Electronic Gadget [72%, 68%] -->
-  <g>
-    <rect x="815" y="445" width="210" height="125" rx="4" fill="#2c3a28" stroke="#5d7252" stroke-width="3"/>
-    <rect x="875" y="458" width="90" height="58" rx="4" fill="#1a2430" stroke="#7ec4e8" stroke-width="2"/>
-    <circle cx="905" cy="487" r="9" fill="#eb5c47"/>
-    <circle cx="935" cy="487" r="7" fill="#6ee0a8"/>
-    <ellipse cx="920" cy="487" rx="68" ry="42" fill="url(#amberGlow)" opacity="0.5"/>
-  </g>
-
-  <!-- Right Door to Reception [88%, 46%] -->
-  <g>
-    <polygon points="1075,180 1215,150 1215,530 1075,495" fill="#26313d" stroke="#5b6f84" stroke-width="4"/>
-    <rect x="1095" y="330" width="22" height="12" fill="#d4aa5a"/>
-  </g>
-
-  <!-- Left Cracked Brick Wall + C4 Pack [16%, 52%] -->
-  <g>
-    <polygon points="70,150 240,180 240,515 70,585" fill="url(#wallBrick)" stroke="#614237" stroke-width="4"/>
-    <path d="M120,240 L175,325 L140,425 L195,500" stroke="#0c0807" stroke-width="5" fill="none"/>
-    <rect x="132" y="340" width="54" height="38" rx="3" fill="#465744" stroke="#b9c8b4" stroke-width="2"/>
-    <circle cx="159" cy="359" r="6" fill="#d94f3d"/>
-  </g>
-
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
+<defs>
+<radialGradient id="g" cx="50%" cy="42%" r="70%"><stop offset="0" stop-color="#2a3444"/><stop offset="1" stop-color="#080b12"/></radialGradient>
+<linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0a0f18" stop-opacity="0"/><stop offset="1" stop-color="#05070c" stop-opacity="0.92"/></linearGradient>
+</defs>
+<rect width="1280" height="720" fill="url(#g)"/>
+<g opacity="0.18" stroke="#8fa4c4" fill="none" stroke-width="2"><rect x="90" y="120" width="1100" height="480"/><rect x="200" y="200" width="420" height="260"/><circle cx="940" cy="330" r="90"/><path d="M200 500h900"/></g>
+<rect width="1280" height="720" fill="url(#f)"/>
+<text x="640" y="330" text-anchor="middle" fill="#e8eef8" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="58" letter-spacing="8">指 挥 室</text>
+<text x="640" y="392" text-anchor="middle" fill="#f4cb72" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="24" letter-spacing="3">OPERATIONS ROOM · 黑板上钉着楼层图</text>
+<text x="640" y="452" text-anchor="middle" fill="#98a6bf" font-family="Segoe UI, sans-serif" font-size="15" letter-spacing="2">RACCOON POLICE DEPARTMENT · 1F · 1998</text>
 </svg>

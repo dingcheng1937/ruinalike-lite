@@ -1,21 +1,24 @@
 quests:
   rpd_demo_escape:
-    title: 浣熊市警局 · 西翼视觉闭环体验版
-    description: 仅凭观察场景画面与门道标记，推进 5 房间精简闭环：接应马文划开西闸门、解开办公桌字符锁、组合 C4 引爆作战室砖墙，取回狮子徽章并打通两条高回报捷径开启地下暗道。
-    succeededDescription: 狮子徽章严丝合缝嵌入女神像底座，警局地下的秘密通道已为你敞开。
+    title: 浣熊市警局 · RPD 初期流程
+    description: 依据 RE2 图文攻略还原的开局 30 分钟：调查大厅监控发现东侧警员呼救，穿过卷帘门试图营救艾略特并取得警官笔记本，回大厅接马文给你的战斗小刀，划开西侧电箱胶带进入接待区，在指挥室拿到一楼地图，解开西办公室双密码机关，最后在暗房打字机存档，完成第一章。
+    succeededDescription: 暗房红灯亮起，打字机敲下最后一枚字符——你已走完浣熊市警局的开场三十分钟。
     objectives:
+      rpd_d_obj_laptop:
+        description: 在大厅前台调查笔记本电脑，从监控画面得知东侧走廊有警员呼救。
+        succeededDescription: 监控里的警员正被什么东西追赶，呼救声来自一楼东侧走廊。
+      rpd_d_obj_notebook:
+        description: 拉下 "Keep Out" 卷帘门开关进入东侧走廊，推开倒柜、搜查女厕，赶往警卫室营救艾略特并取得警官笔记本。
+        succeededDescription: 没能救出被夹住的艾略特，但你抢下了画着三座雕像线索的警官笔记本。
       rpd_d_obj_shutter:
-        description: 观察中央大厅寻找马文拿到小刀，再点击西侧铁闸入口退回地图
-        succeededDescription: 你用战斗小刀划开铁闸警戒带，西侧接待走廊已显现在地图上。
+        description: 带着笔记本回大厅找马文拿到战斗小刀，划开西侧电箱上的黄色胶带。
+        succeededDescription: 胶带被割开，西侧卷帘门缓缓升起，接待区出现在眼前。
+      rpd_d_obj_map:
+        description: 穿过接待区进入指挥室，从黑板上取下一楼地图并留意便笺线索。
+        succeededDescription: 一楼地图到手，各房间与通道的位置终于清晰起来。
       rpd_d_obj_office:
-        description: 进入西侧接待走廊并北上西侧办公室，解开字母锁取得黑桃钥匙与电池
-        succeededDescription: NED 密码锁开启，黑桃钥匙、电池与断线钳均已到手。
-      rpd_d_obj_ops:
-        description: 剪断接待走廊铁链进作战室看黑板线索，组合 C4 炸开裂纹砖墙
-        succeededDescription: 组合电池与电子装置后成功炸开裂墙，雕像保管室近在眼前。
-      rpd_d_obj_medallion:
-        description: 踏入雕像保管室解开狮子石像浮雕锁，拔开紧急侧门捷径栓返回
-        succeededDescription: 狮子徽章到手，经保管室侧门与黑桃门两条捷径即可直返中央大厅。
-      rpd_d_obj_finale:
-        description: 回到 1F 中央大厅将狮子徽章嵌入女神像底座开启地下暗道
-        succeededDescription: 女神雕像轰然退开，地下阶梯的暖光照亮了大厅。
+        description: 进入西侧办公室，查阅欢迎信线索并解开里昂办公桌字锁与角落保险柜。
+        succeededDescription: 扩容弹匣与腰包都已入手，背包空间与火力续航都得到了提升。
+      rpd_d_obj_darkroom:
+        description: 沿通道进入暗房，在红灯下的打字机处存档，结束本章探索。
+        succeededDescription: 打字机敲下最后一枚字符，第一章的探索告一段落。

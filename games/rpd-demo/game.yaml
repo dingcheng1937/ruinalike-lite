@@ -1,7 +1,6 @@
 id: rpd_demo
-title: 浣熊市警局 · 5 房间视觉体验版
-subtitle: 1998 年暴雨夜警局西翼精简闭环（5 房间 · 视觉优先探索 · 双捷径）
+title: 浣熊市警局 · RPD 初期流程
+subtitle: 1998 年暴雨夜 · 从大厅到暗房的 30 分钟（7 房间 · 图文攻略还原）
 theme: horror
 modules:
   - puzzle-lock
-  - item-combine

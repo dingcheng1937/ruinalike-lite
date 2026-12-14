@@ -3,8 +3,8 @@ onStart: rpd_d_init
 map:
   size: [1152, 864]
   image: img/map_rpd_west_1f.svg
-  initialZoom: 0.70
-  minZoom: 0.62
+  initialZoom: 0.72
+  minZoom: 0.60
   maxZoom: 1.4
   fog:
     color: "#090d14"
@@ -19,154 +19,307 @@ speakers:
   marvin:
     name: 马文 · 布拉纳警长
     portrait: img/portrait_marvin.svg
+  elliot:
+    name: 艾略特 · 爱德华警员
+    portrait: img/portrait_elliot.svg
 hud:
-  areaLabel: 1F · 警局西翼（5 房间视觉版）
+  areaLabel: 1F · 浣熊市警局（7 房间 · 开局 30 分钟）
   badge:
     default: 雨夜搜寻
-    alertFlag: world.rpd_d_c4_blasted
-    alertLabel: 墙体已爆破
+    alertFlag: unlock.rpd_d_shutter
+    alertLabel: 西侧通道已开启
   pills:
-    - id: rpd_d_medallion
+    - id: rpd_d_notebook
       type: boolean
-      path: event.rpd_d_lion_taken
-      trueLabel: 狮子徽章 1/1
-      falseLabel: 狮子徽章 0/1
+      path: event.rpd_d_notebook
+      trueLabel: 警官笔记本 1/1
+      falseLabel: 警官笔记本 0/1
       trueTone: lit
-    - id: rpd_d_shortcuts
+    - id: rpd_d_map
+      type: boolean
+      path: event.rpd_d_board_seen
+      trueLabel: 一楼地图 1/1
+      falseLabel: 一楼地图 0/1
+      trueTone: lit
+    - id: rpd_d_gear
       type: number
-      path: phase.rpd_d_shortcuts
-      prefix: 捷径
-      suffix: " / 2"
+      path: phase.rpd_d_chapter
+      prefix: 章节进度
+      suffix: " / 3"
 flags:
   visited.rpd_d_main_hall: true
+  visited.rpd_d_east_hall: false
+  visited.rpd_d_watchman: false
   visited.rpd_d_reception: false
-  visited.rpd_d_west_office: false
   visited.rpd_d_operations: false
-  visited.rpd_d_vault: false
+  visited.rpd_d_west_office: false
+  visited.rpd_d_dark_room: false
+  world.rpd_d_reveal_east_hall: false
+  world.rpd_d_reveal_watchman: false
   world.rpd_d_reveal_reception: false
-  world.rpd_d_reveal_west_office: false
   world.rpd_d_reveal_operations: false
-  world.rpd_d_reveal_vault: false
-  world.rpd_d_c4_blasted: false
+  world.rpd_d_reveal_west_office: false
+  world.rpd_d_reveal_dark_room: false
+  unlock.rpd_d_east_shutter: false
   unlock.rpd_d_shutter: false
-  unlock.rpd_d_spade: false
-  unlock.rpd_d_ops_chain: false
-  unlock.rpd_d_vault_latch: false
+  event.rpd_d_laptop_seen: false
+  event.rpd_d_cabinet_moved: false
+  event.rpd_d_press_seen: false
+  event.rpd_d_east_aid: false
+  event.rpd_d_notebook: false
   event.rpd_d_marvin_knife: false
   event.rpd_d_rec_aid: false
-  event.rpd_d_desk_open: false
-  event.rpd_d_cutters_taken: false
   event.rpd_d_board_seen: false
-  event.rpd_d_gadget_taken: false
-  event.rpd_d_detonator_crafted: false
-  event.rpd_d_lion_taken: false
-  event.rpd_d_secret_opened: false
-  phase.rpd_d_shortcuts: 0
+  event.rpd_d_desk_open: false
+  event.rpd_d_safe_open: false
+  event.rpd_d_darkroom_done: false
+  phase.rpd_d_chapter: 0
 locations:
   - id: rpd_d_main_hall
     name: 1F 中央大厅
     sceneImage: img/scene_main_hall.jpg
-    pos: [880, 460]
+    pos: [740, 445]
     fogRadius: [190, 260]
     critical: true
     pinStyle: safe
     visitedFlag: visited.rpd_d_main_hall
     resolvedWhen:
-      flag: event.rpd_d_secret_opened
+      flag: event.rpd_d_darkroom_done
     digest:
-      default: 暴雨拍打着哥特式高窗，中央女神像底座留着圆盘凹槽；服务台旁坐着受伤的马文，左侧铁闸裹着黄色警戒带。
+      default: 暴雨拍打哥特式高窗，女神像基座留着三个空凹槽；前台电脑闪着红光，服务台旁坐着受伤的马文，东侧卷帘门贴着 Keep Out 字样，西侧电箱缠着黄色胶带。
       when:
         - condition:
-            flag: event.rpd_d_secret_opened
-          text: 女神像已退至一侧，地底秘密阶梯正散发着暖光。
-      revisit: 回到中央大厅。黑桃捷径或西侧卷帘门可迅速往返西翼各处。
-    variants:
-      - id: rpd_d_main_hall_open
-        when:
-          flag: event.rpd_d_secret_opened
-        sceneImage: img/scene_main_hall_open.svg
+            flag: event.rpd_d_marvin_knife
+          text: 马文已把战斗小刀交给你，西侧电箱上的胶带可以用刀划开。
+        - condition:
+            flag: event.rpd_d_notebook
+          text: 警官笔记本到手，三座雕像的徽章线索终于有了着落。
+      revisit: 中央大厅是探索枢纽：东侧通往走廊，西侧通往接待区与办公室。
     hotspots:
-      - id: rpd_d_spot_goddess
-        text: 女神像徽章凹槽
-        hint: 底座需要嵌入狮子徽章
+      - id: rpd_d_spot_laptop
+        text: 前台笔记本电脑
+        hint: 查看监控画面，得知东侧警员呼救
         kind: inspect
+        repeatable: true
+        action: rpd_d_act_laptop
+        pin: [60, 62]
+      - id: rpd_d_spot_goddess
+        text: 女神像基座
+        hint: 三个空凹槽，似要嵌入徽章
+        kind: inspect
+        repeatable: true
         action: rpd_d_act_goddess
-        pin: [46, 69]
+        pin: [50, 40]
       - id: rpd_d_spot_marvin
         text: 服务台旁的马文
-        hint: 询问状况并接过防身兵器
+        hint: 带着东侧的消息回来与他交谈
         kind: inspect
         action: rpd_d_act_marvin
         when:
           not:
             flag: event.rpd_d_marvin_knife
-        pin: [88, 72]
+        pin: [72, 68]
+      - id: rpd_d_spot_east_lever
+        text: Keep Out 卷帘门开关
+        hint: 拉下东侧红色开关钻进东侧走廊
+        kind: exit
+        exitTo: rpd_d_east_hall
+        action: rpd_d_act_east_lever
+        pin: [84, 54]
       - id: rpd_d_spot_west_shutter
-        text: 西侧半掩卷帘铁闸
-        hint: 前往西侧接待走廊的出口
+        text: 缠着黄胶带的西侧电箱
+        hint: 用战斗小刀划开胶带拉下开关
         kind: exit
         exitTo: rpd_d_reception
         action: rpd_d_act_west_shutter
-        pin: [28, 63]
-      - id: rpd_d_spot_spade_hall
-        text: 走廊黑桃木门
-        hint: 需黑桃钥匙解锁的捷径门
+        pin: [14, 48]
+
+  - id: rpd_d_east_hall
+    name: 1F 东侧走廊
+    sceneImage: img/scene_east_hall.jpg
+    pos: [995, 445]
+    fogRadius: [175, 130]
+    visitedFlag: visited.rpd_d_east_hall
+    mapVisibleWhen:
+      flag: world.rpd_d_reveal_east_hall
+    resolvedWhen:
+      all:
+        - flag: event.rpd_d_cabinet_moved
+        - flag: event.rpd_d_press_seen
+        - flag: event.rpd_d_east_aid
+    digest:
+      default: 地面积着污水与血迹，一具倒柜堵住去路；记者室的门半掩，女厕里传来滴水声，走廊尽头是警卫室。
+      revisit: 东侧走廊已恢复安静，倒柜移开后通道畅通。
+    hotspots:
+      - id: rpd_d_spot_cabinet
+        text: 倒下的文件柜
+        hint: 推开它才能深入走廊
+        kind: inspect
+        action: rpd_d_act_cabinet
+        when:
+          not:
+            flag: event.rpd_d_cabinet_moved
+        pin: [52, 50]
+      - id: rpd_d_spot_press
+        text: 记者室门缝
+        hint: 搜查散落的记者遗物
+        kind: inspect
+        action: rpd_d_act_press
+        when:
+          all:
+            - flag: event.rpd_d_cabinet_moved
+            - not:
+                flag: event.rpd_d_press_seen
+        pin: [30, 42]
+      - id: rpd_d_spot_east_aid
+        text: 女厕隔间里的急救喷雾
+        hint: 中间隔间放着绿白喷雾罐
+        kind: inspect
+        action: rpd_d_act_east_aid
+        when:
+          all:
+            - flag: event.rpd_d_cabinet_moved
+            - not:
+                flag: event.rpd_d_east_aid
+        pin: [70, 58]
+      - id: rpd_d_spot_watchman_door
+        text: 警卫室防火门
+        hint: 尽头传来微弱的呼救
         kind: exit
-        exitTo: rpd_d_west_office
-        action: rpd_d_act_spade_hall
-        pin: [28, 29]
+        exitTo: rpd_d_watchman
+        action: rpd_d_act_watchman_door
+        when:
+          flag: event.rpd_d_cabinet_moved
+        pin: [88, 34]
+      - id: rpd_d_spot_east_to_hall
+        text: 返回中央大厅
+        hint: 钻回 Keep Out 卷帘门
+        kind: exit
+        exitTo: rpd_d_main_hall
+        action: rpd_d_act_east_to_hall
+        pin: [12, 78]
+
+  - id: rpd_d_watchman
+    name: 警卫室
+    sceneImage: img/scene_watchman.svg
+    pos: [995, 675]
+    fogRadius: [160, 120]
+    critical: true
+    pinStyle: enemy
+    visitedFlag: visited.rpd_d_watchman
+    mapVisibleWhen:
+      flag: world.rpd_d_reveal_watchman
+    resolvedWhen:
+      flag: event.rpd_d_notebook
+    digest:
+      default: 防火卷帘门只抬起一半，受伤的艾略特被压在下方仍在呼救，桌上摊开着警官笔记本。
+      revisit: 防火门已落下，没能救出的艾略特留在门后，只留下这本沾血的笔记本。
+    hotspots:
+      - id: rpd_d_spot_elliot
+        text: 压在门下的艾略特
+        hint: 试图抬起防火门并抢下警官笔记本
+        kind: inspect
+        action: rpd_d_act_elliot
+        when:
+          not:
+            flag: event.rpd_d_notebook
+        pin: [46, 62]
+      - id: rpd_d_spot_watchman_back
+        text: 返回东侧走廊
+        hint: 丧尸破门而入，赶紧撤离
+        kind: exit
+        exitTo: rpd_d_east_hall
+        action: rpd_d_act_watchman_back
+        pin: [82, 76]
 
   - id: rpd_d_reception
-    name: 西侧接待走廊
-    sceneImage: img/scene_reception.svg
-    pos: [600, 650]
+    name: 1F 西侧接待区
+    sceneImage: img/scene_reception.jpg
+    pos: [480, 445]
     fogRadius: [185, 125]
     visitedFlag: visited.rpd_d_reception
     mapVisibleWhen:
       flag: world.rpd_d_reveal_reception
     resolvedWhen:
-      all:
-        - flag: event.rpd_d_rec_aid
-        - flag: unlock.rpd_d_ops_chain
+      flag: event.rpd_d_rec_aid
     digest:
-      default: 荧光灯忽明忽暗，右侧破窗台下挂着急救箱与巡检便笺；正前方木门通往西侧办公室，左侧铁门被粗铁链锁死。
-      revisit: 接待走廊灯管滋滋作响，三条门道清晰分明。
+      default: 荧光灯忽明忽暗，长椅上散着手枪弹药，窗边挂着急救喷雾；门外吊着的尸体缓缓摇晃。
+      revisit: 接待区已搜刮完毕，红门后就是指挥室。
     hotspots:
       - id: rpd_d_spot_rec_aid
-        text: 急救箱与窗边便笺
-        hint: 取急救喷雾并查看新人欢迎词线索
+        text: 长椅上的补给
+        hint: 取急救喷雾与手枪弹药
         kind: inspect
         action: rpd_d_act_rec_aid
         when:
           not:
             flag: event.rpd_d_rec_aid
-        pin: [72, 50]
-      - id: rpd_d_spot_rec_to_office
-        text: 通往西侧办公室木门
-        hint: 退回地图并显现西侧办公室
-        kind: exit
-        exitTo: rpd_d_west_office
-        action: rpd_d_act_rec_to_office
-        pin: [50, 44]
+        pin: [70, 52]
       - id: rpd_d_spot_rec_to_ops
-        text: 缠绕铁链的作战室铁门
-        hint: 需断线钳剪断粗铁链
+        text: 红门 · 指挥室
+        hint: 走廊尽头的双开红门
         kind: exit
         exitTo: rpd_d_operations
         action: rpd_d_act_rec_to_ops
-        pin: [16, 52]
+        pin: [50, 40]
       - id: rpd_d_spot_rec_to_hall
-        text: 返回中央大厅卷帘门
-        hint: 退回地图前往中央大厅
+        text: 返回中央大厅
+        hint: 退回西侧卷帘门
         kind: exit
         exitTo: rpd_d_main_hall
         action: rpd_d_act_rec_to_hall
-        pin: [82, 76]
+        pin: [14, 74]
+
+  - id: rpd_d_operations
+    name: 指挥室
+    sceneImage: img/scene_operations.svg
+    pos: [215, 445]
+    fogRadius: [170, 130]
+    critical: true
+    visitedFlag: visited.rpd_d_operations
+    mapVisibleWhen:
+      flag: world.rpd_d_reveal_operations
+    resolvedWhen:
+      flag: event.rpd_d_board_seen
+    digest:
+      default: 红门内的指挥室一片狼藉，后墙绿黑板上钉着一楼地图，桌面压着调拨单据；内门被铁链锁住。
+      revisit: 黑板上的地图已取下，内门铁链仍无法打开。
+    hotspots:
+      - id: rpd_d_spot_board
+        text: 黑板上的平面图
+        hint: 取下一楼地图
+        kind: inspect
+        action: rpd_d_act_board
+        when:
+          not:
+            flag: event.rpd_d_board_seen
+        pin: [42, 38]
+      - id: rpd_d_spot_safe_memo
+        text: 桌面上的保险柜备忘便笺
+        hint: 记有西侧办公室转盘保险柜的开启刻度
+        kind: inspect
+        repeatable: true
+        action: rpd_d_act_safe_memo
+        pin: [62, 58]
+      - id: rpd_d_spot_ops_to_office
+        text: 通往西侧办公室的门
+        hint: 从侧门进入里昂的办公室
+        kind: exit
+        exitTo: rpd_d_west_office
+        action: rpd_d_act_ops_to_office
+        pin: [80, 50]
+      - id: rpd_d_spot_ops_to_rec
+        text: 返回接待区
+        hint: 推门回到红门外的走廊
+        kind: exit
+        exitTo: rpd_d_reception
+        action: rpd_d_act_ops_to_rec
+        pin: [16, 72]
 
   - id: rpd_d_west_office
     name: 西侧办公室
     sceneImage: img/scene_west_office.jpg
-    pos: [540, 240]
+    pos: [215, 215]
     fogRadius: [175, 145]
     critical: true
     pinStyle: treasure
@@ -176,143 +329,109 @@ locations:
     resolvedWhen:
       all:
         - flag: event.rpd_d_desk_open
-        - flag: event.rpd_d_cutters_taken
-        - flag: unlock.rpd_d_spade
+        - flag: event.rpd_d_safe_open
     digest:
-      default: 绿色台灯照亮里昂的欢迎办公桌，右侧抽屉挂着铜质三字母锁；右边修理台上放着红柄断线钳，最右木门刻着黑桃记号。
-      revisit: 西侧办公室的暗锁与工具已搜查妥当，黑桃捷径可直通中央大厅。
+      default: 绿色台灯照亮里昂的新人办公桌，桌面摊着欢迎信，左侧抽屉挂着三字母铜锁；角落立着一只转盘保险柜。
+      revisit: 办公桌与保险柜都已打开，扩容弹匣与腰包到手。
     hotspots:
+      - id: rpd_d_spot_welcome_letter
+        text: 桌面上的新人欢迎信
+        hint: 查阅左侧字母锁的线索提示
+        kind: inspect
+        repeatable: true
+        action: rpd_d_act_welcome_letter
+        pin: [32, 60]
       - id: rpd_d_spot_leon_desk
         text: 挂锁的新人办公桌
-        hint: 拨动三字母密码锁（NED）
+        hint: 转动三字母密码锁（线索见桌面欢迎信）
         kind: inspect
         action: rpd_d_act_leon_desk
         when:
           not:
             flag: event.rpd_d_desk_open
-        pin: [51, 65]
-      - id: rpd_d_spot_bolt_cutters
-        text: 修理台上的断线钳
-        hint: 重型钢钳，可剪断作战室门链
+        pin: [48, 62]
+      - id: rpd_d_spot_safe
+        text: 角落转盘保险柜
+        hint: 旋转转盘保险柜（线索在指挥室便笺）
         kind: inspect
-        action: rpd_d_act_bolt_cutters
+        action: rpd_d_act_safe
         when:
           not:
-            flag: event.rpd_d_cutters_taken
-        pin: [69, 51]
-      - id: rpd_d_spot_spade_office
-        text: 黑桃标识捷径门
-        hint: 用黑桃钥匙直回中央大厅
-        kind: exit
-        exitTo: rpd_d_main_hall
-        action: rpd_d_act_spade_office
-        pin: [89, 45]
-      - id: rpd_d_spot_office_to_rec
-        text: 回西侧接待走廊门道
-        hint: 退回地图并标出返回走廊出口
-        kind: exit
-        exitTo: rpd_d_reception
-        action: rpd_d_act_office_to_rec
-        pin: [13, 52]
-
-  - id: rpd_d_operations
-    name: 作战室
-    sceneImage: img/scene_operations.svg
-    pos: [290, 640]
-    fogRadius: [170, 130]
-    critical: true
-    visitedFlag: visited.rpd_d_operations
-    mapVisibleWhen:
-      flag: world.rpd_d_reveal_operations
-    resolvedWhen:
-      all:
-        - flag: event.rpd_d_gadget_taken
-        - flag: world.rpd_d_c4_blasted
-    digest:
-      default: 后墙绿黑板留着三枚粉笔简图；右下军用箱内躺着电子装置，左侧裂纹砖墙贴着未装引爆器的 C4 炸药。
-      when:
-        - condition:
-            flag: world.rpd_d_c4_blasted
-          text: C4 炸开的碎砖缺口后金光隐现，直接通往警局雕像保管室。
-    variants:
-      - id: rpd_d_operations_blasted
-        when:
-          flag: world.rpd_d_c4_blasted
-        sceneImage: img/scene_operations_blasted.svg
-    hotspots:
-      - id: rpd_d_spot_ops_board
-        text: 战术绿黑板粉笔线索
-        hint: 辨认雕像滚轮的正确符号顺序
-        kind: inspect
-        action: rpd_d_act_ops_board
-        pin: [50, 34]
-      - id: rpd_d_spot_ops_gadget
-        text: 军用补给箱内的电子装置
-        hint: 拾取后在右栏「随身证物」与电池组合
-        kind: inspect
-        action: rpd_d_act_ops_gadget
-        when:
-          not:
-            flag: event.rpd_d_gadget_taken
-        pin: [72, 68]
-      - id: rpd_d_spot_ops_c4
-        text: 绑着 C4 的裂纹砖墙门道
-        hint: 引爆并打通通往雕像保管室的缺口
-        kind: exit
-        exitTo: rpd_d_vault
-        action: rpd_d_act_ops_c4
-        pin: [16, 52]
-      - id: rpd_d_spot_ops_to_rec
-        text: 回接待走廊的铁门
-        hint: 退回地图前往西侧接待走廊
-        kind: exit
-        exitTo: rpd_d_reception
-        action: rpd_d_act_ops_to_rec
-        pin: [88, 46]
-
-  - id: rpd_d_vault
-    name: 雕像保管室
-    sceneImage: img/scene_vault.jpg
-    pos: [210, 290]
-    fogRadius: [155, 145]
-    critical: true
-    pinStyle: boss
-    visitedFlag: visited.rpd_d_vault
-    mapVisibleWhen:
-      flag: world.rpd_d_reveal_vault
-    resolvedWhen:
-      all:
-        - flag: event.rpd_d_lion_taken
-        - flag: unlock.rpd_d_vault_latch
-    digest:
-      default: 一束琥珀追光打在狮子石像上，石像胸口镶着三枚可转动符号盘；右上角是一扇带滑栓的厚重防盗侧门。
-      revisit: 狮子徽章已被取走，紧急侧门直连西侧办公室与中央大厅。
-    hotspots:
-      - id: rpd_d_spot_lion_statue
-        text: 狮子石像浮雕转盘
-        hint: 对照作战室黑板转动三枚符号
-        kind: inspect
-        action: rpd_d_act_lion_statue
-        when:
-          not:
-            flag: event.rpd_d_lion_taken
-        pin: [48, 52]
-      - id: rpd_d_spot_vault_shortcut
-        text: 紧急防盗侧门滑栓
-        hint: 拔开内栓打通回西侧办公室的捷径
-        kind: exit
-        exitTo: rpd_d_west_office
-        action: rpd_d_act_vault_shortcut
-        pin: [83, 52]
-      - id: rpd_d_spot_vault_to_ops
-        text: 炸开的碎砖缺口
-        hint: 退回地图经作战室返回
+            flag: event.rpd_d_safe_open
+        pin: [76, 50]
+      - id: rpd_d_spot_office_to_ops
+        text: 返回指挥室
+        hint: 退回侧门
         kind: exit
         exitTo: rpd_d_operations
-        action: rpd_d_act_vault_to_ops
-        pin: [17, 53]
+        action: rpd_d_act_office_to_ops
+        pin: [14, 74]
+      - id: rpd_d_spot_office_to_dark
+        text: 通往暗房的门
+        hint: 走廊深处亮着红灯
+        kind: exit
+        exitTo: rpd_d_dark_room
+        action: rpd_d_act_office_to_dark
+        pin: [86, 34]
+
+  - id: rpd_d_dark_room
+    name: 暗房
+    sceneImage: img/scene_dark_room.svg
+    pos: [480, 215]
+    fogRadius: [160, 120]
+    critical: true
+    pinStyle: safe
+    visitedFlag: visited.rpd_d_dark_room
+    mapVisibleWhen:
+      flag: world.rpd_d_reveal_dark_room
+    resolvedWhen:
+      flag: event.rpd_d_darkroom_done
+    digest:
+      default: 暗红的 Safe Light 照着显影槽，打字机与道具箱并排摆放——这里是警局里难得的喘息之处。
+      revisit: 红灯下打字机静静停着，第一章的探索已在此存档。
+    hotspots:
+      - id: rpd_d_spot_typewriter
+        text: 红灯下的打字机
+        hint: 存档并完成第一章
+        kind: inspect
+        action: rpd_d_act_typewriter
+        when:
+          not:
+            flag: event.rpd_d_darkroom_done
+        pin: [50, 58]
+      - id: rpd_d_spot_dark_to_office
+        text: 返回西侧办公室
+        hint: 推门回到绿台灯的房间
+        kind: exit
+        exitTo: rpd_d_west_office
+        action: rpd_d_act_dark_to_office
+        pin: [14, 76]
 
 roads:
+  - id: rpd_d_r_hall_east
+    from: rpd_d_main_hall
+    to: rpd_d_east_hall
+    bidirectional: true
+    default: locked
+    when:
+      flag: unlock.rpd_d_east_shutter
+    lockBadge:
+      kind: keycard
+      label: Keep Out 卷帘门 · 需拉下开关
+    waypoints: [[885, 445]]
+    message: 卷帘门紧闭，门边的红色拉杆尚未压下。
+    travelMessage: 矮身钻过微升的 Keep Out 卷帘门，走廊里传来微弱呼救。
+    reverseTravelMessage: 弯腰钻回中央大厅，雨声重新变得清晰。
+
+  - id: rpd_d_r_east_watchman
+    from: rpd_d_east_hall
+    to: rpd_d_watchman
+    bidirectional: true
+    default: open
+    waypoints: [[995, 565]]
+    travelMessage: 推开防火门，受伤警员的呼救声近在眼前。
+    reverseTravelMessage: 逃离警卫室，走廊深处的丧尸正在逼近。
+
   - id: rpd_d_r_hall_reception
     from: rpd_d_main_hall
     to: rpd_d_reception
@@ -322,79 +441,35 @@ roads:
       flag: unlock.rpd_d_shutter
     lockBadge:
       kind: knife
-      label: 卷帘门警戒带 · 需战斗小刀
-    waypoints: [[745, 645]]
-    message: 西侧卷帘闸门卡在半空，需先调查画面里的铁闸并割断封锁。
-    travelMessage: 矮身钻过微升的西侧卷帘铁闸，走廊荧光闪烁。
-    reverseTravelMessage: 弯腰穿过西侧卷帘铁闸，重返雨夜中的中央大厅。
-
-  - id: rpd_d_r_rec_office
-    from: rpd_d_reception
-    to: rpd_d_west_office
-    bidirectional: true
-    default: open
-    waypoints: [[553, 475]]
-    travelMessage: 沿着走廊北侧短道迈步推开虚掩木门，进入西侧办公室。
-    reverseTravelMessage: 沿着北侧短走廊折返西侧接待走廊。
+      label: 西电箱警戒带 · 需战斗小刀
+    waypoints: [[598, 445]]
+    message: 电箱开关被黄色胶带缠死，空手拉不动。
+    travelMessage: 割开胶带拉下开关，卷帘门升起，踏入西侧接待区。
+    reverseTravelMessage: 穿过卷帘门回到中央大厅。
 
   - id: rpd_d_r_rec_ops
     from: rpd_d_reception
     to: rpd_d_operations
     bidirectional: true
-    default: locked
-    when:
-      flag: unlock.rpd_d_ops_chain
-    lockBadge:
-      kind: chain
-      label: 粗铁链门 · 需断线钳
-    waypoints: [[422, 645]]
-    message: 铁门被粗重铁链锁死，需断线钳剪断。
-    travelMessage: 迈过截断的铁链，步入幽暗寂静的战术作战室。
-    reverseTravelMessage: 推开沉重铁门回到西侧接待走廊。
+    default: open
+    waypoints: [[355, 445]]
+    travelMessage: 推开双开红门，指挥室里一片狼藉。
+    reverseTravelMessage: 回到接待区，吊尸仍在窗边摇晃。
 
-  - id: rpd_d_r_ops_vault
+  - id: rpd_d_r_ops_office
     from: rpd_d_operations
-    to: rpd_d_vault
-    bidirectional: true
-    default: locked
-    when:
-      flag: world.rpd_d_c4_blasted
-    lockBadge:
-      kind: c4
-      label: 裂纹砖墙 · 需 C4 引爆器
-    waypoints: [[210, 465]]
-    message: 砖墙裂隙后方封堵着通路，先组合 C4 引爆装置并爆破墙面。
-    travelMessage: 踏过温热的碎砖瓦砾，进入聚光灯照耀的雕像保管室。
-    reverseTravelMessage: 穿过焦黑的爆破缺口回到作战室。
-
-  - id: rpd_d_r_office_hall
-    from: rpd_d_west_office
-    to: rpd_d_main_hall
-    bidirectional: true
-    shortcut: true
-    default: locked
-    when:
-      flag: unlock.rpd_d_spade
-    lockBadge:
-      kind: spade
-      label: 黑桃捷径门 · 需黑桃钥匙
-    waypoints: [[715, 282]]
-    message: 这扇门镶着黄铜黑桃徽记，从任一侧用黑桃钥匙都可直通。
-    travelMessage: 穿过已解锁的黑桃木门捷径，一步直达 1F 中央大厅。
-    reverseTravelMessage: 穿过黑桃木门捷径，一步直返西侧办公室。
-
-  - id: rpd_d_r_vault_office
-    from: rpd_d_vault
     to: rpd_d_west_office
     bidirectional: true
-    shortcut: true
-    default: locked
-    when:
-      flag: unlock.rpd_d_vault_latch
-    lockBadge:
-      kind: latch
-      label: 紧急侧门 · 从保管室内侧拔栓
-    waypoints: [[352, 280]]
-    message: 厚重防盗侧门须从雕像保管室内侧拔开紧急滑栓。
-    travelMessage: 推开拔栓后的防盗捷径侧门，直回西侧办公室。
-    reverseTravelMessage: 顺着侧门捷径直入雕像保管室。
+    default: open
+    waypoints: [[215, 330]]
+    travelMessage: 侧门通往里昂的办公室，台灯还亮着。
+    reverseTravelMessage: 返回指挥室，黑板上少了一张地图。
+
+  - id: rpd_d_r_office_dark
+    from: rpd_d_west_office
+    to: rpd_d_dark_room
+    bidirectional: true
+    default: open
+    waypoints: [[355, 215]]
+    travelMessage: 走廊尽头亮起暗红的 Safe Light，暗房到了。
+    reverseTravelMessage: 离开暗房，回到绿台灯下的办公室。

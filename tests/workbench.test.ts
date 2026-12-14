@@ -16,7 +16,7 @@ const rpdRegionPath = path.join(gamesRoot, 'rpd-demo', 'region.yaml');
 test('validator core returns zero errors and sorted Ink knots for rpd-demo', () => {
   const res = validateSingleGame(gamesRoot, modulesRoot, 'rpd-demo');
   assert.deepEqual(res.errors, []);
-  assert.equal(res.locationsCount, 5);
+  assert.equal(res.locationsCount, 7);
   assert.equal(res.roadsCount, 6);
   assert.ok(res.knots.includes('rpd_d_act_marvin'));
   assert.ok(res.knots.includes('rpd_d_act_goddess'));

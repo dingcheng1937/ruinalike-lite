@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 200">
+<rect width="160" height="200" fill="#0d121c"/>
+<circle cx="80" cy="72" r="42" fill="#5a6474"/>
+<path d="M20 200 Q80 118 140 200Z" fill="#2c3646"/>
+<rect x="20" y="160" width="120" height="8" fill="#f4cb72"/>
+<text x="80" y="192" text-anchor="middle" fill="#e8eef8" font-family="Microsoft YaHei" font-size="15">ELLIOT</text>
+</svg>

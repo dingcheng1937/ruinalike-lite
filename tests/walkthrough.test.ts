@@ -14,7 +14,7 @@ test('rpd-demo headless walkthrough completes full main loop within 3 seconds', 
   assert.equal(res.ok, true, res.failure?.message ?? 'walkthrough failed');
   assert.ok(res.stepsExecuted >= 20);
   assert.ok(res.durationMs < 3000, `Expected < 3000ms, got ${res.durationMs}ms`);
-  assert.equal(res.state.currentLocation, 'rpd_d_main_hall');
+  assert.equal(res.state.currentLocation, 'rpd_d_dark_room');
   assert.equal(res.state.quests.rpd_demo_escape?.completed, true);
 });
 
@@ -22,11 +22,11 @@ test('runWalkthroughSteps supports stopAtCheckpoint state replay for debug jumps
   const { bundle, walkthrough } = loadGameBundleFromDisk(path.join(gamesRoot, 'rpd-demo'));
   const modules = await loadHeadlessModulesForGame(modulesRoot, bundle.manifest.modules ?? []);
   const res = await runWalkthroughSteps(bundle, walkthrough, {
-    stopAtCheckpoint: 'before_c4',
+    stopAtCheckpoint: 'before_office',
     modules,
   });
   assert.equal(res.ok, true, res.failure?.message ?? 'walkthrough failed');
-  assert.equal(res.state.currentLocation, 'rpd_d_operations');
-  assert.equal(res.state.inventory.re2_battery, 1);
-  assert.equal(res.state.inventory.re2_electronic_gadget, 1);
+  assert.equal(res.state.currentLocation, 'rpd_d_west_office');
+  assert.equal(res.state.inventory.re2_map_1f, 1);
+  assert.equal(res.state.inventory.re2_officer_notebook, 1);
 });

@@ -14,10 +14,25 @@ import {
 import { addFlagNumber, buildFlagTree, evaluateCondition, readFlag, writeFlag } from '../packages/core/engine/conditions.ts';
 import { createInkHost } from '../packages/core/engine/ink-runtime.ts';
 import type { HeadlessModuleHooks } from '../packages/core/engine/module-hooks.ts';
-import { findRoutePath } from '../packages/core/engine/routes.ts';
-import { listSaves, readSave, writeSave, type StorageLike } from '../packages/core/engine/save.ts';
-import type { FlagTree, RegionDef, SaveSnapshot } from '../packages/core/engine/types.ts';
-import { puzzleLockHooks } from '../packages/modules/puzzle-lock/hooks.ts';
+import {
+  findRoutePath,
+  getLocationFloorId,
+  getRegionFloors,
+  getRoomCompletionStatus,
+  isCrossFloorRoad,
+} from '../packages/core/engine/routes.ts';
+import {
+  deleteSave,
+  hydrateSaveData,
+  listSaves,
+  readSave,
+  writeSave,
+  type StorageLike,
+} from '../packages/core/engine/save.ts';
+import { createGameSession, runWalkthroughSuite } from '../packages/core/engine/session.ts';
+import type { FlagTree, GameBundle, RegionDef, SaveSnapshot, WalkthroughDef } from '../packages/core/engine/types.ts';
+import { parsePuzzleTag, puzzleLockHooks } from '../packages/modules/puzzle-lock/hooks.ts';
+import { statusResourceHooks } from '../packages/modules/status-resource/hooks.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const rpdDir = path.join(root, 'games', 'rpd-demo');
@@ -52,34 +67,36 @@ test('conditions evaluator supports flag, item, not, all, any, eq, gte', () => {
   );
 });
 
-test('routes BFS blocks locked corridors and minimizes hops via unlocked dual shortcuts', () => {
+test('routes BFS blocks both opening gates and unlocks in dependency order', () => {
   const flags = buildFlagTree(rpdRegion.flags);
   const ctx = { flags, inventory: {} };
 
-  const blocked = findRoutePath(rpdRegion, 'rpd_d_main_hall', 'rpd_d_reception', ctx);
-  assert.equal(blocked.allowed, false);
-  assert.match(blocked.message, /战斗小刀|卷帘闸门/);
+  const eastBlocked = findRoutePath(rpdRegion, 'rpd_d_main_hall', 'rpd_d_east_hall', ctx);
+  assert.equal(eastBlocked.allowed, false);
+  assert.match(eastBlocked.message, /卷帘门/);
 
+  const westBlocked = findRoutePath(rpdRegion, 'rpd_d_main_hall', 'rpd_d_reception', ctx);
+  assert.equal(westBlocked.allowed, false);
+  assert.match(westBlocked.message, /胶带/);
+
+  // Pull the Keep Out lever: east wing becomes reachable, west wing still locked.
+  writeFlag(flags, 'unlock.rpd_d_east_shutter', true);
+  const eastOpen = findRoutePath(rpdRegion, 'rpd_d_main_hall', 'rpd_d_east_hall', ctx);
+  assert.equal(eastOpen.allowed, true);
+  assert.deepEqual(eastOpen.path, ['rpd_d_main_hall', 'rpd_d_east_hall']);
+  assert.equal(findRoutePath(rpdRegion, 'rpd_d_main_hall', 'rpd_d_reception', ctx).allowed, false);
+
+  // Cut the yellow tape: the west-wing chain opens through to the dark room.
   writeFlag(flags, 'unlock.rpd_d_shutter', true);
-  writeFlag(flags, 'unlock.rpd_d_ops_chain', true);
-  writeFlag(flags, 'world.rpd_d_c4_blasted', true);
-
-  // Without shortcuts, vault -> main_hall takes 3 hops via operations -> reception
-  const longRoute = findRoutePath(rpdRegion, 'rpd_d_vault', 'rpd_d_main_hall', ctx);
-  assert.equal(longRoute.allowed, true);
-  assert.deepEqual(longRoute.path, [
-    'rpd_d_vault',
-    'rpd_d_operations',
-    'rpd_d_reception',
+  const darkRoute = findRoutePath(rpdRegion, 'rpd_d_main_hall', 'rpd_d_dark_room', ctx);
+  assert.equal(darkRoute.allowed, true);
+  assert.deepEqual(darkRoute.path, [
     'rpd_d_main_hall',
+    'rpd_d_reception',
+    'rpd_d_operations',
+    'rpd_d_west_office',
+    'rpd_d_dark_room',
   ]);
-
-  // Unlocking both shortcuts reduces vault -> main_hall to 2 hops
-  writeFlag(flags, 'unlock.rpd_d_vault_latch', true);
-  writeFlag(flags, 'unlock.rpd_d_spade', true);
-  const shortRoute = findRoutePath(rpdRegion, 'rpd_d_vault', 'rpd_d_main_hall', ctx);
-  assert.equal(shortRoute.allowed, true);
-  assert.deepEqual(shortRoute.path, ['rpd_d_vault', 'rpd_d_west_office', 'rpd_d_main_hall']);
 });
 
 test('ink-runtime runs rpd-demo knots headlessly without double side effects', async () => {
@@ -124,45 +141,54 @@ test('ink-runtime runs rpd-demo knots headlessly without double side effects', a
     openPuzzle: async () => nextPuzzleResult,
   }, { modules: [puzzleLockHooks] });
 
-  // 1. Marvin gives knife exactly once (lookaheadSafe = false verified)
+  // 1. Laptop reveals the east-wing distress call exactly once
+  await host.runKnot('rpd_d_act_laptop');
+  await host.runKnot('rpd_d_act_laptop');
+  assert.equal(readFlag(flags, 'event.rpd_d_laptop_seen'), true);
+
+  // 2. Keep Out lever unlocks the east hall & returns to map
+  await host.runKnot('rpd_d_act_east_lever');
+  assert.equal(readFlag(flags, 'unlock.rpd_d_east_shutter'), true);
+  assert.equal(returnedToMap.at(-1), 'rpd_d_east_hall');
+
+  // 3. Elliot hands over the Officer's Notebook
+  await host.runKnot('rpd_d_act_elliot');
+  assert.equal(inventory.re2_officer_notebook, 1);
+  assert.equal(readFlag(flags, 'event.rpd_d_notebook'), true);
+
+  // 4. Marvin gives knife only after the notebook (lookaheadSafe = false verified)
   await host.runKnot('rpd_d_act_marvin');
   assert.equal(inventory.re2_combat_knife, 1);
   assert.equal(readFlag(flags, 'event.rpd_d_marvin_knife'), true);
+  await host.runKnot('rpd_d_act_marvin');
+  assert.equal(inventory.re2_combat_knife, 1);
 
-  // 2. West shutter unlocks & returns to map
+  // 5. West shutter unlocks & returns to reception
   await host.runKnot('rpd_d_act_west_shutter');
   assert.equal(readFlag(flags, 'unlock.rpd_d_shutter'), true);
   assert.equal(returnedToMap.at(-1), 'rpd_d_reception');
 
-  // 3. NED lock fail then succeed
+  // 6. 1F map from the operations-room blackboard
+  await host.runKnot('rpd_d_act_board');
+  assert.equal(inventory.re2_map_1f, 1);
+
+  // 7. NED lock fail then succeed -> speed loader
   nextPuzzleResult = false;
   await host.runKnot('rpd_d_act_leon_desk');
   assert.equal(readFlag(flags, 'event.rpd_d_desk_open'), false);
   nextPuzzleResult = true;
   await host.runKnot('rpd_d_act_leon_desk');
   assert.equal(readFlag(flags, 'event.rpd_d_desk_open'), true);
-  assert.equal(inventory.re2_spade_key, 1);
-  assert.equal(inventory.re2_battery, 1);
+  assert.equal(inventory.re2_speed_loader, 1);
 
-  // 4. Spade shortcut increments phase.rpd_d_shortcuts by exactly 1
-  await host.runKnot('rpd_d_act_spade_office');
-  assert.equal(readFlag(flags, 'phase.rpd_d_shortcuts'), 1);
+  // 8. 9-15-7 safe -> hip pouch
+  await host.runKnot('rpd_d_act_safe');
+  assert.equal(readFlag(flags, 'event.rpd_d_safe_open'), true);
+  assert.equal(inventory.re2_hip_pouch, 1);
 
-  // 5. Gadget + Combine + C4 Blast + Lion Statue + Shortcut #2 + Goddess Finale
-  await host.runKnot('rpd_d_act_ops_gadget');
-  await host.runKnot('rpd_d_combine_detonator');
-  assert.equal(inventory.re2_detonator, 1);
-  assert.equal(inventory.re2_battery, undefined);
-  await host.runKnot('rpd_d_act_ops_c4');
-  assert.equal(readFlag(flags, 'world.rpd_d_c4_blasted'), true);
-
-  await host.runKnot('rpd_d_act_lion_statue');
-  assert.equal(inventory.re2_lion_medallion, 1);
-  await host.runKnot('rpd_d_act_vault_shortcut');
-  assert.equal(readFlag(flags, 'phase.rpd_d_shortcuts'), 2);
-
-  await host.runKnot('rpd_d_act_goddess');
-  assert.equal(readFlag(flags, 'event.rpd_d_secret_opened'), true);
+  // 9. Dark-room typewriter finishes the chapter
+  await host.runKnot('rpd_d_act_typewriter');
+  assert.equal(readFlag(flags, 'event.rpd_d_darkroom_done'), true);
   assert.equal(completedQuest, 'rpd_demo_escape');
   assert.ok(!lines.includes('[PUZZLE]'), 'silent [PUZZLE] marker must never appear in player log');
 });
@@ -288,4 +314,350 @@ test('custom HeadlessModuleHooks registers inkTags and externalFunctions with lo
   await host.runKnot('test_knot');
   assert.equal(readFlag(flags, 'stats.xp'), 25);
   assert.deepEqual(tagCalls, ['升级成功']);
+});
+
+test('multi-floor helpers normalize single/multi maps, route one-way drops, and compute room completion status', () => {
+  const singleFloors = getRegionFloors(rpdRegion);
+  assert.equal(singleFloors.length, 1);
+  assert.equal(getLocationFloorId(rpdRegion, rpdRegion.locations[0]), 'default');
+
+  const multiRegion: RegionDef = {
+    startLocation: 'f1_hall',
+    maps: [
+      { id: 'f2', label: '2F', order: 2, size: [1000, 700], image: 'img/f2.svg' },
+      { id: 'f1', label: '1F', order: 1, size: [1000, 700], image: 'img/f1.svg' },
+    ],
+    flags: { 'event.got_key': false, 'event.cleared_f2': false },
+    locations: [
+      {
+        id: 'f1_hall',
+        name: '1F Hall',
+        floor: 'f1',
+        sceneImage: 'img/a.svg',
+        pos: [100, 100],
+        hotspots: [
+          { id: 'h_note', text: 'Note', repeatable: true, action: 'k1', pin: [20, 20] },
+          { id: 'h_exit', text: 'Stairs', kind: 'exit', exitTo: 'f2_room', action: 'k2', pin: [80, 20] },
+        ],
+      },
+      {
+        id: 'f2_room',
+        name: '2F Room',
+        floor: 'f2',
+        sceneImage: 'img/b.svg',
+        pos: [200, 200],
+        resolvedWhen: { flag: 'event.cleared_f2' },
+        hotspots: [
+          { id: 'h_key', text: 'Key', action: 'k3', when: { not: { flag: 'event.got_key' } }, pin: [50, 50] },
+        ],
+      },
+      {
+        id: 'f1_secret',
+        name: '1F Secret',
+        floor: 'f1',
+        sceneImage: 'img/c.svg',
+        pos: [300, 300],
+        hotspots: [
+          { id: 'h_gem', text: 'Gem', action: 'k4', when: { not: { flag: 'event.got_key' } }, pin: [50, 50] },
+        ],
+      },
+    ],
+    roads: [
+      { id: 'r_stairs', from: 'f1_hall', to: 'f2_room', kind: 'stairs', bidirectional: true, default: 'open' },
+      { id: 'r_drop', from: 'f2_room', to: 'f1_secret', kind: 'drop', bidirectional: false, default: 'open' },
+    ],
+  };
+
+  assert.equal(RegionDefSchema.safeParse(multiRegion).success, true);
+  assert.deepEqual(getRegionFloors(multiRegion).map((f) => f.id), ['f1', 'f2']);
+  assert.equal(isCrossFloorRoad(multiRegion, multiRegion.roads[0]), true);
+
+  const flags = buildFlagTree(multiRegion.flags);
+  const ctx = { flags, inventory: {} };
+
+  // One-way drop works downward, blocked in reverse
+  assert.deepEqual(findRoutePath(multiRegion, 'f1_hall', 'f1_secret', ctx).path, [
+    'f1_hall',
+    'f2_room',
+    'f1_secret',
+  ]);
+  assert.equal(findRoutePath(multiRegion, 'f1_secret', 'f2_room', ctx).allowed, false);
+
+  // Room completion status: unexplored -> incomplete (red) -> cleared (blue)
+  const visited: Record<string, boolean> = { f1_hall: true, f2_room: true };
+  // f1_hall has only a repeatable inspect and an exit -> cleared immediately once visited
+  assert.equal(getRoomCompletionStatus(multiRegion.locations[0], ctx, visited), 'cleared');
+  // f2_room has resolvedWhen = false -> incomplete (red)
+  assert.equal(getRoomCompletionStatus(multiRegion.locations[1], ctx, visited), 'incomplete');
+  // f1_secret not visited -> unexplored
+  assert.equal(getRoomCompletionStatus(multiRegion.locations[2], ctx, visited), 'unexplored');
+
+  writeFlag(flags, 'event.cleared_f2', true);
+  assert.equal(getRoomCompletionStatus(multiRegion.locations[1], ctx, visited), 'cleared');
+
+  // Auto-derived completion from non-exit, non-repeatable hotspots
+  visited.f1_secret = true;
+  assert.equal(getRoomCompletionStatus(multiRegion.locations[2], ctx, visited), 'incomplete');
+  writeFlag(flags, 'event.got_key', true);
+  assert.equal(getRoomCompletionStatus(multiRegion.locations[2], ctx, visited), 'cleared');
+});
+
+test('unlock_file/has_file and v1->v2 save hydration work cleanly', async () => {
+  const ink = [
+    'EXTERNAL has_file(id)',
+    'EXTERNAL unlock_file(id)',
+    '=== read_note ===',
+    '{ not has_file("doc_1"):',
+    '  ~ unlock_file("doc_1")',
+    '}',
+    '阅读完毕。',
+    '-> DONE',
+  ].join('\n');
+  const compiler = new Compiler(ink);
+  const compiled = compiler.Compile();
+  assert.deepEqual(compiler.errors, []);
+
+  const unlocked: string[] = [];
+  const host = createInkHost(compiled!.ToJson()!, {
+    hasFlag: () => false,
+    setFlag: () => {},
+    addFlag: () => {},
+    hasItem: () => false,
+    addItem: () => {},
+    removeItem: () => {},
+    startQuest: () => {},
+    startObjective: () => {},
+    completeObjective: () => {},
+    completeQuest: () => {},
+    hasFile: (id) => unlocked.includes(id),
+    unlockFile: (id) => {
+      if (!unlocked.includes(id)) unlocked.push(id);
+    },
+    onLine: () => {},
+    onFlash: () => {},
+    onTitleCard: () => {},
+    onChoices: () => {},
+    onReturnToMap: () => {},
+    openPuzzle: async () => true,
+  });
+
+  await host.runKnot('read_note');
+  await host.runKnot('read_note');
+  assert.deepEqual(unlocked, ['doc_1']);
+
+  // Legacy v1 save hydration fills missing flags and falls back invalid location
+  const bundle = {
+    manifest: { id: 'test', title: 'Test' },
+    region: {
+      ...rpdRegion,
+      flags: { 'event.legacy': true, 'event.new_added': false, 'phase.hp': 100 },
+    },
+    items: { items: {} },
+    quests: { quests: { q1: { title: 'Q', description: 'D', objectives: {} } } },
+    story: {},
+  };
+  const hydrated = hydrateSaveData(
+    {
+      currentLocation: 'deleted_room_id',
+      visited: {},
+      flags: { event: { legacy: false } },
+      inventory: {},
+      quests: {},
+      log: [],
+      nextLogId: 1,
+      inkStateJson: '{}',
+    },
+    bundle,
+  );
+  assert.equal(hydrated.currentLocation, rpdRegion.startLocation);
+  assert.equal(readFlag(hydrated.flags, 'event.legacy'), false);
+  assert.equal(readFlag(hydrated.flags, 'event.new_added'), false);
+  assert.equal(readFlag(hydrated.flags, 'phase.hp'), 100);
+  assert.deepEqual(hydrated.unlockedFiles, []);
+
+  // Save storage reads legacy v1 key and v2 key, and deleteSave cleans both
+  const mem = new Map<string, string>();
+  const storage: StorageLike = {
+    getItem: (k) => mem.get(k) ?? null,
+    setItem: (k, v) => mem.set(k, v),
+    removeItem: (k) => mem.delete(k),
+  };
+  const v2Snap: SaveSnapshot = {
+    schemaVersion: 2,
+    gameId: 'test',
+    slotId: 'slot-1',
+    savedAt: '2026-12-14T12:00:00.000Z',
+    locationName: '大厅',
+    floorLabel: '1F',
+    questSummary: '目标A',
+    summary: 'OK',
+    data: hydrated,
+  };
+  writeSave('test', 'slot-1', v2Snap, storage);
+  const summary = listSaves('test', storage)['slot-1'];
+  assert.equal(summary?.floorLabel, '1F');
+  assert.equal(summary?.questSummary, '目标A');
+  assert.equal(summary?.schemaVersion, 2);
+  deleteSave('test', 'slot-1', storage);
+  assert.equal(readSave('test', 'slot-1', storage), null);
+});
+
+test('4 puzzle modes, item use/discard lifecycle, status-resource HP, and segmented walkthroughs work headlessly', async () => {
+  // 1. parsePuzzleTag supports symbols, code, keypad, safe & preset:
+  const keypadParsed = parsePuzzleTag('keypad ;; 106 ;; disabled:2|3 ;; 保管室面板 ;; 提示 ;; ok ;; fail');
+  assert.equal(keypadParsed?.mode, 'keypad');
+  assert.equal(keypadParsed?.answer, '106');
+  assert.deepEqual(keypadParsed?.options, ['disabled:2|3']);
+
+  const presetParsed = parsePuzzleTag('preset:lion', () => ({
+    mode: 'symbols',
+    answer: '狮子|枝叶|飞鸟',
+    options: ['狮子', '枝叶', '飞鸟'],
+    title: '狮子雕像',
+    okKnot: 'k_ok',
+    failKnot: 'k_fail',
+  }));
+  assert.equal(presetParsed?.answer, '狮子|枝叶|飞鸟');
+
+  // 2. Full headless bundle with status-resource, keypad preset, consumable useItem, key exhaustedWhen + discardItem, and segments
+  const inkSrc = [
+    'EXTERNAL has_flag(p)',
+    'EXTERNAL set_flag(p, v)',
+    'EXTERNAL add_flag(p, d)',
+    'EXTERNAL has_item(id, c)',
+    'EXTERNAL add_item(id, c)',
+    'EXTERNAL remove_item(id, c)',
+    'EXTERNAL start_quest(id)',
+    'EXTERNAL start_objective(q, o)',
+    'EXTERNAL complete_objective(q, o)',
+    'EXTERNAL complete_quest(id)',
+    'EXTERNAL has_file(id)',
+    'EXTERNAL unlock_file(id)',
+    'EXTERNAL get_hp()',
+    'EXTERNAL damage_hp(n)',
+    'EXTERNAL heal_hp(n)',
+    '=== init_k ===',
+    '~ start_quest("q_main")',
+    '-> DONE',
+    '=== k_keypad ===',
+    '# puzzle: preset:keypad_lock',
+    '[PUZZLE]',
+    '-> DONE',
+    '=== k_keypad_ok ===',
+    '~ set_flag("event.keypad_ok", true)',
+    '~ add_item("spade_key", 1)',
+    '~ damage_hp(40)',
+    '-> DONE',
+    '=== k_keypad_fail ===',
+    '-> DONE',
+    '=== k_use_spray ===',
+    '~ remove_item("spray", 1)',
+    '~ heal_hp(30)',
+    '-> DONE',
+    '=== k_unlock_door ===',
+    '~ set_flag("unlock.door_a", true)',
+    '~ unlock_file("doc_a")',
+    '-> DONE',
+  ].join('\n');
+
+  const compiler = new Compiler(inkSrc);
+  const compiled = compiler.Compile();
+  assert.deepEqual(compiler.errors, []);
+
+  const bundle: GameBundle = {
+    manifest: { id: 'test_m', title: 'Test', modules: ['puzzle-lock', 'status-resource'] },
+    region: {
+      startLocation: 'r1',
+      onStart: 'init_k',
+      map: { size: [800, 600], image: 'img/m.svg' },
+      puzzles: {
+        keypad_lock: {
+          mode: 'keypad',
+          answer: '106',
+          options: ['disabled:2,3'],
+          title: 'Panel',
+          okKnot: 'k_keypad_ok',
+          failKnot: 'k_keypad_fail',
+        },
+      },
+      flags: { 'status.hp': 100, 'event.keypad_ok': false, 'unlock.door_a': false },
+      locations: [
+        {
+          id: 'r1',
+          name: 'Room 1',
+          sceneImage: 'img/r1.svg',
+          pos: [100, 100],
+          hotspots: [
+            { id: 'h_pad', text: 'Pad', action: 'k_keypad', when: { not: { flag: 'event.keypad_ok' } }, pin: [30, 50] },
+            { id: 'h_door', text: 'Door', action: 'k_unlock_door', when: { item: 'spade_key' }, pin: [70, 50] },
+          ],
+        },
+      ],
+      roads: [],
+    },
+    items: {
+      items: {
+        spray: { name: 'Spray', description: 'Heal', icon: 'img/s.svg', kind: 'consumable', useAction: 'k_use_spray' },
+        spade_key: {
+          name: 'Spade Key',
+          description: 'Key',
+          icon: 'img/k.svg',
+          kind: 'key',
+          exhaustedWhen: { flag: 'unlock.door_a' },
+        },
+      },
+    },
+    quests: {
+      quests: { q_main: { title: 'Main', description: 'D', objectives: { o1: { description: 'O1' } } } },
+    },
+    files: {
+      files: { doc_a: { title: 'Note A', pages: [{ body: 'Code 106' }] } },
+    },
+    story: JSON.parse(compiled!.ToJson()!) as Record<string, unknown>,
+  };
+
+  const session = createGameSession(bundle, { modules: [puzzleLockHooks, statusResourceHooks] });
+  await session.start();
+  await session.clickHotspot('h_pad', { puzzleAnswer: '106' });
+  assert.equal(session.getFlag('status.hp'), 60);
+  // Cannot discard spade_key before unlock.door_a is true
+  assert.throws(() => session.discardItem('spade_key'), /不可丢弃/);
+  await session.clickHotspot('h_door');
+  session.discardItem('spade_key');
+  assert.equal(session.getItemCount('spade_key'), 0);
+
+  // Segmented walkthrough test starting directly from initialState snapshot
+  const walkthrough: WalkthroughDef = {
+    title: 'Segmented Suite',
+    segments: [
+      {
+        id: 'seg_heal_and_check',
+        title: 'Heal and room status segment',
+        initialState: {
+          location: 'r1',
+          flags: { 'status.hp': 45, 'event.keypad_ok': true, 'unlock.door_a': true },
+          items: { spray: 1 },
+          files: ['doc_a'],
+        },
+        steps: [
+          {
+            label: 'Use first aid spray to restore HP',
+            useItem: 'spray',
+            assert: {
+              flags: { 'status.hp': 75 },
+              items: { spray: 0 },
+              files: ['doc_a'],
+              roomStatus: { r1: 'cleared' },
+            },
+          },
+        ],
+      },
+    ],
+  };
+
+  const suite = await runWalkthroughSuite(bundle, walkthrough, {
+    modules: [puzzleLockHooks, statusResourceHooks],
+  });
+  assert.equal(suite.ok, true, suite.segments[0]?.result.failure?.message ?? 'segment failed');
+  assert.equal(suite.totalSteps, 1);
 });

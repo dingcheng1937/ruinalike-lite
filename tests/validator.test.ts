@@ -269,7 +269,7 @@ test('validator verifies puzzle presets, keypad mode, and status-resource module
     ink = [
       'EXTERNAL damage_hp(n)',
       ink.replace(
-        '# puzzle: safe ;; 9/15/7 ;; 1-15 ;; 办公室转盘保险柜 ;; 左 9 · 右 15 · 左 7 ;; rpd_d_act_safe_ok ;; rpd_d_act_safe_fail',
+        /# puzzle: safe [^\r\n]+/,
         '# puzzle: preset:keypad_locker\n~ damage_hp(20)',
       ),
     ].join('\n');
