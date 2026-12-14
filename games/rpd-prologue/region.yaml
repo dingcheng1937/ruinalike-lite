@@ -300,7 +300,7 @@ locations:
   - id: east_corridor_1f
     name: 1F 东侧走廊
     floor: rpd_1f
-    sceneImage: img/scene_east_corridor_1f.svg
+    sceneImage: img/scene_east_corridor_1f.jpg
     pos: [930, 440]
     visitedFlag: visited.east_corridor_1f
     mapVisibleWhen:
@@ -319,7 +319,7 @@ locations:
         when:
           not:
             flag: event.east_cabinet_moved
-        pin: [50, 54]
+        pin: [56, 48]
       - id: p_spot_east_to_watchman
         text: 警卫室防火门
         hint: 尽头传来艾略特的呼救声
@@ -328,7 +328,7 @@ locations:
         action: rpd_p_act_east_to_watchman
         when:
           flag: event.east_cabinet_moved
-        pin: [78, 68]
+        pin: [74, 72]
       - id: p_spot_east_to_office
         text: 东侧办公室木门
         hint: 通往东侧办公室与防火梯
@@ -337,14 +337,14 @@ locations:
         action: rpd_p_act_east_to_office
         when:
           flag: event.east_cabinet_moved
-        pin: [72, 28]
+        pin: [70, 32]
       - id: p_spot_east_to_hall
         text: 返回中央大厅
         hint: 钻回 Keep Out 卷帘门
         kind: exit
         exitTo: main_hall_1f
         action: rpd_p_act_east_to_hall
-        pin: [16, 70]
+        pin: [16, 74]
 
   - id: watchmans_room
     name: 1F 警卫室
@@ -382,7 +382,7 @@ locations:
   - id: east_office_1f
     name: 1F 东侧办公室
     floor: rpd_1f
-    sceneImage: img/scene_east_office_1f.svg
+    sceneImage: img/scene_east_office_1f.jpg
     pos: [930, 220]
     visitedFlag: visited.east_office_1f
     mapVisibleWhen:
@@ -401,26 +401,26 @@ locations:
         when:
           not:
             flag: event.east_spray_taken
-        pin: [42, 56]
+        pin: [44, 52]
       - id: p_spot_east_to_fire
         text: 东侧防火梯安全门
         hint: 前往外部防火梯平台
         kind: exit
         exitTo: east_fire_escape
         action: rpd_p_act_east_to_fire
-        pin: [82, 46]
+        pin: [82, 42]
       - id: p_spot_east_office_back
         text: 返回东侧走廊
         hint: 推门回到东侧走廊
         kind: exit
         exitTo: east_corridor_1f
         action: rpd_p_act_east_office_back
-        pin: [16, 72]
+        pin: [16, 74]
 
   - id: east_fire_escape
     name: 1F 东侧防火梯
     floor: rpd_1f
-    sceneImage: img/scene_east_fire_escape.svg
+    sceneImage: img/scene_east_fire_escape.jpg
     pos: [1060, 220]
     critical: true
     pinStyle: treasure
@@ -441,19 +441,19 @@ locations:
         when:
           not:
             flag: event.cutters_taken
-        pin: [54, 58]
+        pin: [54, 48]
       - id: p_spot_fire_to_office
         text: 返回东侧办公室
         hint: 退回室内避雨
         kind: exit
         exitTo: east_office_1f
         action: rpd_p_act_fire_to_office
-        pin: [18, 70]
+        pin: [18, 72]
 
   - id: reception_1f
     name: 1F 西侧接待处
     floor: rpd_1f
-    sceneImage: img/scene_reception_1f.svg
+    sceneImage: img/scene_reception_1f.jpg
     pos: [500, 440]
     visitedFlag: visited.reception_1f
     mapVisibleWhen:
@@ -472,33 +472,33 @@ locations:
         when:
           not:
             flag: event.rookie_guide_taken
-        pin: [66, 56]
+        pin: [72, 60]
       - id: p_spot_rec_to_ops
         text: 双开红门 · 作战室
         hint: 前往 1F 作战室
         kind: exit
         exitTo: operations_room
         action: rpd_p_act_rec_to_ops
-        pin: [24, 48]
+        pin: [18, 48]
       - id: p_spot_rec_to_west_hall
         text: 北侧通道 · 西侧走廊
         hint: 前往西侧办公室、保管室与暗房方向
         kind: exit
         exitTo: west_hallway_1f
         action: rpd_p_act_rec_to_west_hall
-        pin: [50, 34]
+        pin: [50, 28]
       - id: p_spot_rec_to_hall
         text: 返回中央大厅
         hint: 穿过西侧卷帘门回到大厅
         kind: exit
         exitTo: main_hall_1f
         action: rpd_p_act_rec_to_hall
-        pin: [84, 72]
+        pin: [84, 74]
 
   - id: operations_room
     name: 1F 作战室
     floor: rpd_1f
-    sceneImage: img/scene_operations_room.svg
+    sceneImage: img/scene_operations_room.jpg
     pos: [220, 440]
     critical: true
     visitedFlag: visited.operations_room
@@ -521,7 +521,7 @@ locations:
         when:
           not:
             flag: event.ops_memo_taken
-        pin: [44, 52]
+        pin: [42, 54]
       - id: p_spot_ops_gadget
         text: 铁链锁闭的储藏柜
         hint: 需断线钳剪断铁链取出电子装置
@@ -530,26 +530,26 @@ locations:
         when:
           not:
             flag: event.gadget_taken
-        pin: [70, 56]
+        pin: [74, 58]
       - id: p_spot_ops_shortcut
         text: 北侧反锁窗门（捷径）
         hint: 从作战室内侧拨开插销直通西侧走廊
         kind: exit
         exitTo: west_hallway_1f
         action: rpd_p_act_ops_shortcut
-        pin: [50, 24]
+        pin: [52, 24]
       - id: p_spot_ops_to_rec
         text: 返回西侧接待处
         hint: 退回双开红门外
         kind: exit
         exitTo: reception_1f
         action: rpd_p_act_ops_to_rec
-        pin: [84, 72]
+        pin: [84, 74]
 
   - id: west_hallway_1f
     name: 1F 西侧走廊
     floor: rpd_1f
-    sceneImage: img/scene_west_hallway_1f.svg
+    sceneImage: img/scene_west_hallway_1f.jpg
     pos: [360, 290]
     pinStyle: enemy
     visitedFlag: visited.west_hallway_1f
@@ -569,7 +569,7 @@ locations:
         when:
           not:
             flag: event.west_ambush_cleared
-        pin: [50, 52]
+        pin: [48, 42]
       - id: p_spot_wh_to_office
         text: 西侧办公室木门
         hint: 进入里昂的新人办公室
@@ -578,7 +578,7 @@ locations:
         action: rpd_p_act_wh_to_office
         when:
           flag: event.west_ambush_cleared
-        pin: [20, 50]
+        pin: [18, 52]
       - id: p_spot_wh_to_sdr
         text: 保管室金属门
         hint: 前往 1F 保管室
@@ -587,7 +587,7 @@ locations:
         action: rpd_p_act_wh_to_sdr
         when:
           flag: event.west_ambush_cleared
-        pin: [80, 50]
+        pin: [80, 52]
       - id: p_spot_wh_to_dark
         text: 暗房安全屋（红灯门）
         hint: 前往 1F 暗房与上行 2F 楼梯
@@ -596,7 +596,7 @@ locations:
         action: rpd_p_act_wh_to_dark
         when:
           flag: event.west_ambush_cleared
-        pin: [50, 24]
+        pin: [48, 22]
       - id: p_spot_wh_to_rec
         text: 返回西侧接待处
         hint: 南下退回接待处
@@ -749,7 +749,7 @@ locations:
   - id: main_hall_2f
     name: 2F 大厅二层
     floor: rpd_2f
-    sceneImage: img/scene_main_hall_2f.svg
+    sceneImage: img/scene_main_hall_2f.jpg
     pos: [720, 440]
     critical: true
     pinStyle: treasure
@@ -770,33 +770,33 @@ locations:
         when:
           not:
             flag: event.lion_taken
-        pin: [50, 48]
+        pin: [60, 74]
       - id: p_spot_mh2_to_wait
         text: 东侧黑桃门 ② · 候客室
         hint: 需黑桃钥匙开启
         kind: exit
         exitTo: waiting_room_2f
         action: rpd_p_act_mh2_to_wait
-        pin: [84, 50]
+        pin: [86, 48]
       - id: p_spot_mh2_to_lib
         text: 西侧黑桃门 ③ · 图书室
         hint: 需黑桃钥匙从二楼大厅侧直接开启
         kind: exit
         exitTo: library_2f
         action: rpd_p_act_mh2_to_lib
-        pin: [16, 50]
+        pin: [16, 48]
       - id: p_spot_mh2_to_1f
         text: 大厅阶梯（下行 1F）
         hint: 沿主阶梯回到 1F 中央大厅
         kind: exit
         exitTo: main_hall_1f
         action: rpd_p_act_mh2_to_1f
-        pin: [50, 82]
+        pin: [24, 80]
 
   - id: waiting_room_2f
     name: 2F 候客室
     floor: rpd_2f
-    sceneImage: img/scene_waiting_room_2f.svg
+    sceneImage: img/scene_waiting_room_2f.jpg
     pos: [960, 440]
     visitedFlag: visited.waiting_room_2f
     mapVisibleWhen:
@@ -815,7 +815,7 @@ locations:
         when:
           not:
             flag: event.wait_safe_open
-        pin: [68, 52]
+        pin: [84, 48]
       - id: p_spot_wait_to_mh2
         text: 返回 2F 大厅二层
         hint: 穿过黑桃门回到大厅二层
@@ -827,7 +827,7 @@ locations:
   - id: shower_room_2f
     name: 2F 淋浴间储物廊
     floor: rpd_2f
-    sceneImage: img/scene_shower_room_2f.svg
+    sceneImage: img/scene_shower_room_2f.jpg
     pos: [360, 180]
     visitedFlag: visited.shower_room_2f
     mapVisibleWhen:
@@ -846,7 +846,7 @@ locations:
         when:
           not:
             flag: event.shower_locker_open
-        pin: [68, 52]
+        pin: [66, 52]
       - id: p_spot_shower_to_stars
         text: S.T.A.R.S. 办公室门
         hint: 前往特别战术小队驻地寻找电池
@@ -879,7 +879,7 @@ locations:
   - id: stars_office_2f
     name: 2F S.T.A.R.S. 办公室
     floor: rpd_2f
-    sceneImage: img/scene_stars_office_2f.svg
+    sceneImage: img/scene_stars_office_2f.jpg
     pos: [180, 180]
     critical: true
     pinStyle: treasure
@@ -902,7 +902,7 @@ locations:
         when:
           not:
             flag: event.battery_taken
-        pin: [42, 56]
+        pin: [48, 60]
       - id: p_spot_stars_memo
         text: 《S.T.A.R.S. 内部备忘录》
         hint: 收录进档案册查阅候客室密码与梯子捷径
@@ -911,14 +911,14 @@ locations:
         when:
           not:
             flag: event.stars_memo_taken
-        pin: [64, 56]
+        pin: [70, 62]
       - id: p_spot_stars_to_shower
         text: 返回淋浴间储物廊
         hint: 离开 S.T.A.R.S. 办公室
         kind: exit
         exitTo: shower_room_2f
         action: rpd_p_act_stars_to_shower
-        pin: [84, 72]
+        pin: [86, 78]
 
   - id: lounge_2f
     name: 2F 休息室
@@ -944,26 +944,26 @@ locations:
         when:
           not:
             flag: event.unicorn_taken
-        pin: [48, 50]
+        pin: [26, 46]
       - id: p_spot_lounge_to_lib
         text: 东侧门 · 2F 图书室
         hint: 前往图书室打通回大厅二层的捷径
         kind: exit
         exitTo: library_2f
         action: rpd_p_act_lounge_to_lib
-        pin: [84, 56]
+        pin: [84, 58]
       - id: p_spot_lounge_to_shower
         text: 返回淋浴间储物廊
         hint: 北上返回 2F 淋浴间
         kind: exit
         exitTo: shower_room_2f
         action: rpd_p_act_lounge_to_shower
-        pin: [16, 26]
+        pin: [50, 24]
 
   - id: library_2f
     name: 2F 图书室
     floor: rpd_2f
-    sceneImage: img/scene_library_2f.svg
+    sceneImage: img/scene_library_2f.jpg
     pos: [540, 440]
     visitedFlag: visited.library_2f
     mapVisibleWhen:
@@ -992,7 +992,7 @@ locations:
   - id: west_stairs_3f
     name: 3F 西侧走廊
     floor: rpd_3f
-    sceneImage: img/scene_west_stairs_3f.svg
+    sceneImage: img/scene_west_stairs_3f.jpg
     pos: [320, 260]
     visitedFlag: visited.west_stairs_3f
     mapVisibleWhen:
@@ -1011,14 +1011,14 @@ locations:
         when:
           not:
             flag: event.locker_3f_open
-        pin: [42, 54]
+        pin: [58, 62]
       - id: p_spot_3f_to_storage
         text: 西侧储藏室门
         hint: 进入 3F 储藏室寻找黑桃钥匙与少女雕像
         kind: exit
         exitTo: west_storage_3f
         action: rpd_p_act_3f_to_storage
-        pin: [78, 52]
+        pin: [78, 42]
       - id: p_spot_3f_to_2f
         text: 西侧楼梯（下行 2F）
         hint: 沿楼梯返回 2F 淋浴间
@@ -1030,7 +1030,7 @@ locations:
   - id: west_storage_3f
     name: 3F 西侧储藏室
     floor: rpd_3f
-    sceneImage: img/scene_west_storage_3f.svg
+    sceneImage: img/scene_west_storage_3f.jpg
     pos: [560, 440]
     critical: true
     pinStyle: treasure
@@ -1052,7 +1052,7 @@ locations:
       - id: west_storage_3f_blasted
         when:
           flag: world.c4_blasted
-        sceneImage: img/scene_west_storage_3f_blasted.svg
+        sceneImage: img/scene_west_storage_3f_blasted.jpg
     hotspots:
       - id: p_spot_spade_key
         text: 铁桌上的黑桃钥匙
@@ -1062,21 +1062,21 @@ locations:
         when:
           not:
             flag: event.spade_key_taken
-        pin: [36, 60]
+        pin: [44, 58]
       - id: p_spot_c4_barricade
         text: 绑着 C4 炸药的封堵铁门
         hint: 使用组合好的 C4 引爆器炸开通道（需先在证物箱组合）
         kind: exit
         exitTo: maiden_chamber_3f
         action: rpd_p_act_c4_barricade
-        pin: [78, 48]
+        pin: [76, 56]
       - id: p_spot_ladder_drop
         text: 踢落梯子单向直降（2F 图书室）
         hint: 单向跳落捷径（无法由图书室爬回 3F）
         kind: exit
         exitTo: library_2f
         action: rpd_p_act_ladder_drop
-        pin: [54, 72]
+        pin: [56, 74]
       - id: p_spot_storage_to_3f
         text: 返回 3F 西侧走廊
         hint: 退回三楼走廊
@@ -1109,7 +1109,7 @@ locations:
         when:
           not:
             flag: event.maiden_taken
-        pin: [74, 70]
+        pin: [64, 66]
       - id: p_spot_maiden_back
         text: 返回 3F 西侧储藏室
         hint: 穿过爆破缺口回到储藏室
