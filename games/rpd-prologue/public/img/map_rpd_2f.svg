@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1152 864">
+<rect width="1152" height="864" fill="#0a0f18"/>
+<g stroke="#384b66" stroke-width="3" fill="#121c2b">
+  <rect x="610" y="320" width="220" height="240" rx="6"/>
+  <rect x="875" y="355" width="170" height="170" rx="6"/>
+  <rect x="275" y="105" width="170" height="150" rx="6"/>
+  <rect x="95" y="105" width="170" height="150" rx="6"/>
+  <rect x="275" y="365" width="170" height="150" rx="6"/>
+  <rect x="455" y="365" width="170" height="150" rx="6"/>
+</g>
+<g stroke="#6fe3f2" stroke-width="7" opacity="0.48" fill="none" stroke-linecap="round">
+  <path d="M720 440 H960 M720 440 H540 H360 V180 H180"/>
+</g>
+<g fill="#94a3b8" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="14" text-anchor="middle">
+  <text x="576" y="828">R.P.D. 2F · 二楼平面图</text>
+</g>
+</svg>

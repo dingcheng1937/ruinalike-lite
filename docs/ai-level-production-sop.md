@@ -12,6 +12,7 @@
 - [schemas/region.schema.json](../schemas/region.schema.json) → `region.yaml`
 - [schemas/items.schema.json](../schemas/items.schema.json) → `items.yaml`
 - [schemas/quests.schema.json](../schemas/quests.schema.json) → `quests.yaml`
+- [schemas/files.schema.json](../schemas/files.schema.json) → `files.yaml`（可选档案线索册，存在时受校验与图谱检查）
 - [schemas/walkthrough.schema.json](../schemas/walkthrough.schema.json) → `walkthrough.yaml`
 
 ---
@@ -25,38 +26,42 @@
 pnpm create-game <game-id> --title "关卡标题" --theme <horror|noir|sci-fi|minimal> --modules item-combine --rooms 5
 ```
 
-### Step 1：锁死世界清单（`game.yaml`、`items.yaml`、`quests.yaml`）
-1. 在 `game.yaml` 显式声明所需模块（例如仅需组合时只写 `item-combine`，不要声明用不到的 `puzzle-lock`）。
-2. 在 `items.yaml` 定义全部道具 ID、名称、描述与 `img/icons/<name>.svg` 路径，并列出全部 `combines` 配方。
+### Step 1：锁死世界清单（`game.yaml`、`items.yaml`、`quests.yaml`、`files.yaml`）
+1. 在 `game.yaml` 显式声明所需模块（`puzzle-lock`、`item-combine`、`status-resource` 按需启用，未启用的模块不会进入最终发布产物）。
+2. 在 `items.yaml` 定义全部道具 ID、名称、描述、`img/icons/<name>.svg` 路径、道具生命周期字段（`kind: tool|key|consumable|component|quest`、`useAction`、`exhaustedWhen`、`discardable`），并列出全部 `combines` 配方。若启用 `status-resource`，同时在 `region.yaml -> flags` 预置 `status.hp`（默认 `100`）及可选 `status.knife_uses`。
 3. 在 `quests.yaml` 定义主线任务及全部有序 `objectives` ID。
-4. **锁死 ID**：后续所有 YAML 与 Ink 文件只能引用此步骤已定稿的 ID，严禁临时起新名。
+4. 若关卡包含解谜文档、备忘或插图，在 `files.yaml` 定义全部 `file_id`、分类（`clue|memo|manual|map_note`）、多页内容与简图路径（`diagram`）。
+5. **锁死 ID**：后续所有 YAML 与 Ink 文件只能引用此步骤已定稿的 ID，严禁临时起新名。
 
-### Step 2：设计无环谜题链与空间拓扑（`region.yaml`）
+### Step 2：设计无环谜题链、多楼层拓扑与机关预设（`region.yaml`）
 1. 列出全部需要用到的点分路径 `flags`（如 `visited.<room>`、`world.reveal_<room>`、`unlock.<gate>`、`event.<evt>`、`phase.<counter>`），**全部在 `region.yaml -> flags` 赋初值**。
-2. 规划 5 房间图谱与捷径结构：确保任意锁定通道的解锁钥匙/开关都位于**解锁前已可达的房间**中，杜绝 `A 钥匙在 B 房间，通往 B 的门需要 A 钥匙` 的循环死锁。
-3. 为所有热点标定合理 16:9 百分比坐标 `pin: [x, y]`（0–100），出口热点同时标注 `kind: exit` 与 `exitTo`。
-4. 保证 `public/` 下所有文件都被 YAML 引用，不留孤立无用素材（满足 `--strict` 零警告）。
+2. **多楼层地图与完成度染色**：中大型关卡可使用 `maps[]` 声明多层底图（`id`、`label`、`shortLabel`、`order`、`size`、`image`、`fog`），每个地点标注 `floor: <mapId>`；跨层连线在 `roads[]` 标明 `kind: stairs|ladder|drop` 与 `bidirectional`（单向跳落设 `false`）。热点按语义标定 `resolvedWhen`（未写时默认视 `when` 或一次性事件），纯重复线索标注 `repeatable: true`，引擎据此自动判定房间为 `unexplored` / `incomplete`（红）/ `cleared`（蓝）。
+3. **四类机关锁预设（`region.yaml -> puzzles`）**：推荐把需要复用的谜题抽为顶层 `puzzles.<id>` 预设（支持 `mode: symbols | code | keypad | safe`，`keypad` 可传 `options: ["disabled:2,3"]` 禁用损坏按键，`okKnot`/`failKnot` 指向 Ink 节点），确保钥匙/线索所在位置先于门锁可达，杜绝死锁。
+4. 为所有热点标定合理 16:9 百分比坐标 `pin: [x, y]`（0–100），出口热点同时标注 `kind: exit` 与 `exitTo`。
+5. 保证 `public/` 下所有文件都被 YAML 引用，不留孤立无用素材（满足 `--strict` 零警告）。
 
-### Step 3：编写 Ink 叙事与状态脚本（`story.ink`）
-严格遵守无头 Ink 4 条铁律：
-1. **文件头完整声明全部 `EXTERNAL` 函数**（`has_flag`、`set_flag`、`add_flag`、`has_item`、`add_item`、`remove_item`、`start_quest`、`start_objective`、`complete_objective`、`complete_quest`）。
-2. **全部 knot 以 `-> DONE` 结束**，严禁使用 `-> END`。
-3. **先写状态后播演出**：在同一分支内先执行 `set_flag` / `add_item` / `complete_objective`，再发出 `# flash:` / `# titleCard:` / `# returnToMap:`。
-4. **防重复守卫**：可拾取道具或一次性开关在 knot 开头用 `{ has_flag("event.xxx"): ... -> DONE }` 防止重复刷取；每个 `region.yaml` 中的 `action` 与 `combines[*].action` 必须在 `story.ink` 有同名 knot，且没有孤立未引用 knot。
+### Step 3：编写 Ink 叙事与状态脚本（`story.ink` + `INCLUDE` 分片）
+严格遵守无头 Ink 规范：
+1. **文件头完整声明全部 `EXTERNAL` 函数**：基础状态与任务函数（`has_flag`、`set_flag`、`add_flag`、`has_item`、`add_item`、`remove_item`、`start_quest`、`start_objective`、`complete_objective`、`complete_quest`），若使用档案册补全 `has_file`、`unlock_file`，若启用 `status-resource` 补全 `get_hp`、`damage_hp`、`heal_hp`。
+2. **中型剧本按区域拆分 `INCLUDE`**：可在 `story.ink` 声明 `EXTERNAL` 后通过 `INCLUDE ink/<area>.ink` 拆分各楼层/区域对白；`tools/shared/ink-loader.ts` 会自动拼接编译，校验报错会精确定位到子文件与行号。
+3. **全部 knot 以 `-> DONE` 结束**，严禁使用 `-> END`。
+4. **先写状态后播演出**：在同一分支内先执行 `set_flag` / `add_item` / `unlock_file` / `complete_objective`，再发出 `# flash:` / `# titleCard:` / `# returnToMap:`。触发机关可使用 `# puzzle: preset:<id>` 后跟 `[PUZZLE]`。
+5. **防重复守卫**：可拾取道具或一次性开关在 knot 开头用 `{ has_flag("event.xxx"): ... -> DONE }` 防止重复刷取；每个 `region.yaml` 中的 `action`、`useAction`、`combines[*].action` 及 `puzzles[*].okKnot/failKnot` 必须在 Ink 中有同名 knot，且没有孤立未引用 knot。
 
-### Step 4：编写主线与负面门禁通关脚本（`walkthrough.yaml`）
+### Step 4：编写主线、负面门禁与分段通关脚本（`walkthrough.yaml`）
 1. 用命名 `checkpoint` 串联关键里程碑（如 `start` → `mid_shortcut` → `cleared`），支持开发期 `DebugDrawer`（`F9`）1 键直达任意节点。
-2. 至少包含 **2 处负面门禁验证**（例如 `expectBlocked: true` 或 `routeBlocked: [from, to]`），确认锁具在未满足条件前真正拦住玩家。
-3. 若设计了单向/双向捷径，使用 `routePath: [...]` 断言捷径打通后的最短跳数。
+2. 中大型关卡可追加 `segments` 分段回归（每段可选 `initialState` 指定起始 `location`、`visited`、`items`、`files`、`flags`），配合 `pnpm test:walkthrough -- --segment <id>` 独立快测某一段里程碑，无需改开局后重录全流程。
+3. 至少包含 **2 处负面门禁验证**（例如 `expectBlocked: true`、`puzzleFail: true` 或 `routeBlocked: [from, to]`），确认锁具在未满足条件前真正拦住玩家。
+4. 善用 `routePath: [...]`、`useItem`、`discardItem`、`files` 与 `roomStatus: { <locId>: cleared|incomplete }` 验证捷径跳数、道具消耗/丢弃与红蓝完成度状态。
 
 ### Step 5：三合一自动化门禁自证
-全部步骤完成后，一条命令验证“结构 + 跨文件引用 + 依赖无死锁 + 主线可通关”：
+全部步骤完成后，一条命令验证“结构 + 跨文件引用 + 依赖无死锁 + 主线与分段可通关”：
 
 ```powershell
-GAME=<game-id> pnpm validate -- --strict && GAME=<game-id> pnpm graph -- --check && GAME=<game-id> pnpm test:walkthrough
+$env:GAME='<game-id>'; pnpm validate -- --strict; pnpm graph -- --check; pnpm test:walkthrough
 ```
 
-若需调整美术或热点位置，启动 `pnpm workbench` 在 16:9 画布与平面图上拖拽微调（保留注释写回 YAML），随后重跑 `GAME=<game-id> pnpm dev` 用 `F9` Debug 面板直达任意 checkpoint 人工走查。
+若需调整美术或热点位置，启动 `pnpm workbench`（支持楼层切换与跨层连线拖拽）微调（保留注释写回 YAML），随后重跑 `$env:GAME='<game-id>'; pnpm dev` 用 `F9` Debug 面板直达任意 checkpoint 人工走查。
 
 ---
 
@@ -64,8 +69,10 @@ GAME=<game-id> pnpm validate -- --strict && GAME=<game-id> pnpm graph -- --check
 
 | 常见 AI 失误 | 自动拦截工具与错误码 |
 | --- | --- |
-| Ink 中拼错物品/旗标/任务/发言人 ID | `pnpm validate` → `story.ink:行:列 [INK_UNKNOWN_*]` |
-| Ink 忘记写 `-> DONE` 误写 `-> END` | `pnpm validate` → `story.ink:行:列 [INK_FORBIDDEN_END]` |
-| 忘记在 `game.yaml` 开启对应模块却写了 `# puzzle:` 或 `combines` | `pnpm validate` → `[MODULE_REQUIRED]` |
-| 钥匙放在它自己打开的门后面（死锁） | `pnpm graph -- --check` → `[DEPENDENCY_CYCLE]` / `[UNREACHABLE_ROOM_BY_LOGIC]` |
-| 某房间热点条件写错导致主线卡死 | `pnpm test:walkthrough` → 精准报出卡死步骤序号与差值 |
+| Ink 中拼错物品/旗标/任务/发言人/档案 ID | `pnpm validate` → `<file>.ink:行:列 [INK_UNKNOWN_*]`（含 `INK_UNKNOWN_FILE`） |
+| Ink `INCLUDE` 循环引用或目标文件缺失 | `pnpm validate` → `[INK_INCLUDE_CYCLE]` / `[INK_INCLUDE_MISSING]` |
+| Ink 忘记写 `-> DONE` 误写 `-> END` | `pnpm validate` → `<file>.ink:行:列 [INK_FORBIDDEN_END]` |
+| 地点引用了未在 `maps[]` 声明的楼层 ID | `pnpm validate` → `[UNKNOWN_FLOOR]` |
+| 忘记在 `game.yaml` 开启对应模块却写了 `# puzzle:` / `combines` / `damage_hp` | `pnpm validate` → `[MODULE_REQUIRED]` |
+| 钥匙放在它自己打开的门后面（含跨层死锁） | `pnpm graph -- --check` → `[DEPENDENCY_CYCLE]` / `[UNREACHABLE_ROOM_BY_LOGIC]` |
+| 某房间热点条件写错导致主线或分段卡死 | `pnpm test:walkthrough` → 精准报出分段、步骤序号与差值 |

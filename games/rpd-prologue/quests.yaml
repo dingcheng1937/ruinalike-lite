@@ -1,0 +1,24 @@
+quests:
+  rpd_p_three_medallions:
+    title: 集齐三枚徽章开启女神像暗门
+    description: 暴雨夜潜入浣熊市警局 1F–3F 立体回环：追查东翼呼救夺回《警官笔记本》，取得战斗小刀与断线钳打通西翼密室，穿越三层空间解开全部机械机关、善用黑桃钥匙捷径并引爆 3F 炸药，集齐狮子、独角兽、少女三枚徽章开启大厅女神像地下通道。
+    succeededDescription: 狮子、独角兽与少女三枚徽章严丝合缝嵌入底座，女神像轰然退至一侧，通往地下的秘道已为你敞开！
+    objectives:
+      obj_east_notebook:
+        description: 查看大厅监控电脑后潜入 1F 东侧走廊，赶往警卫室抢下《警官笔记本》。
+        succeededDescription: 你从门缝中抢下《警官笔记本》，三座雕像的符号草图已收录至档案册。
+      obj_knife_cutters:
+        description: 回大厅找马文领取战斗小刀，并搜查东侧办公室与防火梯取回断线钳。
+        succeededDescription: 战斗小刀与断线钳均已到手，西翼的胶带电箱与铁链门已可突破。
+      obj_west_1f:
+        description: 划开西侧电箱进入接待处、作战室取电子装置，搜查西办公室、保管室并抵达 1F 暗房。
+        succeededDescription: 1F 西翼关键线索与电子装置已取得，西侧楼梯通往 2F。
+      obj_upper_tools:
+        description: 沿楼梯登上 2F 与 3F，取回黑桃钥匙、9V 电池并组合成 C4 引爆器，同时打通黑桃门与木梯捷径。
+        succeededDescription: C4 引爆器组装完成，三楼储藏室的封堵随时可破。
+      obj_medallions:
+        description: 解开 2F 狮子雕像、2F 独角兽雕像与 3F 少女雕像三处机关，集齐三枚徽章。
+        succeededDescription: 狮子、独角兽、少女三枚徽章全部集齐！
+      obj_goddess_gate:
+        description: 经大厅黑桃与楼梯捷径返回 1F 中央大厅，将三枚徽章嵌入女神像底座开启地下暗门。
+        succeededDescription: 女神像地下秘密通道彻底敞开！

@@ -1,0 +1,5 @@
+.app-shell[data-theme="horror"] {
+  --accent-amber: #f4cb72;
+  --accent-cyan: #6fe3f2;
+  --border-strong: rgba(244, 203, 114, 0.45);
+}

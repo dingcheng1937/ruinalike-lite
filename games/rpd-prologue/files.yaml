@@ -1,0 +1,45 @@
+files:
+  file_officer_notebook:
+    title: 警官笔记本
+    subtitle: 艾略特用性命护住的破旧笔记
+    category: clue
+    locationHint: 1F 警卫室
+    pages:
+      - heading: 三座雕像的秘密通道
+        body: "想要穿过中央大厅女神像下方的秘密通道，必须从警局各处的雕像取下三枚徽章：\n· 2F 大厅二层【狮子雕像】：狮子 — 枝叶 — 飞鸟\n· 2F 休息室【独角兽雕像】：双鱼 — 蝎子 — 水瓶\n· 3F 储藏室深处【少女雕像】：少女 — 弓箭 — 毒蛇"
+        diagram: img/diagrams/statues_sketch.svg
+      - heading: 给幸存警员的便条
+        body: "3F 储藏室里有一扇木栅门被 C4 炸药封着，但起爆器不见了。如果你找到了引爆电路盒，别忘了去 2F S.T.A.R.S. 办公室找一颗 9V 电池。"
+  file_rookie_guide:
+    title: 新人报道指南
+    subtitle: 1F 西侧办公室座位与迎新谜题
+    category: manual
+    locationHint: 1F 西侧接待处
+    pages:
+      - heading: 欢迎加入 R.P.D.，里昂！
+        body: "按照惯例，你的迎新礼物锁在西侧办公室的办公桌里。左右两把字母锁分别由你左右两侧三位资深同事的名字首字母组成：\n· 左侧三人：Neil、Elliot、David\n· 右侧三人：Marvin、Rita、George"
+        diagram: img/diagrams/desk_seating.svg
+  file_ops_memo:
+    title: 指挥室调拨备忘
+    subtitle: 1F 西办公室保险柜与东翼工具记录
+    category: memo
+    locationHint: 1F 作战室
+    pages:
+      - heading: 西办公室保险柜密码
+        body: "西办公室角落保险柜的转盘密码已调整为：\n左转至 9 → 右转至 15 → 左转至 7。\n内含警用扩展腰包一件，请优先配发前线警员。"
+  file_locker_note:
+    title: 保管室与储物柜巡检表
+    subtitle: 损坏的按键面板与更衣室锁编号
+    category: map_note
+    locationHint: 1F 保管室
+    pages:
+      - heading: 保管室终端与更衣柜密码
+        body: "· 1F 保管室数字面板：按键 2 与 3 遗失未修，目前可正常开启的补给柜编号为【106】。\n· 2F 淋浴间储物柜三字母锁：【CAP】\n· 3F 西侧走廊储物柜三字母锁：【DCM】"
+  file_stars_memo:
+    title: S.T.A.R.S. 内部备忘录
+    subtitle: 2F 候客室保险柜与 3F 捷径说明
+    category: memo
+    locationHint: 2F S.T.A.R.S. 办公室
+    pages:
+      - heading: 候客室保险柜与高层通道
+        body: "· 2F 候客室保险柜刻度：左转 6 → 右转 2 → 左转 11。\n· 3F 西侧储藏室窗边架有一架可踢落的木梯，踹下后可从 3F 单向直降 2F 图书室。"

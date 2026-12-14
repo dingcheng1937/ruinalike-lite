@@ -1,0 +1,1384 @@
+startLocation: main_hall_1f
+onStart: rpd_p_init
+maps:
+  - id: rpd_1f
+    label: 1F · 一楼大厅与东西两翼
+    shortLabel: 1F
+    order: 1
+    size: [1152, 864]
+    image: img/map_rpd_1f.svg
+    initialZoom: 0.72
+    minZoom: 0.58
+    maxZoom: 1.4
+    fog:
+      color: "#090d14"
+      opacity: 0.9
+      exploredOpacity: 0.34
+      corridorWidth: 52
+      defaultRadius: [150, 120]
+  - id: rpd_2f
+    label: 2F · 大厅二层与S.T.A.R.S.翼
+    shortLabel: 2F
+    order: 2
+    size: [1152, 864]
+    image: img/map_rpd_2f.svg
+    initialZoom: 0.72
+    minZoom: 0.58
+    maxZoom: 1.4
+    fog:
+      color: "#090d14"
+      opacity: 0.9
+      exploredOpacity: 0.34
+      corridorWidth: 52
+      defaultRadius: [155, 125]
+  - id: rpd_3f
+    label: 3F · 西侧三楼储藏区
+    shortLabel: 3F
+    order: 3
+    size: [1152, 864]
+    image: img/map_rpd_3f.svg
+    initialZoom: 0.72
+    minZoom: 0.58
+    maxZoom: 1.4
+    fog:
+      color: "#090d14"
+      opacity: 0.9
+      exploredOpacity: 0.34
+      corridorWidth: 52
+      defaultRadius: [165, 130]
+speakers:
+  leon:
+    name: 里昂 · 肯尼迪
+    portrait: img/portrait_leon.svg
+  marvin:
+    name: 马文 · 布拉纳警长
+    portrait: img/portrait_marvin.svg
+  elliot:
+    name: 艾略特 · 爱德华警员
+    portrait: img/portrait_elliot.svg
+hud:
+  areaLabel: R.P.D. 1F–3F · 三徽章闭环
+  badge:
+    default: 雨夜搜寻
+    alertFlag: world.c4_blasted
+    alertLabel: 3F 墙体已爆破
+  pills:
+    - id: p_medallions
+      type: number
+      path: phase.medallions
+      prefix: 徽章
+      suffix: " / 3"
+    - id: p_spade
+      type: number
+      path: phase.spade_doors
+      prefix: 黑桃门
+      suffix: " / 3"
+puzzles:
+  desk_left:
+    mode: code
+    answer: NED
+    title: 里昂办公桌 · 左侧字母锁
+    hint: 查阅《新人报道指南》：左侧三位同事名字首字母
+    okKnot: rpd_p_act_desk_left_ok
+    failKnot: rpd_p_act_desk_left_fail
+  desk_right:
+    mode: code
+    answer: MRG
+    title: 里昂办公桌 · 右侧字母锁
+    hint: 查阅《新人报道指南》：右侧三位同事名字首字母
+    okKnot: rpd_p_act_desk_right_ok
+    failKnot: rpd_p_act_desk_right_fail
+  west_safe:
+    mode: safe
+    answer: 9|15|7
+    options: ["1-15", "L,R,L"]
+    title: 西侧办公室 · 转盘保险柜
+    hint: 查阅《指挥室调拨备忘》按左-右-左顺序拨动刻度
+    okKnot: rpd_p_act_west_safe_ok
+    failKnot: rpd_p_act_west_safe_fail
+  sdr_keypad:
+    mode: keypad
+    answer: "106"
+    options: ["disabled:2,3"]
+    title: 1F 保管室 · 编号按键终端
+    hint: 查阅《保管室与储物柜巡检表》输入可用补给柜编号（2 与 3 键已损坏）
+    okKnot: rpd_p_act_sdr_keypad_ok
+    failKnot: rpd_p_act_sdr_keypad_fail
+  shower_locker:
+    mode: code
+    answer: CAP
+    title: 2F 淋浴间 · 储物柜字母锁
+    hint: 查阅《保管室与储物柜巡检表》中的 2F 更衣柜代码
+    okKnot: rpd_p_act_shower_locker_ok
+    failKnot: rpd_p_act_shower_locker_fail
+  wait_safe:
+    mode: safe
+    answer: 6|2|11
+    options: ["1-15", "L,R,L"]
+    title: 2F 候客室 · 转盘保险柜
+    hint: 查阅《S.T.A.R.S. 内部备忘录》按左-右-左拨动刻度
+    okKnot: rpd_p_act_wait_safe_ok
+    failKnot: rpd_p_act_wait_safe_fail
+  locker_3f:
+    mode: code
+    answer: DCM
+    title: 3F 西侧走廊 · 储物柜字母锁
+    hint: 查阅《保管室与储物柜巡检表》中的 3F 储物柜代码
+    okKnot: rpd_p_act_3f_locker_ok
+    failKnot: rpd_p_act_3f_locker_fail
+  lion_statue:
+    mode: symbols
+    answer: 狮子|枝叶|飞鸟
+    options: [狮子, 枝叶, 飞鸟, 皇冠, 火炬, 天平]
+    title: 2F 狮子雕像 · 浮雕滚轮
+    hint: 对照《警官笔记本》第一幅插图转动三枚浮雕
+    okKnot: rpd_p_act_lion_ok
+    failKnot: rpd_p_act_lion_fail
+  unicorn_statue:
+    mode: symbols
+    answer: 双鱼|蝎子|水瓶
+    options: [双鱼, 蝎子, 水瓶, 独角兽, 竖琴, 天平]
+    title: 2F 独角兽雕像 · 浮雕滚轮
+    hint: 对照《警官笔记本》第二幅插图转动三枚浮雕
+    okKnot: rpd_p_act_unicorn_ok
+    failKnot: rpd_p_act_unicorn_fail
+  maiden_statue:
+    mode: symbols
+    answer: 少女|弓箭|毒蛇
+    options: [少女, 弓箭, 毒蛇, 皇冠, 太阳, 火炬]
+    title: 3F 少女雕像 · 浮雕滚轮
+    hint: 对照《警官笔记本》第三幅插图转动三枚浮雕
+    okKnot: rpd_p_act_maiden_ok
+    failKnot: rpd_p_act_maiden_fail
+flags:
+  status.hp: 100
+  status.knife_uses: 0
+  phase.medallions: 0
+  phase.spade_doors: 0
+  visited.main_hall_1f: true
+  visited.east_corridor_1f: false
+  visited.watchmans_room: false
+  visited.east_office_1f: false
+  visited.east_fire_escape: false
+  visited.reception_1f: false
+  visited.operations_room: false
+  visited.west_hallway_1f: false
+  visited.west_office: false
+  visited.safety_deposit_room: false
+  visited.dark_room_1f: false
+  visited.main_hall_2f: false
+  visited.waiting_room_2f: false
+  visited.shower_room_2f: false
+  visited.stars_office_2f: false
+  visited.lounge_2f: false
+  visited.library_2f: false
+  visited.west_stairs_3f: false
+  visited.west_storage_3f: false
+  visited.maiden_chamber_3f: false
+  world.reveal_east_corridor_1f: false
+  world.reveal_watchmans_room: false
+  world.reveal_east_office_1f: false
+  world.reveal_east_fire_escape: false
+  world.reveal_reception_1f: false
+  world.reveal_operations_room: false
+  world.reveal_west_hallway_1f: false
+  world.reveal_west_office: false
+  world.reveal_safety_deposit_room: false
+  world.reveal_dark_room_1f: false
+  world.reveal_main_hall_2f: false
+  world.reveal_waiting_room_2f: false
+  world.reveal_shower_room_2f: false
+  world.reveal_stars_office_2f: false
+  world.reveal_lounge_2f: false
+  world.reveal_library_2f: false
+  world.reveal_west_stairs_3f: false
+  world.reveal_west_storage_3f: false
+  world.reveal_maiden_chamber_3f: false
+  world.c4_blasted: false
+  unlock.east_shutter: false
+  unlock.west_shutter: false
+  unlock.ops_window: false
+  unlock.spade_west_office: false
+  unlock.spade_waiting: false
+  unlock.spade_library: false
+  unlock.library_drop: false
+  event.laptop_seen: false
+  event.east_cabinet_moved: false
+  event.notebook_taken: false
+  event.marvin_knife: false
+  event.east_spray_taken: false
+  event.cutters_taken: false
+  event.rookie_guide_taken: false
+  event.ops_memo_taken: false
+  event.gadget_taken: false
+  event.west_ambush_cleared: false
+  event.desk_left_open: false
+  event.desk_right_open: false
+  event.west_safe_open: false
+  event.locker_note_taken: false
+  event.sdr_locker_open: false
+  event.dark_rested: false
+  event.lion_taken: false
+  event.wait_safe_open: false
+  event.shower_locker_open: false
+  event.battery_taken: false
+  event.stars_memo_taken: false
+  event.unicorn_taken: false
+  event.locker_3f_open: false
+  event.spade_key_taken: false
+  event.maiden_taken: false
+  event.secret_opened: false
+locations:
+  - id: main_hall_1f
+    name: 1F 中央大厅
+    floor: rpd_1f
+    sceneImage: img/scene_main_hall_1f.svg
+    pos: [720, 440]
+    fogRadius: [185, 220]
+    critical: true
+    pinStyle: safe
+    visitedFlag: visited.main_hall_1f
+    resolvedWhen:
+      flag: event.secret_opened
+    digest:
+      default: 暴雨拍打哥特式穹顶，女神像底座留着三枚徽章凹槽；马文靠坐在服务台旁，电脑屏幕正闪着东翼监控红光。
+      when:
+        - condition:
+            flag: event.secret_opened
+          text: 三枚徽章全部归位，女神像退至一侧，通往警局地下的秘密阶梯敞开在眼前。
+      revisit: 回到 1F 中央大厅。黑桃门、卷帘门与大厅二层阶梯交汇于此。
+    variants:
+      - id: main_hall_1f_open
+        when:
+          flag: event.secret_opened
+        sceneImage: img/scene_main_hall_1f_open.svg
+    hotspots:
+      - id: p_spot_laptop
+        text: 前台监控电脑
+        hint: 查看东侧走廊的实时监控画面
+        kind: inspect
+        repeatable: true
+        action: rpd_p_act_laptop
+        pin: [58, 62]
+      - id: p_spot_marvin
+        text: 服务台旁的马文
+        hint: 汇报东翼状况并接过防身小刀
+        kind: inspect
+        action: rpd_p_act_marvin
+        when:
+          not:
+            flag: event.marvin_knife
+        pin: [72, 68]
+      - id: p_spot_goddess
+        text: 女神像三徽章底座
+        hint: 集齐狮子、独角兽、少女三枚徽章后开启暗门
+        kind: inspect
+        action: rpd_p_act_goddess
+        pin: [50, 42]
+      - id: p_spot_hall_east
+        text: 东侧 Keep Out 卷帘门
+        hint: 前往 1F 东侧走廊
+        kind: exit
+        exitTo: east_corridor_1f
+        action: rpd_p_act_hall_east
+        pin: [84, 54]
+      - id: p_spot_hall_west
+        text: 西侧黄胶带电箱卷帘门
+        hint: 需用战斗小刀割开胶带前往西翼
+        kind: exit
+        exitTo: reception_1f
+        action: rpd_p_act_hall_west
+        pin: [16, 52]
+      - id: p_spot_hall_stairs_2f
+        text: 大厅宏伟阶梯（上行 2F）
+        hint: 登上 2F 大厅二层寻找狮子雕像
+        kind: exit
+        exitTo: main_hall_2f
+        action: rpd_p_act_hall_to_2f
+        pin: [50, 22]
+
+  - id: east_corridor_1f
+    name: 1F 东侧走廊
+    floor: rpd_1f
+    sceneImage: img/scene_east_corridor_1f.svg
+    pos: [930, 440]
+    visitedFlag: visited.east_corridor_1f
+    mapVisibleWhen:
+      flag: world.reveal_east_corridor_1f
+    resolvedWhen:
+      flag: event.east_cabinet_moved
+    digest:
+      default: 积水与血迹沿着东翼走廊蔓延，一具倒下的铁柜横在过道中央。
+      revisit: 倒柜已被推开，通往警卫室与东侧办公室的门清晰可见。
+    hotspots:
+      - id: p_spot_east_cabinet
+        text: 倒下的文件柜
+        hint: 推开阻挡深入走廊的铁柜
+        kind: inspect
+        action: rpd_p_act_east_cabinet
+        when:
+          not:
+            flag: event.east_cabinet_moved
+        pin: [50, 54]
+      - id: p_spot_east_to_watchman
+        text: 警卫室防火门
+        hint: 尽头传来艾略特的呼救声
+        kind: exit
+        exitTo: watchmans_room
+        action: rpd_p_act_east_to_watchman
+        when:
+          flag: event.east_cabinet_moved
+        pin: [78, 68]
+      - id: p_spot_east_to_office
+        text: 东侧办公室木门
+        hint: 通往东侧办公室与防火梯
+        kind: exit
+        exitTo: east_office_1f
+        action: rpd_p_act_east_to_office
+        when:
+          flag: event.east_cabinet_moved
+        pin: [72, 28]
+      - id: p_spot_east_to_hall
+        text: 返回中央大厅
+        hint: 钻回 Keep Out 卷帘门
+        kind: exit
+        exitTo: main_hall_1f
+        action: rpd_p_act_east_to_hall
+        pin: [16, 70]
+
+  - id: watchmans_room
+    name: 1F 警卫室
+    floor: rpd_1f
+    sceneImage: img/scene_watchmans_room.svg
+    pos: [1030, 660]
+    critical: true
+    pinStyle: enemy
+    visitedFlag: visited.watchmans_room
+    mapVisibleWhen:
+      flag: world.reveal_watchmans_room
+    resolvedWhen:
+      flag: event.notebook_taken
+    digest:
+      default: 半落的防火卷帘门压住了艾略特，他手里紧攥着一本画有雕像草图的警官笔记本。
+      revisit: 警卫室已被丧尸占领，好在警官笔记本已经带走。
+    hotspots:
+      - id: p_spot_elliot
+        text: 卷帘门下的艾略特
+        hint: 夺回警官笔记本并在突袭中脱身
+        kind: inspect
+        action: rpd_p_act_elliot
+        when:
+          not:
+            flag: event.notebook_taken
+        pin: [48, 58]
+      - id: p_spot_watchman_to_east
+        text: 撤回东侧走廊
+        hint: 退回东侧走廊
+        kind: exit
+        exitTo: east_corridor_1f
+        action: rpd_p_act_watchman_to_east
+        pin: [82, 74]
+
+  - id: east_office_1f
+    name: 1F 东侧办公室
+    floor: rpd_1f
+    sceneImage: img/scene_east_office_1f.svg
+    pos: [930, 220]
+    visitedFlag: visited.east_office_1f
+    mapVisibleWhen:
+      flag: world.reveal_east_office_1f
+    resolvedWhen:
+      flag: event.east_spray_taken
+    digest:
+      default: 东侧办公室桌面上倒着台灯，角落架子上放着一瓶急救喷雾，侧门通往东侧防火梯。
+      revisit: 东侧办公室的补给已搜刮完毕。
+    hotspots:
+      - id: p_spot_east_spray
+        text: 桌角急救喷雾
+        hint: 拾取便携急救喷雾
+        kind: inspect
+        action: rpd_p_act_east_spray
+        when:
+          not:
+            flag: event.east_spray_taken
+        pin: [42, 56]
+      - id: p_spot_east_to_fire
+        text: 东侧防火梯安全门
+        hint: 前往外部防火梯平台
+        kind: exit
+        exitTo: east_fire_escape
+        action: rpd_p_act_east_to_fire
+        pin: [82, 46]
+      - id: p_spot_east_office_back
+        text: 返回东侧走廊
+        hint: 推门回到东侧走廊
+        kind: exit
+        exitTo: east_corridor_1f
+        action: rpd_p_act_east_office_back
+        pin: [16, 72]
+
+  - id: east_fire_escape
+    name: 1F 东侧防火梯
+    floor: rpd_1f
+    sceneImage: img/scene_east_fire_escape.svg
+    pos: [1060, 220]
+    critical: true
+    pinStyle: treasure
+    visitedFlag: visited.east_fire_escape
+    mapVisibleWhen:
+      flag: world.reveal_east_fire_escape
+    resolvedWhen:
+      flag: event.cutters_taken
+    digest:
+      default: 暴雨浇打着锈蚀的防火梯平台，工具箱旁靠着一把红柄重型断线钳。
+      revisit: 断线钳已带走，雨夜的防火梯空无一人。
+    hotspots:
+      - id: p_spot_bolt_cutters
+        text: 红柄重型断线钳
+        hint: 可剪断作战室等处的粗铁链
+        kind: inspect
+        action: rpd_p_act_bolt_cutters
+        when:
+          not:
+            flag: event.cutters_taken
+        pin: [54, 58]
+      - id: p_spot_fire_to_office
+        text: 返回东侧办公室
+        hint: 退回室内避雨
+        kind: exit
+        exitTo: east_office_1f
+        action: rpd_p_act_fire_to_office
+        pin: [18, 70]
+
+  - id: reception_1f
+    name: 1F 西侧接待处
+    floor: rpd_1f
+    sceneImage: img/scene_reception_1f.svg
+    pos: [500, 440]
+    visitedFlag: visited.reception_1f
+    mapVisibleWhen:
+      flag: world.reveal_reception_1f
+    resolvedWhen:
+      flag: event.rookie_guide_taken
+    digest:
+      default: 西翼接待处荧光灯闪烁，长椅上压着一册《新人报道指南》；西面通往作战室，北面是西侧走廊。
+      revisit: 《新人报道指南》已收录至档案册，可自由通往作战室与西侧走廊。
+    hotspots:
+      - id: p_spot_rec_note
+        text: 《新人报道指南》
+        hint: 收录进档案册查看办公桌密码规则
+        kind: inspect
+        action: rpd_p_act_rec_note
+        when:
+          not:
+            flag: event.rookie_guide_taken
+        pin: [66, 56]
+      - id: p_spot_rec_to_ops
+        text: 双开红门 · 作战室
+        hint: 前往 1F 作战室
+        kind: exit
+        exitTo: operations_room
+        action: rpd_p_act_rec_to_ops
+        pin: [24, 48]
+      - id: p_spot_rec_to_west_hall
+        text: 北侧通道 · 西侧走廊
+        hint: 前往西侧办公室、保管室与暗房方向
+        kind: exit
+        exitTo: west_hallway_1f
+        action: rpd_p_act_rec_to_west_hall
+        pin: [50, 34]
+      - id: p_spot_rec_to_hall
+        text: 返回中央大厅
+        hint: 穿过西侧卷帘门回到大厅
+        kind: exit
+        exitTo: main_hall_1f
+        action: rpd_p_act_rec_to_hall
+        pin: [84, 72]
+
+  - id: operations_room
+    name: 1F 作战室
+    floor: rpd_1f
+    sceneImage: img/scene_operations_room.svg
+    pos: [220, 440]
+    critical: true
+    visitedFlag: visited.operations_room
+    mapVisibleWhen:
+      flag: world.reveal_operations_room
+    resolvedWhen:
+      all:
+        - flag: event.ops_memo_taken
+        - flag: event.gadget_taken
+        - flag: unlock.ops_window
+    digest:
+      default: 作战室黑板旁散着《指挥室调拨备忘》，内侧储藏室铁门被粗铁链锁死；北墙是一扇反锁的走廊捷径窗门。
+      revisit: 电子装置与备忘均已带走，北侧捷径窗门已可直通西侧走廊。
+    hotspots:
+      - id: p_spot_ops_memo
+        text: 《指挥室调拨备忘》
+        hint: 收录进档案册查阅西办公室保险柜密码
+        kind: inspect
+        action: rpd_p_act_ops_memo
+        when:
+          not:
+            flag: event.ops_memo_taken
+        pin: [44, 52]
+      - id: p_spot_ops_gadget
+        text: 铁链锁闭的储藏柜
+        hint: 需断线钳剪断铁链取出电子装置
+        kind: inspect
+        action: rpd_p_act_ops_gadget
+        when:
+          not:
+            flag: event.gadget_taken
+        pin: [70, 56]
+      - id: p_spot_ops_shortcut
+        text: 北侧反锁窗门（捷径）
+        hint: 从作战室内侧拨开插销直通西侧走廊
+        kind: exit
+        exitTo: west_hallway_1f
+        action: rpd_p_act_ops_shortcut
+        pin: [50, 24]
+      - id: p_spot_ops_to_rec
+        text: 返回西侧接待处
+        hint: 退回双开红门外
+        kind: exit
+        exitTo: reception_1f
+        action: rpd_p_act_ops_to_rec
+        pin: [84, 72]
+
+  - id: west_hallway_1f
+    name: 1F 西侧走廊
+    floor: rpd_1f
+    sceneImage: img/scene_west_hallway_1f.svg
+    pos: [360, 290]
+    pinStyle: enemy
+    visitedFlag: visited.west_hallway_1f
+    mapVisibleWhen:
+      flag: world.reveal_west_hallway_1f
+    resolvedWhen:
+      flag: event.west_ambush_cleared
+    digest:
+      default: 闪电照亮西侧走廊，几道摇晃的黑影正从窗框外扑向过道——这里连接着西办公室、保管室与暗房。
+      revisit: 走廊伏击已解除，西办公室、保管室与暗房的门道一目了然。
+    hotspots:
+      - id: p_spot_west_ambush
+        text: 走廊拐角丧尸伏击
+        hint: 抉择：消耗小刀耐久格挡脱身，或硬闯强行突围
+        kind: inspect
+        action: rpd_p_act_west_ambush
+        when:
+          not:
+            flag: event.west_ambush_cleared
+        pin: [50, 52]
+      - id: p_spot_wh_to_office
+        text: 西侧办公室木门
+        hint: 进入里昂的新人办公室
+        kind: exit
+        exitTo: west_office
+        action: rpd_p_act_wh_to_office
+        when:
+          flag: event.west_ambush_cleared
+        pin: [20, 50]
+      - id: p_spot_wh_to_sdr
+        text: 保管室金属门
+        hint: 前往 1F 保管室
+        kind: exit
+        exitTo: safety_deposit_room
+        action: rpd_p_act_wh_to_sdr
+        when:
+          flag: event.west_ambush_cleared
+        pin: [80, 50]
+      - id: p_spot_wh_to_dark
+        text: 暗房安全屋（红灯门）
+        hint: 前往 1F 暗房与上行 2F 楼梯
+        kind: exit
+        exitTo: dark_room_1f
+        action: rpd_p_act_wh_to_dark
+        when:
+          flag: event.west_ambush_cleared
+        pin: [50, 24]
+      - id: p_spot_wh_to_rec
+        text: 返回西侧接待处
+        hint: 南下退回接待处
+        kind: exit
+        exitTo: reception_1f
+        action: rpd_p_act_wh_to_rec
+        pin: [50, 82]
+
+  - id: west_office
+    name: 1F 西侧办公室
+    floor: rpd_1f
+    sceneImage: img/scene_west_office.svg
+    pos: [220, 160]
+    critical: true
+    pinStyle: treasure
+    visitedFlag: visited.west_office
+    mapVisibleWhen:
+      flag: world.reveal_west_office
+    resolvedWhen:
+      all:
+        - flag: event.desk_left_open
+        - flag: event.desk_right_open
+        - flag: event.west_safe_open
+        - flag: unlock.spade_west_office
+    digest:
+      default: 里昂的欢迎桌左右各挂着一把三字母密码锁，角落立着转盘保险柜，东墙是刻有黑桃标记的捷径门。
+      revisit: 办公室双密码锁、保险柜与黑桃捷径均已开启。
+    hotspots:
+      - id: p_spot_desk_left
+        text: 办公桌左侧字母锁
+        hint: 三字母铜锁（线索见《新人报道指南》）
+        kind: inspect
+        action: rpd_p_act_desk_left
+        when:
+          not:
+            flag: event.desk_left_open
+        pin: [34, 60]
+      - id: p_spot_desk_right
+        text: 办公桌右侧字母锁
+        hint: 三字母铜锁（线索见《新人报道指南》）
+        kind: inspect
+        action: rpd_p_act_desk_right
+        when:
+          not:
+            flag: event.desk_right_open
+        pin: [54, 60]
+      - id: p_spot_west_safe
+        text: 角落转盘保险柜
+        hint: 三刻度旋转锁（线索见《指挥室调拨备忘》）
+        kind: inspect
+        action: rpd_p_act_west_safe
+        when:
+          not:
+            flag: event.west_safe_open
+        pin: [76, 48]
+      - id: p_spot_spade_west_office
+        text: 黑桃捷径门 ①（直通大厅）
+        hint: 需黑桃钥匙开启的捷径门
+        kind: exit
+        exitTo: main_hall_1f
+        action: rpd_p_act_spade_west_office
+        pin: [88, 34]
+      - id: p_spot_wo_to_wh
+        text: 返回西侧走廊
+        hint: 回到西侧走廊
+        kind: exit
+        exitTo: west_hallway_1f
+        action: rpd_p_act_wo_to_wh
+        pin: [16, 74]
+
+  - id: safety_deposit_room
+    name: 1F 保管室
+    floor: rpd_1f
+    sceneImage: img/scene_safety_deposit_room.svg
+    pos: [500, 160]
+    visitedFlag: visited.safety_deposit_room
+    mapVisibleWhen:
+      flag: world.reveal_safety_deposit_room
+    resolvedWhen:
+      all:
+        - flag: event.locker_note_taken
+        - flag: event.sdr_locker_open
+    digest:
+      default: 整面铁皮储物柜通过中央按键终端控制，面板上有两枚数字按键遗失，台面上留着巡检巡逻表。
+      revisit: 保管室终端与巡检表均已检查完毕。
+    hotspots:
+      - id: p_spot_sdr_note
+        text: 《保管室与储物柜巡检表》
+        hint: 收录进档案册获取保管室与各楼层储物柜密码
+        kind: inspect
+        action: rpd_p_act_sdr_note
+        when:
+          not:
+            flag: event.locker_note_taken
+        pin: [34, 62]
+      - id: p_spot_sdr_keypad
+        text: 保管室数字按键面板
+        hint: 输入可用编号开启补给柜
+        kind: inspect
+        action: rpd_p_act_sdr_keypad
+        when:
+          not:
+            flag: event.sdr_locker_open
+        pin: [62, 52]
+      - id: p_spot_sdr_to_wh
+        text: 返回西侧走廊
+        hint: 回到西侧走廊
+        kind: exit
+        exitTo: west_hallway_1f
+        action: rpd_p_act_sdr_to_wh
+        pin: [16, 74]
+
+  - id: dark_room_1f
+    name: 1F 暗房安全屋
+    floor: rpd_1f
+    sceneImage: img/scene_dark_room_1f.svg
+    pos: [360, 120]
+    pinStyle: safe
+    visitedFlag: visited.dark_room_1f
+    mapVisibleWhen:
+      flag: world.reveal_dark_room_1f
+    resolvedWhen:
+      flag: event.dark_rested
+    digest:
+      default: 暗房的红灯隔绝了外界的嘶吼，角落摆着急救绷带，门外就是通往二楼的西侧楼梯。
+      revisit: 暗房安全屋随时可以喘息休整，外侧楼梯直通 2F 与 3F。
+    hotspots:
+      - id: p_spot_dark_rest
+        text: 安全屋医疗台休整
+        hint: 稳定伤口状态（可恢复体力）
+        kind: inspect
+        repeatable: true
+        action: rpd_p_act_dark_rest
+        pin: [52, 58]
+      - id: p_spot_dark_stairs_2f
+        text: 西侧楼梯（上行 2F）
+        hint: 沿西侧楼梯登上 2F 淋浴间储物廊
+        kind: exit
+        exitTo: shower_room_2f
+        action: rpd_p_act_dark_to_2f
+        pin: [80, 32]
+      - id: p_spot_dark_to_wh
+        text: 返回西侧走廊
+        hint: 推门回到西侧走廊
+        kind: exit
+        exitTo: west_hallway_1f
+        action: rpd_p_act_dark_to_wh
+        pin: [16, 74]
+
+  - id: main_hall_2f
+    name: 2F 大厅二层
+    floor: rpd_2f
+    sceneImage: img/scene_main_hall_2f.svg
+    pos: [720, 440]
+    critical: true
+    pinStyle: treasure
+    visitedFlag: visited.main_hall_2f
+    mapVisibleWhen:
+      flag: world.reveal_main_hall_2f
+    resolvedWhen:
+      flag: event.lion_taken
+    digest:
+      default: 大厅二层环廊俯瞰着下方女神像，正中矗立着狮子石像；左右两侧分别是图书室与候客室的黑桃木门。
+      revisit: 狮子徽章已取下，大厅二层连接着图书室、候客室与一楼大厅。
+    hotspots:
+      - id: p_spot_lion_statue
+        text: 狮子雕像滚轮机关
+        hint: 对照《警官笔记本》转动三枚符号取得第一枚徽章
+        kind: inspect
+        action: rpd_p_act_lion_statue
+        when:
+          not:
+            flag: event.lion_taken
+        pin: [50, 48]
+      - id: p_spot_mh2_to_wait
+        text: 东侧黑桃门 ② · 候客室
+        hint: 需黑桃钥匙开启
+        kind: exit
+        exitTo: waiting_room_2f
+        action: rpd_p_act_mh2_to_wait
+        pin: [84, 50]
+      - id: p_spot_mh2_to_lib
+        text: 西侧黑桃门 ③ · 图书室
+        hint: 需黑桃钥匙从二楼大厅侧直接开启
+        kind: exit
+        exitTo: library_2f
+        action: rpd_p_act_mh2_to_lib
+        pin: [16, 50]
+      - id: p_spot_mh2_to_1f
+        text: 大厅阶梯（下行 1F）
+        hint: 沿主阶梯回到 1F 中央大厅
+        kind: exit
+        exitTo: main_hall_1f
+        action: rpd_p_act_mh2_to_1f
+        pin: [50, 82]
+
+  - id: waiting_room_2f
+    name: 2F 候客室
+    floor: rpd_2f
+    sceneImage: img/scene_waiting_room_2f.svg
+    pos: [960, 440]
+    visitedFlag: visited.waiting_room_2f
+    mapVisibleWhen:
+      flag: world.reveal_waiting_room_2f
+    resolvedWhen:
+      flag: event.wait_safe_open
+    digest:
+      default: 奢华的候客室墙角嵌着一只老式转盘保险柜，桌面落满灰尘。
+      revisit: 候客室保险柜已开启。
+    hotspots:
+      - id: p_spot_wait_safe
+        text: 候客室转盘保险柜
+        hint: 线索见《S.T.A.R.S. 内部备忘录》
+        kind: inspect
+        action: rpd_p_act_wait_safe
+        when:
+          not:
+            flag: event.wait_safe_open
+        pin: [68, 52]
+      - id: p_spot_wait_to_mh2
+        text: 返回 2F 大厅二层
+        hint: 穿过黑桃门回到大厅二层
+        kind: exit
+        exitTo: main_hall_2f
+        action: rpd_p_act_wait_to_mh2
+        pin: [18, 72]
+
+  - id: shower_room_2f
+    name: 2F 淋浴间储物廊
+    floor: rpd_2f
+    sceneImage: img/scene_shower_room_2f.svg
+    pos: [360, 180]
+    visitedFlag: visited.shower_room_2f
+    mapVisibleWhen:
+      flag: world.reveal_shower_room_2f
+    resolvedWhen:
+      flag: event.shower_locker_open
+    digest:
+      default: 破裂的蒸汽管线雾气弥漫，一排更衣柜中有一只挂着三字母密码锁；走廊连接 S.T.A.R.S. 办公室与休息室。
+      revisit: 更衣柜补给已拿走，此地是连通 1F 暗房、2F 西翼与 3F 的核心枢纽。
+    hotspots:
+      - id: p_spot_shower_locker
+        text: 淋浴间字母锁储物柜
+        hint: 线索见《保管室与储物柜巡检表》
+        kind: inspect
+        action: rpd_p_act_shower_locker
+        when:
+          not:
+            flag: event.shower_locker_open
+        pin: [68, 52]
+      - id: p_spot_shower_to_stars
+        text: S.T.A.R.S. 办公室门
+        hint: 前往特别战术小队驻地寻找电池
+        kind: exit
+        exitTo: stars_office_2f
+        action: rpd_p_act_shower_to_stars
+        pin: [16, 48]
+      - id: p_spot_shower_to_lounge
+        text: 南侧通道 · 2F 休息室
+        hint: 前往休息室寻找独角兽雕像
+        kind: exit
+        exitTo: lounge_2f
+        action: rpd_p_act_shower_to_lounge
+        pin: [48, 78]
+      - id: p_spot_shower_to_3f
+        text: 西侧楼梯（上行 3F）
+        hint: 沿西侧楼梯登上 3F 西侧走廊
+        kind: exit
+        exitTo: west_stairs_3f
+        action: rpd_p_act_shower_to_3f
+        pin: [82, 24]
+      - id: p_spot_shower_to_1f
+        text: 西侧楼梯（下行 1F）
+        hint: 沿西侧楼梯下至 1F 暗房安全屋
+        kind: exit
+        exitTo: dark_room_1f
+        action: rpd_p_act_shower_to_1f
+        pin: [82, 74]
+
+  - id: stars_office_2f
+    name: 2F S.T.A.R.S. 办公室
+    floor: rpd_2f
+    sceneImage: img/scene_stars_office_2f.svg
+    pos: [180, 180]
+    critical: true
+    pinStyle: treasure
+    visitedFlag: visited.stars_office_2f
+    mapVisibleWhen:
+      flag: world.reveal_stars_office_2f
+    resolvedWhen:
+      all:
+        - flag: event.battery_taken
+        - flag: event.stars_memo_taken
+    digest:
+      default: 办公桌整齐却已人去楼空，军械箱上躺着一颗 9V 工业电池与一份 S.T.A.R.S. 备忘录。
+      revisit: 9V 电池与内部备忘均已带走（在证物箱中可与电子装置合成 C4 引爆器）。
+    hotspots:
+      - id: p_spot_stars_battery
+        text: 军械箱上的 9V 电池
+        hint: 拾取后在「随身证物箱 (I)」与电子装置组合为雷管
+        kind: inspect
+        action: rpd_p_act_stars_battery
+        when:
+          not:
+            flag: event.battery_taken
+        pin: [42, 56]
+      - id: p_spot_stars_memo
+        text: 《S.T.A.R.S. 内部备忘录》
+        hint: 收录进档案册查阅候客室密码与梯子捷径
+        kind: inspect
+        action: rpd_p_act_stars_memo
+        when:
+          not:
+            flag: event.stars_memo_taken
+        pin: [64, 56]
+      - id: p_spot_stars_to_shower
+        text: 返回淋浴间储物廊
+        hint: 离开 S.T.A.R.S. 办公室
+        kind: exit
+        exitTo: shower_room_2f
+        action: rpd_p_act_stars_to_shower
+        pin: [84, 72]
+
+  - id: lounge_2f
+    name: 2F 休息室
+    floor: rpd_2f
+    sceneImage: img/scene_lounge_2f.svg
+    pos: [360, 440]
+    critical: true
+    pinStyle: treasure
+    visitedFlag: visited.lounge_2f
+    mapVisibleWhen:
+      flag: world.reveal_lounge_2f
+    resolvedWhen:
+      flag: event.unicorn_taken
+    digest:
+      default: 独角兽石像静立在雕花木墙前，底座滚轮正等待对齐；东侧门通往二楼图书室。
+      revisit: 独角兽徽章已被取走。
+    hotspots:
+      - id: p_spot_unicorn_statue
+        text: 独角兽雕像滚轮机关
+        hint: 对照《警官笔记本》转动三枚符号取得第二枚徽章
+        kind: inspect
+        action: rpd_p_act_unicorn_statue
+        when:
+          not:
+            flag: event.unicorn_taken
+        pin: [50, 48]
+      - id: p_spot_lounge_to_lib
+        text: 东侧门 · 2F 图书室
+        hint: 前往图书室打通回大厅二层的捷径
+        kind: exit
+        exitTo: library_2f
+        action: rpd_p_act_lounge_to_lib
+        pin: [84, 52]
+      - id: p_spot_lounge_to_shower
+        text: 返回淋浴间储物廊
+        hint: 北上返回 2F 淋浴间
+        kind: exit
+        exitTo: shower_room_2f
+        action: rpd_p_act_lounge_to_shower
+        pin: [18, 28]
+
+  - id: library_2f
+    name: 2F 图书室
+    floor: rpd_2f
+    sceneImage: img/scene_library_2f.svg
+    pos: [540, 440]
+    visitedFlag: visited.library_2f
+    mapVisibleWhen:
+      flag: world.reveal_library_2f
+    resolvedWhen:
+      flag: unlock.spade_library
+    digest:
+      default: 高耸书架围出二层回廊，头顶悬着来自 3F 储藏室的木梯井口；东侧是直通 2F 大厅的黑桃木门。
+      revisit: 图书室黑桃门已开启，从这里可以直返大厅二层并下到 1F。
+    hotspots:
+      - id: p_spot_lib_spade
+        text: 黑桃捷径门 ③（直通 2F 大厅）
+        hint: 用黑桃钥匙打通图书馆至大厅二层的环路
+        kind: exit
+        exitTo: main_hall_2f
+        action: rpd_p_act_lib_spade
+        pin: [84, 50]
+      - id: p_spot_lib_to_lounge
+        text: 返回 2F 休息室
+        hint: 西行回到休息室
+        kind: exit
+        exitTo: lounge_2f
+        action: rpd_p_act_lib_to_lounge
+        pin: [16, 72]
+
+  - id: west_stairs_3f
+    name: 3F 西侧走廊
+    floor: rpd_3f
+    sceneImage: img/scene_west_stairs_3f.svg
+    pos: [320, 260]
+    visitedFlag: visited.west_stairs_3f
+    mapVisibleWhen:
+      flag: world.reveal_west_stairs_3f
+    resolvedWhen:
+      flag: event.locker_3f_open
+    digest:
+      default: 三楼走廊风声呼啸，窗边摆着一只挂字母锁的金属储物柜，斜对面通往西侧储藏室。
+      revisit: 三楼走廊储物柜已搜查完毕。
+    hotspots:
+      - id: p_spot_3f_locker
+        text: 三楼字母锁储物柜
+        hint: 线索见《保管室与储物柜巡检表》
+        kind: inspect
+        action: rpd_p_act_3f_locker
+        when:
+          not:
+            flag: event.locker_3f_open
+        pin: [42, 54]
+      - id: p_spot_3f_to_storage
+        text: 西侧储藏室门
+        hint: 进入 3F 储藏室寻找黑桃钥匙与少女雕像
+        kind: exit
+        exitTo: west_storage_3f
+        action: rpd_p_act_3f_to_storage
+        pin: [78, 52]
+      - id: p_spot_3f_to_2f
+        text: 西侧楼梯（下行 2F）
+        hint: 沿楼梯返回 2F 淋浴间
+        kind: exit
+        exitTo: shower_room_2f
+        action: rpd_p_act_3f_to_2f
+        pin: [18, 72]
+
+  - id: west_storage_3f
+    name: 3F 西侧储藏室
+    floor: rpd_3f
+    sceneImage: img/scene_west_storage_3f.svg
+    pos: [560, 440]
+    critical: true
+    pinStyle: treasure
+    visitedFlag: visited.west_storage_3f
+    mapVisibleWhen:
+      flag: world.reveal_west_storage_3f
+    resolvedWhen:
+      all:
+        - flag: event.spade_key_taken
+        - flag: world.c4_blasted
+        - flag: unlock.library_drop
+    digest:
+      default: 储藏室铁桌上放着亮闪闪的黑桃钥匙；北角地板活门架着通向 2F 图书室的梯子，内侧铁门上绑着一块未装雷管的 C4 炸药。
+      when:
+        - condition:
+            flag: world.c4_blasted
+          text: C4 已将铁门炸开，少女雕像密室的入口敞开在眼前！
+    variants:
+      - id: west_storage_3f_blasted
+        when:
+          flag: world.c4_blasted
+        sceneImage: img/scene_west_storage_3f_blasted.svg
+    hotspots:
+      - id: p_spot_spade_key
+        text: 铁桌上的黑桃钥匙
+        hint: 拾取后可开启全警局 3 扇黑桃木门
+        kind: inspect
+        action: rpd_p_act_spade_key
+        when:
+          not:
+            flag: event.spade_key_taken
+        pin: [36, 60]
+      - id: p_spot_c4_barricade
+        text: 绑着 C4 炸药的封堵铁门
+        hint: 使用组合好的 C4 引爆器炸开通道（需先在证物箱组合）
+        kind: exit
+        exitTo: maiden_chamber_3f
+        action: rpd_p_act_c4_barricade
+        pin: [78, 48]
+      - id: p_spot_ladder_drop
+        text: 踢落梯子单向直降（2F 图书室）
+        hint: 单向跳落捷径（无法由图书室爬回 3F）
+        kind: exit
+        exitTo: library_2f
+        action: rpd_p_act_ladder_drop
+        pin: [54, 72]
+      - id: p_spot_storage_to_3f
+        text: 返回 3F 西侧走廊
+        hint: 退回三楼走廊
+        kind: exit
+        exitTo: west_stairs_3f
+        action: rpd_p_act_storage_to_3f
+        pin: [16, 48]
+
+  - id: maiden_chamber_3f
+    name: 3F 少女雕像密室
+    floor: rpd_3f
+    sceneImage: img/scene_maiden_chamber_3f.svg
+    pos: [820, 440]
+    critical: true
+    pinStyle: boss
+    visitedFlag: visited.maiden_chamber_3f
+    mapVisibleWhen:
+      flag: world.reveal_maiden_chamber_3f
+    resolvedWhen:
+      flag: event.maiden_taken
+    digest:
+      default: 爆破震落了天花板碎石，浓烟中少女雕像依然伫立，游荡的丧尸正循着巨响逼近。
+      revisit: 三枚徽章的最后一块拼图已拿到，快返回 1F 中央大厅女神像！
+    hotspots:
+      - id: p_spot_maiden_statue
+        text: 少女雕像滚轮机关
+        hint: 解除最后一座雕像取得少女徽章（小心爆破引来的袭击）
+        kind: inspect
+        action: rpd_p_act_maiden_statue
+        when:
+          not:
+            flag: event.maiden_taken
+        pin: [50, 48]
+      - id: p_spot_maiden_back
+        text: 返回 3F 西侧储藏室
+        hint: 穿过爆破缺口回到储藏室
+        kind: exit
+        exitTo: west_storage_3f
+        action: rpd_p_act_maiden_back
+        pin: [16, 72]
+
+roads:
+  # --- 1F ---
+  - id: road_hall_east
+    from: main_hall_1f
+    to: east_corridor_1f
+    bidirectional: true
+    default: locked
+    when:
+      flag: unlock.east_shutter
+    lockBadge:
+      kind: keycard
+      label: 东侧卷帘门 · 需确认监控后开启
+    waypoints: [[825, 440]]
+    message: 先确认大厅监控电脑上的情况，再钻入东侧卷帘门。
+    travelMessage: 矮身钻过 Keep Out 卷帘门，步入血迹斑斑的 1F 东侧走廊。
+    reverseTravelMessage: 钻回 Keep Out 卷帘门，回到 1F 中央大厅。
+
+  - id: road_east_watchman
+    from: east_corridor_1f
+    to: watchmans_room
+    bidirectional: true
+    default: open
+    waypoints: [[980, 550]]
+    travelMessage: 推开警卫室防火门，艾略特的呼救声近在耳边。
+    reverseTravelMessage: 从警卫室冲回东侧走廊。
+
+  - id: road_east_office
+    from: east_corridor_1f
+    to: east_office_1f
+    bidirectional: true
+    default: open
+    waypoints: [[930, 330]]
+    travelMessage: 推开木门进入 1F 东侧办公室。
+    reverseTravelMessage: 返回 1F 东侧走廊。
+
+  - id: road_east_fire
+    from: east_office_1f
+    to: east_fire_escape
+    bidirectional: true
+    default: open
+    waypoints: [[1005, 220]]
+    travelMessage: 推开安全门踏上雨夜中的东侧防火梯。
+    reverseTravelMessage: 退回东侧办公室避雨。
+
+  - id: road_hall_west
+    from: main_hall_1f
+    to: reception_1f
+    bidirectional: true
+    default: locked
+    when:
+      flag: unlock.west_shutter
+    lockBadge:
+      kind: knife
+      label: 西侧电箱 · 需战斗小刀
+    waypoints: [[610, 440]]
+    message: 西侧电箱被黄色胶带缠死，需战斗小刀割开后才可通行。
+    travelMessage: 穿过升起的西侧卷帘门，踏入荧光闪烁的接待处。
+    reverseTravelMessage: 穿过西侧卷帘门重返 1F 中央大厅。
+
+  - id: road_rec_ops
+    from: reception_1f
+    to: operations_room
+    bidirectional: true
+    default: open
+    waypoints: [[360, 440]]
+    travelMessage: 推开双开红门进入 1F 作战室。
+    reverseTravelMessage: 退回 1F 西侧接待处。
+
+  - id: road_rec_west_hall
+    from: reception_1f
+    to: west_hallway_1f
+    bidirectional: true
+    default: open
+    waypoints: [[430, 365]]
+    travelMessage: 沿北侧拐角进入 1F 西侧走廊。
+    reverseTravelMessage: 回到 1F 西侧接待处。
+
+  - id: road_ops_window_shortcut
+    from: operations_room
+    to: west_hallway_1f
+    bidirectional: true
+    shortcut: true
+    default: locked
+    when:
+      flag: unlock.ops_window
+    lockBadge:
+      kind: latch
+      label: 作战室捷径窗 · 从内侧拨栓
+    waypoints: [[290, 365]]
+    message: 这扇门窗从作战室内侧反锁，需先从作战室拨开插销。
+    travelMessage: 翻过作战室捷径窗门，直接切入西侧走廊。
+    reverseTravelMessage: 穿过捷径窗门折返作战室。
+
+  - id: road_wh_office
+    from: west_hallway_1f
+    to: west_office
+    bidirectional: true
+    default: open
+    waypoints: [[290, 225]]
+    travelMessage: 推开木门进入绿台灯照亮的西侧办公室。
+    reverseTravelMessage: 退回 1F 西侧走廊。
+
+  - id: road_wh_sdr
+    from: west_hallway_1f
+    to: safety_deposit_room
+    bidirectional: true
+    default: open
+    waypoints: [[430, 225]]
+    travelMessage: 步入整排铁皮储物柜构成的 1F 保管室。
+    reverseTravelMessage: 返回 1F 西侧走廊。
+
+  - id: road_wh_dark
+    from: west_hallway_1f
+    to: dark_room_1f
+    bidirectional: true
+    default: open
+    waypoints: [[360, 205]]
+    travelMessage: 推门进入暗红灯笼罩的 1F 暗房安全屋。
+    reverseTravelMessage: 离开暗房安全屋回到西侧走廊。
+
+  - id: road_spade_west_office
+    from: west_office
+    to: main_hall_1f
+    bidirectional: true
+    shortcut: true
+    default: locked
+    when:
+      flag: unlock.spade_west_office
+    lockBadge:
+      kind: spade
+      label: 黑桃门 ① · 需黑桃钥匙
+    waypoints: [[470, 300]]
+    message: 门锁刻着黑桃记号，需从 3F 取回黑桃钥匙开启。
+    travelMessage: 穿过西办公室黑桃捷径门，直达 1F 中央大厅！
+    reverseTravelMessage: 穿过黑桃捷径门直返 1F 西侧办公室。
+
+  # --- Cross-floor stairs 1F <-> 2F ---
+  - id: road_hall_1f_2f
+    from: main_hall_1f
+    to: main_hall_2f
+    kind: stairs
+    bidirectional: true
+    default: open
+    travelMessage: 踏上中央大厅宏伟阶梯，来到 2F 大厅二层。
+    reverseTravelMessage: 顺着大厅主阶梯返回 1F 中央大厅。
+
+  - id: road_dark_1f_shower_2f
+    from: dark_room_1f
+    to: shower_room_2f
+    kind: stairs
+    bidirectional: true
+    default: open
+    travelMessage: 沿暗房外的西侧楼梯上行至 2F 淋浴间储物廊。
+    reverseTravelMessage: 沿西侧楼梯下行返回 1F 暗房安全屋。
+
+  # --- 2F ---
+  - id: road_mh2_waiting
+    from: main_hall_2f
+    to: waiting_room_2f
+    bidirectional: true
+    shortcut: true
+    default: locked
+    when:
+      flag: unlock.spade_waiting
+    lockBadge:
+      kind: spade
+      label: 黑桃门 ② · 需黑桃钥匙
+    waypoints: [[840, 440]]
+    message: 候客室木门刻着黑桃记号，需黑桃钥匙解锁。
+    travelMessage: 打开黑桃门踏入 2F 候客室。
+    reverseTravelMessage: 返回 2F 大厅二层。
+
+  - id: road_shower_stars
+    from: shower_room_2f
+    to: stars_office_2f
+    bidirectional: true
+    default: open
+    waypoints: [[270, 180]]
+    travelMessage: 推开徽章门牌，进入 2F S.T.A.R.S. 办公室。
+    reverseTravelMessage: 退回 2F 淋浴间储物廊。
+
+  - id: road_shower_lounge
+    from: shower_room_2f
+    to: lounge_2f
+    bidirectional: true
+    default: open
+    waypoints: [[360, 310]]
+    travelMessage: 沿南侧通道来到 2F 休息室。
+    reverseTravelMessage: 北返 2F 淋浴间储物廊。
+
+  - id: road_lounge_library
+    from: lounge_2f
+    to: library_2f
+    bidirectional: true
+    default: open
+    waypoints: [[450, 440]]
+    travelMessage: 穿过木门踏入高大书架林立的 2F 图书室。
+    reverseTravelMessage: 返回 2F 休息室。
+
+  - id: road_library_mh2
+    from: library_2f
+    to: main_hall_2f
+    bidirectional: true
+    shortcut: true
+    default: locked
+    when:
+      flag: unlock.spade_library
+    lockBadge:
+      kind: spade
+      label: 黑桃门 ③ · 需黑桃钥匙
+    waypoints: [[630, 440]]
+    message: 图书室东门刻着黑桃记号，需黑桃钥匙开启大厅二层环路。
+    travelMessage: 穿过图书室黑桃捷径，直接回到 2F 大厅二层！
+    reverseTravelMessage: 穿过黑桃捷径直入 2F 图书室。
+
+  # --- Cross-floor stairs 2F <-> 3F & one-way drop ---
+  - id: road_shower_2f_stairs_3f
+    from: shower_room_2f
+    to: west_stairs_3f
+    kind: stairs
+    bidirectional: true
+    default: open
+    travelMessage: 沿西侧楼梯继续上攀，抵达 3F 西侧走廊。
+    reverseTravelMessage: 沿西侧楼梯下行回到 2F 淋浴间储物廊。
+
+  - id: road_storage_3f_drop_library_2f
+    from: west_storage_3f
+    to: library_2f
+    kind: drop
+    bidirectional: false
+    shortcut: true
+    default: locked
+    when:
+      flag: unlock.library_drop
+    lockBadge:
+      kind: ladder
+      label: 单向梯井 · 从 3F 储藏室踢落
+    message: 高处的木梯卡在 3F 地板活门上，必须从 3F 踢落方可跳下。
+    travelMessage: 抓紧踢落的木梯一跃而下，安稳落入 2F 图书室！
+
+  # --- 3F ---
+  - id: road_3f_storage
+    from: west_stairs_3f
+    to: west_storage_3f
+    bidirectional: true
+    default: open
+    waypoints: [[440, 350]]
+    travelMessage: 推开铁门步入昏暗的 3F 西侧储藏室。
+    reverseTravelMessage: 退回 3F 西侧走廊。
+
+  - id: road_3f_maiden
+    from: west_storage_3f
+    to: maiden_chamber_3f
+    bidirectional: true
+    default: locked
+    when:
+      flag: world.c4_blasted
+    lockBadge:
+      kind: c4
+      label: C4 封堵墙 · 需引爆器
+    waypoints: [[690, 440]]
+    message: 铁门被塑胶炸药封死，需组合好的 C4 引爆器爆破。
+    travelMessage: 跨过焦黑碎石，踏入 3F 少女雕像密室。
+    reverseTravelMessage: 返回 3F 西侧储藏室。

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1152 864">
+<rect width="1152" height="864" fill="#0a0f18"/>
+<g stroke="#384b66" stroke-width="3" fill="#121c2b">
+  <rect x="610" y="320" width="220" height="240" rx="6"/>
+  <rect x="845" y="355" width="170" height="170" rx="6"/>
+  <rect x="945" y="575" width="170" height="170" rx="6"/>
+  <rect x="845" y="135" width="170" height="170" rx="6"/>
+  <rect x="1025" y="135" width="110" height="170" rx="6"/>
+  <rect x="415" y="365" width="170" height="150" rx="6"/>
+  <rect x="135" y="365" width="170" height="150" rx="6"/>
+  <rect x="275" y="215" width="170" height="140" rx="6"/>
+  <rect x="125" y="85" width="190" height="150" rx="6"/>
+  <rect x="415" y="85" width="170" height="150" rx="6"/>
+  <rect x="285" y="55" width="150" height="120" rx="6"/>
+</g>
+<g stroke="#f4cb72" stroke-width="7" opacity="0.48" fill="none" stroke-linecap="round">
+  <path d="M720 440 H930 M930 440 V220 H1060 M930 440 L1030 660"/>
+  <path d="M720 440 H500 H220 M500 440 L360 290 M220 440 L360 290"/>
+  <path d="M360 290 L220 160 M360 290 L500 160 M360 290 V120 M220 160 L720 440"/>
+</g>
+<g fill="#94a3b8" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="14" text-anchor="middle">
+  <text x="576" y="828">R.P.D. 1F · 一楼平面图</text>
+</g>
+</svg>

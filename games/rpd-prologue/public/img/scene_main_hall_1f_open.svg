@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
+<defs>
+  <radialGradient id="bg" cx="50%" cy="42%" r="72%"><stop offset="0" stop-color="#222d3f"/><stop offset="1" stop-color="#070a10"/></radialGradient>
+  <linearGradient id="vig" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#070a10" stop-opacity="0.05"/><stop offset="1" stop-color="#04060a" stop-opacity="0.9"/></linearGradient>
+</defs>
+<rect width="1280" height="720" fill="url(#bg)"/>
+<g opacity="0.24" stroke="#6ee7a8" fill="none" stroke-width="2.5"><rect x="140" y="110" width="1000" height="500"/><rect x="540" y="360" width="200" height="220" fill="#6ee7a8" fill-opacity="0.12"/><path d="M560 400 H720 M560 440 H720 M560 480 H720 M560 520 H720"/></g>
+<rect width="1280" height="720" fill="url(#vig)"/>
+<text x="640" y="324" text-anchor="middle" fill="#edf2fb" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="52" font-weight="700" letter-spacing="6">1F 中央大厅 · 秘道开启</text>
+<text x="640" y="386" text-anchor="middle" fill="#6ee7a8" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="22" letter-spacing="3">SECRET STAIRWAY · 女神像地底通道</text>
+<text x="640" y="446" text-anchor="middle" fill="#94a3b8" font-family="Segoe UI, sans-serif" font-size="14" letter-spacing="2">RACCOON POLICE DEPARTMENT · 1F · 1998</text>
+</svg>
