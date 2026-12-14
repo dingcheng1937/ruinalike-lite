@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { nextTick, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import type { LogEntry } from '@core/engine/types';
 import { getActiveModules } from '@core/modules/registry';
 import { useGameStore } from '@core/stores/game';
 
@@ -9,11 +10,112 @@ const logSlotEl = ref<HTMLElement | null>(null);
 const speakerPulse = ref(false);
 let speakerPulseTimer: number | undefined;
 
+const CHAR_INTERVAL_MS = 22;
+const typingEntryId = ref<number | null>(null);
+const typingVisibleChars = ref(0);
+const queuedEntryIds = ref<number[]>([]);
+let typingTimer: number | undefined;
+
+const isTyping = computed(() => typingEntryId.value !== null);
+
+function prefersReducedMotion(): boolean {
+  return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+}
+
+function clearTypingTimer() {
+  if (typingTimer !== undefined) {
+    window.clearInterval(typingTimer);
+    typingTimer = undefined;
+  }
+}
+
+function scrollLogToBottom() {
+  void nextTick().then(() => {
+    if (logSlotEl.value) {
+      logSlotEl.value.scrollTop = logSlotEl.value.scrollHeight;
+    }
+  });
+}
+
+function finishTyping() {
+  clearTypingTimer();
+  typingEntryId.value = null;
+  typingVisibleChars.value = 0;
+  queuedEntryIds.value = [];
+  scrollLogToBottom();
+}
+
+function startEntryTyping(entryId: number) {
+  clearTypingTimer();
+  const entry = store.log.find((e) => e.id === entryId);
+  if (!entry || entry.text.length === 0) {
+    const nextId = queuedEntryIds.value[0];
+    if (nextId !== undefined) {
+      queuedEntryIds.value = queuedEntryIds.value.slice(1);
+      startEntryTyping(nextId);
+    } else {
+      finishTyping();
+    }
+    return;
+  }
+
+  typingEntryId.value = entryId;
+  typingVisibleChars.value = 1;
+  typingTimer = window.setInterval(() => {
+    const current = store.log.find((e) => e.id === typingEntryId.value);
+    if (!current) {
+      finishTyping();
+      return;
+    }
+    if (typingVisibleChars.value < current.text.length) {
+      typingVisibleChars.value++;
+      return;
+    }
+    const nextId = queuedEntryIds.value[0];
+    if (nextId !== undefined) {
+      queuedEntryIds.value = queuedEntryIds.value.slice(1);
+      startEntryTyping(nextId);
+    } else {
+      finishTyping();
+    }
+  }, CHAR_INTERVAL_MS);
+}
+
+function isQueued(entryId: number): boolean {
+  return queuedEntryIds.value.includes(entryId);
+}
+
+function getDisplayedText(entry: LogEntry): string {
+  if (typingEntryId.value === null) return entry.text;
+  if (entry.id === typingEntryId.value) return entry.text.slice(0, typingVisibleChars.value);
+  if (isQueued(entry.id)) return '';
+  return entry.text;
+}
+
+function onWindowKeyDown(e: KeyboardEvent) {
+  if (e.code !== 'Space' || !isTyping.value) return;
+  if (
+    store.activePuzzle ||
+    store.inventoryOpen ||
+    store.inspectedItemId ||
+    store.filesOpen ||
+    store.questLogOpen ||
+    store.backlogOpen ||
+    store.saveModalMode
+  ) {
+    return;
+  }
+  const tag = (document.activeElement as HTMLElement | null)?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
+  e.preventDefault();
+  finishTyping();
+}
+
 watch(
   [() => store.log.length, () => store.latestSpeaker.id, () => store.latestSpeaker.mood],
   ([logLen]) => {
     if (logLen <= 0) return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+    if (prefersReducedMotion()) return;
     speakerPulse.value = false;
     window.clearTimeout(speakerPulseTimer);
     window.requestAnimationFrame(() => {
@@ -25,12 +127,42 @@ watch(
   },
 );
 
+watch(
+  () => store.log.length,
+  (newLen, oldLen) => {
+    const prevLen = oldLen ?? 0;
+    if (
+      newLen <= prevLen ||
+      prefersReducedMotion() ||
+      store.screen !== 'playing' ||
+      newLen - prevLen > 3
+    ) {
+      finishTyping();
+      return;
+    }
+    clearTypingTimer();
+    typingEntryId.value = null;
+    queuedEntryIds.value = [];
+    const newIds = store.log.slice(prevLen).map((e) => e.id);
+    if (newIds.length > 0) {
+      queuedEntryIds.value = newIds.slice(1);
+      startEntryTyping(newIds[0]);
+    }
+  },
+);
+
+onMounted(() => {
+  window.addEventListener('keydown', onWindowKeyDown);
+});
+
 onUnmounted(() => {
+  window.removeEventListener('keydown', onWindowKeyDown);
   window.clearTimeout(speakerPulseTimer);
+  clearTypingTimer();
 });
 
 watch(
-  [() => store.log.length, () => store.activeChoices.length],
+  [() => store.log.length, () => store.activeChoices.length, () => typingEntryId.value],
   async () => {
     await nextTick();
     if (logSlotEl.value) {
@@ -137,14 +269,37 @@ function openLoad() {
     </section>
 
     <!-- Scrollable Cross-Room Disco Log -->
-    <section ref="logSlotEl" class="hud-log-slot" data-testid="ruina-disco-log-slot" aria-label="对话与线索记录">
-      <article v-for="entry in store.log" :key="entry.id" class="hud-log-entry">
+    <section
+      ref="logSlotEl"
+      class="hud-log-slot"
+      data-testid="ruina-disco-log-slot"
+      aria-label="对话与线索记录"
+      @click="isTyping && finishTyping()"
+    >
+      <article
+        v-for="entry in store.log"
+        v-show="!isQueued(entry.id)"
+        :key="entry.id"
+        class="hud-log-entry"
+      >
         <div class="hud-log-meta">
           <span class="hud-log-speaker">{{ entry.speakerName }}</span>
           <span class="hud-log-loc">{{ entry.locationName }}</span>
         </div>
-        <p class="hud-log-text">{{ entry.text }}</p>
+        <p class="hud-log-text">
+          {{ getDisplayedText(entry) }}<span v-if="typingEntryId === entry.id" class="hud-typing-caret" aria-hidden="true">▌</span>
+        </p>
       </article>
+
+      <button
+        v-if="isTyping"
+        type="button"
+        class="hud-typewriter-skip"
+        data-testid="hud-typewriter-skip"
+        @click.stop="finishTyping"
+      >
+        点击或按空格显示全文 ▸
+      </button>
 
       <!-- Inline Ink Choices (ready for branching narrative) -->
       <div v-if="store.activeChoices.length > 0" class="hud-choices">

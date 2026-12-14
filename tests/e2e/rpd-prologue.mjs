@@ -516,6 +516,49 @@ async function main() {
     assert.equal(layoutMetrics.scrollW <= layoutMetrics.innerW + 2, true, '900x600 不应产生水平溢出');
     assert.equal(layoutMetrics.hudLeft >= layoutMetrics.stageRight - 2, true, '地图舞台与右侧栏不应重叠');
 
+    // 验证标准动效模式（reducedMotion: 'no-preference'）下 Ken Burns 与打字机快进正常
+    const motionCtx = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'no-preference',
+    });
+    try {
+      const motionPage = await motionCtx.newPage();
+      motionPage.on('console', (msg) => {
+        if (msg.type() === 'error') consoleErrors.push(msg.text());
+      });
+      motionPage.on('pageerror', (err) => pageErrors.push(err.message));
+
+      await motionPage.goto(baseUrl, { waitUntil: 'networkidle' });
+      await motionPage.getByTestId('btn-start-game').click();
+      await motionPage.getByTestId('iso-scene-bg-img').waitFor({ state: 'visible' });
+
+      const motionInfo = await motionPage.evaluate(() => {
+        const img = document.querySelector('[data-testid="iso-scene-bg-img"]');
+        return {
+          motion: img?.getAttribute('data-motion') ?? '',
+          animationName: img ? window.getComputedStyle(img).animationName : '',
+        };
+      });
+      assert.equal(motionInfo.motion, 'zoom');
+      assert.match(motionInfo.animationName, /sceneKenBurnsZoom/);
+
+      const skipBtn = motionPage.getByTestId('hud-typewriter-skip');
+      if (await skipBtn.isVisible().catch(() => false)) {
+        await skipBtn.click();
+        await skipBtn.waitFor({ state: 'hidden' });
+      }
+      await motionPage.waitForFunction(
+        () => {
+          const text = document.querySelector('[data-testid="ruina-disco-log-slot"]')?.textContent ?? '';
+          return text.includes('警局彻底失控了');
+        },
+        null,
+        { timeout: 3000 },
+      );
+    } finally {
+      await motionCtx.close().catch(() => {});
+    }
+
     assert.deepEqual(consoleErrors, [], `Console errors: ${consoleErrors.join('; ')}`);
     assert.deepEqual(pageErrors, [], `Page errors: ${pageErrors.join('; ')}`);
     assert.deepEqual(failedRequests, [], `Failed HTTP requests: ${failedRequests.join('; ')}`);

@@ -1037,6 +1037,39 @@ button:disabled {
   color: var(--text-main);
 }
 
+.hud-typing-caret {
+  display: inline-block;
+  margin-left: 2px;
+  color: var(--accent-amber);
+  font-size: 12px;
+}
+
+.hud-typewriter-skip {
+  align-self: flex-end;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(19, 26, 40, 0.88);
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.hud-typewriter-skip:hover {
+  border-color: var(--accent-amber);
+  color: var(--accent-amber);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hud-typing-caret {
+    animation: typingCaretBlink 720ms steps(2, start) infinite;
+  }
+}
+
+@keyframes typingCaretBlink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0.15; }
+}
+
 .hud-choices {
   display: flex;
   flex-direction: column;
