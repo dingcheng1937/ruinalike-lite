@@ -1,7 +1,7 @@
 import { addFlagNumber, buildFlagTree, evaluateCondition, readFlag, writeFlag } from './conditions.ts';
 import { createInkHost, type InkHost } from './ink-runtime.ts';
 import type { HeadlessModuleHooks } from './module-hooks.ts';
-import { findRoutePath, isLocationVisible } from './routes.ts';
+import { findRoutePath, getRoomCompletionStatus, isLocationVisible } from './routes.ts';
 import type {
   ChoiceOption,
   EvalContext,
@@ -13,9 +13,12 @@ import type {
   LogEntry,
   PuzzleRequest,
   QuestProgress,
+  RegionDef,
   SaveStateData,
   WalkthroughAssert,
   WalkthroughDef,
+  WalkthroughInitialState,
+  WalkthroughStep,
 } from './types.ts';
 
 export interface HotspotRunOptions {
@@ -52,13 +55,39 @@ export interface HeadlessGameSession {
   clickHotspot: (hotspotId: string, opts?: HotspotRunOptions) => Promise<void>;
   travelTo: (targetId: string) => { allowed: boolean; path: string[]; message: string };
   combine: (recipeId: string) => Promise<void>;
+  useItem: (itemId: string) => Promise<void>;
+  discardItem: (itemId: string) => void;
   exportStateData: () => SaveStateData;
   importStateData: (data: SaveStateData) => void;
 }
 
-function normalizePuzzleAnswer(mode: 'symbols' | 'code' | 'safe', raw: string): string {
+export function resolvePuzzlePreset(
+  region: RegionDef,
+  presetId: string,
+): Omit<PuzzleRequest, 'resolve'> | undefined {
+  const def = region.puzzles?.[presetId];
+  if (!def) return undefined;
+  const answer =
+    def.mode === 'code' || def.mode === 'keypad'
+      ? def.answer.trim()
+      : def.answer.trim().replaceAll('/', '|');
+  return {
+    mode: def.mode,
+    answer,
+    options: def.options ?? [],
+    title: def.title,
+    hint: def.hint,
+    okKnot: def.okKnot,
+    failKnot: def.failKnot,
+  };
+}
+
+function normalizePuzzleAnswer(mode: PuzzleRequest['mode'], raw: string): string {
   const trimmed = raw.trim();
-  return mode === 'code' ? trimmed.toUpperCase() : trimmed.replaceAll('/', '|');
+  if (mode === 'code' || mode === 'keypad') {
+    return trimmed.toUpperCase().replace(/\s+/g, '');
+  }
+  return trimmed.replaceAll('/', '|');
 }
 
 export interface GameSessionOptions {
@@ -98,6 +127,10 @@ export function createGameSession(
     if (inkHost) return inkHost;
     inkHost = createInkHost(bundle.story, {
       hasFlag: (path) => Boolean(readFlag(flags, path)),
+      getFlagNumber: (path) => {
+        const val = readFlag(flags, path);
+        return typeof val === 'number' ? val : 0;
+      },
       setFlag: (path, value) => {
         writeFlag(flags, path, value);
       },
@@ -156,6 +189,7 @@ export function createGameSession(
         }
         return pendingPuzzleHandler(req);
       },
+      getPuzzlePreset: (id) => resolvePuzzlePreset(bundle.region, id),
     }, { modules: options?.modules });
     return inkHost;
   }
@@ -295,6 +329,30 @@ export function createGameSession(
     await host.runKnot(recipe.action);
   }
 
+  async function useItem(itemId: string): Promise<void> {
+    if ((inventory[itemId] ?? 0) <= 0) {
+      throw new Error(`无法使用未持有的道具: "${itemId}"`);
+    }
+    const def = bundle.items.items[itemId];
+    if (!def?.useAction) {
+      throw new Error(`道具 "${itemId}" 未定义 useAction`);
+    }
+    const host = ensureInkHost();
+    await host.runKnot(def.useAction);
+  }
+
+  function discardItem(itemId: string): void {
+    if ((inventory[itemId] ?? 0) <= 0) {
+      throw new Error(`无法丢弃未持有的道具: "${itemId}"`);
+    }
+    const def = bundle.items.items[itemId];
+    const exhausted = Boolean(def?.exhaustedWhen && evaluateCondition(def.exhaustedWhen, getEvalContext()));
+    if (!def?.discardable && !exhausted) {
+      throw new Error(`道具 "${itemId}" 尚不可丢弃（未标记 discardable 且未用尽）`);
+    }
+    delete inventory[itemId];
+  }
+
   function exportStateData(): SaveStateData {
     const host = ensureInkHost();
     return {
@@ -340,6 +398,8 @@ export function createGameSession(
     clickHotspot,
     travelTo,
     combine,
+    useItem,
+    discardItem,
     exportStateData,
     importStateData,
   };
@@ -367,6 +427,28 @@ function checkAssertions(session: HeadlessGameSession, assertions: WalkthroughAs
       const actual = session.getItemCount(itemId);
       if (actual !== expected) {
         throw new Error(`物品数量断言失败 (${itemId}): 期望 ${expected}，实际 ${actual}`);
+      }
+    }
+  }
+  if (assertions.files) {
+    const unlocked = new Set(session.getUnlockedFiles());
+    for (const fileId of assertions.files) {
+      if (!unlocked.has(fileId)) {
+        throw new Error(`档案解锁断言失败: "${fileId}" 尚未解锁`);
+      }
+    }
+  }
+  if (assertions.roomStatus) {
+    const state = session.exportStateData();
+    const ctx = session.getEvalContext();
+    for (const [locId, expected] of Object.entries(assertions.roomStatus)) {
+      const loc = session.bundle.region.locations.find((l) => l.id === locId);
+      if (!loc) {
+        throw new Error(`房间完成度断言失败: 未知房间 "${locId}"`);
+      }
+      const actual = getRoomCompletionStatus(loc, ctx, state.visited);
+      if (actual !== expected) {
+        throw new Error(`房间完成度断言失败 (${locId}): 期望 "${expected}"，实际 "${actual}"`);
       }
     }
   }
@@ -421,19 +503,58 @@ function checkAssertions(session: HeadlessGameSession, assertions: WalkthroughAs
   }
 }
 
-export async function runWalkthroughSteps(
+function applyWalkthroughInitialState(
+  session: HeadlessGameSession,
+  initial: WalkthroughInitialState,
+): void {
+  const base = session.exportStateData();
+  const visited: Record<string, boolean> = { [initial.location]: true };
+  for (const locId of initial.visited ?? []) {
+    visited[locId] = true;
+  }
+  const flags = buildFlagTree(session.bundle.region.flags);
+  for (const locId of Object.keys(visited)) {
+    const loc = session.bundle.region.locations.find((l) => l.id === locId);
+    if (loc?.visitedFlag) {
+      writeFlag(flags, loc.visitedFlag, true);
+    }
+  }
+  for (const [path, val] of Object.entries(initial.flags ?? {})) {
+    writeFlag(flags, path, val);
+  }
+  session.importStateData({
+    currentLocation: initial.location,
+    visited,
+    flags,
+    inventory: { ...initial.items },
+    quests: JSON.parse(JSON.stringify(initial.quests ?? base.quests)) as Record<string, QuestProgress>,
+    unlockedFiles: [...(initial.files ?? [])],
+    log: [],
+    nextLogId: 1,
+    inkStateJson: base.inkStateJson,
+  });
+}
+
+async function runStepSequence(
   bundle: GameBundle,
-  walkthrough: WalkthroughDef,
-  options?: { stopAtCheckpoint?: string; modules?: HeadlessModuleHooks[] },
+  steps: WalkthroughStep[],
+  options?: {
+    stopAtCheckpoint?: string;
+    modules?: HeadlessModuleHooks[];
+    initialState?: WalkthroughInitialState;
+  },
 ): Promise<WalkthroughRunResult> {
   const started = performance.now();
   const session = createGameSession(bundle, { modules: options?.modules });
   await session.start();
+  if (options?.initialState) {
+    applyWalkthroughInitialState(session, options.initialState);
+  }
 
   let stepsExecuted = 0;
 
-  for (let i = 0; i < walkthrough.steps.length; i++) {
-    const step = walkthrough.steps[i];
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i];
     try {
       if (step.hotspot) {
         await session.clickHotspot(step.hotspot, {
@@ -452,6 +573,10 @@ export async function runWalkthroughSteps(
         }
       } else if (step.combine) {
         await session.combine(step.combine);
+      } else if (step.useItem) {
+        await session.useItem(step.useItem);
+      } else if (step.discardItem) {
+        session.discardItem(step.discardItem);
       }
 
       if (step.assert) {
@@ -476,7 +601,14 @@ export async function runWalkthroughSteps(
         state: session.exportStateData(),
         failure: {
           stepIndex: i + 1,
-          label: step.label ?? step.checkpoint ?? step.hotspot ?? step.travel ?? step.combine,
+          label:
+            step.label ??
+            step.checkpoint ??
+            step.hotspot ??
+            step.travel ??
+            step.combine ??
+            step.useItem ??
+            step.discardItem,
           message: err instanceof Error ? err.message : String(err),
         },
       };
@@ -490,7 +622,7 @@ export async function runWalkthroughSteps(
       durationMs: Math.round(performance.now() - started),
       state: session.exportStateData(),
       failure: {
-        stepIndex: walkthrough.steps.length,
+        stepIndex: steps.length,
         message: `未找到指定的检查点 "${options.stopAtCheckpoint}"`,
       },
     };
@@ -501,5 +633,76 @@ export async function runWalkthroughSteps(
     stepsExecuted,
     durationMs: Math.round(performance.now() - started),
     state: session.exportStateData(),
+  };
+}
+
+export async function runWalkthroughSteps(
+  bundle: GameBundle,
+  walkthrough: WalkthroughDef,
+  options?: { stopAtCheckpoint?: string; modules?: HeadlessModuleHooks[] },
+): Promise<WalkthroughRunResult> {
+  return runStepSequence(bundle, walkthrough.steps ?? [], options);
+}
+
+export interface WalkthroughSuiteSegmentResult {
+  id: string;
+  title: string;
+  result: WalkthroughRunResult;
+}
+
+export interface WalkthroughSuiteResult {
+  ok: boolean;
+  totalSteps: number;
+  durationMs: number;
+  segments: WalkthroughSuiteSegmentResult[];
+}
+
+export async function runWalkthroughSuite(
+  bundle: GameBundle,
+  walkthrough: WalkthroughDef,
+  options?: { segmentId?: string; modules?: HeadlessModuleHooks[] },
+): Promise<WalkthroughSuiteResult> {
+  const started = performance.now();
+  const segments: WalkthroughSuiteSegmentResult[] = [];
+  let totalSteps = 0;
+
+  if (!options?.segmentId && (walkthrough.steps?.length ?? 0) > 0) {
+    const res = await runStepSequence(bundle, walkthrough.steps!, { modules: options?.modules });
+    segments.push({ id: 'main', title: walkthrough.title, result: res });
+    totalSteps += res.stepsExecuted;
+  }
+
+  for (const seg of walkthrough.segments ?? []) {
+    if (options?.segmentId && seg.id !== options.segmentId) continue;
+    const res = await runStepSequence(bundle, seg.steps, {
+      modules: options?.modules,
+      initialState: seg.initialState,
+    });
+    segments.push({ id: seg.id, title: seg.title, result: res });
+    totalSteps += res.stepsExecuted;
+  }
+
+  if (options?.segmentId && segments.length === 0) {
+    segments.push({
+      id: options.segmentId,
+      title: options.segmentId,
+      result: {
+        ok: false,
+        stepsExecuted: 0,
+        durationMs: 0,
+        state: createGameSession(bundle, { modules: options.modules }).exportStateData(),
+        failure: {
+          stepIndex: 0,
+          message: `未找到指定的分段测试 "${options.segmentId}"`,
+        },
+      },
+    });
+  }
+
+  return {
+    ok: segments.length > 0 && segments.every((s) => s.result.ok),
+    totalSteps,
+    durationMs: Math.round(performance.now() - started),
+    segments,
   };
 }

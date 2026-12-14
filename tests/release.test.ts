@@ -36,10 +36,10 @@ test('auditReleaseBundle passes clean bundle and catches dev, disabled-module, a
     });
     assert.equal(okRes.ok, true, okRes.violations.join('; '));
 
-    // Inject forbidden dev marker, disabled puzzle-lock marker, and rpd-demo asset leak
+    // Inject forbidden dev marker, disabled puzzle-lock & status-resource markers, and rpd-demo asset leak
     fs.writeFileSync(
       path.join(cleanDir, 'assets/app.js'),
-      'window.__ruinalikeLite = {}; const cls = "puzzle-lock-modal";',
+      'window.__ruinalikeLite = {}; const cls = "puzzle-lock-modal status-resource-hud";',
       'utf8',
     );
     fs.writeFileSync(path.join(cleanDir, 'img/scene_main_hall.jpg'), 'fakejpg', 'utf8');
@@ -53,6 +53,7 @@ test('auditReleaseBundle passes clean bundle and catches dev, disabled-module, a
     assert.equal(badRes.ok, false);
     assert.ok(badRes.violations.some((v) => v.includes('__ruinalikeLite')));
     assert.ok(badRes.violations.some((v) => v.includes('puzzle-lock-modal')));
+    assert.ok(badRes.violations.some((v) => v.includes('status-resource')));
     assert.ok(badRes.violations.some((v) => v.includes('scene_main_hall.jpg')));
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

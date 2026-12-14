@@ -15,6 +15,10 @@ const SYMBOL_GLYPHS: Record<string, string> = {
   毒蛇: '🐍',
   皇冠: '👑',
   圣火: '🔥',
+  火炬: '🔥',
+  天平: '⚖️',
+  竖琴: '🎵',
+  太阳: '☀️',
 };
 
 const store = useGameStore();
@@ -23,6 +27,7 @@ const values = ref<string[]>(['', '', '']);
 const errorMsg = ref('');
 const shaking = ref(false);
 const codeText = ref('');
+const keypadInput = ref('');
 
 const safeBounds = computed<[number, number]>(() => {
   if (!req.value || req.value.mode !== 'safe') return [1, 15];
@@ -31,13 +36,39 @@ const safeBounds = computed<[number, number]>(() => {
   return [Number.isFinite(a) ? a : 1, Number.isFinite(b) ? b : 15];
 });
 
-const safeDirs = ['左转', '右转', '左转'];
+const safeDirs = computed<string[]>(() => {
+  const dirOpt = req.value?.options[1];
+  if (dirOpt) {
+    return dirOpt.split(/[,/|-]/).map((s) => {
+      const u = s.trim().toUpperCase();
+      if (u === 'L' || u === '左' || u === '左转') return '左转';
+      if (u === 'R' || u === '右' || u === '右转') return '右转';
+      return s.trim() || '拨盘';
+    });
+  }
+  return ['左转', '右转', '左转'];
+});
+
+const disabledKeypadKeys = computed<Set<string>>(() => {
+  const set = new Set<string>();
+  if (!req.value || req.value.mode !== 'keypad') return set;
+  for (const opt of req.value.options) {
+    if (opt.startsWith('disabled:')) {
+      for (const k of opt.slice('disabled:'.length).split(/[,|]/)) {
+        const t = k.trim();
+        if (t) set.add(t);
+      }
+    }
+  }
+  return set;
+});
 
 watch(
   req,
   (next) => {
     errorMsg.value = '';
     shaking.value = false;
+    keypadInput.value = '';
     if (!next) return;
     if (next.mode === 'symbols') {
       const first = next.options[0] ?? '狮子';
@@ -49,6 +80,9 @@ watch(
       const init = Array.from({ length: len }, () => 'A');
       values.value = init;
       codeText.value = init.join('');
+    } else if (next.mode === 'keypad') {
+      values.value = [];
+      codeText.value = '';
     } else {
       const [lo] = safeBounds.value;
       const count = Math.max(1, next.answer.split('|').length);
@@ -58,6 +92,25 @@ watch(
   },
   { immediate: true },
 );
+
+function pressKeypadKey(key: string) {
+  if (!req.value || disabledKeypadKeys.value.has(key)) return;
+  errorMsg.value = '';
+  const maxLen = Math.max(1, req.value.answer.trim().length);
+  if (keypadInput.value.length < maxLen) {
+    keypadInput.value += key;
+  }
+}
+
+function clearKeypad() {
+  errorMsg.value = '';
+  keypadInput.value = '';
+}
+
+function backspaceKeypad() {
+  errorMsg.value = '';
+  keypadInput.value = keypadInput.value.slice(0, -1);
+}
 
 function stepDial(idx: number, delta: number) {
   if (!req.value) return;
@@ -111,13 +164,21 @@ function submit() {
   const attempt =
     req.value.mode === 'code'
       ? (codeText.value || values.value.join('')).trim().toUpperCase()
-      : values.value.join('|');
-  const expected = req.value.mode === 'code' ? req.value.answer.trim().toUpperCase() : req.value.answer.trim();
+      : req.value.mode === 'keypad'
+        ? keypadInput.value.trim().toUpperCase()
+        : values.value.join('|');
+  const expected =
+    req.value.mode === 'code' || req.value.mode === 'keypad'
+      ? req.value.answer.trim().toUpperCase()
+      : req.value.answer.trim();
   if (attempt === expected) {
     store.resolvePuzzle(true);
     return;
   }
-  errorMsg.value = '机关纹丝不动——组合似乎不对。';
+  errorMsg.value =
+    req.value.mode === 'keypad'
+      ? '面板发出短促的蜂鸣——编号无效或按键缺失。'
+      : '机关纹丝不动——组合似乎不对。';
   shaking.value = false;
   window.requestAnimationFrame(() => {
     shaking.value = true;
@@ -163,7 +224,55 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
 
       <p v-if="req.hint" class="puzzle-lock-hint">{{ req.hint }}</p>
 
-      <div class="puzzle-dials" :class="`mode-${req.mode}`">
+      <div v-if="req.mode === 'keypad'" class="puzzle-keypad-wrap" data-testid="puzzle-keypad-panel">
+        <div class="puzzle-keypad-display" data-testid="puzzle-keypad-display">
+          {{ keypadInput || '_'.repeat(Math.max(1, req.answer.length)) }}
+        </div>
+        <div class="puzzle-keypad-grid">
+          <button
+            v-for="k in ['1', '2', '3', '4', '5', '6', '7', '8', '9']"
+            :key="k"
+            type="button"
+            class="puzzle-keypad-btn"
+            :class="{ damaged: disabledKeypadKeys.has(k) }"
+            :disabled="disabledKeypadKeys.has(k)"
+            :data-testid="`puzzle-key-${k}`"
+            @click="pressKeypadKey(k)"
+          >
+            <span>{{ k }}</span>
+            <small v-if="disabledKeypadKeys.has(k)">缺失</small>
+          </button>
+          <button
+            type="button"
+            class="puzzle-keypad-btn fn"
+            data-testid="puzzle-key-clear"
+            @click="clearKeypad"
+          >
+            清除
+          </button>
+          <button
+            type="button"
+            class="puzzle-keypad-btn"
+            :class="{ damaged: disabledKeypadKeys.has('0') }"
+            :disabled="disabledKeypadKeys.has('0')"
+            data-testid="puzzle-key-0"
+            @click="pressKeypadKey('0')"
+          >
+            <span>0</span>
+            <small v-if="disabledKeypadKeys.has('0')">缺失</small>
+          </button>
+          <button
+            type="button"
+            class="puzzle-keypad-btn fn"
+            data-testid="puzzle-key-back"
+            @click="backspaceKeypad"
+          >
+            退格
+          </button>
+        </div>
+      </div>
+
+      <div v-else class="puzzle-dials" :class="`mode-${req.mode}`">
         <div
           v-for="(val, idx) in values"
           :key="idx"
@@ -356,5 +465,67 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
   margin: 12px 0 0;
   font-size: 13px;
   color: var(--accent-danger);
+}
+
+.puzzle-keypad-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.puzzle-keypad-display {
+  width: 240px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: #050a0d;
+  color: var(--accent-emerald);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  text-align: center;
+}
+
+.puzzle-keypad-grid {
+  width: 240px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.puzzle-keypad-btn {
+  height: 46px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  font-size: 16px;
+  font-weight: 700;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.puzzle-keypad-btn:hover:not(:disabled) {
+  border-color: var(--accent-amber);
+  background: var(--bg-elevated);
+}
+
+.puzzle-keypad-btn.fn {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.puzzle-keypad-btn.damaged {
+  border-style: dashed;
+  border-color: rgba(240, 110, 110, 0.45);
+  color: var(--accent-danger);
+  opacity: 0.45;
+}
+
+.puzzle-keypad-btn small {
+  font-size: 9px;
 }
 </style>

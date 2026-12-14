@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue';
+import { getActiveModules } from '@core/modules/registry';
 import { useGameStore } from '@core/stores/game';
 
 const store = useGameStore();
+const activeModules = getActiveModules();
 const logSlotEl = ref<HTMLElement | null>(null);
 
 watch(
@@ -80,6 +82,12 @@ function openLoad() {
         </div>
       </div>
     </header>
+
+    <component
+      :is="mod.sidebarSlotComponent"
+      v-for="mod in activeModules.filter((m) => Boolean(m.sidebarSlotComponent))"
+      :key="`side-${mod.id}`"
+    />
 
     <!-- Current Speaker Card -->
     <section class="hud-speaker-card" data-testid="ruina-speaker-card">

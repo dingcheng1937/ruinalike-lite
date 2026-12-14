@@ -23,6 +23,7 @@ export type {
   LocationVariantDef,
   LogEntry,
   MapDef,
+  PuzzlePresetDef,
   QuestDef,
   QuestObjectiveDef,
   QuestProgress,
@@ -35,6 +36,8 @@ export type {
   SpeakerDef,
   WalkthroughAssert,
   WalkthroughDef,
+  WalkthroughInitialState,
+  WalkthroughSegment,
   WalkthroughStep,
 } from '../../schema/index.ts';
 
@@ -44,7 +47,7 @@ export interface EvalContext {
 }
 
 export interface PuzzleRequest {
-  mode: 'symbols' | 'code' | 'safe';
+  mode: 'symbols' | 'code' | 'keypad' | 'safe';
   answer: string;
   options: string[];
   title: string;

@@ -370,6 +370,29 @@ export function validateSingleGame(
           context: ctx,
         });
       }
+    } else if (call.fn === 'get_hp' || call.fn === 'damage_hp' || call.fn === 'heal_hp') {
+      if (!enabledModules.has('status-resource')) {
+        addDiag({
+          severity: 'error',
+          code: 'MODULE_REQUIRED',
+          file: callFile,
+          line: call.line,
+          column: call.column,
+          message: `Ink 调用了 ${call.fn}()，但 game.yaml -> modules 未启用 "status-resource"`,
+          context: ctx,
+        });
+      }
+      if (!declaredFlags.has('status.hp')) {
+        addDiag({
+          severity: 'error',
+          code: 'INK_UNKNOWN_FLAG',
+          file: callFile,
+          line: call.line,
+          column: call.column,
+          message: `${call.fn}() 需要在 region.yaml -> flags 中声明 "status.hp" 初值`,
+          context: ctx,
+        });
+      }
     }
   }
 
@@ -424,6 +447,25 @@ export function validateSingleGame(
           context: ctx,
         });
       }
+      if (tag.value.trim().startsWith('preset:')) {
+        const presetId = tag.value.trim().slice('preset:'.length).trim();
+        const preset = presetId ? region.puzzles?.[presetId] : undefined;
+        if (!preset) {
+          addDiag({
+            severity: 'error',
+            code: 'INK_PUZZLE_INVALID',
+            file: tagFile,
+            line: tag.line,
+            column: tag.column,
+            message: `# puzzle preset 引用了未定义机关预设 "${presetId}"（未在 region.yaml -> puzzles 中声明）`,
+            context: ctx,
+          });
+          continue;
+        }
+        referencedKnots.add(preset.okKnot);
+        referencedKnots.add(preset.failKnot);
+        continue;
+      }
       const parts = tag.value.split(';;').map((s) => s.trim());
       if (parts.length < 7) {
         addDiag({
@@ -438,14 +480,14 @@ export function validateSingleGame(
         continue;
       }
       const mode = parts[0];
-      if (!['symbols', 'code', 'safe'].includes(mode)) {
+      if (!['symbols', 'code', 'keypad', 'safe'].includes(mode)) {
         addDiag({
           severity: 'error',
           code: 'INK_PUZZLE_INVALID',
           file: tagFile,
           line: tag.line,
           column: tag.column,
-          message: `# puzzle 模式无效 "${mode}"（仅支持 symbols|code|safe）`,
+          message: `# puzzle 模式无效 "${mode}"（仅支持 symbols|code|keypad|safe）`,
           context: ctx,
         });
       }
@@ -524,15 +566,17 @@ export function validateSingleGame(
     yamlPath: ReadonlyArray<string | number>,
     label: string,
     ctx?: DiagnosticContext,
+    yamlFile: 'region.yaml' | 'items.yaml' = 'region.yaml',
+    doc: ParsedYamlDoc = regionDoc,
   ): void => {
     if (!expr) return;
     if ('flag' in expr) {
       if (!declaredFlags.has(expr.flag)) {
-        const pos = regionDoc.locate([...yamlPath, 'flag']);
+        const pos = doc.locate([...yamlPath, 'flag']);
         addDiag({
           severity: 'error',
           code: 'YAML_UNKNOWN_FLAG',
-          file: 'region.yaml',
+          file: yamlFile,
           line: pos?.line,
           column: pos?.column,
           message: `${label} 引用了未声明旗标 "${expr.flag}"`,
@@ -546,11 +590,11 @@ export function validateSingleGame(
       if (!declaredItems.has(itemId)) {
         const subPath =
           typeof expr.item === 'string' ? [...yamlPath, 'item'] : [...yamlPath, 'item', 'id'];
-        const pos = regionDoc.locate(subPath);
+        const pos = doc.locate(subPath);
         addDiag({
           severity: 'error',
           code: 'YAML_UNKNOWN_ITEM',
-          file: 'region.yaml',
+          file: yamlFile,
           line: pos?.line,
           column: pos?.column,
           message: `${label} 引用了未定义物品 "${itemId}"`,
@@ -561,11 +605,11 @@ export function validateSingleGame(
     }
     if ('eq' in expr) {
       if (!declaredFlags.has(expr.eq[0])) {
-        const pos = regionDoc.locate([...yamlPath, 'eq', 0]);
+        const pos = doc.locate([...yamlPath, 'eq', 0]);
         addDiag({
           severity: 'error',
           code: 'YAML_UNKNOWN_FLAG',
-          file: 'region.yaml',
+          file: yamlFile,
           line: pos?.line,
           column: pos?.column,
           message: `${label} eq 引用了未声明旗标 "${expr.eq[0]}"`,
@@ -576,11 +620,11 @@ export function validateSingleGame(
     }
     if ('gte' in expr) {
       if (!declaredFlags.has(expr.gte[0])) {
-        const pos = regionDoc.locate([...yamlPath, 'gte', 0]);
+        const pos = doc.locate([...yamlPath, 'gte', 0]);
         addDiag({
           severity: 'error',
           code: 'YAML_UNKNOWN_FLAG',
-          file: 'region.yaml',
+          file: yamlFile,
           line: pos?.line,
           column: pos?.column,
           message: `${label} gte 引用了未声明旗标 "${expr.gte[0]}"`,
@@ -590,18 +634,18 @@ export function validateSingleGame(
       return;
     }
     if ('not' in expr) {
-      checkConditionExpr(expr.not, [...yamlPath, 'not'], label, ctx);
+      checkConditionExpr(expr.not, [...yamlPath, 'not'], label, ctx, yamlFile, doc);
       return;
     }
     if ('all' in expr) {
       expr.all.forEach((sub, idx) =>
-        checkConditionExpr(sub, [...yamlPath, 'all', idx], label, ctx),
+        checkConditionExpr(sub, [...yamlPath, 'all', idx], label, ctx, yamlFile, doc),
       );
       return;
     }
     if ('any' in expr) {
       expr.any.forEach((sub, idx) =>
-        checkConditionExpr(sub, [...yamlPath, 'any', idx], label, ctx),
+        checkConditionExpr(sub, [...yamlPath, 'any', idx], label, ctx, yamlFile, doc),
       );
     }
   };
@@ -656,6 +700,65 @@ export function validateSingleGame(
   // Items & combines
   for (const [itemId, item] of Object.entries(items.items)) {
     checkAsset(item.icon, `items.${itemId}.icon`, 'items.yaml', itemsDoc, ['items', itemId, 'icon']);
+    if (item.useAction) {
+      referencedKnots.add(item.useAction);
+      if (!hasKnot(item.useAction)) {
+        const pos = itemsDoc.locate(['items', itemId, 'useAction']);
+        addDiag({
+          severity: 'error',
+          code: 'UNKNOWN_KNOT',
+          file: 'items.yaml',
+          line: pos?.line,
+          column: pos?.column,
+          message: `items.${itemId}.useAction 引用了不存在的 Ink 节点: "${item.useAction}"`,
+        });
+      }
+    }
+    checkConditionExpr(
+      item.exhaustedWhen,
+      ['items', itemId, 'exhaustedWhen'],
+      `items.${itemId}.exhaustedWhen`,
+      undefined,
+      'items.yaml',
+      itemsDoc,
+    );
+  }
+  if (Object.keys(region.puzzles ?? {}).length > 0 && !enabledModules.has('puzzle-lock')) {
+    const pos = regionDoc.locate(['puzzles']);
+    addDiag({
+      severity: 'error',
+      code: 'MODULE_REQUIRED',
+      file: 'region.yaml',
+      line: pos?.line,
+      column: pos?.column,
+      message: 'region.yaml 定义了 puzzles 预设，但 game.yaml -> modules 未启用 "puzzle-lock"',
+    });
+  }
+  for (const [puzzleId, preset] of Object.entries(region.puzzles ?? {})) {
+    referencedKnots.add(preset.okKnot);
+    referencedKnots.add(preset.failKnot);
+    if (!hasKnot(preset.okKnot)) {
+      const pos = regionDoc.locate(['puzzles', puzzleId, 'okKnot']);
+      addDiag({
+        severity: 'error',
+        code: 'INK_PUZZLE_UNKNOWN_KNOT',
+        file: 'region.yaml',
+        line: pos?.line,
+        column: pos?.column,
+        message: `puzzles.${puzzleId}.okKnot 不存在: "${preset.okKnot}"`,
+      });
+    }
+    if (!hasKnot(preset.failKnot)) {
+      const pos = regionDoc.locate(['puzzles', puzzleId, 'failKnot']);
+      addDiag({
+        severity: 'error',
+        code: 'INK_PUZZLE_UNKNOWN_KNOT',
+        file: 'region.yaml',
+        line: pos?.line,
+        column: pos?.column,
+        message: `puzzles.${puzzleId}.failKnot 不存在: "${preset.failKnot}"`,
+      });
+    }
   }
   if (filesDoc) {
     for (const [fileId, fileDef] of Object.entries(filesData.files)) {

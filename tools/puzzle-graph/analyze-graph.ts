@@ -117,7 +117,10 @@ function extractPositiveConditionDeps(
   }
 }
 
-function parseKnotFlows(inkSources: string[]): Map<string, KnotFlowInfo> {
+function parseKnotFlows(
+  inkSources: string[],
+  puzzles?: RegionDef['puzzles'],
+): Map<string, KnotFlowInfo> {
   const result = new Map<string, KnotFlowInfo>();
 
   const getFlow = (name: string): KnotFlowInfo => {
@@ -214,9 +217,16 @@ function parseKnotFlows(inkSources: string[]): Map<string, KnotFlowInfo> {
     if (line.startsWith('#')) {
       const puzzleMatch = line.match(/^#\s*puzzle:\s*(.+)$/);
       if (puzzleMatch) {
-        const parts = puzzleMatch[1].split(';;').map((s) => s.trim());
-        if (parts.length >= 7) {
-          flow.puzzleOkKnot = parts[parts.length - 2];
+        const val = puzzleMatch[1].trim();
+        if (val.startsWith('preset:')) {
+          const presetId = val.slice('preset:'.length).trim();
+          const preset = presetId ? puzzles?.[presetId] : undefined;
+          if (preset) flow.puzzleOkKnot = preset.okKnot;
+        } else {
+          const parts = val.split(';;').map((s) => s.trim());
+          if (parts.length >= 7) {
+            flow.puzzleOkKnot = parts[parts.length - 2];
+          }
         }
       }
     }
@@ -275,7 +285,7 @@ export function analyzePuzzleGraph(gamesRoot: string, gameDirName: string): Puzz
     yaml.load(fs.readFileSync(path.join(gameDir, 'quests.yaml'), 'utf8')),
   );
   const { files: inkFiles } = collectInkSources(path.join(gameDir, 'story.ink'));
-  const knotFlows = parseKnotFlows(inkFiles.map((f) => f.source));
+  const knotFlows = parseKnotFlows(inkFiles.map((f) => f.source), region.puzzles);
   const floors = getRegionFloors(region);
 
   const nodeMap = new Map<string, PuzzleGraphNode>();

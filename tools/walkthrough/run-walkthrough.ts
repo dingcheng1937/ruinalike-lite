@@ -15,7 +15,12 @@ import {
   type WalkthroughDef,
 } from '../../packages/schema/index.ts';
 import type { HeadlessModuleHooks } from '../../packages/core/engine/module-hooks.ts';
-import { runWalkthroughSteps, type WalkthroughRunResult } from '../../packages/core/engine/session.ts';
+import {
+  runWalkthroughSteps,
+  runWalkthroughSuite,
+  type WalkthroughRunResult,
+  type WalkthroughSuiteResult,
+} from '../../packages/core/engine/session.ts';
 import { compileInkEntry } from '../shared/ink-loader.ts';
 
 export function loadGameBundleFromDisk(gameDir: string): {
@@ -97,13 +102,28 @@ export async function runGameWalkthrough(
   return runWalkthroughSteps(bundle, walkthrough, { modules });
 }
 
+export async function runGameWalkthroughSuite(
+  gamesRoot: string,
+  gameDirName: string,
+  segmentId?: string,
+): Promise<WalkthroughSuiteResult> {
+  const gameDir = path.join(gamesRoot, gameDirName);
+  const { bundle, walkthrough } = loadGameBundleFromDisk(gameDir);
+  const modulesRoot = path.resolve(gamesRoot, '..', 'packages', 'modules');
+  const modules = await loadHeadlessModulesForGame(modulesRoot, bundle.manifest.modules ?? []);
+  return runWalkthroughSuite(bundle, walkthrough, { modules, segmentId });
+}
+
 const isCliEntry =
   process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 
 if (isCliEntry) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
   const gamesRoot = path.join(root, 'games');
-  const runAll = process.argv.includes('--all');
+  const args = process.argv.slice(2);
+  const runAll = args.includes('--all');
+  const segIdx = args.indexOf('--segment');
+  const segmentId = segIdx >= 0 ? args[segIdx + 1] : undefined;
   const targets = runAll
     ? fs
         .readdirSync(gamesRoot, { withFileTypes: true })
@@ -118,15 +138,23 @@ if (isCliEntry) {
 
   let failed = false;
   for (const target of targets) {
-    const res = await runGameWalkthrough(gamesRoot, target);
-    if (!res.ok) {
+    const suite = await runGameWalkthroughSuite(gamesRoot, target, segmentId);
+    if (!suite.ok) {
       failed = true;
-      console.error(
-        `FAIL walkthrough [${target}] at step #${res.failure?.stepIndex} (${res.failure?.label ?? '-'}): ${res.failure?.message}`,
-      );
+      for (const seg of suite.segments) {
+        if (!seg.result.ok) {
+          console.error(
+            `FAIL walkthrough [${target}:${seg.id}] at step #${seg.result.failure?.stepIndex} (${seg.result.failure?.label ?? '-'}): ${seg.result.failure?.message}`,
+          );
+        }
+      }
     } else {
+      const segDesc =
+        suite.segments.length > 1
+          ? ` (${suite.segments.map((s) => `${s.id}:${s.result.stepsExecuted}`).join(', ')})`
+          : '';
       console.log(
-        `PASS walkthrough [${target}]: ${res.stepsExecuted} steps completed (${res.durationMs}ms)`,
+        `PASS walkthrough [${target}]: ${suite.totalSteps} steps completed${segDesc} (${suite.durationMs}ms)`,
       );
     }
   }

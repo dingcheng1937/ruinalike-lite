@@ -3,6 +3,7 @@ import { defineStore } from 'pinia';
 import activeGame from 'virtual:active-game';
 import { addFlagNumber, buildFlagTree, evaluateCondition, readFlag, writeFlag } from '@core/engine/conditions';
 import { createInkHost, type InkHost } from '@core/engine/ink-runtime';
+import { resolvePuzzlePreset } from '@core/engine/session';
 import { getActiveModules } from '@core/modules/registry';
 import {
   findRoutePath,
@@ -134,12 +135,19 @@ export const useGameStore = defineStore('game', () => {
       .filter(([, amount]) => amount > 0)
       .map(([id, amount]) => {
         const def = bundle.items.items[id];
+        const exhausted = Boolean(
+          def?.exhaustedWhen && evaluateCondition(def.exhaustedWhen, evalCtx.value),
+        );
         return {
           id,
           name: def?.name ?? id,
           description: def?.description ?? '',
           icon: resolveAsset(def?.icon),
           category: def?.category ?? '',
+          kind: def?.kind ?? 'tool',
+          canUse: Boolean(def?.useAction),
+          exhausted,
+          canDiscard: Boolean(def?.discardable || exhausted),
           amount,
         };
       }),
@@ -378,6 +386,10 @@ export const useGameStore = defineStore('game', () => {
     if (inkHost) return inkHost;
     inkHost = createInkHost(bundle.story, {
       hasFlag: (path) => Boolean(readFlag(flags.value, path)),
+      getFlagNumber: (path) => {
+        const val = readFlag(flags.value, path);
+        return typeof val === 'number' ? val : 0;
+      },
       setFlag: (path, val: FlagPrimitive) => {
         writeFlag(flags.value, path, val);
       },
@@ -443,6 +455,7 @@ export const useGameStore = defineStore('game', () => {
         new Promise<boolean>((resolve) => {
           activePuzzle.value = { ...req, resolve };
         }),
+      getPuzzlePreset: (id) => resolvePuzzlePreset(bundle.region, id),
     }, { modules: getActiveModules() });
     return inkHost;
   }
@@ -606,6 +619,31 @@ export const useGameStore = defineStore('game', () => {
     } finally {
       busy.value = false;
     }
+  }
+
+  async function useItem(itemId: string) {
+    if (busy.value || (inventory.value[itemId] ?? 0) <= 0) return;
+    const def = bundle.items.items[itemId];
+    if (!def?.useAction) return;
+    const host = ensureInkHost();
+    inventoryOpen.value = false;
+    busy.value = true;
+    try {
+      await host.runKnot(def.useAction);
+      saveToSlot('auto');
+    } finally {
+      busy.value = false;
+    }
+  }
+
+  function discardItem(itemId: string) {
+    if (busy.value || (inventory.value[itemId] ?? 0) <= 0) return;
+    const def = bundle.items.items[itemId];
+    const exhausted = Boolean(def?.exhaustedWhen && evaluateCondition(def.exhaustedWhen, evalCtx.value));
+    if (!def?.discardable && !exhausted) return;
+    delete inventory.value[itemId];
+    appendLog(defaultSpeakerId.value, `已丢弃不再需要的【${def?.name ?? itemId}】。`);
+    saveToSlot('auto');
   }
 
   async function chooseNarrativeOption(index: number) {
@@ -812,6 +850,8 @@ export const useGameStore = defineStore('game', () => {
     continueLatestSave,
     triggerHotspot,
     triggerCombine,
+    useItem,
+    discardItem,
     chooseNarrativeOption,
     travelTo,
     resolvePuzzle,

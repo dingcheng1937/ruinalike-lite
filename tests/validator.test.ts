@@ -243,3 +243,54 @@ test('validator validates files.yaml diagrams and catches INK_UNKNOWN_FILE in st
     );
   });
 });
+
+test('validator verifies puzzle presets, keypad mode, and status-resource module requirement', () => {
+  withTempGame((tmpGamesRoot, gameDir) => {
+    const regionPath = path.join(gameDir, 'region.yaml');
+    let regionRaw = fs.readFileSync(regionPath, 'utf8');
+    regionRaw = regionRaw.replace(
+      'flags:',
+      [
+        'puzzles:',
+        '  keypad_locker:',
+        '    mode: keypad',
+        '    answer: "106"',
+        '    options: ["disabled:2,3"]',
+        '    title: 保管室面板',
+        '    okKnot: rpd_d_act_safe_ok',
+        '    failKnot: rpd_d_act_safe_fail',
+        'flags:',
+      ].join('\n'),
+    );
+    fs.writeFileSync(regionPath, regionRaw, 'utf8');
+
+    const inkPath = path.join(gameDir, 'story.ink');
+    let ink = fs.readFileSync(inkPath, 'utf8');
+    ink = [
+      'EXTERNAL damage_hp(n)',
+      ink.replace(
+        '# puzzle: safe ;; 9/15/7 ;; 1-15 ;; 办公室转盘保险柜 ;; 左 9 · 右 15 · 左 7 ;; rpd_d_act_safe_ok ;; rpd_d_act_safe_fail',
+        '# puzzle: preset:keypad_locker\n~ damage_hp(20)',
+      ),
+    ].join('\n');
+    fs.writeFileSync(inkPath, ink, 'utf8');
+
+    const res = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    assert.ok(
+      res.diagnostics.some((d) => d.code === 'MODULE_REQUIRED' && d.message.includes('status-resource')),
+      `Expected MODULE_REQUIRED for damage_hp, got: ${res.errors.join('; ')}`,
+    );
+
+    // Bad preset reference
+    fs.writeFileSync(
+      inkPath,
+      ink.replace('# puzzle: preset:keypad_locker', '# puzzle: preset:missing_lock'),
+      'utf8',
+    );
+    const badPresetRes = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    assert.ok(
+      badPresetRes.diagnostics.some((d) => d.code === 'INK_PUZZLE_INVALID'),
+      `Expected INK_PUZZLE_INVALID for unknown preset, got: ${badPresetRes.errors.join('; ')}`,
+    );
+  });
+});

@@ -162,11 +162,6 @@ onUnmounted(() => {
       v-for="mod in activeModules.filter((m) => Boolean(m.hudSlotComponent))"
       :key="`hud-${mod.id}`"
     />
-    <component
-      :is="mod.sidebarSlotComponent"
-      v-for="mod in activeModules.filter((m) => Boolean(m.sidebarSlotComponent))"
-      :key="`side-${mod.id}`"
-    />
     <ScreenEffects />
     <component
       :is="devTools.DebugDrawer"

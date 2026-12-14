@@ -111,6 +111,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
           <img v-if="item.icon" :src="item.icon" :alt="item.name" class="field-inv-icon" />
           <span v-else class="field-inv-icon-fallback">◆</span>
           <span class="field-inv-name">{{ item.name }}</span>
+          <span v-if="item.exhausted" class="field-inv-exhausted" :data-testid="`inv-exhausted-${item.id}`">✓ 已用尽</span>
           <span v-if="item.amount > 1" class="field-inv-qty">×{{ item.amount }}</span>
         </button>
       </div>
@@ -118,10 +119,23 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
 
       <div v-if="selectedItem" class="field-inv-detail">
         <div class="field-inv-detail-text">
-          <strong>{{ selectedItem.name }}</strong>
+          <strong>
+            {{ selectedItem.name }}
+            <span v-if="selectedItem.exhausted" class="field-inv-exhausted-inline">（已用尽 · 可丢弃）</span>
+          </strong>
           <p>{{ selectedItem.description }}</p>
         </div>
         <div class="field-inv-detail-actions">
+          <button
+            v-if="selectedItem.canUse && !combiningSourceId"
+            type="button"
+            class="btn-primary"
+            data-testid="inv-use-btn"
+            :disabled="store.busy"
+            @click="void store.useItem(selectedItem.id)"
+          >
+            使用
+          </button>
           <button
             v-if="canCombineAny && !combiningSourceId"
             type="button"
@@ -139,6 +153,16 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
             @click="combiningSourceId = ''; feedbackMsg = ''"
           >
             取消组合
+          </button>
+          <button
+            v-if="selectedItem.canDiscard && !combiningSourceId"
+            type="button"
+            class="btn-secondary"
+            data-testid="inv-discard-btn"
+            :disabled="store.busy"
+            @click="store.discardItem(selectedItem.id); feedbackMsg = ''"
+          >
+            丢弃
           </button>
         </div>
       </div>
@@ -217,5 +241,27 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
   margin: 10px 0 0;
   font-size: 12.5px;
   color: var(--accent-cyan);
+}
+
+.field-inv-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.field-inv-exhausted {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(110, 231, 168, 0.16);
+  color: var(--accent-emerald);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.field-inv-exhausted-inline {
+  font-size: 11.5px;
+  color: var(--accent-emerald);
+  font-weight: 600;
 }
 </style>

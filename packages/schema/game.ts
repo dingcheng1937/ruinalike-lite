@@ -135,6 +135,16 @@ export const RoadDefSchema = z.object({
   reverseTravelMessage: z.string().optional(),
 });
 
+export const PuzzlePresetDefSchema = z.object({
+  mode: z.enum(['symbols', 'code', 'keypad', 'safe']),
+  answer: z.string().min(1),
+  options: z.array(z.string()).optional(),
+  title: z.string().min(1),
+  hint: z.string().optional(),
+  okKnot: z.string().min(1),
+  failKnot: z.string().min(1),
+});
+
 export const RegionDefSchema = z
   .object({
     startLocation: z.string().min(1),
@@ -144,6 +154,7 @@ export const RegionDefSchema = z
     speakers: z.record(z.string(), SpeakerDefSchema).optional(),
     hud: HudDefSchema.optional(),
     flags: z.record(z.string(), FlagPrimitiveSchema).optional(),
+    puzzles: z.record(z.string(), PuzzlePresetDefSchema).optional(),
     locations: z.array(LocationDefSchema).min(1),
     roads: z.array(RoadDefSchema),
   })
@@ -164,6 +175,10 @@ export const ItemDefSchema = z.object({
   description: z.string().min(1),
   icon: z.string().min(1),
   category: z.string().optional(),
+  kind: z.enum(['key', 'consumable', 'component', 'quest', 'tool']).optional(),
+  useAction: z.string().min(1).optional(),
+  exhaustedWhen: ConditionExprSchema.optional(),
+  discardable: z.boolean().optional(),
 });
 
 export const CombineRecipeSchema = z.object({
@@ -217,6 +232,7 @@ export type LocationVariantDef = z.infer<typeof LocationVariantDefSchema>;
 export type DigestDef = z.infer<typeof DigestDefSchema>;
 export type LocationDef = z.infer<typeof LocationDefSchema>;
 export type RoadDef = z.infer<typeof RoadDefSchema>;
+export type PuzzlePresetDef = z.infer<typeof PuzzlePresetDefSchema>;
 export type RegionDef = z.infer<typeof RegionDefSchema>;
 export type ItemDef = z.infer<typeof ItemDefSchema>;
 export type CombineRecipe = z.infer<typeof CombineRecipeSchema>;

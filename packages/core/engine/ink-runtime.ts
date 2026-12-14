@@ -4,6 +4,7 @@ import type { ChoiceOption, FlagPrimitive, PuzzleRequest } from './types.ts';
 
 export interface InkCallbacks {
   hasFlag: (path: string) => boolean;
+  getFlagNumber?: (path: string) => number;
   setFlag: (path: string, value: FlagPrimitive) => void;
   addFlag: (path: string, delta: number) => void;
   hasItem: (id: string, count: number) => boolean;
@@ -21,6 +22,7 @@ export interface InkCallbacks {
   onChoices: (choices: ChoiceOption[]) => void;
   onReturnToMap: (targetId?: string) => void;
   openPuzzle: (req: Omit<PuzzleRequest, 'resolve'>) => Promise<boolean>;
+  getPuzzlePreset?: (id: string) => Omit<PuzzleRequest, 'resolve'> | undefined;
 }
 
 export interface InkHostOptions {
@@ -55,12 +57,15 @@ export function createInkHost(
 
   const moduleContext: HeadlessModuleContext = {
     hasFlag: (path) => cb.hasFlag(path),
+    getFlagNumber: (path) => cb.getFlagNumber?.(path) ?? 0,
     setFlag: (path, val) => cb.setFlag(path, val),
     addFlag: (path, delta) => cb.addFlag(path, delta),
     hasItem: (id, count = 1) => cb.hasItem(id, count),
     addItem: (id, count = 1) => cb.addItem(id, count),
     removeItem: (id, count = 1) => cb.removeItem(id, count),
     openPuzzle: (req) => cb.openPuzzle(req),
+    getPuzzlePreset: (id) => cb.getPuzzlePreset?.(id),
+    flash: (tone) => cb.onFlash(tone),
     jumpToKnot: (knotName) => {
       story.ChoosePathString(knotName, true);
     },
