@@ -245,3 +245,116 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
     </section>
   </div>
 </template>
+
+<style scoped>
+.puzzle-lock-modal {
+  width: min(540px, 94vw);
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 20px 22px;
+  border-radius: 12px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8);
+}
+
+.puzzle-lock-modal.shaking {
+  animation: modalShake 280ms ease;
+}
+
+@keyframes modalShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-7px); }
+  75% { transform: translateX(7px); }
+}
+
+.puzzle-lock-hint {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.puzzle-dials {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.puzzle-dial {
+  min-width: 112px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.puzzle-dial-label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.puzzle-dial-step {
+  width: 100%;
+  padding: 3px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+}
+
+.puzzle-dial-face {
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.puzzle-code-char {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--accent-amber);
+}
+
+.puzzle-symbol-glyph {
+  font-size: 22px;
+}
+
+.puzzle-symbol-text {
+  font-size: 12px;
+}
+
+.puzzle-symbol-select,
+.puzzle-code-input,
+.puzzle-safe-num {
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-deep);
+  color: var(--text-main);
+}
+
+.puzzle-code-row {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.puzzle-code-label {
+  font-size: 13px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.puzzle-lock-error {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--accent-danger);
+}
+</style>

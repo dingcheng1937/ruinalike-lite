@@ -151,10 +151,18 @@ export default defineConfig(({ command }) => {
   const isRelease = process.env.RUINALIKE_RELEASE === '1';
   const isDevServe = command === 'serve' && !isRelease;
   const enableTestHook = !isRelease;
+  const outDir = process.env.OUT_DIR || 'dist';
+  const baseUrl = process.env.BASE_URL || (isRelease ? './' : '/');
 
   return {
+    base: baseUrl,
     plugins: [vue(), yamlPlugin(), inkPlugin(), activeGamePlugin(activeGame, isDevServe)],
     publicDir: path.resolve(root, 'games', activeGame, 'public'),
+    build: {
+      outDir: path.resolve(root, outDir),
+      emptyOutDir: true,
+      sourcemap: !isRelease,
+    },
     define: {
       __RUINALIKE_DEV_TOOLS__: JSON.stringify(isDevServe),
       __RUINALIKE_TEST_HOOK__: JSON.stringify(enableTestHook),

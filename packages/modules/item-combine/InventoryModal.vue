@@ -147,3 +147,75 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
     </section>
   </div>
 </template>
+
+<style scoped>
+.field-inv-drawer {
+  width: min(540px, 94vw);
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 20px 22px;
+  border-radius: 12px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8);
+}
+
+.field-inv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 8px;
+}
+
+.field-inv-slot {
+  padding: 10px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.field-inv-slot.selected {
+  border-color: var(--accent-amber);
+  background: rgba(244, 203, 114, 0.1);
+}
+
+.field-inv-slot.combining {
+  border-color: var(--accent-cyan);
+  background: rgba(111, 227, 242, 0.12);
+}
+
+.field-inv-icon {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+
+.field-inv-detail {
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.field-inv-detail-text p {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.field-inv-feedback {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  color: var(--accent-cyan);
+}
+</style>

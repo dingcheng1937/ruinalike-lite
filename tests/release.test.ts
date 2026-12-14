@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { auditReleaseBundle } from '../tools/release/audit-bundle.ts';
+import { createZipFromDir } from '../tools/release/zip.ts';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const gamesRoot = path.join(root, 'games');
+
+test('auditReleaseBundle passes clean bundle and catches dev, disabled-module, and cross-game leaks', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruinalike-audit-'));
+  try {
+    const cleanDir = path.join(tmpDir, 'clean');
+    fs.mkdirSync(path.join(cleanDir, 'assets'), { recursive: true });
+    fs.mkdirSync(path.join(cleanDir, 'img'), { recursive: true });
+    fs.writeFileSync(
+      path.join(cleanDir, 'index.html'),
+      '<!doctype html><html><body><script type="module" src="./assets/app.js"></script></body></html>',
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(cleanDir, 'assets/app.js'),
+      'console.log("amber-lighthouse clean runtime");',
+      'utf8',
+    );
+    fs.writeFileSync(path.join(cleanDir, 'img/scene_pier.svg'), '<svg/>', 'utf8');
+
+    const okRes = auditReleaseBundle({
+      distDir: cleanDir,
+      gamesRoot,
+      gameDirName: 'amber-lighthouse',
+      enabledModules: ['item-combine'],
+    });
+    assert.equal(okRes.ok, true, okRes.violations.join('; '));
+
+    // Inject forbidden dev marker, disabled puzzle-lock marker, and rpd-demo asset leak
+    fs.writeFileSync(
+      path.join(cleanDir, 'assets/app.js'),
+      'window.__ruinalikeLite = {}; const cls = "puzzle-lock-modal";',
+      'utf8',
+    );
+    fs.writeFileSync(path.join(cleanDir, 'img/scene_main_hall.jpg'), 'fakejpg', 'utf8');
+
+    const badRes = auditReleaseBundle({
+      distDir: cleanDir,
+      gamesRoot,
+      gameDirName: 'amber-lighthouse',
+      enabledModules: ['item-combine'],
+    });
+    assert.equal(badRes.ok, false);
+    assert.ok(badRes.violations.some((v) => v.includes('__ruinalikeLite')));
+    assert.ok(badRes.violations.some((v) => v.includes('puzzle-lock-modal')));
+    assert.ok(badRes.violations.some((v) => v.includes('scene_main_hall.jpg')));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('createZipFromDir produces valid PK zip archive', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruinalike-zip-'));
+  try {
+    const srcDir = path.join(tmpDir, 'web');
+    fs.mkdirSync(path.join(srcDir, 'assets'), { recursive: true });
+    fs.writeFileSync(path.join(srcDir, 'index.html'), '<h1>Hello</h1>', 'utf8');
+    fs.writeFileSync(path.join(srcDir, 'assets/main.js'), 'export const x = 1;', 'utf8');
+
+    const zipPath = path.join(tmpDir, 'out.zip');
+    const info = createZipFromDir(srcDir, zipPath);
+    assert.equal(info.entriesCount, 2);
+    assert.ok(info.zipBytes > 40);
+
+    const buf = fs.readFileSync(zipPath);
+    assert.equal(buf.readUInt32LE(0), 0x04034b50); // PK\x03\x04 local file header
+    assert.ok(buf.includes(Buffer.from('index.html', 'utf8')));
+    assert.ok(buf.includes(Buffer.from('assets/main.js', 'utf8')));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
