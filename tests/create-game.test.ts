@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { scaffoldGame } from '../tools/create-game/create-game.ts';
 import { validateSingleGame } from '../tools/validator/core.ts';
+import { runGameWalkthrough } from '../tools/walkthrough/run-walkthrough.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const modulesRoot = path.join(root, 'packages', 'modules');
@@ -33,7 +34,7 @@ test('create-game scaffolds a valid self-contained 2-room game passing strict va
   }
 });
 
-test('create-game scaffolds a 5-room game with optional modules and rejects duplicate without --force', () => {
+test('create-game scaffolds a 5-room game with optional modules and rejects duplicate without --force', async () => {
   const tmpGamesRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ruinalike-scaffold5-'));
   try {
     const res = scaffoldGame({
@@ -50,6 +51,10 @@ test('create-game scaffolds a 5-room game with optional modules and rejects dupl
     const check = validateSingleGame(tmpGamesRoot, modulesRoot, 'five_test');
     assert.deepEqual(check.errors, []);
     assert.deepEqual(check.warnings, []);
+
+    const wt = await runGameWalkthrough(tmpGamesRoot, 'five_test');
+    assert.equal(wt.ok, true, wt.failure?.message ?? 'walkthrough failed');
+    assert.equal(wt.state.quests.five_test_main?.completed, true);
 
     assert.throws(
       () =>

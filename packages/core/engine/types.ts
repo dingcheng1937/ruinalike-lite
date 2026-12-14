@@ -29,6 +29,9 @@ export type {
   SaveSnapshot,
   SaveStateData,
   SpeakerDef,
+  WalkthroughAssert,
+  WalkthroughDef,
+  WalkthroughStep,
 } from '../../schema/index.ts';
 
 export interface EvalContext {

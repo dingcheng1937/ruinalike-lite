@@ -1,0 +1,188 @@
+title: 浣熊市警局 · 5 房间视觉闭环与双捷径主线回归
+steps:
+  - checkpoint: start
+    label: 1F 中央大厅开局（验证西侧铁闸初始封锁）
+    assert:
+      location: rpd_d_main_hall
+      routeBlocked: [rpd_d_main_hall, rpd_d_reception]
+      visibleHotspots:
+        - rpd_d_spot_marvin
+        - rpd_d_spot_west_shutter
+        - rpd_d_spot_goddess
+
+  - label: 未拿小刀前尝试直接前往接待走廊应被拦截
+    travel: rpd_d_reception
+    expectBlocked: true
+
+  - label: 与马文对话取得战斗小刀
+    hotspot: rpd_d_spot_marvin
+    assert:
+      flags:
+        event.rpd_d_marvin_knife: true
+      items:
+        re2_combat_knife: 1
+      hiddenHotspots:
+        - rpd_d_spot_marvin
+
+  - checkpoint: after_shutter
+    label: 划开西侧卷帘铁闸封锁带
+    hotspot: rpd_d_spot_west_shutter
+    assert:
+      flags:
+        unlock.rpd_d_shutter: true
+        world.rpd_d_reveal_reception: true
+
+  - label: 前往西侧接待走廊
+    travel: rpd_d_reception
+    assert:
+      location: rpd_d_reception
+      routeBlocked: [rpd_d_reception, rpd_d_operations]
+
+  - label: 拾取急救喷雾并查看 NED 便笺提示
+    hotspot: rpd_d_spot_rec_aid
+    assert:
+      items:
+        re2_first_aid: 1
+      flags:
+        event.rpd_d_rec_aid: true
+
+  - label: 揭示通往西侧办公室的路线
+    hotspot: rpd_d_spot_rec_to_office
+    assert:
+      flags:
+        world.rpd_d_reveal_west_office: true
+
+  - label: 进入西侧办公室
+    travel: rpd_d_west_office
+    assert:
+      location: rpd_d_west_office
+
+  - label: 新人欢迎桌输入错误密码应保持锁闭
+    hotspot: rpd_d_spot_leon_desk
+    puzzleFail: true
+    assert:
+      flags:
+        event.rpd_d_desk_open: false
+
+  - label: 输入正确密码 NED 打开办公桌取得黑桃钥匙与电池
+    hotspot: rpd_d_spot_leon_desk
+    puzzleAnswer: NED
+    assert:
+      flags:
+        event.rpd_d_desk_open: true
+      items:
+        re2_spade_key: 1
+        re2_battery: 1
+
+  - label: 拿取修理台上的断线钳
+    hotspot: rpd_d_spot_bolt_cutters
+    assert:
+      items:
+        re2_bolt_cutters: 1
+      objectiveCompleted: [rpd_demo_escape, rpd_d_obj_office]
+
+  - checkpoint: after_shortcut_1
+    label: 解锁黑桃门捷径 #1
+    hotspot: rpd_d_spot_spade_office
+    assert:
+      flags:
+        unlock.rpd_d_spade: true
+        phase.rpd_d_shortcuts: 1
+
+  - label: 返回西侧接待走廊
+    travel: rpd_d_reception
+    assert:
+      location: rpd_d_reception
+
+  - label: 用断线钳剪断作战室门链
+    hotspot: rpd_d_spot_rec_to_ops
+    assert:
+      flags:
+        unlock.rpd_d_ops_chain: true
+        world.rpd_d_reveal_operations: true
+
+  - label: 进入作战室
+    travel: rpd_d_operations
+    assert:
+      location: rpd_d_operations
+
+  - label: 查看战术绿黑板粉笔线索
+    hotspot: rpd_d_spot_ops_board
+    assert:
+      flags:
+        event.rpd_d_board_seen: true
+
+  - checkpoint: before_c4
+    label: 取出军用补给箱电子装置
+    hotspot: rpd_d_spot_ops_gadget
+    assert:
+      items:
+        re2_electronic_gadget: 1
+
+  - label: 组合电池与电子装置为 C4 引爆器
+    combine: rpd_d_comb_detonator
+    assert:
+      items:
+        re2_detonator: 1
+        re2_battery: 0
+        re2_electronic_gadget: 0
+      flags:
+        event.rpd_d_detonator_crafted: true
+
+  - checkpoint: after_c4
+    label: 引爆 C4 炸开雕像保管室墙体
+    hotspot: rpd_d_spot_ops_c4
+    assert:
+      flags:
+        world.rpd_d_c4_blasted: true
+        world.rpd_d_reveal_vault: true
+      items:
+        re2_detonator: 0
+      objectiveCompleted: [rpd_demo_escape, rpd_d_obj_ops]
+
+  - label: 进入雕像保管室
+    travel: rpd_d_vault
+    assert:
+      location: rpd_d_vault
+
+  - label: 狮子石像输入错误符号应保持未解锁
+    hotspot: rpd_d_spot_lion_statue
+    puzzleFail: true
+    assert:
+      flags:
+        event.rpd_d_lion_taken: false
+
+  - checkpoint: before_shortcut_2
+    label: 按狮子/枝叶/飞鸟解开狮子石像取出徽章
+    hotspot: rpd_d_spot_lion_statue
+    puzzleAnswer: 狮子/枝叶/飞鸟
+    assert:
+      items:
+        re2_lion_medallion: 1
+      flags:
+        event.rpd_d_lion_taken: true
+      objectiveCompleted: [rpd_demo_escape, rpd_d_obj_medallion]
+
+  - checkpoint: before_finale
+    label: 拔开保管室防盗侧门滑栓打通捷径 #2（验证 2 跳最短路直返大厅）
+    hotspot: rpd_d_spot_vault_shortcut
+    assert:
+      flags:
+        unlock.rpd_d_vault_latch: true
+        phase.rpd_d_shortcuts: 2
+      routePath: [rpd_d_vault, rpd_d_west_office, rpd_d_main_hall]
+
+  - label: 沿双捷径返回 1F 中央大厅
+    travel: rpd_d_main_hall
+    assert:
+      location: rpd_d_main_hall
+
+  - checkpoint: cleared
+    label: 将狮子徽章嵌入女神像开启地下暗道通关
+    hotspot: rpd_d_spot_goddess
+    assert:
+      flags:
+        event.rpd_d_secret_opened: true
+      items:
+        re2_lion_medallion: 0
+      questCompleted: rpd_demo_escape

@@ -1,0 +1,103 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import yaml from 'js-yaml';
+import { Compiler } from 'inkjs/full';
+import {
+  formatZodIssues,
+  GameManifestSchema,
+  ItemsCatalogSchema,
+  QuestsCatalogSchema,
+  RegionDefSchema,
+  WalkthroughDefSchema,
+  type GameBundle,
+  type WalkthroughDef,
+} from '../../packages/schema/index.ts';
+import { runWalkthroughSteps, type WalkthroughRunResult } from '../../packages/core/engine/session.ts';
+
+export function loadGameBundleFromDisk(gameDir: string): {
+  bundle: GameBundle;
+  walkthrough: WalkthroughDef;
+} {
+  const manifest = GameManifestSchema.parse(
+    yaml.load(fs.readFileSync(path.join(gameDir, 'game.yaml'), 'utf8')),
+  );
+  const region = RegionDefSchema.parse(
+    yaml.load(fs.readFileSync(path.join(gameDir, 'region.yaml'), 'utf8')),
+  );
+  const items = ItemsCatalogSchema.parse(
+    yaml.load(fs.readFileSync(path.join(gameDir, 'items.yaml'), 'utf8')),
+  );
+  const quests = QuestsCatalogSchema.parse(
+    yaml.load(fs.readFileSync(path.join(gameDir, 'quests.yaml'), 'utf8')),
+  );
+
+  const inkSource = fs.readFileSync(path.join(gameDir, 'story.ink'), 'utf8');
+  const compiler = new Compiler(inkSource);
+  const compiled = compiler.Compile();
+  if (compiler.errors.length > 0 || !compiled) {
+    throw new Error(`Ink 编译失败:\n${compiler.errors.join('\n')}`);
+  }
+  const story = JSON.parse(compiled.ToJson() ?? '{}') as Record<string, unknown>;
+
+  const walkthroughPath = path.join(gameDir, 'walkthrough.yaml');
+  if (!fs.existsSync(walkthroughPath)) {
+    throw new Error(`缺少通关脚本: ${walkthroughPath}`);
+  }
+  const rawWt = yaml.load(fs.readFileSync(walkthroughPath, 'utf8'));
+  const wtRes = WalkthroughDefSchema.safeParse(rawWt);
+  if (!wtRes.success) {
+    throw new Error(formatZodIssues('walkthrough.yaml', wtRes.error).join('\n'));
+  }
+
+  return {
+    bundle: { manifest, region, items, quests, story },
+    walkthrough: wtRes.data,
+  };
+}
+
+export async function runGameWalkthrough(
+  gamesRoot: string,
+  gameDirName: string,
+): Promise<WalkthroughRunResult> {
+  const gameDir = path.join(gamesRoot, gameDirName);
+  const { bundle, walkthrough } = loadGameBundleFromDisk(gameDir);
+  return runWalkthroughSteps(bundle, walkthrough);
+}
+
+const isCliEntry =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (isCliEntry) {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const gamesRoot = path.join(root, 'games');
+  const runAll = process.argv.includes('--all');
+  const targets = runAll
+    ? fs
+        .readdirSync(gamesRoot, { withFileTypes: true })
+        .filter((d) => d.isDirectory() && fs.existsSync(path.join(gamesRoot, d.name, 'walkthrough.yaml')))
+        .map((d) => d.name)
+    : [process.env.GAME || 'rpd-demo'];
+
+  if (targets.length === 0) {
+    console.error('未找到包含 walkthrough.yaml 的游戏目录');
+    process.exit(1);
+  }
+
+  let failed = false;
+  for (const target of targets) {
+    const res = await runGameWalkthrough(gamesRoot, target);
+    if (!res.ok) {
+      failed = true;
+      console.error(
+        `FAIL walkthrough [${target}] at step #${res.failure?.stepIndex} (${res.failure?.label ?? '-'}): ${res.failure?.message}`,
+      );
+    } else {
+      console.log(
+        `PASS walkthrough [${target}]: ${res.stepsExecuted} steps completed (${res.durationMs}ms)`,
+      );
+    }
+  }
+
+  if (failed) process.exit(1);
+}

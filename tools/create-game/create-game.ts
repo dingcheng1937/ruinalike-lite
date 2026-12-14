@@ -521,6 +521,52 @@ export function scaffoldGame(options: ScaffoldOptions): ScaffoldResult {
 
   write('story.ink', inkBlocks.join('\n'));
 
+  // walkthrough.yaml
+  const wtSteps: string[] = [
+    `title: ${title} 自动通关回归脚本`,
+    'steps:',
+    '  - checkpoint: start',
+    '    label: 起点开局检查（确认区域 2 尚未解锁）',
+    '    assert:',
+    `      location: ${prefix}_room_1`,
+    `      routeBlocked: [${prefix}_room_1, ${prefix}_room_2]`,
+    `  - label: 拾取黄铜门匙`,
+    `    hotspot: ${prefix}_spot_key`,
+    '    assert:',
+    '      flags:',
+    '        event.key_taken: true',
+    '      items:',
+    `        ${prefix}_brass_key: 1`,
+    '  - checkpoint: gate_unlocked',
+    '    label: 用黄铜门匙开启区域 2 通道',
+    `    hotspot: ${prefix}_spot_to_2`,
+    '    assert:',
+    '      flags:',
+    '        unlock.gate_1_2: true',
+    `  - travel: ${prefix}_room_2`,
+    '    assert:',
+    `      location: ${prefix}_room_2`,
+  ];
+  for (let i = 1; i < rooms - 1; i++) {
+    wtSteps.push(
+      `  - hotspot: ${prefix}_spot_to_${i + 2}`,
+      `  - travel: ${prefix}_room_${i + 2}`,
+      '    assert:',
+      `      location: ${prefix}_room_${i + 2}`,
+    );
+  }
+  wtSteps.push(
+    '  - checkpoint: cleared',
+    '    label: 激活核心终点机关通关',
+    `    hotspot: ${prefix}_spot_finale`,
+    '    assert:',
+    '      flags:',
+    '        event.finale_done: true',
+    `      questCompleted: ${prefix}_main`,
+    '',
+  );
+  write('walkthrough.yaml', wtSteps.join('\n'));
+
   write(
     'theme.css',
     [

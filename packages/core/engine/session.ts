@@ -1,0 +1,487 @@
+import { addFlagNumber, buildFlagTree, evaluateCondition, readFlag, writeFlag } from './conditions.ts';
+import { createInkHost, type InkHost } from './ink-runtime.ts';
+import { findRoutePath, isLocationVisible } from './routes.ts';
+import type {
+  ChoiceOption,
+  EvalContext,
+  FlagPrimitive,
+  FlagTree,
+  GameBundle,
+  HotspotDef,
+  LocationDef,
+  LogEntry,
+  PuzzleRequest,
+  QuestProgress,
+  SaveStateData,
+  WalkthroughAssert,
+  WalkthroughDef,
+} from './types.ts';
+
+export interface HotspotRunOptions {
+  puzzleAnswer?: string;
+  puzzleFail?: boolean;
+  choices?: number[];
+}
+
+export interface WalkthroughFailure {
+  stepIndex: number;
+  label?: string;
+  message: string;
+}
+
+export interface WalkthroughRunResult {
+  ok: boolean;
+  stepsExecuted: number;
+  durationMs: number;
+  state: SaveStateData;
+  failure?: WalkthroughFailure;
+}
+
+export interface HeadlessGameSession {
+  readonly bundle: GameBundle;
+  start: () => Promise<void>;
+  getEvalContext: () => EvalContext;
+  getCurrentLocation: () => LocationDef | undefined;
+  getVisibleHotspots: () => HotspotDef[];
+  getVisibleLocations: () => LocationDef[];
+  getFlag: (path: string) => FlagPrimitive | undefined;
+  getItemCount: (id: string) => number;
+  getLog: () => LogEntry[];
+  clickHotspot: (hotspotId: string, opts?: HotspotRunOptions) => Promise<void>;
+  travelTo: (targetId: string) => { allowed: boolean; path: string[]; message: string };
+  combine: (recipeId: string) => Promise<void>;
+  exportStateData: () => SaveStateData;
+  importStateData: (data: SaveStateData) => void;
+}
+
+function normalizePuzzleAnswer(mode: 'symbols' | 'code' | 'safe', raw: string): string {
+  const trimmed = raw.trim();
+  return mode === 'code' ? trimmed.toUpperCase() : trimmed.replaceAll('/', '|');
+}
+
+export function createGameSession(bundle: GameBundle): HeadlessGameSession {
+  let currentLocation = bundle.region.startLocation;
+  let visited: Record<string, boolean> = { [bundle.region.startLocation]: true };
+  let flags: FlagTree = buildFlagTree(bundle.region.flags);
+  let inventory: Record<string, number> = {};
+  let quests: Record<string, QuestProgress> = {};
+  let log: LogEntry[] = [];
+  let nextLogId = 1;
+  let activeChoices: ChoiceOption[] = [];
+  let inkHost: InkHost | null = null;
+  let pendingPuzzleHandler: ((req: Omit<PuzzleRequest, 'resolve'>) => boolean) | null = null;
+
+  function appendLog(speakerId: string, text: string) {
+    const loc = bundle.region.locations.find((l) => l.id === currentLocation);
+    const speakerDef = bundle.region.speakers?.[speakerId];
+    log.push({
+      id: nextLogId++,
+      speakerId,
+      speakerName: speakerDef?.name ?? (speakerId === 'narrator' ? '旁白' : speakerId),
+      text,
+      locationId: currentLocation,
+      locationName: loc?.name ?? currentLocation,
+    });
+  }
+
+  function ensureInkHost(): InkHost {
+    if (inkHost) return inkHost;
+    inkHost = createInkHost(bundle.story, {
+      hasFlag: (path) => Boolean(readFlag(flags, path)),
+      setFlag: (path, value) => {
+        writeFlag(flags, path, value);
+      },
+      addFlag: (path, delta) => {
+        addFlagNumber(flags, path, delta);
+      },
+      hasItem: (id, count) => (inventory[id] ?? 0) >= count,
+      addItem: (id, count) => {
+        inventory[id] = (inventory[id] ?? 0) + count;
+      },
+      removeItem: (id, count) => {
+        const next = Math.max(0, (inventory[id] ?? 0) - count);
+        if (next === 0) delete inventory[id];
+        else inventory[id] = next;
+      },
+      startQuest: (questId) => {
+        const def = bundle.quests.quests[questId];
+        const objectives: Record<string, { started: boolean; completed: boolean }> = {};
+        if (def) {
+          Object.keys(def.objectives).forEach((k, idx) => {
+            objectives[k] = { started: idx === 0, completed: false };
+          });
+        }
+        quests[questId] = { started: true, completed: false, objectives };
+      },
+      startObjective: (questId, objId) => {
+        const q = quests[questId];
+        if (!q) return;
+        q.objectives[objId] = { started: true, completed: q.objectives[objId]?.completed ?? false };
+      },
+      completeObjective: (questId, objId) => {
+        const q = quests[questId];
+        if (!q) return;
+        q.objectives[objId] = { started: true, completed: true };
+      },
+      completeQuest: (questId) => {
+        const q = quests[questId];
+        if (q) q.completed = true;
+      },
+      onLine: (speakerId, text) => {
+        appendLog(speakerId, text);
+      },
+      onFlash: () => {},
+      onTitleCard: () => {},
+      onChoices: (choices) => {
+        activeChoices = choices;
+      },
+      onReturnToMap: () => {},
+      openPuzzle: async (req) => {
+        if (!pendingPuzzleHandler) {
+          throw new Error(`触发机关 "${req.title}"，但未提供 puzzleAnswer 或 puzzleFail 策略`);
+        }
+        return pendingPuzzleHandler(req);
+      },
+    });
+    return inkHost;
+  }
+
+  function getEvalContext(): EvalContext {
+    return { flags, inventory };
+  }
+
+  function getCurrentLocation(): LocationDef | undefined {
+    return bundle.region.locations.find((l) => l.id === currentLocation);
+  }
+
+  function getVisibleHotspots(): HotspotDef[] {
+    const loc = getCurrentLocation();
+    if (!loc) return [];
+    const ctx = getEvalContext();
+    return loc.hotspots.filter((spot) => evaluateCondition(spot.when, ctx));
+  }
+
+  function getVisibleLocations(): LocationDef[] {
+    const ctx = getEvalContext();
+    return bundle.region.locations.filter((loc) => isLocationVisible(loc, ctx, visited));
+  }
+
+  function enterLocation(locId: string) {
+    currentLocation = locId;
+    visited[locId] = true;
+    const loc = bundle.region.locations.find((l) => l.id === locId);
+    if (loc?.visitedFlag) {
+      writeFlag(flags, loc.visitedFlag, true);
+    }
+  }
+
+  async function drainChoices(choices?: number[]) {
+    if (!choices || choices.length === 0) return;
+    const host = ensureInkHost();
+    for (const idx of choices) {
+      if (activeChoices.length === 0) {
+        throw new Error(`无待选分支，但脚本指定了选项索引 ${idx}`);
+      }
+      if (!activeChoices.some((c) => c.index === idx)) {
+        throw new Error(`无效分支选项索引 ${idx}（可用: ${activeChoices.map((c) => c.index).join(', ')}）`);
+      }
+      await host.choose(idx);
+    }
+  }
+
+  async function start(): Promise<void> {
+    inkHost = null;
+    currentLocation = bundle.region.startLocation;
+    visited = { [bundle.region.startLocation]: true };
+    flags = buildFlagTree(bundle.region.flags);
+    inventory = {};
+    quests = {};
+    log = [];
+    nextLogId = 1;
+    activeChoices = [];
+    pendingPuzzleHandler = null;
+
+    const host = ensureInkHost();
+    if (bundle.region.onStart) {
+      await host.runKnot(bundle.region.onStart);
+    }
+  }
+
+  async function clickHotspot(hotspotId: string, opts?: HotspotRunOptions): Promise<void> {
+    const visible = getVisibleHotspots();
+    const spot = visible.find((s) => s.id === hotspotId);
+    if (!spot) {
+      const loc = getCurrentLocation();
+      const existsInRoom = loc?.hotspots.some((s) => s.id === hotspotId);
+      throw new Error(
+        existsInRoom
+          ? `热点 "${hotspotId}" 当前在房间 "${currentLocation}" 中不可见（when 条件未满足）`
+          : `房间 "${currentLocation}" 中不存在热点 "${hotspotId}"`,
+      );
+    }
+
+    pendingPuzzleHandler = (req) => {
+      if (opts?.puzzleFail) return false;
+      if (opts?.puzzleAnswer !== undefined) {
+        const expected = normalizePuzzleAnswer(req.mode, req.answer);
+        const attempt = normalizePuzzleAnswer(req.mode, opts.puzzleAnswer);
+        if (attempt !== expected) {
+          throw new Error(
+            `机关 "${req.title}" 提供的答案 "${opts.puzzleAnswer}" 与期望 "${req.answer}" 不匹配（若测试失败分支请设 puzzleFail: true）`,
+          );
+        }
+        return true;
+      }
+      throw new Error(`机关 "${req.title}" 需要提供 puzzleAnswer 或 puzzleFail`);
+    };
+
+    try {
+      const host = ensureInkHost();
+      await host.runKnot(spot.action);
+      await drainChoices(opts?.choices);
+    } finally {
+      pendingPuzzleHandler = null;
+    }
+  }
+
+  function travelTo(targetId: string): { allowed: boolean; path: string[]; message: string } {
+    if (targetId === currentLocation) {
+      return { allowed: true, path: [currentLocation], message: '' };
+    }
+    const route = findRoutePath(bundle.region, currentLocation, targetId, getEvalContext());
+    if (!route.allowed) {
+      return route;
+    }
+    const steps = route.path.slice(1);
+    for (let i = 0; i < steps.length; i++) {
+      const nextId = steps[i];
+      enterLocation(nextId);
+      const isIntermediate = i < steps.length - 1;
+      if (isIntermediate) {
+        const midLoc = bundle.region.locations.find((l) => l.id === nextId);
+        if (midLoc?.resolvedWhen && !evaluateCondition(midLoc.resolvedWhen, getEvalContext())) {
+          break;
+        }
+      }
+    }
+    return route;
+  }
+
+  async function combine(recipeId: string): Promise<void> {
+    const recipe = (bundle.items.combines ?? []).find((r) => r.id === recipeId);
+    if (!recipe) {
+      throw new Error(`未定义的物品组合配方: "${recipeId}"`);
+    }
+    const [a, b] = recipe.inputs;
+    if ((inventory[a] ?? 0) <= 0 || (inventory[b] ?? 0) <= 0) {
+      throw new Error(`组合 "${recipeId}" 缺少前置材料（需要 ${a} 与 ${b}）`);
+    }
+    const host = ensureInkHost();
+    await host.runKnot(recipe.action);
+  }
+
+  function exportStateData(): SaveStateData {
+    const host = ensureInkHost();
+    return {
+      currentLocation,
+      visited: JSON.parse(JSON.stringify(visited)) as Record<string, boolean>,
+      flags: JSON.parse(JSON.stringify(flags)) as FlagTree,
+      inventory: JSON.parse(JSON.stringify(inventory)) as Record<string, number>,
+      quests: JSON.parse(JSON.stringify(quests)) as Record<string, QuestProgress>,
+      log: JSON.parse(JSON.stringify(log)) as LogEntry[],
+      nextLogId,
+      inkStateJson: host.exportStateJson(),
+    };
+  }
+
+  function importStateData(data: SaveStateData): void {
+    inkHost = null;
+    const host = ensureInkHost();
+    currentLocation = data.currentLocation;
+    visited = JSON.parse(JSON.stringify(data.visited)) as Record<string, boolean>;
+    flags = JSON.parse(JSON.stringify(data.flags)) as FlagTree;
+    inventory = JSON.parse(JSON.stringify(data.inventory)) as Record<string, number>;
+    quests = JSON.parse(JSON.stringify(data.quests)) as Record<string, QuestProgress>;
+    log = JSON.parse(JSON.stringify(data.log)) as LogEntry[];
+    nextLogId = data.nextLogId;
+    host.importStateJson(data.inkStateJson);
+    activeChoices = [];
+    pendingPuzzleHandler = null;
+  }
+
+  return {
+    bundle,
+    start,
+    getEvalContext,
+    getCurrentLocation,
+    getVisibleHotspots,
+    getVisibleLocations,
+    getFlag: (path) => readFlag(flags, path),
+    getItemCount: (id) => inventory[id] ?? 0,
+    getLog: () => [...log],
+    clickHotspot,
+    travelTo,
+    combine,
+    exportStateData,
+    importStateData,
+  };
+}
+
+function checkAssertions(session: HeadlessGameSession, assertions: WalkthroughAssert): void {
+  if (assertions.location !== undefined) {
+    const actual = session.getCurrentLocation()?.id ?? '';
+    if (actual !== assertions.location) {
+      throw new Error(`位置断言失败: 期望 "${assertions.location}"，实际 "${actual}"`);
+    }
+  }
+  if (assertions.flags) {
+    for (const [path, expected] of Object.entries(assertions.flags)) {
+      const actual = session.getFlag(path);
+      if (actual !== expected) {
+        throw new Error(
+          `旗标断言失败 (${path}): 期望 ${JSON.stringify(expected)}，实际 ${JSON.stringify(actual)}`,
+        );
+      }
+    }
+  }
+  if (assertions.items) {
+    for (const [itemId, expected] of Object.entries(assertions.items)) {
+      const actual = session.getItemCount(itemId);
+      if (actual !== expected) {
+        throw new Error(`物品数量断言失败 (${itemId}): 期望 ${expected}，实际 ${actual}`);
+      }
+    }
+  }
+  if (assertions.questCompleted !== undefined) {
+    const state = session.exportStateData();
+    const q = state.quests[assertions.questCompleted];
+    if (!q?.completed) {
+      throw new Error(`任务完成断言失败: "${assertions.questCompleted}" 尚未 completed`);
+    }
+  }
+  if (assertions.objectiveCompleted !== undefined) {
+    const [qId, objId] = assertions.objectiveCompleted;
+    const state = session.exportStateData();
+    const obj = state.quests[qId]?.objectives[objId];
+    if (!obj?.completed) {
+      throw new Error(`子目标完成断言失败: "${qId}.${objId}" 尚未 completed`);
+    }
+  }
+  if (assertions.visibleHotspots) {
+    const visible = new Set(session.getVisibleHotspots().map((h) => h.id));
+    for (const id of assertions.visibleHotspots) {
+      if (!visible.has(id)) {
+        throw new Error(`可见热点断言失败: "${id}" 当前不可见`);
+      }
+    }
+  }
+  if (assertions.hiddenHotspots) {
+    const visible = new Set(session.getVisibleHotspots().map((h) => h.id));
+    for (const id of assertions.hiddenHotspots) {
+      if (visible.has(id)) {
+        throw new Error(`隐藏热点断言失败: "${id}" 仍然可见`);
+      }
+    }
+  }
+  if (assertions.routeBlocked) {
+    const [fromId, toId] = assertions.routeBlocked;
+    const res = findRoutePath(session.bundle.region, fromId, toId, session.getEvalContext());
+    if (res.allowed) {
+      throw new Error(`通路封锁断言失败: "${fromId}" -> "${toId}" 预期被封锁，但实际可通行`);
+    }
+  }
+  if (assertions.routePath) {
+    const path = assertions.routePath;
+    const fromId = path[0];
+    const toId = path[path.length - 1];
+    const res = findRoutePath(session.bundle.region, fromId, toId, session.getEvalContext());
+    if (!res.allowed || JSON.stringify(res.path) !== JSON.stringify(path)) {
+      throw new Error(
+        `最短路径断言失败 (${fromId} -> ${toId}): 期望 ${JSON.stringify(path)}，实际 ${JSON.stringify(res.path)}`,
+      );
+    }
+  }
+}
+
+export async function runWalkthroughSteps(
+  bundle: GameBundle,
+  walkthrough: WalkthroughDef,
+  options?: { stopAtCheckpoint?: string },
+): Promise<WalkthroughRunResult> {
+  const started = performance.now();
+  const session = createGameSession(bundle);
+  await session.start();
+
+  let stepsExecuted = 0;
+
+  for (let i = 0; i < walkthrough.steps.length; i++) {
+    const step = walkthrough.steps[i];
+    try {
+      if (step.hotspot) {
+        await session.clickHotspot(step.hotspot, {
+          puzzleAnswer: step.puzzleAnswer,
+          puzzleFail: step.puzzleFail,
+          choices: step.choices,
+        });
+      } else if (step.travel) {
+        const res = session.travelTo(step.travel);
+        if (step.expectBlocked) {
+          if (res.allowed) {
+            throw new Error(`预期移动至 "${step.travel}" 被封锁，但实际可通行`);
+          }
+        } else if (!res.allowed) {
+          throw new Error(`移动至 "${step.travel}" 失败: ${res.message}`);
+        }
+      } else if (step.combine) {
+        await session.combine(step.combine);
+      }
+
+      if (step.assert) {
+        checkAssertions(session, step.assert);
+      }
+
+      stepsExecuted++;
+
+      if (options?.stopAtCheckpoint && step.checkpoint === options.stopAtCheckpoint) {
+        return {
+          ok: true,
+          stepsExecuted,
+          durationMs: Math.round(performance.now() - started),
+          state: session.exportStateData(),
+        };
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        stepsExecuted,
+        durationMs: Math.round(performance.now() - started),
+        state: session.exportStateData(),
+        failure: {
+          stepIndex: i + 1,
+          label: step.label ?? step.checkpoint ?? step.hotspot ?? step.travel ?? step.combine,
+          message: err instanceof Error ? err.message : String(err),
+        },
+      };
+    }
+  }
+
+  if (options?.stopAtCheckpoint) {
+    return {
+      ok: false,
+      stepsExecuted,
+      durationMs: Math.round(performance.now() - started),
+      state: session.exportStateData(),
+      failure: {
+        stepIndex: walkthrough.steps.length,
+        message: `未找到指定的检查点 "${options.stopAtCheckpoint}"`,
+      },
+    };
+  }
+
+  return {
+    ok: true,
+    stepsExecuted,
+    durationMs: Math.round(performance.now() - started),
+    state: session.exportStateData(),
+  };
+}

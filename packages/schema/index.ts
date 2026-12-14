@@ -3,6 +3,7 @@ import type { z } from 'zod';
 export * from './conditions.ts';
 export * from './game.ts';
 export * from './save.ts';
+export * from './walkthrough.ts';
 
 export function formatZodIssues(prefix: string, error: z.ZodError): string[] {
   return error.issues.map((issue) => {
