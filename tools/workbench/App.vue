@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import type { RegionDef } from '@schema/index';
 import HotspotEditor from './components/HotspotEditor.vue';
+import MapEditor from './components/MapEditor.vue';
 import type { GameListItem, GamePayload, ValidationReport } from './types';
 
 const games = ref<GameListItem[]>([]);
@@ -169,9 +170,12 @@ onUnmounted(() => {
         :knots="knots"
         @dirty="dirty = true"
       />
-      <div v-else class="wb-stage" style="align-items: center; justify-content: center">
-        <p class="wb-hint-text">平面地图与道路编辑器即将加载…</p>
-      </div>
+      <MapEditor
+        v-else
+        :game-id="activeGameId"
+        :region="region"
+        @dirty="dirty = true"
+      />
     </template>
 
     <div v-if="showDiagnostics && validation" class="wb-drawer">
