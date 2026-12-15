@@ -36,7 +36,7 @@ pnpm create-game <game-id> --title "关卡标题" --theme <horror|noir|sci-fi|mi
 
 ### Step 2：设计无环谜题链、多楼层拓扑与机关预设（`region.yaml`）
 1. 列出全部需要用到的点分路径 `flags`（如 `visited.<room>`、`world.reveal_<room>`、`unlock.<gate>`、`event.<evt>`、`phase.<counter>`），**全部在 `region.yaml -> flags` 赋初值**。
-2. **多楼层地图与完成度染色**：中大型关卡可使用 `maps[]` 声明多层底图（`id`、`label`、`shortLabel`、`order`、`size`、`image`、`fog`），每个地点标注 `floor: <mapId>`；跨层连线在 `roads[]` 标明 `kind: stairs|ladder|drop` 与 `bidirectional`（单向跳落设 `false`）。热点按语义标定 `resolvedWhen`（未写时默认视 `when` 或一次性事件），纯重复线索标注 `repeatable: true`，引擎据此自动判定房间为 `unexplored` / `incomplete`（红）/ `cleared`（蓝）。
+2. **多楼层地图、完成度染色与入房过渡**：中大型关卡可使用 `maps[]` 声明多层底图（`id`、`label`、`shortLabel`、`order`、`size`、`image`、`fog`），每个地点标注 `floor: <mapId>`；跨层连线在 `roads[]` 标明 `kind: stairs|ladder|drop` 与 `bidirectional`（单向跳落设 `false`）。热点按语义标定 `resolvedWhen`（未写时默认视 `when` 或一次性事件），纯重复线索标注 `repeatable: true`，纯环境过渡点标注 `kind: ambient`（既可在房间内放置可选氛围细节或小道具，又不会阻止房间变蓝 `cleared`），引擎据此自动判定房间为 `unexplored` / `incomplete`（红）/ `cleared`（蓝）。房间可配置 `onEnter: <knot>` 在抵达时自动触发入房环境过渡或惊悚演出。
 3. **四类机关锁预设（`region.yaml -> puzzles`）**：推荐把需要复用的谜题抽为顶层 `puzzles.<id>` 预设（支持 `mode: symbols | code | keypad | safe`，`keypad` 可传 `options: ["disabled:2,3"]` 禁用损坏按键，`okKnot`/`failKnot` 指向 Ink 节点），确保钥匙/线索所在位置先于门锁可达，杜绝死锁。
 4. 为所有热点标定合理 16:9 百分比坐标 `pin: [x, y]`（0–100），出口热点同时标注 `kind: exit` 与 `exitTo`。
 5. 保证 `public/` 下所有文件都被 YAML 引用，不留孤立无用素材（满足 `--strict` 零警告）。
@@ -47,7 +47,7 @@ pnpm create-game <game-id> --title "关卡标题" --theme <horror|noir|sci-fi|mi
 2. **中型剧本按区域拆分 `INCLUDE`**：可在 `story.ink` 声明 `EXTERNAL` 后通过 `INCLUDE ink/<area>.ink` 拆分各楼层/区域对白；`tools/shared/ink-loader.ts` 会自动拼接编译，校验报错会精确定位到子文件与行号。
 3. **全部 knot 以 `-> DONE` 结束**，严禁使用 `-> END`。
 4. **先写状态后播演出**：在同一分支内先执行 `set_flag` / `add_item` / `unlock_file` / `complete_objective`，再发出 `# flash:` / `# titleCard:` / `# returnToMap:`。触发机关可使用 `# puzzle: preset:<id>` 后跟 `[PUZZLE]`。
-5. **防重复守卫**：可拾取道具或一次性开关在 knot 开头用 `{ has_flag("event.xxx"): ... -> DONE }` 防止重复刷取；每个 `region.yaml` 中的 `action`、`useAction`、`combines[*].action` 及 `puzzles[*].okKnot/failKnot` 必须在 Ink 中有同名 knot，且没有孤立未引用 knot。
+5. **防重复守卫**：可拾取道具或一次性开关在 knot 开头用 `{ has_flag("event.xxx"): ... -> DONE }` 防止重复刷取；`onEnter` 节点同样需通过 `{ has_flag("enter.xxx"): ... }` 区分首次入房演出与重访；每个 `region.yaml` 中的 `action`、`onEnter`、`useAction`、`combines[*].action` 及 `puzzles[*].okKnot/failKnot` 必须在 Ink 中有同名 knot，且没有孤立未引用 knot。
 
 ### Step 4：编写主线、负面门禁与分段通关脚本（`walkthrough.yaml`）
 1. 用命名 `checkpoint` 串联关键里程碑（如 `start` → `mid_shortcut` → `cleared`），支持开发期 `DebugDrawer`（`F9`）1 键直达任意节点。

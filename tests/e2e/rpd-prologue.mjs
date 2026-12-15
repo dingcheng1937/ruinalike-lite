@@ -150,29 +150,9 @@ async function main() {
       await page.getByTestId(`iso-scene-pin-${spotId}`).click();
     }
 
-    async function travelPin(locId, floorId) {
+    async function travelPin(locId) {
       await ensureMap();
-      if (floorId) {
-        await page.getByTestId(`map-floor-tab-${floorId}`).click();
-      }
       await page.getByTestId(`iso-pin-${locId}`).click();
-    }
-
-    async function travelCrossFloor(roadId, floorId) {
-      await ensureMap();
-      if (floorId) {
-        await page.getByTestId(`map-floor-tab-${floorId}`).click();
-      }
-      await page.getByTestId(`iso-cross-floor-${roadId}`).click();
-      await page.getByTestId('iso-scene-stage').waitFor({ state: 'visible' });
-    }
-
-    async function solveCode(spotId, code) {
-      await clickHotspot(spotId);
-      await page.getByTestId('puzzle-lock-modal').waitFor({ state: 'visible' });
-      await page.getByTestId('puzzle-code-input').fill(code);
-      await page.getByTestId('puzzle-submit').click();
-      await page.getByTestId('puzzle-lock-modal').waitFor({ state: 'hidden' });
     }
 
     async function solveSafe(spotId, nums) {
@@ -202,57 +182,58 @@ async function main() {
       await page.getByTestId('puzzle-lock-modal').waitFor({ state: 'hidden' });
     }
 
-    async function solveSymbols(spotId, symbols) {
-      await clickHotspot(spotId);
-      await page.getByTestId('puzzle-lock-modal').waitFor({ state: 'visible' });
-      for (let i = 0; i < 3; i++) {
-        await page.getByTestId(`puzzle-select-${i}`).selectOption(symbols[i]);
-      }
-      await page.getByTestId('puzzle-submit').click();
-      await page.getByTestId('puzzle-lock-modal').waitFor({ state: 'hidden' });
-    }
-
     await page.goto(baseUrl, { waitUntil: 'networkidle' });
     await page.getByTestId('title-screen').waitFor({ state: 'visible' });
     await page.getByTestId('btn-start-game').click();
     await page.getByTestId('iso-world-stage').waitFor({ state: 'visible' });
 
-    // 验证状态栏 HUD 初始为 FINE 100% 及大厅默认场景图
+    // 验证状态栏 HUD 初始为 FINE 100%、克莱尔默认立绘及大厅场景图
     await page.getByTestId('status-resource-hud').waitFor({ state: 'visible' });
     assert.match(await page.getByTestId('status-hp-label').innerText(), /FINE[\s\S]*100%/);
     await assertSceneLoaded('scene_main_hall_1f.jpg');
 
-    // 验证三层楼层切换标签页存在并可切换
-    await ensureMap();
-    await page.getByTestId('map-floor-tab-rpd_2f').click();
-    await page.getByTestId('map-floor-tab-rpd_3f').click();
-    await page.getByTestId('map-floor-tab-rpd_1f').click();
-    assert.equal(await page.getByTestId('iso-pin-main_hall_1f').getAttribute('data-status'), 'incomplete');
+    // 验证 ambient 热点视觉属性
+    assert.equal(
+      await page.getByTestId('iso-scene-pin-p_spot_goddess').getAttribute('data-kind'),
+      'ambient',
+    );
 
-    // === 里程碑 1：大厅与东翼 ===
+    // === 阶段 1：中央大厅与 1F 东翼（含记者室/洗手间过渡房间） ===
     await clickHotspot('p_spot_laptop');
-    assert.match(await page.getByTestId('ruina-speaker-name').innerText(), /里昂/);
+    assert.match(await page.getByTestId('ruina-speaker-name').innerText(), /克莱尔/);
     assert.equal(await page.getByTestId('ruina-speaker-card').getAttribute('data-speaker-mood'), 'alert');
     await page.waitForFunction(
       () => {
         const el = document.querySelector('[data-testid="ruina-speaker-portrait"]');
-        return Boolean(el && el.src.endsWith('portrait_leon_alert.svg') && el.complete && el.naturalWidth > 0);
+        return Boolean(el && el.src.endsWith('portrait_claire_alert.svg') && el.complete && el.naturalWidth > 0);
       },
       null,
       { timeout: 5000 },
     );
+
     await clickHotspot('p_spot_hall_east');
-    await travelPin('east_corridor_1f', 'rpd_1f');
+    await travelPin('east_corridor_1f');
     await assertSceneLoaded('scene_east_corridor_1f.jpg');
 
-    await clickHotspot('p_spot_east_cabinet');
-    await clickHotspot('p_spot_east_to_watchman');
-    await travelPin('watchmans_room', 'rpd_1f');
-    await assertSceneLoaded('scene_watchmans_room.jpg');
+    // 记者室：纯氛围过渡房间（不点任何 ambient 热点即应自动变蓝 cleared）
+    await clickHotspot('p_spot_east_to_press');
+    await travelPin('press_room_1f');
+    await assertSceneLoaded('scene_press_room_1f.jpg');
+    assert.match(await page.getByTestId('ruina-disco-log-slot').innerText(), /三脚架/);
+    await ensureMap();
+    assert.equal(await page.getByTestId('iso-pin-press_room_1f').getAttribute('data-status'), 'cleared');
 
-    // 抢下《警官笔记本》并选择硬扛 (-30 HP -> 70% FINE)
+    // 回东侧走廊 -> 挪开倒柜 -> 洗手间拿急救喷雾 -> 警卫室救人
+    await travelPin('east_corridor_1f');
+    await clickHotspot('p_spot_east_cabinet');
+    await travelPin('restroom_1f');
+    await assertSceneLoaded('scene_restroom_1f.jpg');
+    await clickHotspot('p_spot_restroom_spray');
+
+    await travelPin('east_corridor_1f');
+    await travelPin('watchmans_room');
+    await assertSceneLoaded('scene_watchmans_room.jpg');
     await clickHotspot('p_spot_elliot');
-    await page.getByTestId('narrative-choice-1').click();
     await page.getByTestId('ruina-file-banner').waitFor({ state: 'visible' });
 
     // 快捷键 F 打开档案册，校验 SVG 简图与翻页
@@ -266,80 +247,53 @@ async function main() {
     await page.getByTestId('files-next-page').click();
     await page.getByTestId('files-close-btn').click();
 
-    // 验证警卫室变为已清空（蓝色 cleared），而中央大厅仍未清空（红色 incomplete）
-    await ensureMap();
-    assert.equal(await page.getByTestId('iso-pin-watchmans_room').getAttribute('data-status'), 'cleared');
-    assert.equal(await page.getByTestId('iso-pin-main_hall_1f').getAttribute('data-status'), 'incomplete');
-
-    // 东侧办公室拿急救喷雾
+    // 返程进入东侧走廊时，onEnter 自动弹出归途丧尸伏击抉择（选硬撞 -25 HP -> 75% FINE）
     await travelPin('east_corridor_1f');
-    await clickHotspot('p_spot_east_to_office');
-    await travelPin('east_office_1f');
-    await assertSceneLoaded('scene_east_office_1f.jpg');
-    await clickHotspot('p_spot_east_spray');
+    await page.getByTestId('narrative-choice-1').waitFor({ state: 'visible' });
+    await page.getByTestId('narrative-choice-1').click();
+    assert.match(await page.getByTestId('status-hp-label').innerText(), /FINE[\s\S]*75%/);
 
-    // 回大厅向马文领战斗小刀（耐久 3）
-    await travelPin('east_corridor_1f');
+    // 回到中央大厅自动触发马文接应演出，对话领取战斗小刀（耐久 3）
     await travelPin('main_hall_1f');
+    assert.match(await page.getByTestId('ruina-disco-log-slot').innerText(), /马文替你挡住/);
     await clickHotspot('p_spot_marvin');
     assert.match(await page.getByTestId('status-knife-uses').innerText(), /3/);
 
-    // 去防火梯取断线钳
-    await travelPin('east_corridor_1f');
-    await travelPin('east_office_1f');
-    await clickHotspot('p_spot_east_to_fire');
-    await travelPin('east_fire_escape');
-    await assertSceneLoaded('scene_east_fire_escape.jpg');
-    await clickHotspot('p_spot_bolt_cutters');
-
-    // 返回大厅切开西侧电箱进入接待处
-    await travelPin('east_office_1f');
-    await travelPin('east_corridor_1f');
-    await travelPin('main_hall_1f');
+    // === 阶段 2：1F 西翼南段与作战室 ===
     await clickHotspot('p_spot_hall_west');
     await travelPin('reception_1f');
     await assertSceneLoaded('scene_reception_1f.jpg');
+    // 验证接待处 onEnter 吊尸闪电惊吓自动入日志
+    assert.match(await page.getByTestId('ruina-disco-log-slot').innerText(), /悬着一具警员尸体/);
+    await clickHotspot('p_spot_rec_herb');
 
-    // === 里程碑 2：西翼 1F 密室群 ===
-    await clickHotspot('p_spot_rec_note');
-    await clickHotspot('p_spot_rec_to_ops');
+    await clickHotspot('p_spot_rec_to_south');
+    await travelPin('west_hallway_south');
+    await assertSceneLoaded('scene_west_hallway_south_1f.jpg');
+    await clickHotspot('p_spot_south_boards');
+    await clickHotspot('p_spot_south_to_ops');
+
     await travelPin('operations_room');
     await assertSceneLoaded('scene_operations_room.jpg');
-
     await clickHotspot('p_spot_ops_memo');
-    await clickHotspot('p_spot_ops_gadget');
     await clickHotspot('p_spot_ops_shortcut');
-    await travelPin('west_hallway_1f');
+
+    // === 阶段 3：1F 西翼北段（木板封窗 + 合成混合草药 + 四类锁 + 暗房胶卷终局） ===
+    await travelPin('west_hallway_north');
     await assertSceneLoaded('scene_west_hallway_1f.jpg');
+    assert.match(await page.getByTestId('ruina-disco-log-slot').innerText(), /三道深可见砖的骇人爪痕/);
 
-    // 走廊伏击选择硬冲 (-35 HP -> 70 - 35 = 35% CAUTION!)
+    // 用封窗木板化解北段伏击（0 伤害、小刀耐久仍为 3）
     await clickHotspot('p_spot_west_ambush');
-    await page.getByTestId('narrative-choice-1').click();
-    assert.match(await page.getByTestId('status-hp-label').innerText(), /CAUTION[\s\S]*35%/);
+    await page.getByTestId('narrative-choice-0').click();
+    assert.match(await page.getByTestId('status-hp-label').innerText(), /FINE[\s\S]*75%/);
+    assert.match(await page.getByTestId('status-knife-uses').innerText(), /3/);
 
-    // 快捷键 I 打开证物箱使用急救喷雾（35 + 55 = 90% FINE，使用后抽屉自动关闭）
-    await page.keyboard.press('i');
-    await page.getByTestId('field-inventory-drawer').waitFor({ state: 'visible' });
-    await page.getByTestId('inv-item-first_aid_spray').click();
-    await page.getByTestId('inv-use-btn').click();
-    await page.getByTestId('field-inventory-drawer').waitFor({ state: 'hidden' });
-    assert.match(await page.getByTestId('status-hp-label').innerText(), /FINE[\s\S]*90%/);
-
-    // 快捷键 J 打开任务日志、L 打开对话回顾并搜索
-    await page.keyboard.press('j');
-    await page.getByTestId('quest-log-modal').waitFor({ state: 'visible' });
-    await page.getByTestId('quest-log-close').click();
-
-    await page.keyboard.press('l');
-    await page.getByTestId('backlog-modal').waitFor({ state: 'visible' });
-    await page.getByTestId('backlog-search').fill('艾略特');
-    assert.match(await page.getByTestId('backlog-modal').innerText(), /艾略特/);
-    await page.getByTestId('backlog-close').click();
-
-    // 西侧办公室三把锁（NED 含机关特写图 / MRG 无特写图 / 9|15|7）
+    // 西侧办公室：指南 + NED（含特写图） + MRG（得红草） + 9|15|7（得腰包）
     await clickHotspot('p_spot_wh_to_office');
     await travelPin('west_office');
     await assertSceneLoaded('scene_west_office.jpg');
+    await clickHotspot('p_spot_rookie_guide');
 
     await clickHotspot('p_spot_desk_left');
     await page.getByTestId('puzzle-lock-modal').waitFor({ state: 'visible' });
@@ -352,129 +306,80 @@ async function main() {
       null,
       { timeout: 5000 },
     );
-    assert.match(await page.getByTestId('puzzle-closeup-caption').innerText(), /铜锁/);
     await page.getByTestId('puzzle-code-input').fill('NED');
     await page.getByTestId('puzzle-submit').click();
     await page.getByTestId('puzzle-lock-modal').waitFor({ state: 'hidden' });
 
+    // MRG 先错后对（验证错误提示与无特写图分支）
     await clickHotspot('p_spot_desk_right');
     await page.getByTestId('puzzle-lock-modal').waitFor({ state: 'visible' });
     assert.equal(await page.getByTestId('puzzle-closeup-frame').count(), 0, '未配置 image 的机关不应渲染特写图容器');
+    await page.getByTestId('puzzle-code-input').fill('BAD');
+    await page.getByTestId('puzzle-submit').click();
+    await page.getByTestId('puzzle-error').waitFor({ state: 'visible' });
     await page.getByTestId('puzzle-code-input').fill('MRG');
     await page.getByTestId('puzzle-submit').click();
     await page.getByTestId('puzzle-lock-modal').waitFor({ state: 'hidden' });
 
+    // 证物箱调配 green_herb + red_herb -> mixed_herb 并直接使用回满体力（75% -> 100%）
+    await page.keyboard.press('i');
+    await page.getByTestId('field-inventory-drawer').waitFor({ state: 'visible' });
+    await page.getByTestId('inv-item-green_herb').click();
+    await page.getByTestId('inv-combine-btn').click();
+    await page.getByTestId('inv-item-red_herb').click();
+    await page.getByTestId('field-inventory-drawer').waitFor({ state: 'hidden' });
+    await page.getByTestId('ruina-inv-icon-mixed_herb').waitFor({ state: 'visible' });
+
+    await page.keyboard.press('i');
+    await page.getByTestId('field-inventory-drawer').waitFor({ state: 'visible' });
+    await page.getByTestId('inv-item-mixed_herb').click();
+    await page.getByTestId('inv-use-btn').click();
+    await page.getByTestId('field-inventory-drawer').waitFor({ state: 'hidden' });
+    assert.match(await page.getByTestId('status-hp-label').innerText(), /FINE[\s\S]*100%/);
+
     await solveSafe('p_spot_west_safe', [9, 15, 7]);
 
-    // 保管室按键终端（验证 2/3 禁用并输入 106）
-    await travelPin('west_hallway_1f');
+    // 保管室：106 终端（验证 2/3 键损坏禁用）取未冲洗胶卷
+    await travelPin('west_hallway_north');
     await clickHotspot('p_spot_wh_to_sdr');
     await travelPin('safety_deposit_room');
     await assertSceneLoaded('scene_safety_deposit_room.jpg');
     await clickHotspot('p_spot_sdr_note');
     await solveKeypad('p_spot_sdr_keypad', '106', ['2', '3']);
 
-    // 暗房休息并经跨层楼梯进入 2F
-    await travelPin('west_hallway_1f');
+    // 暗房安全屋：冲洗胶卷 + 打字机完成第一章
+    await travelPin('west_hallway_north');
     await clickHotspot('p_spot_wh_to_dark');
     await travelPin('dark_room_1f');
     await assertSceneLoaded('scene_dark_room_1f.jpg');
-    await clickHotspot('p_spot_dark_rest');
-    await clickHotspot('p_spot_dark_stairs_2f');
-    await travelCrossFloor('road_dark_1f_shower_2f', 'rpd_1f');
-    await assertSceneLoaded('scene_shower_room_2f.jpg');
+    await clickHotspot('p_spot_dark_sink');
+    await page.getByTestId('ruina-file-banner').waitFor({ state: 'visible' });
+    await clickHotspot('p_spot_dark_typewriter');
 
-    // === 里程碑 3：2F & 3F 立体回环与三徽章 ===
-    await solveCode('p_spot_shower_locker', 'CAP');
-    await clickHotspot('p_spot_shower_to_stars');
-    await travelPin('stars_office_2f', 'rpd_2f');
-    await assertSceneLoaded('scene_stars_office_2f.jpg');
-    await clickHotspot('p_spot_stars_battery');
-    await clickHotspot('p_spot_stars_memo');
+    assert.equal(verifiedScenes.size, 12, `应验证全部 12 张 1F 场景图，实际 ${verifiedScenes.size}`);
 
-    // 证物箱组合电子装置 + 9V 电池 -> C4 引爆器（组合后抽屉自动关闭，侧栏图标出现）
-    await page.keyboard.press('i');
-    await page.getByTestId('field-inventory-drawer').waitFor({ state: 'visible' });
-    await page.getByTestId('inv-item-electronic_gadget').click();
-    await page.getByTestId('inv-combine-btn').click();
-    await page.getByTestId('inv-item-battery_9v').click();
-    await page.getByTestId('field-inventory-drawer').waitFor({ state: 'hidden' });
-    await page.getByTestId('ruina-inv-icon-c4_detonator').waitFor({ state: 'visible' });
+    // 快捷键 J 打开任务日志、L 打开对话回顾并搜索
+    await page.keyboard.press('j');
+    await page.getByTestId('quest-log-modal').waitFor({ state: 'visible' });
+    await page.getByTestId('quest-log-close').click();
 
-    // 2F 休息室独角兽雕像
-    await travelPin('shower_room_2f', 'rpd_2f');
-    await clickHotspot('p_spot_shower_to_lounge');
-    await travelPin('lounge_2f', 'rpd_2f');
-    await assertSceneLoaded('scene_lounge_2f.jpg');
-    await solveSymbols('p_spot_unicorn_statue', ['双鱼', '蝎子', '水瓶']);
-
-    // 上 3F 西侧走廊 -> DCM -> 3F 储藏室
-    await travelPin('shower_room_2f', 'rpd_2f');
-    await clickHotspot('p_spot_shower_to_3f');
-    await travelCrossFloor('road_shower_2f_stairs_3f', 'rpd_2f');
-    await assertSceneLoaded('scene_west_stairs_3f.jpg');
-    await solveCode('p_spot_3f_locker', 'DCM');
-    await clickHotspot('p_spot_3f_to_storage');
-    await travelPin('west_storage_3f', 'rpd_3f');
-    await assertSceneLoaded('scene_west_storage_3f.jpg');
-    await clickHotspot('p_spot_spade_key');
-    await clickHotspot('p_spot_c4_barricade');
-    await travelPin('maiden_chamber_3f', 'rpd_3f');
-    await assertSceneLoaded('scene_maiden_chamber_3f.jpg');
-
-    // 少女雕像（少女/弓箭/毒蛇）并用战斗小刀脱身（3 -> 2）
-    await solveSymbols('p_spot_maiden_statue', ['少女', '弓箭', '毒蛇']);
-    await page.getByTestId('narrative-choice-0').click();
-    assert.match(await page.getByTestId('status-knife-uses').innerText(), /2/);
-
-    // 踢落木梯直降 2F 图书室（顺带验证 C4 爆破后储藏室变体图）
-    await travelPin('west_storage_3f', 'rpd_3f');
-    await assertSceneLoaded('scene_west_storage_3f_blasted.jpg');
-    await clickHotspot('p_spot_ladder_drop');
-    await travelCrossFloor('road_storage_3f_drop_library_2f', 'rpd_3f');
-    await assertSceneLoaded('scene_library_2f.jpg');
-
-    // 图书室黑桃门 #1 -> 大厅 2F -> 狮子雕像 -> 候客室黑桃门 #2 -> 保险柜 6/2/11
-    await clickHotspot('p_spot_lib_spade');
-    await travelPin('main_hall_2f', 'rpd_2f');
-    await assertSceneLoaded('scene_main_hall_2f.jpg');
-    await solveSymbols('p_spot_lion_statue', ['狮子', '枝叶', '飞鸟']);
-    await clickHotspot('p_spot_mh2_to_wait');
-    await travelPin('waiting_room_2f', 'rpd_2f');
-    await assertSceneLoaded('scene_waiting_room_2f.jpg');
-    await solveSafe('p_spot_wait_safe', [6, 2, 11]);
-
-    // 回 1F 西办公室开黑桃门 #3 后丢弃已用尽的黑桃钥匙
-    await travelPin('main_hall_2f', 'rpd_2f');
-    await travelCrossFloor('road_hall_1f_2f', 'rpd_2f');
-    await travelPin('reception_1f', 'rpd_1f');
-    await travelPin('west_hallway_1f', 'rpd_1f');
-    await travelPin('west_office', 'rpd_1f');
-    await clickHotspot('p_spot_spade_west_office');
-    await travelPin('main_hall_1f', 'rpd_1f');
-
-    await page.keyboard.press('i');
-    await page.getByTestId('inv-exhausted-spade_key').waitFor({ state: 'visible' });
-    await page.getByTestId('inv-item-spade_key').click();
-    await page.getByTestId('inv-discard-btn').click();
-    await page.getByTestId('inv-item-spade_key').waitFor({ state: 'hidden' });
-    await page.getByTestId('inv-close-btn').click();
-
-    // 嵌入三枚徽章开启女神像秘道（校验变体场景图）
-    await clickHotspot('p_spot_goddess');
-    await assertSceneLoaded('scene_main_hall_1f_open.jpg');
-    assert.equal(verifiedScenes.size, 22, `应验证全部 22 张场景图，实际 ${verifiedScenes.size}`);
+    await page.keyboard.press('l');
+    await page.getByTestId('backlog-modal').waitFor({ state: 'visible' });
+    await page.getByTestId('backlog-search').fill('艾略特');
+    assert.match(await page.getByTestId('backlog-modal').innerText(), /艾略特/);
+    await page.getByTestId('backlog-close').click();
 
     const finalState = await page.evaluate(() => window.__ruinalikeLite?.getState?.() ?? null);
     if (finalState) {
-      assert.equal(finalState.currentLocation, 'main_hall_1f');
-      assert.equal(finalState.flags.event.secret_opened, true);
-      assert.equal(finalState.quests.rpd_p_three_medallions.completed, true);
+      assert.equal(finalState.currentLocation, 'dark_room_1f');
+      assert.equal(finalState.flags.event.film_developed, true);
+      assert.equal(finalState.flags.event.chapter_one_done, true);
+      assert.equal(finalState.quests.rpd_p_claire_1f.completed, true);
       assert.equal(finalState.unlockedFiles.length, 5);
     }
 
     await ensureMap();
-    assert.equal(await page.getByTestId('iso-pin-main_hall_1f').getAttribute('data-status'), 'cleared');
+    assert.equal(await page.getByTestId('iso-pin-dark_room_1f').getAttribute('data-status'), 'cleared');
 
     // 手动存档至 slot-1 并在新页面读档（验证 v2 存档跨页面恢复）
     await page.getByTestId('btn-open-save').click();
@@ -496,9 +401,9 @@ async function main() {
     );
     const loadedSave = JSON.parse(loadedRaw ?? '{}');
     assert.equal(loadedSave.schemaVersion, 2);
-    assert.equal(loadedSave.data?.currentLocation, 'main_hall_1f');
+    assert.equal(loadedSave.data?.currentLocation, 'dark_room_1f');
     assert.equal(loadedSave.data?.unlockedFiles?.length, 5);
-    assert.equal(loadedSave.data?.flags?.event?.secret_opened, true);
+    assert.equal(loadedSave.data?.flags?.event?.chapter_one_done, true);
 
     // 900x600 紧凑窗口布局无溢出、无重叠断言
     await page.setViewportSize({ width: 900, height: 600 });
@@ -550,7 +455,7 @@ async function main() {
       await motionPage.waitForFunction(
         () => {
           const text = document.querySelector('[data-testid="ruina-disco-log-slot"]')?.textContent ?? '';
-          return text.includes('警局彻底失控了');
+          return text.includes('东翼是什么情况');
         },
         null,
         { timeout: 3000 },
@@ -564,7 +469,7 @@ async function main() {
     assert.deepEqual(failedRequests, [], `Failed HTTP requests: ${failedRequests.join('; ')}`);
 
     console.log(
-      `PASS rpd-prologue (${PRODUCTION_BUILD ? 'production' : 'dev'}): 3 floors / 20 rooms / ${verifiedScenes.size} scenes / 4 lock modes / files & v2 save / 900x600 clean`,
+      `PASS rpd-prologue (${PRODUCTION_BUILD ? 'production' : 'dev'}): Claire 1F / 12 rooms / ${verifiedScenes.size} scenes / onEnter & ambient / herbs & v2 save / 900x600 clean`,
     );
   } finally {
     await browser.close().catch(() => {});
