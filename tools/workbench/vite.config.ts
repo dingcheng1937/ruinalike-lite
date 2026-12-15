@@ -13,6 +13,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@schema': path.resolve(repoRoot, 'packages/schema'),
+      '@core': path.resolve(repoRoot, 'packages/core'),
     },
   },
   server: {
