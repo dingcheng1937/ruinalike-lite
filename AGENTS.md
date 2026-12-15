@@ -9,6 +9,7 @@
   - `packages/modules/` 只放按需挂载的可选能力包，通过 Vite 虚拟模块 `virtual:active-modules` 按 `game.yaml -> modules` 动态按需打包（未启用模块不得进入产物）。
   - `games/<id>/` 各自完全独立，禁止跨游戏引用素材或逻辑。
   - `tools/` 只做外部静态校验或开发工具，不得被运行时代码反向依赖。
+- **音频开发冻结红线**：在用户明确通知解禁之前，严禁新增、接入或规划任何音频相关功能（包括但不限于 BGM、SFX、WebAudio、音频资源、音量设置控件及音频模块）。所有氛围、惊悚与节奏表现仅通过纯视觉、光影与文本演出实现。
 - **空间归 YAML，文字归 Ink**：地图/房间/热点/道路/道具/任务用 `*.yaml`（受 `packages/schema` Zod 校验），对白/分支/剧情用 `story.ink`。不引入代码生成中间目录。
 - **无头 Ink 红线**：所有会修改状态的 `EXTERNAL` 函数（`set_flag`、`add_flag`、`add_item`、`remove_item`、`start_quest`、`start_objective`、`complete_objective`、`complete_quest`）绑定时 `lookaheadSafe` 必须为 `false`；每个 Ink knot 必须以 `-> DONE` 结束（不得使用 `-> END`）。
 - **先写状态后播演出**：事件执行时先更新旗标/背包/任务，再触发闪屏、标题卡或退回地图。
