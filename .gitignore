@@ -1,5 +1,15 @@
 node_modules/
 dist/
 test-results/
+playwright-report/
 *.log
 .DS_Store
+
+# 验证报告、运行截图与本地审查产物（不纳入版本控制）
+docs/verification-report.md
+docs/verification-report-assets/
+docs/visual-verification-report.md
+docs/visual-verification-assets/
+docs/manual-assets/
+walkthrough.md
+screenshots/
