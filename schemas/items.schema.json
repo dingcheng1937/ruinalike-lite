@@ -36,6 +36,13 @@
               "tool"
             ]
           },
+          "acquireMode": {
+            "type": "string",
+            "enum": [
+              "modal",
+              "toast"
+            ]
+          },
           "useAction": {
             "type": "string",
             "minLength": 1

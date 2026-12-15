@@ -11,6 +11,7 @@ export const GameManifestSchema = z.object({
   subtitle: z.string().optional(),
   theme: z.string().min(1).optional(),
   modules: z.array(z.string().min(1)).optional(),
+  strictAssets: z.boolean().optional(),
 });
 
 export const FogDefSchema = z.object({
@@ -74,6 +75,8 @@ export const HotspotDefSchema = z.object({
   exitTo: z.string().min(1).optional(),
   repeatable: z.boolean().optional(),
   action: z.string().min(1),
+  closeupImage: z.string().min(1).optional(),
+  closeupCaption: z.string().min(1).optional(),
   when: ConditionExprSchema.optional(),
   pin: PinTupleSchema,
 });
@@ -102,6 +105,7 @@ export const LocationDefSchema = z.object({
   name: z.string().min(1),
   floor: z.string().min(1).optional(),
   sceneImage: z.string().min(1),
+  allowReuseImage: z.boolean().optional(),
   motion: z.enum(['still', 'pan', 'zoom']).optional(),
   vignette: z.number().min(0).max(1).optional(),
   pos: CoordTupleSchema,
@@ -182,6 +186,7 @@ export const ItemDefSchema = z.object({
   icon: z.string().min(1),
   category: z.string().optional(),
   kind: z.enum(['key', 'consumable', 'component', 'quest', 'tool']).optional(),
+  acquireMode: z.enum(['modal', 'toast']).optional(),
   useAction: z.string().min(1).optional(),
   exhaustedWhen: ConditionExprSchema.optional(),
   discardable: z.boolean().optional(),

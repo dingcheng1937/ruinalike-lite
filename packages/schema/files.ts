@@ -10,6 +10,7 @@ export const FileDefSchema = z.object({
   title: z.string().min(1),
   subtitle: z.string().min(1).optional(),
   category: z.enum(['clue', 'memo', 'manual', 'map_note']).optional(),
+  acquireMode: z.enum(['modal', 'toast']).optional(),
   locationHint: z.string().min(1).optional(),
   pages: z.array(FilePageDefSchema).min(1),
 });

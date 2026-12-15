@@ -397,6 +397,9 @@
             "type": "string",
             "minLength": 1
           },
+          "allowReuseImage": {
+            "type": "boolean"
+          },
           "motion": {
             "type": "string",
             "enum": [
@@ -566,6 +569,14 @@
                   "type": "boolean"
                 },
                 "action": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "closeupImage": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "closeupCaption": {
                   "type": "string",
                   "minLength": 1
                 },

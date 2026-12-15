@@ -28,6 +28,13 @@
               "map_note"
             ]
           },
+          "acquireMode": {
+            "type": "string",
+            "enum": [
+              "modal",
+              "toast"
+            ]
+          },
           "locationHint": {
             "type": "string",
             "minLength": 1

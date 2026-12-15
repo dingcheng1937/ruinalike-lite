@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { validateSingleGame } from '../tools/validator/core.ts';
+import { generateAssetGapReport, validateSingleGame } from '../tools/validator/core.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sourceRpd = path.join(root, 'games', 'rpd-demo');
@@ -525,5 +525,169 @@ test('validator verifies location.onEnter references existing knot and treats it
     const validRes = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
     assert.deepEqual(validRes.errors, []);
     assert.deepEqual(validRes.warnings, []);
+  });
+});
+
+test('validator validates # closeup tags and hotspot.closeupImage in both modes', () => {
+  withTempGame((tmpGamesRoot, gameDir) => {
+    const inkPath = path.join(gameDir, 'story.ink');
+    const regionPath = path.join(gameDir, 'region.yaml');
+    const originalInk = fs.readFileSync(inkPath, 'utf8');
+    const originalRegion = fs.readFileSync(regionPath, 'utf8');
+
+    // Create valid 16:9 SVG closeup
+    fs.mkdirSync(path.join(gameDir, 'public', 'img', 'closeups'), { recursive: true });
+    fs.writeFileSync(
+      path.join(gameDir, 'public', 'img', 'closeups', 'valid_closeup.svg'),
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540"><rect width="960" height="540" fill="#111"/></svg>',
+      'utf8',
+    );
+
+    // 1. Valid closeup + clear + hotspot.closeupImage passes with zero errors/warnings
+    fs.writeFileSync(
+      inkPath,
+      originalInk.replace(
+        '# speaker: leon',
+        '# closeup: img/closeups/valid_closeup.svg ;; 监控画面特写\n# speaker: leon\n# closeup: clear',
+      ),
+      'utf8',
+    );
+    fs.writeFileSync(
+      regionPath,
+      originalRegion.replace(
+        'action: rpd_d_act_laptop',
+        'action: rpd_d_act_laptop\n        closeupImage: img/closeups/valid_closeup.svg',
+      ),
+      'utf8',
+    );
+    const okRes = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    assert.deepEqual(okRes.errors, []);
+    assert.deepEqual(okRes.warnings, []);
+
+    // 2. Missing closeup file & empty closeup tag & bad ratio hotspot closeup
+    fs.writeFileSync(
+      path.join(gameDir, 'public', 'img', 'closeups', 'bad_ratio.svg'),
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#111"/></svg>',
+      'utf8',
+    );
+    fs.writeFileSync(
+      inkPath,
+      originalInk.replace(
+        '# speaker: leon',
+        '# closeup: img/closeups/missing.jpg\n# closeup:\n# speaker: leon',
+      ),
+      'utf8',
+    );
+    fs.writeFileSync(
+      regionPath,
+      originalRegion.replace(
+        'action: rpd_d_act_laptop',
+        'action: rpd_d_act_laptop\n        closeupImage: img/closeups/bad_ratio.svg',
+      ),
+      'utf8',
+    );
+    const errRes = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    assert.ok(errRes.diagnostics.some((d) => d.code === 'INK_UNKNOWN_CLOSEUP'));
+    assert.ok(errRes.diagnostics.some((d) => d.code === 'INK_INVALID_CLOSEUP'));
+    assert.ok(errRes.diagnostics.some((d) => d.code === 'ASSET_ASPECT_RATIO_INVALID'));
+  });
+});
+
+test('validator strictAssets catches placeholders, missing puzzle images, acquireMode, and scene reuse unless allowed', () => {
+  withTempGame((tmpGamesRoot, gameDir) => {
+    const regionPath = path.join(gameDir, 'region.yaml');
+    const itemsPath = path.join(gameDir, 'items.yaml');
+    const originalRegion = fs.readFileSync(regionPath, 'utf8');
+    const originalItems = fs.readFileSync(itemsPath, 'utf8');
+
+    // Duplicate sceneImage across two rooms
+    fs.writeFileSync(
+      regionPath,
+      originalRegion.replace('sceneImage: img/scene_east_hall.jpg', 'sceneImage: img/scene_main_hall.jpg'),
+      'utf8',
+    );
+
+    const strictRes = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo', {
+      strictAssets: true,
+    });
+    assert.ok(strictRes.diagnostics.some((d) => d.code === 'STRICT_ICON_PLACEHOLDER'));
+    assert.ok(strictRes.diagnostics.some((d) => d.code === 'STRICT_PORTRAIT_PLACEHOLDER'));
+    assert.ok(strictRes.diagnostics.some((d) => d.code === 'STRICT_ACQUIRE_MODE_MISSING'));
+    assert.ok(strictRes.diagnostics.some((d) => d.code === 'STRICT_SCENE_IMAGE_REUSED'));
+
+    // allowReuseImage: true suppresses STRICT_SCENE_IMAGE_REUSED for those rooms
+    fs.writeFileSync(
+      regionPath,
+      originalRegion
+        .replace(
+          'sceneImage: img/scene_main_hall.jpg',
+          'sceneImage: img/scene_main_hall.jpg\n    allowReuseImage: true',
+        )
+        .replace(
+          'sceneImage: img/scene_east_hall.jpg',
+          'sceneImage: img/scene_main_hall.jpg\n    allowReuseImage: true',
+        ),
+      'utf8',
+    );
+    const reusedAllowedRes = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo', {
+      strictAssets: true,
+    });
+    assert.equal(
+      reusedAllowedRes.diagnostics.some((d) => d.code === 'STRICT_SCENE_IMAGE_REUSED'),
+      false,
+    );
+
+    // Missing puzzle image & SVG puzzle placeholder in strictAssets
+    fs.writeFileSync(
+      regionPath,
+      originalRegion.replace(
+        'flags:',
+        [
+          'puzzles:',
+          '  test_missing:',
+          '    mode: code',
+          '    answer: NED',
+          '    title: Missing Img',
+          '    okKnot: rpd_d_act_safe_ok',
+          '    failKnot: rpd_d_act_safe_fail',
+          '  test_svg:',
+          '    mode: code',
+          '    answer: NED',
+          '    title: SVG Img',
+          '    image: img/puzzle_svg.svg',
+          '    okKnot: rpd_d_act_safe_ok',
+          '    failKnot: rpd_d_act_safe_fail',
+          'flags:',
+        ].join('\n'),
+      ),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(gameDir, 'public', 'img', 'puzzle_svg.svg'),
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><rect width="640" height="360"/></svg>',
+      'utf8',
+    );
+    const puzzleStrictRes = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo', {
+      strictAssets: true,
+    });
+    assert.ok(puzzleStrictRes.diagnostics.some((d) => d.code === 'STRICT_PUZZLE_IMAGE_MISSING'));
+    assert.ok(puzzleStrictRes.diagnostics.some((d) => d.code === 'STRICT_PUZZLE_PLACEHOLDER'));
+
+    // Default mode still passes items without acquireMode
+    fs.writeFileSync(itemsPath, originalItems, 'utf8');
+    fs.writeFileSync(regionPath, originalRegion, 'utf8');
+    const compatRes = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    assert.deepEqual(compatRes.errors, []);
+
+    // Asset gap report contains expected sections
+    const report = generateAssetGapReport(
+      path.join(root, 'games'),
+      modulesRoot,
+      'rpd-prologue',
+    );
+    assert.match(report, /物品图标与分级/);
+    assert.match(report, /机关特写图/);
+    assert.match(report, /角色立绘与情绪差分/);
+    assert.match(report, /占位SVG/);
   });
 });

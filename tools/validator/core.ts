@@ -37,6 +37,7 @@ export interface ValidationDiagnostic {
 
 export interface ValidateGameOptions {
   regionOverride?: unknown;
+  strictAssets?: boolean;
 }
 
 export interface GameValidationResult {
@@ -213,6 +214,7 @@ export function validateSingleGame(
   const region: RegionDef = regionRes.data;
   const items = itemsRes.data;
   const quests = questsRes.data;
+  const strictAssets = Boolean(options?.strictAssets || manifest.strictAssets);
   const inkEntryPath = path.join(gameDir, 'story.ink');
 
   // Stage 2: Module declarations
@@ -397,6 +399,157 @@ export function validateSingleGame(
     }
   }
 
+  type AssetKind = 'scene' | 'puzzle' | 'closeup' | 'icon' | 'portrait' | 'other';
+
+  const validateImageSpec = (
+    fullAssetPath: string,
+    clean: string,
+    label: string,
+    file: string,
+    line: number | undefined,
+    column: number | undefined,
+    ctx: DiagnosticContext | undefined,
+    assetKind: AssetKind,
+  ) => {
+    if (assetKind === 'other') return;
+    if ((assetKind === 'icon' || assetKind === 'portrait') && !strictAssets) return;
+
+    const dims = readImageDimensions(fullAssetPath);
+    const kindLabel =
+      assetKind === 'scene'
+        ? '场景图'
+        : assetKind === 'puzzle'
+          ? '机关特写图'
+          : assetKind === 'closeup'
+            ? '互动特写图'
+            : assetKind === 'icon'
+              ? '道具图标'
+              : '角色立绘';
+
+    if (!dims) {
+      addDiag({
+        severity: 'error',
+        code: 'ASSET_IMAGE_INVALID',
+        file,
+        line,
+        column,
+        message: `${label} ${kindLabel}无法解析有效图片尺寸: public/${clean}`,
+        context: ctx,
+      });
+      return;
+    }
+
+    const byteSize = fs.statSync(fullAssetPath).size;
+    const ratio = dims.width / dims.height;
+
+    if (assetKind === 'icon' || assetKind === 'portrait') {
+      const tolerance = assetKind === 'icon' ? 0.05 : 0.08;
+      if (Math.abs(ratio - 1) > tolerance) {
+        addDiag({
+          severity: 'error',
+          code: 'ASSET_ASPECT_RATIO_INVALID',
+          file,
+          line,
+          column,
+          message: `${label} ${kindLabel}宽高比须为 1:1（允许误差 ±${tolerance}），当前为 ${dims.width}×${dims.height}（ratio=${ratio.toFixed(4)}）: public/${clean}`,
+          context: ctx,
+        });
+      }
+      if (dims.format === 'svg' && byteSize < 1024) {
+        addDiag({
+          severity: 'error',
+          code: assetKind === 'icon' ? 'STRICT_ICON_PLACEHOLDER' : 'STRICT_PORTRAIT_PLACEHOLDER',
+          file,
+          line,
+          column,
+          message: `${label} 严格资产模式禁止使用极简占位 SVG（${byteSize} B < 1024 B）: public/${clean}`,
+          context: ctx,
+        });
+      }
+      const minSize = assetKind === 'icon' ? 64 : 128;
+      if (dims.format !== 'svg' && (dims.width < minSize || dims.height < minSize)) {
+        addDiag({
+          severity: 'error',
+          code: 'ASSET_RESOLUTION_TOO_LOW',
+          file,
+          line,
+          column,
+          message: `${label} ${kindLabel}分辨率低于下限 ${minSize}×${minSize}，当前为 ${dims.width}×${dims.height}: public/${clean}`,
+          context: ctx,
+        });
+      }
+      const maxBytes = assetKind === 'icon' ? 128 * 1024 : 256 * 1024;
+      if (byteSize > maxBytes) {
+        addDiag({
+          severity: 'warning',
+          code: 'ASSET_FILE_TOO_LARGE',
+          file,
+          line,
+          column,
+          message: `${label} ${kindLabel}体积超过 ${Math.round(maxBytes / 1024)} KB（${Math.round(byteSize / 1024)} KB），建议压缩: public/${clean}`,
+          context: ctx,
+        });
+      }
+      return;
+    }
+
+    const ratioOk =
+      assetKind === 'scene'
+        ? Math.abs(ratio - 16 / 9) <= 0.02
+        : Math.abs(ratio - 16 / 9) <= 0.02 || Math.abs(ratio - 4 / 3) <= 0.02;
+    if (!ratioOk) {
+      addDiag({
+        severity: 'error',
+        code: 'ASSET_ASPECT_RATIO_INVALID',
+        file,
+        line,
+        column,
+        message:
+          assetKind === 'scene'
+            ? `${label} 场景图宽高比须为 16:9（允许误差 ±0.02），当前为 ${dims.width}×${dims.height}（ratio=${ratio.toFixed(4)}）: public/${clean}`
+            : `${label} ${kindLabel}宽高比须为 16:9 或 4:3（允许误差 ±0.02），当前为 ${dims.width}×${dims.height}（ratio=${ratio.toFixed(4)}）: public/${clean}`,
+        context: ctx,
+      });
+    }
+    if (strictAssets && assetKind === 'puzzle' && dims.format === 'svg') {
+      addDiag({
+        severity: 'error',
+        code: 'STRICT_PUZZLE_PLACEHOLDER',
+        file,
+        line,
+        column,
+        message: `${label} 严格资产模式要求机关特写图使用光栅写实图片，禁止使用 SVG 占位: public/${clean}`,
+        context: ctx,
+      });
+    }
+    if (dims.format !== 'svg') {
+      const minW = assetKind === 'scene' ? 640 : 480;
+      const minH = 360;
+      if (dims.width < minW || dims.height < minH) {
+        addDiag({
+          severity: 'warning',
+          code: 'ASSET_RESOLUTION_TOO_LOW',
+          file,
+          line,
+          column,
+          message: `${label} ${kindLabel}光栅图分辨率低于推荐下限 ${minW}×${minH}，当前为 ${dims.width}×${dims.height}: public/${clean}`,
+          context: ctx,
+        });
+      }
+      if (byteSize > 512 * 1024) {
+        addDiag({
+          severity: 'warning',
+          code: 'ASSET_FILE_TOO_LARGE',
+          file,
+          line,
+          column,
+          message: `${label} ${kindLabel}光栅图体积超过 512 KB（${Math.round(byteSize / 1024)} KB），建议压缩: public/${clean}`,
+          context: ctx,
+        });
+      }
+    }
+  };
+
   // Group contiguous tag lines within the same file/knot so # speaker + # mood pairs validate accurately
   const tagClusters: Array<typeof inkAnalysis.tags> = [];
   for (const tag of inkAnalysis.tags) {
@@ -443,9 +596,10 @@ export function validateSingleGame(
             context: ctx,
           });
         } else if (tag.value !== 'default') {
+          const moodSeverity = strictAssets ? 'error' : 'warning';
           if (!speakerInCluster || speakerInCluster === 'narrator') {
             addDiag({
-              severity: 'warning',
+              severity: moodSeverity,
               code: 'INK_UNKNOWN_MOOD',
               file: tagFile,
               line: tag.line,
@@ -457,7 +611,7 @@ export function validateSingleGame(
             const portraits = region.speakers?.[speakerInCluster]?.portraits;
             if (!portraits || !portraits[tag.value]) {
               addDiag({
-                severity: 'warning',
+                severity: moodSeverity,
                 code: 'INK_UNKNOWN_MOOD',
                 file: tagFile,
                 line: tag.line,
@@ -465,6 +619,58 @@ export function validateSingleGame(
                 message: `# mood "${tag.value}" 未在 speakers.${speakerInCluster}.portraits 中声明`,
                 context: ctx,
               });
+            }
+          }
+        }
+      } else if (tag.key === 'closeup') {
+        const rawVal = tag.value.trim();
+        if (!rawVal) {
+          addDiag({
+            severity: 'error',
+            code: 'INK_INVALID_CLOSEUP',
+            file: tagFile,
+            line: tag.line,
+            column: tag.column,
+            message: '# closeup 标签缺少资源路径或 clear（格式: # closeup: <path> [;; <caption>]）',
+            context: ctx,
+          });
+        } else if (rawVal !== 'clear') {
+          const relPath = rawVal.split(';;')[0]?.trim() ?? '';
+          if (!relPath) {
+            addDiag({
+              severity: 'error',
+              code: 'INK_INVALID_CLOSEUP',
+              file: tagFile,
+              line: tag.line,
+              column: tag.column,
+              message: '# closeup 标签缺少图片路径',
+              context: ctx,
+            });
+          } else {
+            const clean = relPath.replace(/^\.?\//, '');
+            referencedAssets.add(clean);
+            const fullAssetPath = path.join(publicDir, clean);
+            if (!fs.existsSync(fullAssetPath)) {
+              addDiag({
+                severity: 'error',
+                code: 'INK_UNKNOWN_CLOSEUP',
+                file: tagFile,
+                line: tag.line,
+                column: tag.column,
+                message: `# closeup 引用的特写图不存在: public/${clean}`,
+                context: ctx,
+              });
+            } else {
+              validateImageSpec(
+                fullAssetPath,
+                clean,
+                '# closeup',
+                tagFile,
+                tag.line,
+                tag.column,
+                ctx,
+                'closeup',
+              );
             }
           }
         }
@@ -590,7 +796,7 @@ export function validateSingleGame(
     doc: ParsedYamlDoc,
     yamlPath: ReadonlyArray<string | number>,
     ctx?: DiagnosticContext,
-    assetKind: 'scene' | 'puzzle' | 'other' = 'other',
+    assetKind: AssetKind = 'other',
   ) => {
     const pos = doc.locate(yamlPath);
     if (!relPath) {
@@ -620,67 +826,16 @@ export function validateSingleGame(
       });
       return;
     }
-    if (assetKind === 'scene' || assetKind === 'puzzle') {
-      const dims = readImageDimensions(fullAssetPath);
-      if (!dims) {
-        addDiag({
-          severity: 'error',
-          code: 'ASSET_IMAGE_INVALID',
-          file: yamlFile,
-          line: pos?.line,
-          column: pos?.column,
-          message: `${label} ${assetKind === 'scene' ? '场景图' : '机关特写图'}无法解析有效图片尺寸: public/${clean}`,
-          context: ctx,
-        });
-        return;
-      }
-      const ratio = dims.width / dims.height;
-      const ratioOk =
-        assetKind === 'scene'
-          ? Math.abs(ratio - 16 / 9) <= 0.02
-          : Math.abs(ratio - 16 / 9) <= 0.02 || Math.abs(ratio - 4 / 3) <= 0.02;
-      if (!ratioOk) {
-        addDiag({
-          severity: 'error',
-          code: 'ASSET_ASPECT_RATIO_INVALID',
-          file: yamlFile,
-          line: pos?.line,
-          column: pos?.column,
-          message:
-            assetKind === 'scene'
-              ? `${label} 场景图宽高比须为 16:9（允许误差 ±0.02），当前为 ${dims.width}×${dims.height}（ratio=${ratio.toFixed(4)}）: public/${clean}`
-              : `${label} 机关特写图宽高比须为 16:9 或 4:3（允许误差 ±0.02），当前为 ${dims.width}×${dims.height}（ratio=${ratio.toFixed(4)}）: public/${clean}`,
-          context: ctx,
-        });
-      }
-      if (dims.format !== 'svg') {
-        const minW = assetKind === 'scene' ? 640 : 480;
-        const minH = 360;
-        if (dims.width < minW || dims.height < minH) {
-          addDiag({
-            severity: 'warning',
-            code: 'ASSET_RESOLUTION_TOO_LOW',
-            file: yamlFile,
-            line: pos?.line,
-            column: pos?.column,
-            message: `${label} ${assetKind === 'scene' ? '场景' : '机关特写'}光栅图分辨率低于推荐下限 ${minW}×${minH}，当前为 ${dims.width}×${dims.height}: public/${clean}`,
-            context: ctx,
-          });
-        }
-        const byteSize = fs.statSync(fullAssetPath).size;
-        if (byteSize > 512 * 1024) {
-          addDiag({
-            severity: 'warning',
-            code: 'ASSET_FILE_TOO_LARGE',
-            file: yamlFile,
-            line: pos?.line,
-            column: pos?.column,
-            message: `${label} ${assetKind === 'scene' ? '场景' : '机关特写'}光栅图体积超过 512 KB（${Math.round(byteSize / 1024)} KB），建议压缩: public/${clean}`,
-            context: ctx,
-          });
-        }
-      }
-    }
+    validateImageSpec(
+      fullAssetPath,
+      clean,
+      label,
+      yamlFile,
+      pos?.line,
+      pos?.column,
+      ctx,
+      assetKind,
+    );
   };
 
   const checkConditionExpr = (
@@ -792,6 +947,8 @@ export function validateSingleGame(
       'region.yaml',
       regionDoc,
       ['speakers', speakerId, 'portrait'],
+      undefined,
+      'portrait',
     );
     for (const [moodId, moodPath] of Object.entries(speaker.portraits ?? {})) {
       checkAsset(
@@ -800,6 +957,8 @@ export function validateSingleGame(
         'region.yaml',
         regionDoc,
         ['speakers', speakerId, 'portraits', moodId],
+        undefined,
+        'portrait',
       );
     }
   }
@@ -830,7 +989,26 @@ export function validateSingleGame(
 
   // Items & combines
   for (const [itemId, item] of Object.entries(items.items)) {
-    checkAsset(item.icon, `items.${itemId}.icon`, 'items.yaml', itemsDoc, ['items', itemId, 'icon']);
+    checkAsset(
+      item.icon,
+      `items.${itemId}.icon`,
+      'items.yaml',
+      itemsDoc,
+      ['items', itemId, 'icon'],
+      undefined,
+      'icon',
+    );
+    if (strictAssets && !item.acquireMode) {
+      const pos = itemsDoc.locate(['items', itemId]);
+      addDiag({
+        severity: 'error',
+        code: 'STRICT_ACQUIRE_MODE_MISSING',
+        file: 'items.yaml',
+        line: pos?.line,
+        column: pos?.column,
+        message: `items.${itemId} 在严格资产模式下必须显式声明 acquireMode（modal | toast）`,
+      });
+    }
     if (item.useAction) {
       referencedKnots.add(item.useAction);
       if (!hasKnot(item.useAction)) {
@@ -876,6 +1054,16 @@ export function validateSingleGame(
         undefined,
         'puzzle',
       );
+    } else if (strictAssets) {
+      const pos = regionDoc.locate(['puzzles', puzzleId]);
+      addDiag({
+        severity: 'error',
+        code: 'STRICT_PUZZLE_IMAGE_MISSING',
+        file: 'region.yaml',
+        line: pos?.line,
+        column: pos?.column,
+        message: `puzzles.${puzzleId} 在严格资产模式下必须配置机关特写图 image`,
+      });
     }
     referencedKnots.add(preset.okKnot);
     referencedKnots.add(preset.failKnot);
@@ -1001,6 +1189,11 @@ export function validateSingleGame(
   const floorIds = new Set(floors.map((f) => f.id));
   const seenLocationIds = new Set<string>();
   const seenHotspotIds = new Set<string>();
+  const sceneImageCounts = new Map<string, number>();
+  for (const loc of region.locations) {
+    const clean = loc.sceneImage.replace(/^\.?\//, '');
+    sceneImageCounts.set(clean, (sceneImageCounts.get(clean) ?? 0) + 1);
+  }
 
   region.locations.forEach((loc, locIdx) => {
     const locCtx: DiagnosticContext = { locationId: loc.id };
@@ -1051,6 +1244,22 @@ export function validateSingleGame(
       locCtx,
       'scene',
     );
+    if (
+      strictAssets &&
+      !loc.allowReuseImage &&
+      (sceneImageCounts.get(loc.sceneImage.replace(/^\.?\//, '')) ?? 0) > 1
+    ) {
+      const pos = regionDoc.locate(['locations', locIdx, 'sceneImage']);
+      addDiag({
+        severity: 'error',
+        code: 'STRICT_SCENE_IMAGE_REUSED',
+        file: 'region.yaml',
+        line: pos?.line,
+        column: pos?.column,
+        message: `location.${loc.id}.sceneImage 与其他房间复用同一场景图 "${loc.sceneImage}"，请补齐独立场景图或显式声明 allowReuseImage: true`,
+        context: locCtx,
+      });
+    }
 
     if (loc.visitedFlag && !declaredFlags.has(loc.visitedFlag)) {
       const pos = regionDoc.locate(['locations', locIdx, 'visitedFlag']);
@@ -1170,6 +1379,17 @@ export function validateSingleGame(
         `hotspot.${spot.id}.when`,
         spotCtx,
       );
+      if (spot.closeupImage) {
+        checkAsset(
+          spot.closeupImage,
+          `hotspot.${spot.id}.closeupImage`,
+          'region.yaml',
+          regionDoc,
+          ['locations', locIdx, 'hotspots', spotIdx, 'closeupImage'],
+          spotCtx,
+          'closeup',
+        );
+      }
     });
   });
 
@@ -1276,4 +1496,111 @@ export function validateSingleGame(
 
   const knotsCount = story ? story.mainContentContainer.namedContent.size : 0;
   return finalize(region.locations.length, region.roads.length, knotsCount, knots);
+}
+
+export function generateAssetGapReport(
+  gamesRoot: string,
+  modulesRoot: string,
+  gameDirName: string,
+): string {
+  const res = validateSingleGame(gamesRoot, modulesRoot, gameDirName, { strictAssets: true });
+  const gameDir = path.join(gamesRoot, gameDirName);
+  const itemsDoc = loadYamlDoc(path.join(gameDir, 'items.yaml'));
+  const regionDoc = loadYamlDoc(path.join(gameDir, 'region.yaml'));
+  const items = ItemsCatalogSchema.safeParse(itemsDoc.data);
+  const region = RegionDefSchema.safeParse(regionDoc.data);
+
+  const lines: string[] = [
+    `# 资产缺口与严格校验清单：\`games/${gameDirName}\``,
+    '',
+    `- 严格错误（Errors）：**${res.errors.length}**`,
+    `- 严格警告（Warnings）：**${res.warnings.length}**`,
+    `- 房间总数：${res.locationsCount} | 道路总数：${res.roadsCount} | Ink 节点数：${res.knotsCount}`,
+    '',
+  ];
+
+  if (items.success) {
+    lines.push('## 1. 物品图标与分级（`items.yaml`）', '');
+    lines.push('| 物品 ID | 名称 | 图标路径 | 大小 / 格式 | `acquireMode` | 状态 |');
+    lines.push('| --- | --- | --- | --- | --- | --- |');
+    for (const [id, item] of Object.entries(items.data.items)) {
+      const fullPath = path.join(gameDir, 'public', item.icon.replace(/^\.?\//, ''));
+      const exists = fs.existsSync(fullPath);
+      const dims = exists ? readImageDimensions(fullPath) : null;
+      const bytes = exists ? fs.statSync(fullPath).size : 0;
+      const isPlaceholder = Boolean(dims?.format === 'svg' && bytes < 1024);
+      const dimLabel = dims ? `${dims.width}×${dims.height} (${dims.format}, ${bytes} B)` : '缺失/无效';
+      const issues: string[] = [];
+      if (!exists || !dims) issues.push('缺图');
+      else if (isPlaceholder) issues.push('占位SVG');
+      if (!item.acquireMode) issues.push('缺acquireMode');
+      lines.push(
+        `| \`${id}\` | ${item.name} | \`${item.icon}\` | ${dimLabel} | ${item.acquireMode ?? '—'} | ${issues.length === 0 ? '✅ 就绪' : `❌ ${issues.join(' / ')}`} |`,
+      );
+    }
+    lines.push('');
+  }
+
+  if (region.success) {
+    lines.push('## 2. 房间场景图与状态差分（`region.yaml -> locations`）', '');
+    lines.push('| 房间 ID | 名称 | 场景图 | 变体数 | 状态 |');
+    lines.push('| --- | --- | --- | --- | --- |');
+    for (const loc of region.data.locations) {
+      const fullPath = path.join(gameDir, 'public', loc.sceneImage.replace(/^\.?\//, ''));
+      const dims = fs.existsSync(fullPath) ? readImageDimensions(fullPath) : null;
+      const variantsCount = loc.variants?.length ?? 0;
+      lines.push(
+        `| \`${loc.id}\` | ${loc.name} | \`${loc.sceneImage}\` (${dims ? `${dims.width}×${dims.height}` : '缺失'}) | ${variantsCount} | ${dims ? '✅ 基础图就绪' : '❌ 缺图'} |`,
+      );
+    }
+    lines.push('');
+
+    lines.push('## 3. 机关特写图（`region.yaml -> puzzles`）', '');
+    lines.push('| 机关 ID | 标题 | 特写图 | 状态 |');
+    lines.push('| --- | --- | --- | --- |');
+    for (const [pId, preset] of Object.entries(region.data.puzzles ?? {})) {
+      if (!preset.image) {
+        lines.push(`| \`${pId}\` | ${preset.title} | — | ❌ 缺图 |`);
+        continue;
+      }
+      const fullPath = path.join(gameDir, 'public', preset.image.replace(/^\.?\//, ''));
+      const dims = fs.existsSync(fullPath) ? readImageDimensions(fullPath) : null;
+      const status = !dims
+        ? '❌ 缺失/无效'
+        : dims.format === 'svg'
+          ? '❌ 占位SVG'
+          : '✅ 就绪';
+      lines.push(
+        `| \`${pId}\` | ${preset.title} | \`${preset.image}\` (${dims ? `${dims.width}×${dims.height} ${dims.format}` : '缺失'}) | ${status} |`,
+      );
+    }
+    lines.push('');
+
+    lines.push('## 4. 角色立绘与情绪差分（`region.yaml -> speakers`）', '');
+    lines.push('| 发言人 ID | 名称 | 默认立绘 | 已声明情绪差分 | 状态 |');
+    lines.push('| --- | --- | --- | --- | --- |');
+    for (const [sId, sp] of Object.entries(region.data.speakers ?? {})) {
+      const fullPath = path.join(gameDir, 'public', sp.portrait.replace(/^\.?\//, ''));
+      const dims = fs.existsSync(fullPath) ? readImageDimensions(fullPath) : null;
+      const bytes = fs.existsSync(fullPath) ? fs.statSync(fullPath).size : 0;
+      const moods = Object.keys(sp.portraits ?? {});
+      const isPlaceholder = Boolean(dims?.format === 'svg' && bytes < 1024);
+      lines.push(
+        `| \`${sId}\` | ${sp.name} | \`${sp.portrait}\` (${bytes} B) | ${moods.length > 0 ? moods.join(', ') : '无'} | ${!dims ? '❌ 缺图' : isPlaceholder ? '❌ 占位SVG' : '✅ 就绪'} |`,
+      );
+    }
+    lines.push('');
+  }
+
+  lines.push('## 5. 严格校验诊断明细', '');
+  if (res.diagnostics.length === 0) {
+    lines.push('- ✅ 无严格校验错误或警告。');
+  } else {
+    for (const d of res.diagnostics) {
+      lines.push(`- [${d.severity.toUpperCase()}] ${formatDiagnostic(d)}`);
+    }
+  }
+  lines.push('');
+
+  return lines.join('\n');
 }
