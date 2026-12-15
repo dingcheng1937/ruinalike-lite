@@ -17,7 +17,7 @@ const targets = checkAll
       .readdirSync(gamesRoot, { withFileTypes: true })
       .filter((d) => d.isDirectory())
       .map((d) => d.name)
-  : [process.env.GAME || 'rpd-demo'];
+  : [process.env.GAME || 'rpd-prologue'];
 
 const results: Record<string, GameValidationResult> = {};
 let failed = false;

@@ -129,7 +129,7 @@ if (isCliEntry) {
         .readdirSync(gamesRoot, { withFileTypes: true })
         .filter((d) => d.isDirectory() && fs.existsSync(path.join(gamesRoot, d.name, 'walkthrough.yaml')))
         .map((d) => d.name)
-    : [process.env.GAME || 'rpd-demo'];
+    : [process.env.GAME || 'rpd-prologue'];
 
   if (targets.length === 0) {
     console.error('未找到包含 walkthrough.yaml 的游戏目录');

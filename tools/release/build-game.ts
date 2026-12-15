@@ -15,7 +15,7 @@ function parseReleaseArgs(argv: string[]): {
   zip: boolean;
   skipWalkthrough: boolean;
 } {
-  let gameId = process.env.GAME || 'rpd-demo';
+  let gameId = process.env.GAME || 'rpd-prologue';
   let zip = false;
   let skipWalkthrough = false;
 

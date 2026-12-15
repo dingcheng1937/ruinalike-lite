@@ -702,7 +702,7 @@ if (isCliEntry) {
         .readdirSync(gamesRoot, { withFileTypes: true })
         .filter((d) => d.isDirectory())
         .map((d) => d.name)
-    : [process.env.GAME || 'rpd-demo'];
+    : [process.env.GAME || 'rpd-prologue'];
 
   let failed = false;
   for (const target of targets) {

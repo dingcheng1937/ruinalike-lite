@@ -7,7 +7,7 @@ import yaml from 'js-yaml';
 import { compileInkEntry } from './tools/shared/ink-loader.ts';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
-const activeGame = process.env.GAME || 'rpd-demo';
+const activeGame = process.env.GAME || 'rpd-prologue';
 
 function yamlPlugin(): Plugin {
   return {
