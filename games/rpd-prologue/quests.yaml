@@ -1,24 +1,21 @@
 quests:
-  rpd_p_three_medallions:
-    title: 集齐三枚徽章开启女神像暗门
-    description: 暴雨夜潜入浣熊市警局 1F–3F 立体回环：追查东翼呼救夺回《警官笔记本》，取得战斗小刀与断线钳打通西翼密室，穿越三层空间解开全部机械机关、善用黑桃钥匙捷径并引爆 3F 炸药，集齐狮子、独角兽、少女三枚徽章开启大厅女神像地下通道。
-    succeededDescription: 狮子、独角兽与少女三枚徽章严丝合缝嵌入底座，女神像轰然退至一侧，通往地下的秘道已为你敞开！
+  rpd_p_claire_1f:
+    title: 暴雨夜的警局一楼 · 寻兄与求生之路
+    description: 1998 年暴雨夜，克莱尔·雷德菲尔德闯入失控的浣熊市警局 1F 寻找哥哥克里斯的下落。调查东翼呼救、穿越西翼过渡长廊、破解办公室与保管室机关，并在暗房完成胶卷冲洗与整备。
+    succeededDescription: 胶卷在暗红灯光下顺利显影，装备与状态均已整备妥当。通往二楼的西侧楼梯就在门外，克莱尔深吸一口气准备继续深入警局！
     objectives:
-      obj_east_notebook:
-        description: 查看大厅监控电脑后潜入 1F 东侧走廊，赶往警卫室抢下《警官笔记本》。
-        succeededDescription: 你从门缝中抢下《警官笔记本》，三座雕像的符号草图已收录至档案册。
-      obj_knife_cutters:
-        description: 回大厅找马文领取战斗小刀，并搜查东侧办公室与防火梯取回断线钳。
-        succeededDescription: 战斗小刀与断线钳均已到手，西翼的胶带电箱与铁链门已可突破。
-      obj_west_1f:
-        description: 划开西侧电箱进入接待处、作战室取电子装置，搜查西办公室、保管室并抵达 1F 暗房。
-        succeededDescription: 1F 西翼关键线索与电子装置已取得，西侧楼梯通往 2F。
-      obj_upper_tools:
-        description: 沿楼梯登上 2F 与 3F，取回黑桃钥匙、9V 电池并组合成 C4 引爆器，同时打通黑桃门与木梯捷径。
-        succeededDescription: C4 引爆器组装完成，三楼储藏室的封堵随时可破。
-      obj_medallions:
-        description: 解开 2F 狮子雕像、2F 独角兽雕像与 3F 少女雕像三处机关，集齐三枚徽章。
-        succeededDescription: 狮子、独角兽、少女三枚徽章全部集齐！
-      obj_goddess_gate:
-        description: 经大厅黑桃与楼梯捷径返回 1F 中央大厅，将三枚徽章嵌入女神像底座开启地下暗门。
-        succeededDescription: 女神像地下秘密通道彻底敞开！
+      obj_east_rescue:
+        description: 查看大厅前台监控电脑，拉下东侧开关穿过记者室与洗手间所在的东侧走廊，赶往警卫室救人夺回《警官笔记本》。
+        succeededDescription: 你从门缝抢下了《警官笔记本》，雕像与局势的线索已收录进档案册。
+      obj_marvin_knife:
+        description: 冲破东侧走廊的归途丧尸伏击返回 1F 中央大厅，向马文汇报并接过战斗小刀。
+        succeededDescription: 从马文手中接过战斗小刀，西侧电箱的黄色封条已可划开。
+      obj_west_ops:
+        description: 划开西侧电箱，穿越接待处与西侧南廊进入 1F 作战室，查阅调拨备忘并翻过捷径窗切入西侧北廊。
+        succeededDescription: 你记下了西翼封锁现状并翻窗进入 1F 西侧北廊。
+      obj_west_puzzles:
+        description: 化解北廊丧尸突袭，搜查 1F 西侧办公室（NED / MRG 与 9-15-7 保险柜）及保管室 106 号柜取得未冲洗胶卷。
+        succeededDescription: 装弹器、腰包与未冲洗胶卷全部到手！
+      obj_darkroom_finale:
+        description: 步入 1F 暗房安全屋，在显影水槽冲洗胶卷，并在红灯下的打字机完成第一章整备存档。
+        succeededDescription: 胶卷显影完成，整备存档就绪——一楼的惊魂夜暂告一段落。

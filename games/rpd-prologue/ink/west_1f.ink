@@ -1,140 +1,249 @@
-=== rpd_p_act_rec_note ===
-{ has_flag("event.rookie_guide_taken"):
-    # speaker: leon
-    《新人报道指南》已收录至档案册。
+=== rpd_p_enter_reception ===
+{ not has_flag("enter.reception_seen"):
+    ~ set_flag("enter.reception_seen", true)
+    # flash: white
+    # speaker: claire
+    # mood: alert
+    一道惨白闪电恰好劈过窗外——西侧走廊外竟然悬着一具警员尸体，正随着狂风缓缓晃动！克莱尔屏住呼吸强压下惊悸。
     -> DONE
 }
-~ set_flag("event.rookie_guide_taken", true)
-~ unlock_file("file_rookie_guide")
-# speaker: leon
-长椅上放着马文提前印好的《新人报道指南》，已收录至档案册（F）——里面写着西侧办公室双密码锁的规律。
 -> DONE
 
-=== rpd_p_act_rec_to_ops ===
-~ set_flag("world.reveal_operations_room", true)
-# speaker: leon
-推开双开红门，前往 1F 作战室。
-# returnToMap: operations_room
+=== rpd_p_act_rec_silhouette ===
+# speaker: claire
+绳索在风里吱呀作响……究竟发生了什么，才会逼得有人在警局里走上绝路。
 -> DONE
 
-=== rpd_p_act_rec_to_west_hall ===
-~ set_flag("world.reveal_west_hallway_1f", true)
-# speaker: leon
-绕过拐角，前方是 1F 西侧走廊。
-# returnToMap: west_hallway_1f
+=== rpd_p_act_rec_herb ===
+{ has_flag("event.reception_herb_taken"):
+    # speaker: claire
+    服务台后的草药已经采走了。
+    -> DONE
+}
+~ set_flag("event.reception_herb_taken", true)
+~ add_item("green_herb", 1)
+# flash: amber
+# speaker: claire
+在接待处服务台后找到一株【绿色草药】！单用能救急，若能找到红草就能调配成强效混合药剂。
+-> DONE
+
+=== rpd_p_act_rec_to_south ===
+~ set_flag("world.reveal_west_hallway_south", true)
+# speaker: claire
+绕过服务台沿西侧长廊南段继续向前。
+# returnToMap: west_hallway_south
 -> DONE
 
 === rpd_p_act_rec_to_hall ===
-# speaker: leon
+# speaker: claire
 穿过西侧卷帘门回到 1F 中央大厅。
 # returnToMap: main_hall_1f
 -> DONE
 
-=== rpd_p_act_ops_memo ===
-{ has_flag("event.ops_memo_taken"):
-    # speaker: leon
-    作战室调拨备忘已收录至档案册。
+=== rpd_p_enter_west_south ===
+{ not has_flag("enter.west_south_seen"):
+    ~ set_flag("enter.west_south_seen", true)
+    # speaker: claire
+    暴雨砸在高高的铁框玻璃窗上，闪电间隙能瞥见外面晃动的丧尸影子——墙角正好靠着几块备用木板。
     -> DONE
 }
-~ set_flag("event.ops_memo_taken", true)
-~ unlock_file("file_ops_memo")
-# speaker: leon
-黑板下的单据是《指挥室调拨备忘》，记着西侧办公室保险柜的刻度密码——已收录至档案册（F）。
 -> DONE
 
-=== rpd_p_act_ops_gadget ===
-{ has_flag("event.gadget_taken"):
-    # speaker: leon
-    作战室储藏柜里的电子装置已经拿走了。
+=== rpd_p_act_south_boards ===
+{ has_flag("event.boards_taken"):
+    # speaker: claire
+    墙边的封窗木板已经拿在手上了。
     -> DONE
 }
-{ has_item("bolt_cutters", 1):
-    ~ set_flag("event.gadget_taken", true)
-    ~ add_item("electronic_gadget", 1)
-    # flash: amber
-    # speaker: leon
-    用断线钳咔嚓剪断铁链，从军用箱取出电子引爆装置！侧面的 9V 电池槽还空着。
-    -> DONE
-}
-# speaker: leon
-储藏柜门被粗重铁链锁死，需要东侧防火梯的断线钳才能剪开。
--> DONE
-
-=== rpd_p_act_ops_shortcut ===
-{ has_flag("unlock.ops_window"):
-    ~ set_flag("world.reveal_west_hallway_1f", true)
-    # speaker: leon
-    作战室北侧捷径窗门已经打通。
-    # returnToMap: west_hallway_1f
-    -> DONE
-}
-~ set_flag("unlock.ops_window", true)
-~ set_flag("world.reveal_west_hallway_1f", true)
+~ set_flag("event.boards_taken", true)
+~ add_item("wooden_boards", 1)
 # flash: amber
-# speaker: leon
-从作战室内侧拨开生锈插销，窗门直通 1F 西侧走廊！以后往返西翼省了一大圈。
-# returnToMap: west_hallway_1f
+# speaker: claire
+扛起这捆【封窗木板】与铁钉——前面要是再遇到快碎掉的窗户，说不定能派上大用场！
 -> DONE
 
-=== rpd_p_act_ops_to_rec ===
-# speaker: leon
+=== rpd_p_act_south_records_door ===
+# speaker: claire
+这扇通往北翼的档案室双开木门从另一侧反锁着（门锁刻着梅花/红心记号），直路不通，只能先拐进旁边的作战室看看。
+-> DONE
+
+=== rpd_p_act_south_window ===
+# speaker: claire
+腐烂的手掌正贴着玻璃抓挠，幸好木框暂时还撑得住，得尽快离开这条走廊。
+-> DONE
+
+=== rpd_p_act_south_to_ops ===
+~ set_flag("world.reveal_operations_room", true)
+# speaker: claire
+推开双开红门，步入 1F 作战室。
+# returnToMap: operations_room
+-> DONE
+
+=== rpd_p_act_south_to_rec ===
+# speaker: claire
 退回 1F 西侧接待处。
 # returnToMap: reception_1f
 -> DONE
 
-=== rpd_p_act_west_ambush ===
-{ has_flag("event.west_ambush_cleared"):
-    # speaker: leon
-    走廊的危机已经化解。
+=== rpd_p_enter_operations ===
+{ not has_flag("enter.operations_seen"):
+    ~ set_flag("enter.operations_seen", true)
+    # speaker: claire
+    黑板上密密麻麻画着市区撤离红线，空气里混着冷掉的咖啡味与潮湿石膏粉尘。
     -> DONE
 }
-# speaker: leon
-一头腐烂的警员丧尸猛地从破碎窗框扑出！走廊狭窄，一瞬间你必须做出决断：
-* { has_item("combat_knife", 1) and has_flag("status.knife_uses") } [反手拔出战斗小刀格挡脱身（消耗 1 点小刀耐久）]
+-> DONE
+
+=== rpd_p_act_ops_memo ===
+{ has_flag("event.ops_memo_taken"):
+    # speaker: claire
+    《指挥室调拨备忘》已收录进档案册。
+    -> DONE
+}
+~ set_flag("event.ops_memo_taken", true)
+~ unlock_file("file_ops_memo")
+{ has_flag("unlock.ops_window"):
+    ~ complete_objective("rpd_p_claire_1f", "obj_west_ops")
+    ~ start_objective("rpd_p_claire_1f", "obj_west_puzzles")
+}
+# speaker: claire
+黑板下压着《指挥室调拨备忘》，记着西侧办公室保险柜密码与西翼封锁现状——已收录至档案册（F）。
+-> DONE
+
+=== rpd_p_act_ops_chain_door ===
+# speaker: claire
+内侧储藏室的铁门被拇指粗的铁链锁死了，普通小刀根本割不断——如果以后在东翼或二楼找到重型断线钳，一定得回来剪开它。
+-> DONE
+
+=== rpd_p_act_ops_coffee ===
+# speaker: claire
+桌上的半杯黑咖啡还残留着一点温度，隔离白板上的“100% 失控”红字刺痛双眼……几小时前这里还有人坚守。
+-> DONE
+
+=== rpd_p_act_ops_shortcut ===
+{ has_flag("unlock.ops_window"):
+    ~ set_flag("world.reveal_west_hallway_north", true)
+    # speaker: claire
+    踩上木箱翻过北侧捷径窗门，前往 1F 西侧走廊北段。
+    # returnToMap: west_hallway_north
+    -> DONE
+}
+~ set_flag("unlock.ops_window", true)
+~ set_flag("world.reveal_west_hallway_north", true)
+{ has_flag("event.ops_memo_taken"):
+    ~ complete_objective("rpd_p_claire_1f", "obj_west_ops")
+    ~ start_objective("rpd_p_claire_1f", "obj_west_puzzles")
+}
+# flash: amber
+# speaker: claire
+踩上垫脚木箱拨开北墙高窗的插销——窗外正是 1F 西侧走廊北段！以后穿行西翼再也不用绕远了。
+# returnToMap: west_hallway_north
+-> DONE
+
+=== rpd_p_act_ops_to_south ===
+# speaker: claire
+退出红门，回到 1F 西侧长廊南段。
+# returnToMap: west_hallway_south
+-> DONE
+
+=== rpd_p_enter_west_north ===
+{ not has_flag("enter.west_north_seen"):
+    ~ set_flag("enter.west_north_seen", true)
+    # flash: white
+    # speaker: claire
+    # mood: alert
+    手电光刚扫过阴暗拐角，墙面上三道深可见砖的骇人爪痕便映入眼帘——紧接着破窗处传来了低吼！
+    -> DONE
+}
+-> DONE
+
+=== rpd_p_act_west_ambush ===
+{ has_flag("event.west_ambush_cleared"):
+    # speaker: claire
+    北段走廊的伏击已经化解，几扇关键门道均已畅通。
+    -> DONE
+}
+# speaker: claire
+# mood: alert
+玻璃窗轰然碎裂，一头腐烂的丧尸从窗框猛扑过来，同时挡住了办公室与暗房前的狭长通道！
+* { has_item("wooden_boards", 1) } [趁隙抡起封窗木板死死钉封窗口（消耗封窗木板 · 零伤害）]
+    ~ remove_item("wooden_boards", 1)
+    ~ set_flag("event.west_ambush_cleared", true)
+    # flash: amber
+    # speaker: claire
+    咔咔几声将木板横钉在窗框上，丧尸瞬间被死死卡在窗外！既没受伤也省下了宝贵的小刀耐久。
+    -> DONE
+* { has_item("combat_knife", 1) and has_flag("status.knife_uses") } [反手拔出战斗小刀架开利爪脱身（消耗 1 点小刀耐久）]
     ~ add_flag("status.knife_uses", -1)
     ~ set_flag("event.west_ambush_cleared", true)
     # flash: amber
-    # speaker: leon
-    刀锋精准顶开丧尸下颚后顺势抽身，毫发无伤地摆脱纠缠！西侧走廊的几扇门道已经清晰。
+    # speaker: claire
+    刀锋精准顶开丧尸下颚后顺势抽身，毫发无伤地摆脱纠缠！
     -> DONE
-* [矮身硬冲过去（承受爪击掉血）]
-    ~ damage_hp(35)
+* [矮身硬冲过去（承受扑击 -30 HP）]
+    ~ damage_hp(30)
     ~ set_flag("event.west_ambush_cleared", true)
-    # speaker: leon
-    肩膀硬吃了一记重击后挣脱出来（-35 HP），西侧走廊总算畅通了。
+    # speaker: claire
+    肩膀硬吃了一记爪击才撞开通路（-30 HP），好在西办公室、保管室与暗房门前终于安全了。
     -> DONE
+
+=== rpd_p_act_wh_claw_marks ===
+# speaker: claire
+三道平行爪痕斜斜劈进水泥墙面，普通丧尸绝不可能留下这种力道……二楼恐怕潜伏着更可怕的怪物。
+-> DONE
 
 === rpd_p_act_wh_to_office ===
 ~ set_flag("world.reveal_west_office", true)
-# speaker: leon
-推门前往 1F 西侧办公室。
+# speaker: claire
+推开木门步入 1F 西侧办公室。
 # returnToMap: west_office
 -> DONE
 
 === rpd_p_act_wh_to_sdr ===
 ~ set_flag("world.reveal_safety_deposit_room", true)
-# speaker: leon
-前往整排金属储物柜所在的 1F 保管室。
+# speaker: claire
+推开厚重铁门步入 1F 保管室。
 # returnToMap: safety_deposit_room
 -> DONE
 
 === rpd_p_act_wh_to_dark ===
 ~ set_flag("world.reveal_dark_room_1f", true)
-# speaker: leon
-红灯笼罩的暗房安全屋就在尽头。
+# speaker: claire
+暗红安全灯正从门缝透出暖光——终于到了 1F 暗房安全屋。
 # returnToMap: dark_room_1f
 -> DONE
 
-=== rpd_p_act_wh_to_rec ===
-# speaker: leon
-南下返回 1F 西侧接待处。
-# returnToMap: reception_1f
+=== rpd_p_act_wh_to_ops ===
+# speaker: claire
+踩上窗台翻回 1F 作战室。
+# returnToMap: operations_room
+-> DONE
+
+=== rpd_p_enter_west_office ===
+{ not has_flag("enter.west_office_seen"):
+    ~ set_flag("enter.west_office_seen", true)
+    # speaker: claire
+    绿色台灯静静亮在空荡的办公桌前，头顶彩色气球与迎新横幅显得格外刺眼——里昂大概也是今晚刚来报到的新人吧。
+    -> DONE
+}
+-> DONE
+
+=== rpd_p_act_rookie_guide ===
+{ has_flag("event.rookie_guide_taken"):
+    # speaker: claire
+    《新人报道指南》已收录至档案册。
+    -> DONE
+}
+~ set_flag("event.rookie_guide_taken", true)
+~ unlock_file("file_rookie_guide")
+# speaker: claire
+桌面上摊着马文为新警员准备的《新人报道指南》，记着左右两把字母锁的解法——已收录至档案册（F）。
 -> DONE
 
 === rpd_p_act_desk_left ===
 { has_flag("event.desk_left_open"):
-    # speaker: leon
-    左侧抽屉已经打开了。
+    # speaker: claire
+    左侧抽屉已经打开。
     -> DONE
 }
 # puzzle: preset:desk_left
@@ -143,21 +252,26 @@
 
 === rpd_p_act_desk_left_ok ===
 ~ set_flag("event.desk_left_open", true)
-~ add_item("mag_extension", 1)
+~ add_item("speed_loader", 1)
+~ add_flag("phase.puzzles_solved", 1)
+{ has_flag("event.desk_left_open") and has_flag("event.desk_right_open") and has_flag("event.west_safe_open") and has_flag("event.sdr_locker_open"):
+    ~ complete_objective("rpd_p_claire_1f", "obj_west_puzzles")
+    ~ start_objective("rpd_p_claire_1f", "obj_darkroom_finale")
+}
 # flash: amber
-# speaker: leon
-拨正 N-E-D！左侧抽屉弹开，取得马蒂尔达手枪扩容弹匣。
+# speaker: claire
+拨正 N-E-D！左侧抽屉弹开，里面放着【SLS 60 快速装弹器】——正好适配克莱尔的左轮手枪！
 -> DONE
 
 === rpd_p_act_desk_left_fail ===
-# speaker: leon
-密码不对——查阅档案册里的《新人报道指南》左侧座位图。
+# speaker: claire
+铜锁纹丝不动——查阅档案册里的《新人报道指南》左侧座位图。
 -> DONE
 
 === rpd_p_act_desk_right ===
 { has_flag("event.desk_right_open"):
-    # speaker: leon
-    右侧抽屉已经打开了。
+    # speaker: claire
+    右侧抽屉已经打开。
     -> DONE
 }
 # puzzle: preset:desk_right
@@ -166,21 +280,26 @@
 
 === rpd_p_act_desk_right_ok ===
 ~ set_flag("event.desk_right_open", true)
-~ add_item("first_aid_spray", 1)
+~ add_item("red_herb", 1)
+~ add_flag("phase.puzzles_solved", 1)
+{ has_flag("event.desk_left_open") and has_flag("event.desk_right_open") and has_flag("event.west_safe_open") and has_flag("event.sdr_locker_open"):
+    ~ complete_objective("rpd_p_claire_1f", "obj_west_puzzles")
+    ~ start_objective("rpd_p_claire_1f", "obj_darkroom_finale")
+}
 # flash: amber
-# speaker: leon
-拨正 M-R-G！右侧抽屉弹开，里面还放着一瓶急救喷雾。
+# speaker: claire
+拨正 M-R-G！右侧抽屉弹开，里面藏着一株【红色草药】——打开「随身证物箱 (I)」可与绿色草药调配为混合草药！
 -> DONE
 
 === rpd_p_act_desk_right_fail ===
-# speaker: leon
+# speaker: claire
 密码不对——查阅档案册里的《新人报道指南》右侧座位图。
 -> DONE
 
 === rpd_p_act_west_safe ===
 { has_flag("event.west_safe_open"):
-    # speaker: leon
-    办公室保险柜已经打开过了。
+    # speaker: claire
+    角落保险柜已经打开过了。
     -> DONE
 }
 # puzzle: preset:west_safe
@@ -190,58 +309,62 @@
 === rpd_p_act_west_safe_ok ===
 ~ set_flag("event.west_safe_open", true)
 ~ add_item("hip_pouch", 1)
+~ add_flag("phase.puzzles_solved", 1)
+{ has_flag("event.desk_left_open") and has_flag("event.desk_right_open") and has_flag("event.west_safe_open") and has_flag("event.sdr_locker_open"):
+    ~ complete_objective("rpd_p_claire_1f", "obj_west_puzzles")
+    ~ start_objective("rpd_p_claire_1f", "obj_darkroom_finale")
+}
 # flash: amber
-# speaker: leon
-左 9、右 15、左 7——转盘咔哒落锁！柜内取出一只皮革腰包。
+# speaker: claire
+左 9、右 15、左 7——转盘咔哒落锁！柜内取出一只警用【皮革腰包】。
 -> DONE
 
 === rpd_p_act_west_safe_fail ===
-# speaker: leon
-保险柜转盘纹丝不动——去档案册看看《指挥室调拨备忘》。
+# speaker: claire
+保险柜转盘没有弹开——打开档案册看看《指挥室调拨备忘》。
 -> DONE
 
-=== rpd_p_act_spade_west_office ===
-{ has_flag("unlock.spade_west_office"):
-    # speaker: leon
-    黑桃捷径门已打开，直接返回 1F 中央大厅。
-    # returnToMap: main_hall_1f
-    -> DONE
-}
-{ has_item("spade_key", 1):
-    ~ set_flag("unlock.spade_west_office", true)
-    ~ add_flag("phase.spade_doors", 1)
-    # flash: amber
-    # speaker: leon
-    黑桃钥匙扭开西办公室捷径门！这下西翼与 1F 中央大厅彻底打通。
-    # returnToMap: main_hall_1f
-    -> DONE
-}
-# speaker: leon
-门锁上刻着醒目的黑桃标志，需要 3F 储藏室的黑桃钥匙才能从任一侧打开。
+=== rpd_p_act_wo_banner ===
+# speaker: claire
+彩色纸条上拼着“WELCOME LEON”——没人想到他上班的第一天会变成地狱。
+-> DONE
+
+=== rpd_p_act_wo_spade_door ===
+# speaker: claire
+东墙木门把手刻着醒目的黑桃记号，直通 1F 中央大厅。没有三楼的黑桃钥匙暂时打不开它。
 -> DONE
 
 === rpd_p_act_wo_to_wh ===
-# speaker: leon
-离开西侧办公室回到 1F 西侧走廊。
-# returnToMap: west_hallway_1f
+# speaker: claire
+离开西侧办公室，回到 1F 西侧走廊北段。
+# returnToMap: west_hallway_north
+-> DONE
+
+=== rpd_p_enter_sdr ===
+{ not has_flag("enter.sdr_seen"):
+    ~ set_flag("enter.sdr_seen", true)
+    # speaker: claire
+    一排排冰冷的铁皮储物柜占满整间屋子，电路控制面板角落闪着微弱蓝光。
+    -> DONE
+}
 -> DONE
 
 === rpd_p_act_sdr_note ===
 { has_flag("event.locker_note_taken"):
-    # speaker: leon
-    巡检表已在档案册中。
+    # speaker: claire
+    《保管室与储物柜巡检表》已在档案册中。
     -> DONE
 }
 ~ set_flag("event.locker_note_taken", true)
 ~ unlock_file("file_locker_note")
-# speaker: leon
-台面上的《保管室与储物柜巡检表》记着各楼层储物柜编号，已收录进档案册（F）。
+# speaker: claire
+台面上的《保管室与储物柜巡检表》注明按键 2 与 3 已丢失，目前可直接开启【106】号柜——已收录至档案册（F）。
 -> DONE
 
 === rpd_p_act_sdr_keypad ===
 { has_flag("event.sdr_locker_open"):
-    # speaker: leon
-    106 号补给柜已经打开。
+    # speaker: claire
+    106 号证物柜已经开启。
     -> DONE
 }
 # puzzle: preset:sdr_keypad
@@ -250,48 +373,100 @@
 
 === rpd_p_act_sdr_keypad_ok ===
 ~ set_flag("event.sdr_locker_open", true)
-~ add_item("first_aid_spray", 1)
+~ add_item("roll_film", 1)
+~ add_flag("phase.puzzles_solved", 1)
+{ has_flag("event.desk_left_open") and has_flag("event.desk_right_open") and has_flag("event.west_safe_open") and has_flag("event.sdr_locker_open"):
+    ~ complete_objective("rpd_p_claire_1f", "obj_west_puzzles")
+    ~ start_objective("rpd_p_claire_1f", "obj_darkroom_finale")
+}
 # flash: amber
-# speaker: leon
-输入 106——终端蜂鸣一声弹开 106 号金属柜，里面放着一瓶备用的急救喷雾。
+# speaker: claire
+输入 106——电子锁咔哒弹开！柜内躺着一卷【未冲洗胶卷（纪念雕像）】，可以拿去 1F 暗房显影！
 -> DONE
 
 === rpd_p_act_sdr_keypad_fail ===
-# speaker: leon
-终端发出错误蜂鸣——2 与 3 键已缺失，查看《保管室与储物柜巡检表》确认有效编号。
+# speaker: claire
+终端发出错误蜂鸣——2 与 3 键已遗失，查看《保管室与储物柜巡检表》确认可用编号。
+-> DONE
+
+=== rpd_p_act_sdr_gm79 ===
+# speaker: claire
+防弹玻璃背后架着一具 GM 79 榴弹发射器。面板注明需要 2F 美术室的武器柜钥匙卡，上楼之后一定要回来拿它！
 -> DONE
 
 === rpd_p_act_sdr_to_wh ===
-# speaker: leon
-离开保管室回到 1F 西侧走廊。
-# returnToMap: west_hallway_1f
+# speaker: claire
+推门离开保管室，回到 1F 西侧走廊北段。
+# returnToMap: west_hallway_north
+-> DONE
+
+=== rpd_p_enter_dark_room ===
+{ not has_flag("enter.dark_room_seen"):
+    ~ set_flag("enter.dark_room_seen", true)
+    # speaker: claire
+    暗红的安全灯照着显影槽与打字机，外头雨夜的嘶吼仿佛被门板隔在另一个世界。总算有一处能喘口气的落脚点了。
+    -> DONE
+}
+-> DONE
+
+=== rpd_p_act_dark_sink ===
+{ has_flag("event.film_developed"):
+    # speaker: claire
+    胶卷已经冲洗显影完毕。
+    -> DONE
+}
+{ has_item("roll_film", 1):
+    ~ remove_item("roll_film", 1)
+    ~ set_flag("event.film_developed", true)
+    ~ unlock_file("file_developed_photo")
+    # flash: amber
+    # speaker: claire
+    关上遮光帘将胶卷浸入显影液——黑白相纸逐渐浮现出二楼 S.T.A.R.S. 办公室与雕像底座的影像！《显影照片》已收录至档案册（F）。
+    -> DONE
+}
+# speaker: claire
+暗房显影槽准备就绪，去 1F 保管室开启 106 号柜就能找到未冲洗胶卷。
+-> DONE
+
+=== rpd_p_act_dark_typewriter ===
+{ has_flag("event.chapter_one_done"):
+    # speaker: claire
+    第一章的整备记录已保存妥当，二楼的未知危机就在门外等待。
+    -> DONE
+}
+{ has_flag("event.film_developed") and has_flag("event.desk_left_open") and has_flag("event.desk_right_open") and has_flag("event.west_safe_open"):
+    ~ set_flag("event.chapter_one_done", true)
+    ~ complete_objective("rpd_p_claire_1f", "obj_darkroom_finale")
+    ~ complete_quest("rpd_p_claire_1f")
+    # flash: white
+    # titleCard: 第一章完 · 1F 探索达成 ;; 克莱尔表关 · 浣熊市警局 ;; 胶卷显影完毕，整备就绪
+    # speaker: claire
+    咔哒一声敲下色带——呼吸终于稳了下来。胶卷显影与一楼整备全部完成，接下来就是沿着门外楼梯登上二楼，继续寻找克里斯的线索！
+    -> DONE
+}
+# speaker: claire
+离开一楼前还有些关键物品没处理完（确保已开启西办公室两把字母锁与保险柜，并在显影槽冲洗 106 号柜胶卷），再在打字机前存档整备吧。
 -> DONE
 
 === rpd_p_act_dark_rest ===
 { has_flag("event.dark_rested"):
-    # speaker: leon
-    暗房安全屋的急救包已经用过了，外侧楼梯可通往 2F。
+    # speaker: claire
+    安全屋桌面上的备用绷带已经用过了。
     -> DONE
 }
 ~ set_flag("event.dark_rested", true)
 ~ heal_hp(25)
-# speaker: leon
-在安全屋的红灯下包扎好擦伤并稍作整备（恢复 +25 HP）。门外楼梯正通往 2F。
+# speaker: claire
+在暗红灯光下清理好伤口、调整好呼吸（恢复 +25 HP）。
 -> DONE
 
-=== rpd_p_act_dark_to_2f ===
-~ set_flag("world.reveal_shower_room_2f", true)
-{ has_flag("event.gadget_taken"):
-    ~ complete_objective("rpd_p_three_medallions", "obj_west_1f")
-    ~ start_objective("rpd_p_three_medallions", "obj_upper_tools")
-}
-# speaker: leon
-沿暗房外的西侧楼梯踏上二楼，蒸汽雾气从 2F 淋浴间走廊涌出。
-# returnToMap: shower_room_2f
+=== rpd_p_act_dark_2f_stairs ===
+# speaker: claire
+门外石梯向上延伸入漆黑的二楼。等这一章整备结束，下一站就是 2F 淋浴间、S.T.A.R.S. 办公室以及三楼的黑桃钥匙了。
 -> DONE
 
 === rpd_p_act_dark_to_wh ===
-# speaker: leon
-推门离开暗房安全屋，回到西侧走廊。
-# returnToMap: west_hallway_1f
+# speaker: claire
+离开暗房安全屋，回到 1F 西侧走廊北段。
+# returnToMap: west_hallway_north
 -> DONE

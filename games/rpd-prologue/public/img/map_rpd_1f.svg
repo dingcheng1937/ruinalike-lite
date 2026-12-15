@@ -1,24 +1,32 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1152 864">
 <rect width="1152" height="864" fill="#0a0f18"/>
 <g stroke="#384b66" stroke-width="3" fill="#121c2b">
-  <rect x="610" y="320" width="220" height="240" rx="6"/>
-  <rect x="845" y="355" width="170" height="170" rx="6"/>
-  <rect x="945" y="575" width="170" height="170" rx="6"/>
-  <rect x="845" y="135" width="170" height="170" rx="6"/>
-  <rect x="1025" y="135" width="110" height="170" rx="6"/>
-  <rect x="415" y="365" width="170" height="150" rx="6"/>
-  <rect x="135" y="365" width="170" height="150" rx="6"/>
-  <rect x="275" y="215" width="170" height="140" rx="6"/>
-  <rect x="125" y="85" width="190" height="150" rx="6"/>
-  <rect x="415" y="85" width="170" height="150" rx="6"/>
-  <rect x="285" y="55" width="150" height="120" rx="6"/>
+  <!-- Main Hall 1F -->
+  <rect x="550" y="350" width="180" height="240" rx="6"/>
+  <!-- East Wing 1F -->
+  <rect x="790" y="390" width="170" height="160" rx="6"/>
+  <rect x="790" y="140" width="170" height="160" rx="6"/>
+  <rect x="975" y="275" width="120" height="130" rx="6"/>
+  <rect x="910" y="600" width="160" height="160" rx="6"/>
+  <!-- West Wing South 1F -->
+  <rect x="350" y="485" width="160" height="150" rx="6"/>
+  <rect x="170" y="545" width="160" height="150" rx="6"/>
+  <rect x="75" y="360" width="160" height="150" rx="6"/>
+  <!-- West Wing North 1F -->
+  <rect x="210" y="220" width="160" height="140" rx="6"/>
+  <rect x="380" y="265" width="140" height="150" rx="6"/>
+  <rect x="65" y="135" width="160" height="150" rx="6"/>
+  <rect x="215" y="60" width="150" height="120" rx="6"/>
 </g>
 <g stroke="#f4cb72" stroke-width="7" opacity="0.48" fill="none" stroke-linecap="round">
-  <path d="M720 440 H930 M930 440 V220 H1060 M930 440 L1030 660"/>
-  <path d="M720 440 H500 H220 M500 440 L360 290 M220 440 L360 290"/>
-  <path d="M360 290 L220 160 M360 290 L500 160 M360 290 V120 M220 160 L720 440"/>
+  <!-- East Wing Corridors -->
+  <path d="M640 470 H875 M875 470 V220 M875 470 L1030 340 M875 470 L990 680"/>
+  <!-- West Wing South & Operations Window Shortcut -->
+  <path d="M640 470 L430 560 L250 620 L155 435 L290 290"/>
+  <!-- West Wing North Hub -->
+  <path d="M290 290 L445 340 M290 290 L145 210 M290 290 V120"/>
 </g>
 <g fill="#94a3b8" font-family="Segoe UI, Microsoft YaHei, sans-serif" font-size="14" text-anchor="middle">
-  <text x="576" y="828">R.P.D. 1F · 一楼平面图</text>
+  <text x="576" y="828">R.P.D. 1F · 浣熊市警局一楼平面图（克莱尔表关）</text>
 </g>
 </svg>

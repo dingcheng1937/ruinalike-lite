@@ -1,14 +1,14 @@
-title: 浣熊市警局 1F–3F 三徽章闭环全流程回归（全 20 房间 + 3 里程碑分段）
+title: 浣熊市警局 1F 克莱尔表关全流程回归（全 12 房间 + 入房演出 + 环境过渡 + 分段快测）
 steps:
-  # === 里程碑 1：1F 中央大厅与东翼危机 ===
-  - label: 负向检查：未看监控前东侧卷帘门封锁
+  # === 阶段 1：中央大厅与 1F 东翼 ===
+  - label: 负向检查：未查看监控电脑前东侧卷帘门封锁
     travel: east_corridor_1f
     expectBlocked: true
     assert:
       location: main_hall_1f
       routeBlocked: [main_hall_1f, east_corridor_1f]
 
-  - label: 负向检查：未获小刀前西侧电箱卷帘门封锁
+  - label: 负向检查：未取战斗小刀前西侧电箱卷帘门封锁
     travel: reception_1f
     expectBlocked: true
 
@@ -17,6 +17,9 @@ steps:
     assert:
       flags:
         unlock.east_shutter: false
+
+  - label: 查看大厅前门铜牌环境点（ambient 不阻塞完成度）
+    hotspot: p_spot_hall_plaque
 
   - label: 查看前台监控电脑确认东翼求救信号
     hotspot: p_spot_laptop
@@ -33,82 +36,100 @@ steps:
         unlock.east_shutter: true
         world.reveal_east_corridor_1f: true
 
-  - label: 前往 1F 东侧走廊
+  - label: 步入 1F 东侧走廊（自动触发入房环境演出）
+    travel: east_corridor_1f
+    assert:
+      location: east_corridor_1f
+      flags:
+        enter.east_corridor_seen: true
+
+  - label: 确认通往 1F 记者室（纯粹氛围过渡房间）
+    hotspot: p_spot_east_to_press
+    assert:
+      flags:
+        world.reveal_press_room_1f: true
+
+  - label: 踏入 1F 记者室（未点任何 ambient 热点即自动视为 cleared）
+    travel: press_room_1f
+    assert:
+      location: press_room_1f
+      flags:
+        enter.press_room_seen: true
+      roomStatus:
+        press_room_1f: cleared
+
+  - label: 倾听记者室桌面紧急广播环境点
+    hotspot: p_spot_press_radio
+
+  - label: 返回 1F 东侧走廊
     travel: east_corridor_1f
     assert:
       location: east_corridor_1f
 
-  - label: 推开东侧走廊倒塌的铁柜
+  - label: 挪开东侧走廊倒下的文件柜
     hotspot: p_spot_east_cabinet
     assert:
       flags:
         event.east_cabinet_moved: true
-
-  - label: 显露警卫室并准备进入
-    hotspot: p_spot_east_to_watchman
-    assert:
-      flags:
+        world.reveal_restroom_1f: true
         world.reveal_watchmans_room: true
-
-  - label: 前往 1F 警卫室救援艾略特
-    travel: watchmans_room
-    assert:
-      location: watchmans_room
-
-  - label: 从门缝抢下《警官笔记本》并侧身闪避（-15 HP）
-    hotspot: p_spot_elliot
-    choices: [0]
-    assert:
-      flags:
-        event.notebook_taken: true
-        status.hp: 85
-      files: [file_officer_notebook]
-      objectiveCompleted: [rpd_p_three_medallions, obj_east_notebook]
       roomStatus:
-        watchmans_room: cleared
+        east_corridor_1f: cleared
 
-  - label: 冲回 1F 东侧走廊
-    travel: east_corridor_1f
+  - label: 步入 1F 洗手间（过渡房间 + 可选物资）
+    travel: restroom_1f
     assert:
-      location: east_corridor_1f
-
-  - label: 显露东侧办公室通道
-    hotspot: p_spot_east_to_office
-    assert:
+      location: restroom_1f
       flags:
-        world.reveal_east_office_1f: true
+        enter.restroom_seen: true
+      roomStatus:
+        restroom_1f: cleared
 
-  - label: 进入 1F 东侧办公室搜寻物资
-    travel: east_office_1f
-    assert:
-      location: east_office_1f
-
-  - label: 拾取东侧办公室急救喷雾
-    hotspot: p_spot_east_spray
+  - label: 从洗手间水箱拿取急救喷雾（ambient 可选道具）
+    hotspot: p_spot_restroom_spray
     assert:
       items:
         first_aid_spray: 1
       flags:
-        event.east_spray_taken: true
-      roomStatus:
-        east_office_1f: cleared
+        event.restroom_spray_taken: true
 
-  - label: 使用急救喷雾测试状态恢复至满血
-    useItem: first_aid_spray
-    assert:
-      items:
-        first_aid_spray: 0
-      flags:
-        status.hp: 100
-
-  - label: 退回东侧走廊准备返大厅
+  - label: 返回 1F 东侧走廊
     travel: east_corridor_1f
-  - label: 经东侧卷帘门回到 1F 中央大厅
+
+  - label: 冲向 1F 警卫室救援艾略特
+    travel: watchmans_room
+    assert:
+      location: watchmans_room
+      flags:
+        enter.watchman_seen: true
+
+  - label: 从卷帘门缝抢下《警官笔记本》
+    hotspot: p_spot_elliot
+    assert:
+      flags:
+        event.notebook_taken: true
+      files: [file_officer_notebook]
+      objectiveCompleted: [rpd_p_claire_1f, obj_east_rescue]
+      roomStatus:
+        watchmans_room: cleared
+
+  - label: 冲回 1F 东侧走廊并触发归途丧尸伏击 onEnter（低身翻滚 -10 HP）
+    travel: east_corridor_1f
+    choices: [0]
+    assert:
+      location: east_corridor_1f
+      flags:
+        event.east_return_cleared: true
+        status.hp: 90
+
+  - label: 钻回 1F 中央大厅（触发马文接应演出）
     travel: main_hall_1f
     assert:
       location: main_hall_1f
+      flags:
+        enter.main_hall_knife_hint: true
 
-  - label: 从马文处取得战斗小刀（耐久 3）
+  - label: 向马文汇报并取得战斗小刀（耐久 3）
     hotspot: p_spot_marvin
     assert:
       items:
@@ -116,145 +137,177 @@ steps:
       flags:
         event.marvin_knife: true
         status.knife_uses: 3
-
-  - label: 折返东侧走廊
-    travel: east_corridor_1f
-  - label: 进入东侧办公室
-    travel: east_office_1f
-  - label: 打开安全门显露 1F 东侧防火梯
-    hotspot: p_spot_east_to_fire
-    assert:
-      flags:
-        world.reveal_east_fire_escape: true
-
-  - label: 踏上 1F 东侧防火梯
-    travel: east_fire_escape
-    assert:
-      location: east_fire_escape
-
-  - label: 拾取断线钳并完成小刀/工具子目标
-    hotspot: p_spot_bolt_cutters
-    assert:
-      items:
-        bolt_cutters: 1
-      flags:
-        event.cutters_taken: true
-      objectiveCompleted: [rpd_p_three_medallions, obj_knife_cutters]
+      objectiveCompleted: [rpd_p_claire_1f, obj_marvin_knife]
       roomStatus:
-        east_fire_escape: cleared
-        east_corridor_1f: cleared
+        main_hall_1f: cleared
 
-  - label: 经东侧办公室返回
-    travel: east_office_1f
-  - label: 经东侧走廊返大厅
-    travel: east_corridor_1f
-  - label: 回到 1F 中央大厅
-    travel: main_hall_1f
-    assert:
-      location: main_hall_1f
-
-  # === 里程碑 2：西翼 1F 密室群与 4 类机关验证 ===
-  - label: 用战斗小刀割开西侧电箱胶带解锁接待处
+  # === 阶段 2：1F 西翼南段与作战室 ===
+  - label: 用战斗小刀划开西侧电箱胶带解锁接待处
     hotspot: p_spot_hall_west
     assert:
       flags:
         unlock.west_shutter: true
         world.reveal_reception_1f: true
 
-  - label: 进入 1F 西侧接待处
+  - label: 进入 1F 西侧接待处（自动触发吊尸闪电惊吓 onEnter）
     travel: reception_1f
     assert:
       location: reception_1f
-
-  - label: 阅读接待处《新人报道指南》
-    hotspot: p_spot_rec_note
-    assert:
-      files: [file_officer_notebook, file_rookie_guide]
+      flags:
+        enter.reception_seen: true
       roomStatus:
         reception_1f: cleared
 
-  - label: 推开双开红门显露 1F 作战室
-    hotspot: p_spot_rec_to_ops
+  - label: 在接待处服务台后拾取绿色草药
+    hotspot: p_spot_rec_herb
+    assert:
+      items:
+        green_herb: 1
+      flags:
+        event.reception_herb_taken: true
+
+  - label: 显露 1F 西侧长廊南段
+    hotspot: p_spot_rec_to_south
+    assert:
+      flags:
+        world.reveal_west_hallway_south: true
+
+  - label: 步入 1F 西侧长廊南段
+    travel: west_hallway_south
+    assert:
+      location: west_hallway_south
+      flags:
+        enter.west_south_seen: true
+      roomStatus:
+        west_hallway_south: cleared
+
+  - label: 拾取墙边封窗木板（战术过渡道具）
+    hotspot: p_spot_south_boards
+    assert:
+      items:
+        wooden_boards: 1
+      flags:
+        event.boards_taken: true
+
+  - label: 观察反锁的档案室双开门（解释为何必须绕行作战室）
+    hotspot: p_spot_south_records_door
+
+  - label: 显露 1F 作战室
+    hotspot: p_spot_south_to_ops
+    assert:
+      flags:
+        world.reveal_operations_room: true
+
   - label: 进入 1F 作战室
     travel: operations_room
     assert:
       location: operations_room
+      flags:
+        enter.operations_seen: true
 
   - label: 阅读《指挥室调拨备忘》
     hotspot: p_spot_ops_memo
     assert:
-      files: [file_officer_notebook, file_rookie_guide, file_ops_memo]
-
-  - label: 用断线钳剪断铁链取得电子装置
-    hotspot: p_spot_ops_gadget
-    assert:
-      items:
-        electronic_gadget: 1
+      files: [file_officer_notebook, file_ops_memo]
       flags:
-        event.gadget_taken: true
+        event.ops_memo_taken: true
 
-  - label: 从内侧拨开作战室捷径窗
+  - label: 负向检查：未拨开作战室北窗前无法直接前往西侧走廊北段
+    travel: west_hallway_north
+    expectBlocked: true
+    assert:
+      routeBlocked: [operations_room, west_hallway_north]
+
+  - label: 从内侧拨开作战室北侧捷径窗
     hotspot: p_spot_ops_shortcut
     assert:
       flags:
         unlock.ops_window: true
-      routePath: [operations_room, west_hallway_1f]
+        world.reveal_west_hallway_north: true
+      objectiveCompleted: [rpd_p_claire_1f, obj_west_ops]
       roomStatus:
         operations_room: cleared
 
-  - label: 翻过捷径窗切入 1F 西侧走廊
-    travel: west_hallway_1f
+  # === 阶段 3：1F 西翼北段、机关谜题与暗房终局 ===
+  - label: 翻窗进入 1F 西侧走廊北段（自动触发墙面爪痕 onEnter）
+    travel: west_hallway_north
     assert:
-      location: west_hallway_1f
+      location: west_hallway_north
+      flags:
+        enter.west_north_seen: true
 
-  - label: 在 1F 西侧走廊遭遇伏击并消耗 1 点小刀耐久格挡
+  - label: 用封窗木板死死封住窗口化解伏击（零掉血、不耗小刀耐久）
     hotspot: p_spot_west_ambush
     choices: [0]
     assert:
+      items:
+        wooden_boards: 0
       flags:
         event.west_ambush_cleared: true
-        status.knife_uses: 2
-        status.hp: 100
+        status.knife_uses: 3
+        status.hp: 90
       roomStatus:
-        west_hallway_1f: cleared
+        west_hallway_north: cleared
 
   - label: 显露 1F 西侧办公室
     hotspot: p_spot_wh_to_office
-  - label: 进入 1F 西侧办公室
+  - label: 进入 1F 西侧办公室（触发 Welcome Leon 横幅 onEnter）
     travel: west_office
     assert:
       location: west_office
+      flags:
+        enter.west_office_seen: true
 
-  - label: 负向检查：黑桃门未开时从西办公室回大厅只能绕行接待处（4 跳）
+  - label: 阅读桌面《新人报道指南》
+    hotspot: p_spot_rookie_guide
     assert:
-      routePath: [west_office, west_hallway_1f, reception_1f, main_hall_1f]
-      routeBlocked: [main_hall_2f, waiting_room_2f]
+      files: [file_officer_notebook, file_ops_memo, file_rookie_guide]
+      flags:
+        event.rookie_guide_taken: true
 
-  - label: 解开里昂办公桌左侧字母锁（NED）
+  - label: 解开里昂办公桌左侧字母锁（NED）获得 SLS 60 快速装弹器
     hotspot: p_spot_desk_left
     puzzleAnswer: NED
     assert:
       items:
-        mag_extension: 1
+        speed_loader: 1
       flags:
         event.desk_left_open: true
+        phase.puzzles_solved: 1
 
-  - label: 负向检查：错误字母锁答案应触发失败分支
+  - label: 负向检查：错误字母锁答案触发失败分支
     hotspot: p_spot_desk_right
-    puzzleAnswer: AAA
+    puzzleAnswer: BAD
     puzzleFail: true
     assert:
       flags:
         event.desk_right_open: false
 
-  - label: 解开里昂办公桌右侧字母锁（MRG）
+  - label: 解开里昂办公桌右侧字母锁（MRG）获得红色草药
     hotspot: p_spot_desk_right
     puzzleAnswer: MRG
     assert:
       items:
-        first_aid_spray: 1
+        red_herb: 1
       flags:
         event.desk_right_open: true
+        phase.puzzles_solved: 2
+
+  - label: 调配红绿混合草药（green_herb + red_herb -> mixed_herb）
+    combine: rpd_p_comb_mixed_herb
+    assert:
+      items:
+        green_herb: 0
+        red_herb: 0
+        mixed_herb: 1
+
+  - label: 使用红绿混合草药恢复满血（90 -> 100 HP）
+    useItem: mixed_herb
+    assert:
+      items:
+        mixed_herb: 0
+      flags:
+        status.hp: 100
 
   - label: 转动西办公室转盘保险柜（9|15|7）取得皮革腰包
     hotspot: p_spot_west_safe
@@ -264,333 +317,97 @@ steps:
         hip_pouch: 1
       flags:
         event.west_safe_open: true
+        phase.puzzles_solved: 3
       roomStatus:
-        west_office: incomplete
+        west_office: cleared
 
-  - label: 返回 1F 西侧走廊
-    travel: west_hallway_1f
+  - label: 返回 1F 西侧走廊北段
+    travel: west_hallway_north
   - label: 显露 1F 保管室
     hotspot: p_spot_wh_to_sdr
   - label: 进入 1F 保管室
     travel: safety_deposit_room
     assert:
       location: safety_deposit_room
+      flags:
+        enter.sdr_seen: true
 
   - label: 阅读《保管室与储物柜巡检表》
     hotspot: p_spot_sdr_note
     assert:
       files:
         - file_officer_notebook
-        - file_rookie_guide
         - file_ops_memo
+        - file_rookie_guide
         - file_locker_note
+      flags:
+        event.locker_note_taken: true
 
-  - label: 输入保管室按键终端密码 106 取得急救喷雾
+  - label: 观察玻璃柜内的 GM 79 榴弹发射器（ambient 伏笔）
+    hotspot: p_spot_sdr_gm79
+
+  - label: 输入保管室按键终端密码 106 取得未冲洗胶卷
     hotspot: p_spot_sdr_keypad
     puzzleAnswer: "106"
     assert:
       items:
-        first_aid_spray: 2
+        roll_film: 1
       flags:
         event.sdr_locker_open: true
+        phase.puzzles_solved: 4
+      objectiveCompleted: [rpd_p_claire_1f, obj_west_puzzles]
       roomStatus:
         safety_deposit_room: cleared
 
-  - label: 返回西侧走廊
-    travel: west_hallway_1f
+  - label: 返回 1F 西侧走廊北段
+    travel: west_hallway_north
   - label: 显露 1F 暗房安全屋
     hotspot: p_spot_wh_to_dark
   - label: 进入 1F 暗房安全屋
     travel: dark_room_1f
     assert:
       location: dark_room_1f
-
-  - label: 在 1F 暗房整备休息
-    hotspot: p_spot_dark_rest
-    assert:
       flags:
-        event.dark_rested: true
-      roomStatus:
-        dark_room_1f: cleared
+        enter.dark_room_seen: true
 
-  # === 里程碑 3：2F 与 3F 立体回环、C4 爆破与三徽章合拢 ===
-  - label: 确认通往 2F 淋浴间储物廊的楼梯并完成 1F 西翼目标
-    hotspot: p_spot_dark_stairs_2f
-    assert:
-      objectiveCompleted: [rpd_p_three_medallions, obj_west_1f]
-
-  - label: 沿西侧楼梯上攀至 2F 淋浴间储物廊
-    travel: shower_room_2f
-    assert:
-      location: shower_room_2f
-
-  - label: 解开 2F 淋浴间储物柜字母锁（CAP）
-    hotspot: p_spot_shower_locker
-    puzzleAnswer: CAP
+  - label: 在显影水槽冲洗 106 号柜胶卷并解锁《显影照片》
+    hotspot: p_spot_dark_sink
     assert:
       items:
-        first_aid_spray: 3
+        roll_film: 0
       flags:
-        event.shower_locker_open: true
-      roomStatus:
-        shower_room_2f: cleared
-
-  - label: 显露 2F S.T.A.R.S. 办公室
-    hotspot: p_spot_shower_to_stars
-  - label: 进入 2F S.T.A.R.S. 办公室
-    travel: stars_office_2f
-    assert:
-      location: stars_office_2f
-
-  - label: 拾取 9V 电池
-    hotspot: p_spot_stars_battery
-    assert:
-      items:
-        battery_9v: 1
-        electronic_gadget: 1
-
-  - label: 阅读《S.T.A.R.S. 内部备忘录》
-    hotspot: p_spot_stars_memo
-    assert:
+        event.film_developed: true
       files:
         - file_officer_notebook
-        - file_rookie_guide
         - file_ops_memo
+        - file_rookie_guide
         - file_locker_note
-        - file_stars_memo
-      roomStatus:
-        stars_office_2f: cleared
+        - file_developed_photo
 
-  - label: 合成 C4 引爆器（电子装置 + 9V 电池）
-    combine: rpd_p_comb_detonator
-    assert:
-      items:
-        electronic_gadget: 0
-        battery_9v: 0
-        c4_detonator: 1
-      objectiveCompleted: [rpd_p_three_medallions, obj_upper_tools]
-
-  - label: 返回 2F 淋浴间储物廊
-    travel: shower_room_2f
-  - label: 显露 2F 休息室
-    hotspot: p_spot_shower_to_lounge
-  - label: 进入 2F 休息室
-    travel: lounge_2f
-    assert:
-      location: lounge_2f
-
-  - label: 解开独角兽雕像（双鱼|蝎子|水瓶）取得独角兽徽章
-    hotspot: p_spot_unicorn_statue
-    puzzleAnswer: 双鱼|蝎子|水瓶
-    assert:
-      items:
-        medallion_unicorn: 1
-      flags:
-        event.unicorn_taken: true
-        phase.medallions: 1
-      roomStatus:
-        lounge_2f: cleared
-
-  - label: 返回 2F 淋浴间
-    travel: shower_room_2f
-  - label: 确认上 3F 西侧楼梯
-    hotspot: p_spot_shower_to_3f
-  - label: 登上 3F 西侧走廊
-    travel: west_stairs_3f
-    assert:
-      location: west_stairs_3f
-
-  - label: 解开 3F 西侧走廊储物柜字母锁（DCM）
-    hotspot: p_spot_3f_locker
-    puzzleAnswer: DCM
-    assert:
-      items:
-        first_aid_spray: 4
-      flags:
-        event.locker_3f_open: true
-      roomStatus:
-        west_stairs_3f: cleared
-
-  - label: 显露 3F 西侧储藏室
-    hotspot: p_spot_3f_to_storage
-  - label: 进入 3F 西侧储藏室
-    travel: west_storage_3f
-    assert:
-      location: west_storage_3f
-
-  - label: 负向检查：未爆破 C4 前少女雕像密室受阻
-    travel: maiden_chamber_3f
-    expectBlocked: true
-
-  - label: 拾取黑桃钥匙
-    hotspot: p_spot_spade_key
-    assert:
-      items:
-        spade_key: 1
-      flags:
-        event.spade_key_taken: true
-
-  - label: 引爆 3F C4 炸药炸开少女雕像密室通道
-    hotspot: p_spot_c4_barricade
-    assert:
-      items:
-        c4_detonator: 0
-      flags:
-        world.c4_blasted: true
-
-  - label: 进入 3F 少女雕像密室
-    travel: maiden_chamber_3f
-    assert:
-      location: maiden_chamber_3f
-
-  - label: 解开 3F 少女雕像（少女|弓箭|毒蛇）并消耗小刀耐久架开扑击
-    hotspot: p_spot_maiden_statue
-    puzzleAnswer: 少女|弓箭|毒蛇
-    choices: [0]
-    assert:
-      items:
-        medallion_maiden: 1
-      flags:
-        event.maiden_taken: true
-        phase.medallions: 2
-        status.knife_uses: 1
-      roomStatus:
-        maiden_chamber_3f: cleared
-
-  - label: 退回 3F 西侧储藏室
-    travel: west_storage_3f
-  - label: 踢落木梯解锁单向直降 2F 图书室捷径
-    hotspot: p_spot_ladder_drop
+  - label: 在红灯打字机前存档整备完成第一章（不点击其余 ambient 热点也应全室 cleared）
+    checkpoint: cleared
+    hotspot: p_spot_dark_typewriter
     assert:
       flags:
-        unlock.library_drop: true
-      routePath: [west_storage_3f, library_2f]
-      roomStatus:
-        west_storage_3f: cleared
-
-  - label: 沿木梯单向落入 2F 图书室
-    travel: library_2f
-    assert:
-      location: library_2f
-
-  - label: 用黑桃钥匙打开第 1 扇黑桃门（图书室 -> 大厅 2F）
-    hotspot: p_spot_lib_spade
-    assert:
-      flags:
-        unlock.spade_library: true
-        phase.spade_doors: 1
-      roomStatus:
-        library_2f: cleared
-
-  - label: 经图书室黑桃门进入 2F 大厅二层
-    travel: main_hall_2f
-    assert:
-      location: main_hall_2f
-
-  - label: 解开 2F 狮子雕像（狮子|枝叶|飞鸟）集齐三枚徽章
-    hotspot: p_spot_lion_statue
-    puzzleAnswer: 狮子|枝叶|飞鸟
-    assert:
-      items:
-        medallion_lion: 1
-        medallion_unicorn: 1
-        medallion_maiden: 1
-      flags:
-        event.lion_taken: true
-        phase.medallions: 3
-      objectiveCompleted: [rpd_p_three_medallions, obj_medallions]
-
-  - label: 用黑桃钥匙打开第 2 扇黑桃门（大厅 2F -> 候客室）
-    hotspot: p_spot_mh2_to_wait
-    assert:
-      flags:
-        unlock.spade_waiting: true
-        phase.spade_doors: 2
-      roomStatus:
-        main_hall_2f: cleared
-
-  - label: 进入 2F 候客室
-    travel: waiting_room_2f
-    assert:
-      location: waiting_room_2f
-
-  - label: 打开 2F 候客室保险柜（6|2|11）
-    hotspot: p_spot_wait_safe
-    puzzleAnswer: 6|2|11
-    assert:
-      items:
-        first_aid_spray: 5
-      flags:
-        event.wait_safe_open: true
-      roomStatus:
-        waiting_room_2f: cleared
-
-  - label: 返回 2F 大厅二层
-    travel: main_hall_2f
-  - label: 下楼返回 1F 中央大厅
-    travel: main_hall_1f
-  - label: 经接待处前往西侧
-    travel: reception_1f
-  - label: 进入西侧走廊
-    travel: west_hallway_1f
-  - label: 进入西侧办公室
-    travel: west_office
-  - label: 用黑桃钥匙打开第 3 扇黑桃门（西办公室 <-> 1F 中央大厅）
-    hotspot: p_spot_spade_west_office
-    assert:
-      flags:
-        unlock.spade_west_office: true
-        phase.spade_doors: 3
-      routePath: [west_office, main_hall_1f]
-      roomStatus:
-        west_office: cleared
-
-  - label: 经西办公室黑桃门直返 1F 中央大厅
-    travel: main_hall_1f
-    assert:
-      location: main_hall_1f
-
-  - label: 全部三扇黑桃门开启后丢弃已用尽的黑桃钥匙
-    discardItem: spade_key
-    assert:
-      items:
-        spade_key: 0
-
-  - label: 将三枚徽章嵌入女神像底座开启地下秘密通道
-    hotspot: p_spot_goddess
-    assert:
-      items:
-        medallion_lion: 0
-        medallion_unicorn: 0
-        medallion_maiden: 0
-      flags:
-        event.secret_opened: true
-      questCompleted: rpd_p_three_medallions
+        event.chapter_one_done: true
+      questCompleted: rpd_p_claire_1f
       roomStatus:
         main_hall_1f: cleared
         east_corridor_1f: cleared
+        press_room_1f: cleared
+        restroom_1f: cleared
         watchmans_room: cleared
-        east_office_1f: cleared
-        east_fire_escape: cleared
         reception_1f: cleared
+        west_hallway_south: cleared
         operations_room: cleared
-        west_hallway_1f: cleared
+        west_hallway_north: cleared
         west_office: cleared
         safety_deposit_room: cleared
         dark_room_1f: cleared
-        main_hall_2f: cleared
-        waiting_room_2f: cleared
-        shower_room_2f: cleared
-        stars_office_2f: cleared
-        lounge_2f: cleared
-        library_2f: cleared
-        west_stairs_3f: cleared
-        west_storage_3f: cleared
-        maiden_chamber_3f: cleared
 
 segments:
-  - id: seg_m1_east_1f
-    title: 里程碑 1：1F 大厅与东翼救人取工具
+  - id: seg_east_wing_1f
+    title: 分段 1：1F 东翼潜入、归途硬闯掉血与急救喷雾恢复
     steps:
       - label: 查看前台监控电脑
         hotspot: p_spot_laptop
@@ -598,283 +415,117 @@ segments:
         hotspot: p_spot_hall_east
       - label: 进入 1F 东侧走廊
         travel: east_corridor_1f
-      - label: 推开倒柜
+      - label: 挪开倒下的文件柜
         hotspot: p_spot_east_cabinet
-      - label: 显露警卫室
-        hotspot: p_spot_east_to_watchman
-      - label: 进入警卫室
+      - label: 进入 1F 洗手间拾取急救喷雾
+        travel: restroom_1f
+      - label: 拾取急救喷雾
+        hotspot: p_spot_restroom_spray
+      - label: 回到东侧走廊
+        travel: east_corridor_1f
+      - label: 进入 1F 警卫室
         travel: watchmans_room
-      - label: 救下艾略特笔记本（硬扛 -30 HP 后用药喷测试）
+      - label: 抢下《警官笔记本》
         hotspot: p_spot_elliot
+      - label: 返回东侧走廊硬撞突围（-25 HP）
+        travel: east_corridor_1f
         choices: [1]
         assert:
           flags:
-            status.hp: 70
-          files: [file_officer_notebook]
-      - label: 回东侧走廊
-        travel: east_corridor_1f
-      - label: 显露东侧办公室
-        hotspot: p_spot_east_to_office
-      - label: 进入东侧办公室
-        travel: east_office_1f
-      - label: 拾取急救喷雾
-        hotspot: p_spot_east_spray
-      - label: 使用急救喷雾（70 -> 100）
+            status.hp: 75
+      - label: 使用急救喷雾恢复至满血
         useItem: first_aid_spray
         assert:
+          items:
+            first_aid_spray: 0
           flags:
             status.hp: 100
-      - label: 回东侧走廊
-        travel: east_corridor_1f
-      - label: 回到中央大厅
-        travel: main_hall_1f
-      - label: 领取战斗小刀
-        hotspot: p_spot_marvin
-      - label: 折返东侧走廊
-        travel: east_corridor_1f
-      - label: 进入东侧办公室
-        travel: east_office_1f
-      - label: 显露防火梯
-        hotspot: p_spot_east_to_fire
-      - label: 踏上防火梯
-        travel: east_fire_escape
-      - label: 拾取断线钳
-        hotspot: p_spot_bolt_cutters
-        assert:
-          items:
-            combat_knife: 1
-            bolt_cutters: 1
-          objectiveCompleted: [rpd_p_three_medallions, obj_knife_cutters]
 
-  - id: seg_m2_west_1f
-    title: 里程碑 2：西翼 1F 密室群与双密码/保险柜/终端锁
+  - id: seg_west_wing_1f
+    title: 分段 2：1F 西翼北段小刀格挡、安全屋休整与暗房终局
     initialState:
-      location: reception_1f
-      visited: [main_hall_1f, east_corridor_1f, watchmans_room, east_office_1f, east_fire_escape, reception_1f]
+      location: west_hallway_north
+      visited:
+        - main_hall_1f
+        - east_corridor_1f
+        - watchmans_room
+        - reception_1f
+        - west_hallway_south
+        - operations_room
+        - west_hallway_north
       items:
         combat_knife: 1
-        bolt_cutters: 1
-      files: [file_officer_notebook]
+        green_herb: 1
+      files:
+        - file_officer_notebook
+        - file_ops_memo
       flags:
         event.laptop_seen: true
         event.east_cabinet_moved: true
         event.notebook_taken: true
-        event.east_spray_taken: true
+        event.east_return_cleared: true
         event.marvin_knife: true
-        event.cutters_taken: true
+        event.reception_herb_taken: true
+        event.ops_memo_taken: true
         unlock.east_shutter: true
         unlock.west_shutter: true
+        unlock.ops_window: true
         status.knife_uses: 3
-        status.hp: 100
+        status.hp: 90
         world.reveal_east_corridor_1f: true
         world.reveal_watchmans_room: true
-        world.reveal_east_office_1f: true
-        world.reveal_east_fire_escape: true
         world.reveal_reception_1f: true
+        world.reveal_west_hallway_south: true
+        world.reveal_operations_room: true
+        world.reveal_west_hallway_north: true
     steps:
-      - label: 接待处拾取《新人报道指南》
-        hotspot: p_spot_rec_note
-      - label: 显露 1F 作战室
-        hotspot: p_spot_rec_to_ops
-      - label: 进入 1F 作战室
-        travel: operations_room
-      - label: 拾取《指挥室调拨备忘》
-        hotspot: p_spot_ops_memo
-      - label: 用断线钳剪铁链取电子装置
-        hotspot: p_spot_ops_gadget
-      - label: 从内侧拨开作战室捷径窗
-        hotspot: p_spot_ops_shortcut
-      - label: 翻过捷径窗进入西侧走廊
-        travel: west_hallway_1f
-      - label: 硬闯西侧走廊伏击测试掉血（-35 HP）
+      - label: 用小刀格挡北段走廊丧尸伏击（消耗 1 点小刀耐久）
         hotspot: p_spot_west_ambush
-        choices: [1]
+        choices: [0]
         assert:
           flags:
-            status.hp: 65
+            event.west_ambush_cleared: true
+            status.knife_uses: 2
       - label: 显露西侧办公室
         hotspot: p_spot_wh_to_office
       - label: 进入西侧办公室
         travel: west_office
+      - label: 拾取《新人报道指南》
+        hotspot: p_spot_rookie_guide
       - label: 解左锁 NED
         hotspot: p_spot_desk_left
         puzzleAnswer: NED
-      - label: 解右锁 MRG
+      - label: 解右锁 MRG 取红草
         hotspot: p_spot_desk_right
         puzzleAnswer: MRG
       - label: 解保险柜 9|15|7
         hotspot: p_spot_west_safe
         puzzleAnswer: 9|15|7
-      - label: 返回西侧走廊
-        travel: west_hallway_1f
+      - label: 返回西侧走廊北段
+        travel: west_hallway_north
       - label: 显露保管室
         hotspot: p_spot_wh_to_sdr
-      - label: 进保管室
+      - label: 进入保管室
         travel: safety_deposit_room
       - label: 拾取巡检表
         hotspot: p_spot_sdr_note
-      - label: 输 106 取急救喷雾
+      - label: 输 106 取胶卷
         hotspot: p_spot_sdr_keypad
         puzzleAnswer: "106"
-      - label: 返回西侧走廊
-        travel: west_hallway_1f
-      - label: 显露暗房
+      - label: 返回西侧走廊北段
+        travel: west_hallway_north
+      - label: 显露暗房安全屋
         hotspot: p_spot_wh_to_dark
-      - label: 进暗房
+      - label: 进入暗房安全屋
         travel: dark_room_1f
-      - label: 暗房整备休息（65 + 25 = 90 HP）
+      - label: 暗房医疗台休整（90 + 25 -> 100 HP）
         hotspot: p_spot_dark_rest
         assert:
           flags:
-            status.hp: 90
-      - label: 确认 2F 楼梯通道
-        hotspot: p_spot_dark_stairs_2f
-      - label: 登上 2F 淋浴间储物廊
-        travel: shower_room_2f
-        assert:
-          location: shower_room_2f
-          objectiveCompleted: [rpd_p_three_medallions, obj_west_1f]
-
-  - id: seg_m3_upper_medallions
-    title: 里程碑 3：2F/3F 合成爆破、三徽章与黑桃门合拢
-    initialState:
-      location: shower_room_2f
-      visited:
-        - main_hall_1f
-        - east_corridor_1f
-        - watchmans_room
-        - east_office_1f
-        - east_fire_escape
-        - reception_1f
-        - operations_room
-        - west_hallway_1f
-        - west_office
-        - safety_deposit_room
-        - dark_room_1f
-        - shower_room_2f
-      items:
-        combat_knife: 1
-        bolt_cutters: 1
-        electronic_gadget: 1
-        first_aid_spray: 1
-      files:
-        - file_officer_notebook
-        - file_rookie_guide
-        - file_ops_memo
-        - file_locker_note
-      flags:
-        event.laptop_seen: true
-        event.east_cabinet_moved: true
-        event.notebook_taken: true
-        event.east_spray_taken: true
-        event.marvin_knife: true
-        event.cutters_taken: true
-        event.rookie_guide_taken: true
-        event.ops_memo_taken: true
-        event.gadget_taken: true
-        event.west_ambush_cleared: true
-        event.desk_left_open: true
-        event.desk_right_open: true
-        event.west_safe_open: true
-        event.locker_note_taken: true
-        event.sdr_locker_open: true
-        event.dark_rested: true
-        unlock.east_shutter: true
-        unlock.west_shutter: true
-        unlock.ops_window: true
-        status.knife_uses: 2
-        status.hp: 70
-        world.reveal_shower_room_2f: true
-    steps:
-      - label: 使用预置急救喷雾回满体力
-        useItem: first_aid_spray
-        assert:
-          flags:
             status.hp: 100
-      - label: 解开 2F 淋浴间 CAP
-        hotspot: p_spot_shower_locker
-        puzzleAnswer: CAP
-      - label: 显露 S.T.A.R.S. 办公室
-        hotspot: p_spot_shower_to_stars
-      - label: 进入 S.T.A.R.S. 办公室
-        travel: stars_office_2f
-      - label: 拾取 9V 电池
-        hotspot: p_spot_stars_battery
-      - label: 拾取 S.T.A.R.S. 备忘录
-        hotspot: p_spot_stars_memo
-      - label: 合成 C4 引爆器
-        combine: rpd_p_comb_detonator
-      - label: 返回 2F 淋浴间
-        travel: shower_room_2f
-      - label: 显露 2F 休息室
-        hotspot: p_spot_shower_to_lounge
-      - label: 进 2F 休息室
-        travel: lounge_2f
-      - label: 解独角兽雕像
-        hotspot: p_spot_unicorn_statue
-        puzzleAnswer: 双鱼|蝎子|水瓶
-      - label: 返回 2F 淋浴间
-        travel: shower_room_2f
-      - label: 确认上 3F 楼梯
-        hotspot: p_spot_shower_to_3f
-      - label: 上 3F 西侧走廊
-        travel: west_stairs_3f
-      - label: 解 DCM 储物柜
-        hotspot: p_spot_3f_locker
-        puzzleAnswer: DCM
-      - label: 显露 3F 储藏室
-        hotspot: p_spot_3f_to_storage
-      - label: 进 3F 储藏室
-        travel: west_storage_3f
-      - label: 拿黑桃钥匙
-        hotspot: p_spot_spade_key
-      - label: 引爆 C4
-        hotspot: p_spot_c4_barricade
-      - label: 进入少女雕像密室
-        travel: maiden_chamber_3f
-      - label: 解少女雕像并小刀格挡
-        hotspot: p_spot_maiden_statue
-        puzzleAnswer: 少女|弓箭|毒蛇
-        choices: [0]
-      - label: 退回 3F 储藏室
-        travel: west_storage_3f
-      - label: 踢落木梯
-        hotspot: p_spot_ladder_drop
-      - label: 降入 2F 图书室
-        travel: library_2f
-      - label: 开图书室黑桃门到大厅 2F
-        hotspot: p_spot_lib_spade
-      - label: 进入大厅 2F
-        travel: main_hall_2f
-      - label: 解狮子雕像
-        hotspot: p_spot_lion_statue
-        puzzleAnswer: 狮子|枝叶|飞鸟
-      - label: 开候客室黑桃门
-        hotspot: p_spot_mh2_to_wait
-      - label: 进入 2F 候客室
-        travel: waiting_room_2f
-      - label: 解候客室保险柜 6|2|11
-        hotspot: p_spot_wait_safe
-        puzzleAnswer: 6|2|11
-      - label: 返回大厅 2F
-        travel: main_hall_2f
-      - label: 回 1F 中央大厅
-        travel: main_hall_1f
-      - label: 进接待处
-        travel: reception_1f
-      - label: 进西侧走廊
-        travel: west_hallway_1f
-      - label: 进西侧办公室
-        travel: west_office
-      - label: 开西办公室黑桃门
-        hotspot: p_spot_spade_west_office
-      - label: 直返中央大厅
-        travel: main_hall_1f
-      - label: 丢弃黑桃钥匙
-        discardItem: spade_key
-      - label: 嵌入三枚徽章通关
-        hotspot: p_spot_goddess
+      - label: 显影胶卷
+        hotspot: p_spot_dark_sink
+      - label: 打字机完成第一章
+        hotspot: p_spot_dark_typewriter
         assert:
-          flags:
-            event.secret_opened: true
-          questCompleted: rpd_p_three_medallions
+          questCompleted: rpd_p_claire_1f

@@ -1,87 +1,66 @@
 items:
   combat_knife:
     name: 战斗小刀
-    description: 马文交给你的制式战术小刀。可划开西侧电箱封条，也能在遭遇丧尸伏击时用于格挡脱身（受限于防身耐久）。
+    description: 马文交给克莱尔的制式战术小刀。可划开西侧电箱黄色胶带，亦可在走廊遭丧尸突袭时用于格挡脱身（消耗防身耐久）。
     icon: img/icons/knife.svg
     category: tools
     kind: tool
   first_aid_spray:
     name: 急救喷雾
-    description: 绿白便携急救喷雾，可在证物箱中直接使用以大幅恢复体力。
+    description: 绿白便携急救喷雾，可在证物箱中直接使用以大幅恢复体力（+60 HP）。
     icon: img/icons/first_aid.svg
     category: medical
     kind: consumable
     useAction: rpd_p_use_first_aid
-  bolt_cutters:
-    name: 断线钳
-    description: 在东侧防火梯旁找到的重型断线钳，可剪断作战室与其它封锁处的粗铁链。
-    icon: img/icons/bolt_cutters.svg
+  green_herb:
+    name: 绿色草药
+    description: 浣熊市警局常见的药用草叶。可直接服用恢复少量体力（+30 HP），也可与红色草药调配为强效混合草药。
+    icon: img/icons/green_herb.svg
+    category: medical
+    kind: consumable
+    useAction: rpd_p_use_green_herb
+  red_herb:
+    name: 红色草药
+    description: 单独服用无效的药草。与绿色草药调配后可制成能彻底恢复体力的红绿混合草药。
+    icon: img/icons/red_herb.svg
+    category: component
+    kind: component
+  mixed_herb:
+    name: 红绿混合草药
+    description: 由绿色草药与红色草药调配而成的强效药剂，可在证物箱中直接使用并恢复全部体力（+100 HP）。
+    icon: img/icons/mixed_herb.svg
+    category: medical
+    kind: consumable
+    useAction: rpd_p_use_mixed_herb
+  wooden_boards:
+    name: 封窗木板
+    description: 在西侧走廊拾得的加固木板与铁钉，可在西侧北廊遭遇破窗扑击时直接封死窗口，毫发无伤且不损耗小刀耐久。
+    icon: img/icons/wooden_boards.svg
     category: tools
     kind: tool
-  electronic_gadget:
-    name: 电子装置
-    description: 作战室储藏柜取出的引爆电路盒，侧面的 9V 电池槽目前空置。
-    icon: img/icons/electronic_gadget.svg
-    category: component
-    kind: component
-  battery_9v:
-    name: 9V 电池
-    description: 从 2F S.T.A.R.S. 办公室取得的工业电池，与电子装置组合即可制成完整雷管。
-    icon: img/icons/battery.svg
-    category: component
-    kind: component
-  c4_detonator:
-    name: C4 引爆器
-    description: 由电子装置与 9V 电池组合而成的起爆装置，可引爆 3F 西侧储藏室的塑胶炸药。
-    icon: img/icons/detonator.svg
-    category: key
-    kind: quest
-  spade_key:
-    name: 黑桃钥匙
-    description: 3F 储藏室取得的黄铜黑桃钥匙，可开启 1F 西办公室、2F 候客室与 2F 图书室的黑桃木门。三扇门全开后即可丢弃。
-    icon: img/icons/spade_key.svg
-    category: key
-    kind: key
-    exhaustedWhen:
-      all:
-        - flag: unlock.spade_west_office
-        - flag: unlock.spade_waiting
-        - flag: unlock.spade_library
-  mag_extension:
-    name: 扩容弹匣
-    description: 里昂办公桌左侧 NED 抽屉内的马蒂尔达手枪扩容弹匣，提升火力续航。
-    icon: img/icons/mag_ext.svg
+  speed_loader:
+    name: SLS 60 快速装弹器
+    description: 里昂办公桌左侧 NED 抽屉内的五发左轮快速装弹器，克莱尔的 SLS 60 手枪可借此大幅缩短装填时间。
+    icon: img/icons/speed_loader.svg
     category: gear
     kind: tool
   hip_pouch:
     name: 皮革腰包
-    description: 办公室密码箱内的警用腰包，增加随身装备容量。
+    description: 西侧办公室转盘保险柜内的警用扩展腰包，可额外腾出随身携带空间。
     icon: img/icons/hip_pouch.svg
     category: gear
     kind: tool
-  medallion_lion:
-    name: 狮子徽章
-    description: 从 2F 大厅狮子雕像取下的沉重金属徽章，用于开启 1F 女神像秘道。
-    icon: img/icons/medallion_lion.svg
-    category: case
-    kind: quest
-  medallion_unicorn:
-    name: 独角兽徽章
-    description: 从 2F 休息室独角兽雕像取下的金属徽章，用于开启 1F 女神像秘道。
-    icon: img/icons/medallion_unicorn.svg
-    category: case
-    kind: quest
-  medallion_maiden:
-    name: 少女徽章
-    description: 从 3F 少女雕像密室取下的最后一枚金属徽章，用于开启 1F 女神像秘道。
-    icon: img/icons/medallion_maiden.svg
+  roll_film:
+    name: 未冲洗胶卷（纪念雕像）
+    description: 从 1F 保管室 106 号柜取出的黑白胶卷，需要带往 1F 暗房安全屋的显影水槽冲洗。
+    icon: img/icons/roll_film.svg
     category: case
     kind: quest
 
 combines:
-  - id: rpd_p_comb_detonator
+  - id: rpd_p_comb_mixed_herb
     inputs:
-      - electronic_gadget
-      - battery_9v
-    label: 组合 C4 引爆器
-    action: rpd_p_combine_detonator
+      - green_herb
+      - red_herb
+    label: 调配红绿混合草药
+    action: rpd_p_combine_mixed_herb

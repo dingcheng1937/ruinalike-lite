@@ -1,110 +1,168 @@
+=== rpd_p_enter_east_corridor ===
+{ has_flag("event.notebook_taken") and not has_flag("event.east_return_cleared"):
+    # flash: red
+    # speaker: claire
+    # mood: alert
+    玻璃碎裂声猛地炸响！两头腐烂的警员丧尸破窗拦在了回大厅的过道上——还没拿到防身武器，必须立刻脱身！
+    * [紧贴墙根低身翻滚冲向卷帘门]
+        ~ damage_hp(10)
+        ~ set_flag("event.east_return_cleared", true)
+        # speaker: claire
+        惊险从尸群缝隙滚过，膝盖擦过碎玻璃渗出血丝（-10 HP）。得赶快回到中央大厅！
+        -> DONE
+    * [举肘硬撞开扑来的丧尸强行突围]
+        ~ damage_hp(25)
+        ~ set_flag("event.east_return_cleared", true)
+        # speaker: claire
+        肩膀结结实实挨了一记抓扯后奋力挣脱（-25 HP），卷帘门的微光就在前方！
+        -> DONE
+}
+{ not has_flag("enter.east_corridor_seen"):
+    ~ set_flag("enter.east_corridor_seen", true)
+    # speaker: claire
+    手电光柱扫过湿滑的瓷砖，空气里浮着血腥与焦糊味……旁边记者室的门虚掩着，尽头隐约传来沉闷拍门声。
+    -> DONE
+}
+-> DONE
+
 === rpd_p_act_east_cabinet ===
 { has_flag("event.east_cabinet_moved"):
-    # speaker: leon
-    倒柜已经推开，通道畅通。
+    # speaker: claire
+    倒下的文件柜已经挪开，通道畅通。
     -> DONE
 }
 ~ set_flag("event.east_cabinet_moved", true)
-# speaker: leon
-咬牙抵住沉重的铁柜用力一推，柜体擦地挪开，露出通往警卫室与东侧办公室的走廊。
+~ set_flag("world.reveal_restroom_1f", true)
+~ set_flag("world.reveal_watchmans_room", true)
+# speaker: claire
+咬牙抵住沉重的铁柜用力推开！柜体擦过积水挪向墙边，后方的洗手间与警卫室通道显露出来。
+-> DONE
+
+=== rpd_p_act_east_blood_wall ===
+# speaker: claire
+墙面拖着一道长长的血手印。旁边通往东侧办公室的卷帘门黑着灯——电箱保险丝已经烧毁空置，外侧防火梯多半也被锁死了，目前只能从大厅西侧再想办法。
+-> DONE
+
+=== rpd_p_act_east_to_press ===
+~ set_flag("world.reveal_press_room_1f", true)
+# speaker: claire
+推开半掩的木门，步入昏暗的 1F 记者室。
+# returnToMap: press_room_1f
+-> DONE
+
+=== rpd_p_act_east_to_restroom ===
+~ set_flag("world.reveal_restroom_1f", true)
+# speaker: claire
+顺着滴水声推开 1F 洗手间的门。
+# returnToMap: restroom_1f
 -> DONE
 
 === rpd_p_act_east_to_watchman ===
 ~ set_flag("world.reveal_watchmans_room", true)
-# speaker: leon
-防火门下不断传来呼救，赶紧进入警卫室！
+# speaker: claire
+呼救声就在门后！赶紧进入 1F 警卫室。
 # returnToMap: watchmans_room
 -> DONE
 
-=== rpd_p_act_east_to_office ===
-~ set_flag("world.reveal_east_office_1f", true)
-# speaker: leon
-木门通向东侧办公室，里面似乎还透着一线微弱灯光。
-# returnToMap: east_office_1f
+=== rpd_p_act_east_to_hall ===
+# speaker: claire
+弯腰钻回 Keep Out 卷帘门，返回 1F 中央大厅。
+# returnToMap: main_hall_1f
 -> DONE
 
-=== rpd_p_act_east_to_hall ===
-# speaker: leon
-钻回 Keep Out 卷帘门，回到中央大厅。
-# returnToMap: main_hall_1f
+=== rpd_p_enter_press_room ===
+{ not has_flag("enter.press_room_seen"):
+    ~ set_flag("enter.press_room_seen", true)
+    # speaker: claire
+    混乱中打翻的摄影三脚架横在地上，收音机沙沙作响，仿佛灾难就在几小时前突然降临。
+    -> DONE
+}
+-> DONE
+
+=== rpd_p_act_press_radio ===
+# speaker: claire
+无线电只剩断断续续的紧急疏散广播：“……全员撤向市政……禁止靠近警局外围……”随后便陷入一片刺耳电流声。
+-> DONE
+
+=== rpd_p_act_press_podium ===
+# speaker: claire
+讲台边缘留着记事本残页：“9 月 28 日，保护伞与市政腐败案的新闻发布会无限期推迟……”看来整个浣熊市早已病入膏肓。
+-> DONE
+
+=== rpd_p_act_press_back ===
+# speaker: claire
+合上记者室木门，退回 1F 东侧走廊。
+# returnToMap: east_corridor_1f
+-> DONE
+
+=== rpd_p_enter_restroom ===
+{ not has_flag("enter.restroom_seen"):
+    ~ set_flag("enter.restroom_seen", true)
+    # speaker: claire
+    手电光掠过碎裂的镜面，水龙头一滴一滴砸进积水，衬得整条东翼更加阴森。
+    -> DONE
+}
+-> DONE
+
+=== rpd_p_act_restroom_spray ===
+{ has_flag("event.restroom_spray_taken"):
+    # speaker: claire
+    马桶水箱上已经空了。
+    -> DONE
+}
+~ set_flag("event.restroom_spray_taken", true)
+~ add_item("first_aid_spray", 1)
+# flash: amber
+# speaker: claire
+从隔间水箱上拿走了一瓶未开封的【急救喷雾】！这在危机四伏的警局里相当珍贵。
+-> DONE
+
+=== rpd_p_act_restroom_mirror ===
+# speaker: claire
+破碎的玻璃镜映出自己沾着雨水的脸——连克里斯以前值班待过的地方也变成了噩梦。
+-> DONE
+
+=== rpd_p_act_restroom_back ===
+# speaker: claire
+走出洗手间回到 1F 东侧走廊。
+# returnToMap: east_corridor_1f
+-> DONE
+
+=== rpd_p_enter_watchman ===
+{ not has_flag("enter.watchman_seen"):
+    ~ set_flag("enter.watchman_seen", true)
+    # speaker: claire
+    # mood: alert
+    半人高的卷帘门卡死在地上，门缝后一只带血的手正死死拽着笔记本——“坚持住！”
+    -> DONE
+}
 -> DONE
 
 === rpd_p_act_elliot ===
 { has_flag("event.notebook_taken"):
-    # speaker: leon
-    防火门已经死死压下，笔记本已收到档案册中。
+    # speaker: claire
+    卷帘门已经彻底坠落封死，《警官笔记本》也已妥善收好。
     -> DONE
 }
 ~ set_flag("event.notebook_taken", true)
 ~ unlock_file("file_officer_notebook")
-~ complete_objective("rpd_p_three_medallions", "obj_east_notebook")
-~ start_objective("rpd_p_three_medallions", "obj_knife_cutters")
-# flash: white
+~ complete_objective("rpd_p_claire_1f", "obj_east_rescue")
+~ start_objective("rpd_p_claire_1f", "obj_marvin_knife")
+# flash: red
 # speaker: elliot
-别过来……拿着这本笔记，上面记着大厅三座雕像的图样……快逃！
-# speaker: leon
-防火卷帘门猛地砸下，黑影顺着天花板扑来！你在千钧一发之际抢下《警官笔记本》，迎面撞上扑来的丧尸——
-* [侧身翻滚擦肩闪避]
-    ~ damage_hp(15)
-    # speaker: leon
-    惊险闪身避开啃咬，手臂还是被碎玻璃划出一道血口（-15 HP）。《警官笔记本》已收录到档案册（快捷键 F）。
-    -> DONE
-* [硬扛撞击夺路推开]
-    ~ damage_hp(30)
-    # speaker: leon
-    用肩膀硬撞开扑击冲出重围，胸口一阵闷痛（-30 HP）。好在《警官笔记本》完好收录至档案册（快捷键 F）。
-    -> DONE
+别进来……太迟了……拿好这本笔记……三座雕像的线索全在里面……快逃！
+# speaker: claire
+# mood: alert
+艾略特的手突然被门内黑影拖了回去，火舌般的血迹溅在卷帘门上！你颤抖着抢下《警官笔记本》收录进档案册（F），必须立刻冲回东侧走廊！
+-> DONE
+
+=== rpd_p_act_watchman_cctv ===
+# speaker: claire
+碎裂的监视器屏幕里，东翼外侧与二楼走廊几乎全被黑影占据。
+-> DONE
 
 === rpd_p_act_watchman_to_east ===
-# speaker: leon
-冲出警卫室退回 1F 东侧走廊。
+# speaker: claire
+深吸一口气转身冲出警卫室，退回 1F 东侧走廊！
 # returnToMap: east_corridor_1f
--> DONE
-
-=== rpd_p_act_east_spray ===
-{ has_flag("event.east_spray_taken"):
-    # speaker: leon
-    桌角已经没有急救物资了。
-    -> DONE
-}
-~ set_flag("event.east_spray_taken", true)
-~ add_item("first_aid_spray", 1)
-# speaker: leon
-在东侧办公室桌角找到一瓶便携急救喷雾。
--> DONE
-
-=== rpd_p_act_east_to_fire ===
-~ set_flag("world.reveal_east_fire_escape", true)
-# speaker: leon
-推开安全门，踏上雨夜里的东侧防火梯平台。
-# returnToMap: east_fire_escape
--> DONE
-
-=== rpd_p_act_east_office_back ===
-# speaker: leon
-离开东侧办公室回到东侧走廊。
-# returnToMap: east_corridor_1f
--> DONE
-
-=== rpd_p_act_bolt_cutters ===
-{ has_flag("event.cutters_taken"):
-    # speaker: leon
-    防火梯工具箱旁已经搜查过了。
-    -> DONE
-}
-~ set_flag("event.cutters_taken", true)
-~ add_item("bolt_cutters", 1)
-{ has_flag("event.marvin_knife"):
-    ~ complete_objective("rpd_p_three_medallions", "obj_knife_cutters")
-    ~ start_objective("rpd_p_three_medallions", "obj_west_1f")
-}
-# flash: amber
-# speaker: leon
-从防火梯工具箱旁拿起一把重型断线钳！这下作战室铁链门也能剪断了。
--> DONE
-
-=== rpd_p_act_fire_to_office ===
-# speaker: leon
-退回 1F 东侧办公室避雨。
-# returnToMap: east_office_1f
 -> DONE
