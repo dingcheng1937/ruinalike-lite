@@ -10,9 +10,10 @@
 | --- | --- | --- | --- | --- | --- |
 | **房间场景图** | `region.yaml -> locations[].sceneImage` | `img/scene_<room>.jpg` | JPEG / WebP / PNG / SVG | **16:9（允许误差 ±0.02）**；光栅图 **≥ 640×360**（推荐 `1280×720`） | **≤ 512 KB**（光栅图） |
 | **场景状态变体** | `region.yaml -> locations[].variants[].sceneImage` | `img/scene_<room>_<state>.jpg`（如 `_open`、`_lit`、`_blasted`） | JPEG / WebP / PNG / SVG | **16:9（允许误差 ±0.02）**；光栅图 **≥ 640×360**；需保持与基准图一致的相机机位与焦距 | **≤ 512 KB**（光栅图） |
-| **机关特写图** | `region.yaml -> puzzles.<id>.image` | `img/puzzles/<id>.jpg` 或 `img/scene_<room>_puzzle.jpg` | JPEG / WebP / PNG / SVG | **16:9（±0.02）或 4:3（±0.02）**二选一；光栅图 **≥ 480×360** | **≤ 512 KB**（光栅图） |
-| **角色立绘 & 情绪差分** | `region.yaml -> speakers.<id>.portrait` / `speakers.<id>.portraits.<mood>` | `img/portrait_<name>.svg` / `img/portrait_<name>_<mood>.svg` | SVG（推荐）或轻量光栅 | **1:1 头像裁切**（推荐 SVG `viewBox="0 0 120 120"`） | — |
-| **道具图标** | `items.yaml -> items.<id>.icon` | `img/icons/<id>.svg` | SVG（推荐） | **1:1**（如 `viewBox="0 0 64 64"`） | — |
+| **机关特写图** | `region.yaml -> puzzles.<id>.image` | `img/puzzles/<id>.jpg` 或 `img/scene_<room>_puzzle.jpg` | JPEG / WebP / PNG（严格模式禁止 SVG） | **16:9（±0.02）或 4:3（±0.02）**二选一；光栅图 **≥ 480×360**（推荐 `960×540`） | **≤ 512 KB**（推荐 ≤ 150 KB） |
+| **互动特写层** | `ink/*.ink -> # closeup:` / `hotspots[].closeupImage` | `img/closeups/<id>.jpg` | JPEG / WebP / PNG | **16:9（±0.02）或 4:3（±0.02）**；光栅图 **≥ 480×360**（推荐 `960×540`） | **≤ 512 KB**（推荐 ≤ 150 KB） |
+| **角色立绘 & 情绪差分** | `region.yaml -> speakers.<id>.portrait` / `speakers.<id>.portraits.<mood>` | `img/portraits/<name>_<mood>.webp` | WebP / PNG（严格模式禁止 `< 1 KB` 极简 SVG） | **1:1 头像裁切**（推荐 `256×256`，最小 `128×128`） | **≤ 256 KB**（推荐 ≤ 80 KB） |
+| **道具图标** | `items.yaml -> items.<id>.icon` | `img/icons/<id>.webp` | WebP / PNG（严格模式禁止 `< 1 KB` 极简 SVG） | **1:1**（推荐 `256×256`，最小 `64×64`） | **≤ 128 KB**（推荐 ≤ 64 KB） |
 | **档案插图 / 简图** | `files.yaml -> files.<id>.pages[].diagram` | `img/diagrams/<id>.svg` | SVG / 轻量光栅 | 弹窗内按 `object-fit: contain` 自适应展示（最大高度 `240px`） | — |
 | **楼层平面图底图** | `region.yaml -> map.image` / `maps[].image` | `img/map_<floor>.svg` | SVG | `viewBox` 与 `maps[].size`（如 `[1152, 864]`）严格一致 | — |
 
@@ -78,5 +79,12 @@ split screen, collage, multi-panel grid, speech bubble, blurry, lowres, fisheye 
 | `ASSET_IMAGE_INVALID` | Error | 场景图/机关图无法解析有效宽高（文件损坏、非图片或 SVG 缺少 `viewBox`/`width`+`height`） | 重新导出标准 JPEG/PNG/WebP 或为 SVG 补充 `viewBox` |
 | `ASSET_ASPECT_RATIO_INVALID` | Error | 场景图（含变体）偏离 `16:9 ± 0.02`；或机关特写图既不满足 `16:9 ± 0.02` 也不满足 `4:3 ± 0.02` | 按标准比例裁切或重绘 |
 | `ASSET_RESOLUTION_TOO_LOW` | Warning | 场景光栅图低于 `640×360`，或机关特写光栅图低于 `480×360`（`--strict` 下阻断） | 提升导出分辨率（场景推荐 `1280×720`） |
-| `ASSET_FILE_TOO_LARGE` | Warning | 场景或机关光栅图体积超过 `512 KB`（`--strict` 下阻断） | 使用 JPEG 质量 82–88 或 WebP 压缩 |
-| `UNUSED_ASSET` | Warning | `public/` 下存在未被任何 YAML 引用的文件（`--strict` 下阻断） | 在对应 YAML 中引用或清理冗余文件 |
+| `ASSET_FILE_TOO_LARGE` | Warning | 场景/机关/特写超过 `512 KB`、立绘超过 `256 KB` 或图标超过 `128 KB`（`--strict` 下阻断） | 使用 JPEG 质量 82–88 或 WebP 压缩 |
+| `UNUSED_ASSET` | Warning | `public/` 下存在未被任何 YAML 或 Ink 引用的文件（`--strict` 下阻断） | 在对应 YAML/Ink 中引用或清理冗余文件 |
+| `STRICT_ICON_PLACEHOLDER` | Error | `--strict-assets` 下道具图标为 `< 1 KB` 极简占位 SVG | 替换为写实 `256×256` WebP/PNG 图标 |
+| `STRICT_PORTRAIT_PLACEHOLDER` | Error | `--strict-assets` 下角色立绘为 `< 1 KB` 极简占位 SVG | 替换为写实 `256×256` WebP/PNG 立绘与差分 |
+| `STRICT_PUZZLE_IMAGE_MISSING` | Error | `--strict-assets` 下 `region.puzzles` 预设缺少 `image` | 为每个机关补全写实特写图 |
+| `STRICT_PUZZLE_PLACEHOLDER` | Error | `--strict-assets` 下机关特写图使用了 SVG 占位 | 替换为写实光栅 `960×540` JPG/WebP |
+| `STRICT_SCENE_IMAGE_REUSED` | Error | `--strict-assets` 下多个房间复用同一 `sceneImage` 且未声明 `allowReuseImage: true` | 为每个房间补齐独立场景图或显式声明 `allowReuseImage: true` |
+| `STRICT_ACQUIRE_MODE_MISSING` | Error | `--strict-assets` 下 `items.yaml` 未显式声明 `acquireMode` | 显式标注 `modal`（关键道具）或 `toast`（普通补给） |
+| `INK_UNKNOWN_CLOSEUP` | Error | Ink `# closeup:` 引用了不存在的 `public/` 资源路径 | 补齐对应 `img/closeups/` 特写图或修正路径 |
