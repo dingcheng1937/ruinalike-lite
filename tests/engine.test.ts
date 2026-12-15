@@ -878,3 +878,98 @@ test('onEnter hooks run on travelTo with choices, ambient hotspots do not block 
   const r2 = session.bundle.region.locations[1];
   assert.equal(getRoomCompletionStatus(r2, session.getEvalContext(), { r1: true, r2: true }), 'cleared');
 });
+
+test('three-layer visual sync: variants switch sceneImage and closeup clears on clear/travel/import', async () => {
+  const compiler = new Compiler(
+    [
+      'EXTERNAL set_flag(path, value)',
+      '=== k_inspect_cctv ===',
+      '# closeup: img/closeups/cctv.jpg ;; 东侧监控雪花画面',
+      '~ set_flag("event.cctv_seen", true)',
+      '发现监控画面中有警员求救。',
+      '-> DONE',
+      '=== k_inspect_photo ===',
+      '发现局部细节。',
+      '# closeup: clear',
+      '-> DONE',
+    ].join('\n'),
+  );
+  const compiled = compiler.Compile();
+  assert.deepEqual(compiler.errors, []);
+
+  const region: RegionDef = {
+    startLocation: 'r1',
+    map: { size: [600, 400], image: 'img/map.svg' },
+    flags: { 'event.cctv_seen': false },
+    locations: [
+      {
+        id: 'r1',
+        name: 'Room 1',
+        sceneImage: 'img/r1.jpg',
+        variants: [
+          {
+            id: 'r1_lit',
+            when: { flag: 'event.cctv_seen' },
+            sceneImage: 'img/r1_lit.jpg',
+          },
+        ],
+        pos: [100, 100],
+        hotspots: [
+          { id: 'h_cctv', text: 'CCTV', action: 'k_inspect_cctv', pin: [30, 30] },
+          {
+            id: 'h_photo',
+            text: 'Photo',
+            action: 'k_inspect_photo',
+            closeupImage: 'img/closeups/photo.jpg',
+            closeupCaption: '照片特写',
+            pin: [50, 50],
+          },
+        ],
+      },
+      {
+        id: 'r2',
+        name: 'Room 2',
+        sceneImage: 'img/r2.jpg',
+        pos: [300, 100],
+        hotspots: [],
+      },
+    ],
+    roads: [{ id: 'road_1_2', from: 'r1', to: 'r2', default: 'open' }],
+  };
+
+  const bundle: GameBundle = {
+    manifest: { id: 'sync_test', title: 'Sync Test' },
+    region,
+    items: { items: {} },
+    quests: { quests: { q1: { title: 'Q', description: 'D', objectives: { o1: { description: 'O1' } } } } },
+    story: JSON.parse(compiled!.ToJson()!) as Record<string, unknown>,
+  };
+
+  const session = createGameSession(bundle);
+  await session.start();
+  assert.equal(session.getCurrentSceneImage(), 'img/r1.jpg');
+  assert.equal(session.getActiveCloseup(), null);
+
+  await session.clickHotspot('h_cctv');
+  assert.equal(session.getCurrentSceneImage(), 'img/r1_lit.jpg');
+  assert.deepEqual(session.getActiveCloseup(), {
+    src: 'img/closeups/cctv.jpg',
+    caption: '东侧监控雪花画面',
+  });
+
+  // Travel clears active closeup to prevent residue
+  await session.travelTo('r2');
+  assert.equal(session.getActiveCloseup(), null);
+
+  // Back to r1, hotspot closeupImage cleared by # closeup: clear
+  await session.travelTo('r1');
+  await session.clickHotspot('h_photo');
+  assert.equal(session.getActiveCloseup(), null);
+
+  // Re-open closeup then importStateData clears it
+  await session.clickHotspot('h_cctv');
+  assert.ok(session.getActiveCloseup());
+  const saved = session.exportStateData();
+  session.importStateData(saved);
+  assert.equal(session.getActiveCloseup(), null);
+});

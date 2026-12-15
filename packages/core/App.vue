@@ -4,6 +4,7 @@ import devTools from 'virtual:dev-tools';
 import { getActiveModules } from '@core/modules/registry';
 import type { ModuleContext } from '@core/modules/types';
 import { useGameStore } from '@core/stores/game';
+import AcquireModal from './components/AcquireModal.vue';
 import BacklogModal from './components/BacklogModal.vue';
 import FilesModal from './components/FilesModal.vue';
 import MapCanvas from './components/MapCanvas.vue';
@@ -13,6 +14,7 @@ import SaveLoadModal from './components/SaveLoadModal.vue';
 import SceneOverlay from './components/SceneOverlay.vue';
 import ScreenEffects from './components/ScreenEffects.vue';
 import TitleScreen from './components/TitleScreen.vue';
+import ToastStack from './components/ToastStack.vue';
 
 const store = useGameStore();
 const activeModules = getActiveModules();
@@ -32,6 +34,7 @@ const moduleContext: ModuleContext = {
   isModalOpen: () =>
     Boolean(
       store.activePuzzle ||
+        store.acquireQueue.length > 0 ||
         store.inventoryOpen ||
         store.inspectedItemId ||
         store.filesOpen ||
@@ -47,6 +50,7 @@ function onKeyDown(e: KeyboardEvent) {
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   if (
     store.activePuzzle ||
+    store.acquireQueue.length > 0 ||
     store.inventoryOpen ||
     store.inspectedItemId ||
     store.filesOpen ||
@@ -61,6 +65,12 @@ function onKeyDown(e: KeyboardEvent) {
       store.questLogOpen = false;
       store.backlogOpen = false;
     }
+    return;
+  }
+
+  if (e.key === 'Escape' && store.activeCloseup) {
+    e.preventDefault();
+    store.clearCloseup();
     return;
   }
 
@@ -152,6 +162,8 @@ onUnmounted(() => {
     <FilesModal />
     <QuestLogModal />
     <BacklogModal />
+    <AcquireModal />
+    <ToastStack />
     <component
       :is="mod.modalComponent"
       v-for="mod in activeModules"

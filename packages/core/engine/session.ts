@@ -1,5 +1,5 @@
 import { addFlagNumber, buildFlagTree, evaluateCondition, readFlag, writeFlag } from './conditions.ts';
-import { createInkHost, type InkHost } from './ink-runtime.ts';
+import { createInkHost, type CloseupPayload, type InkHost } from './ink-runtime.ts';
 import type { HeadlessModuleHooks } from './module-hooks.ts';
 import { findRoutePath, getRoomCompletionStatus, isLocationVisible } from './routes.ts';
 import type {
@@ -46,6 +46,8 @@ export interface HeadlessGameSession {
   start: () => Promise<void>;
   getEvalContext: () => EvalContext;
   getCurrentLocation: () => LocationDef | undefined;
+  getCurrentSceneImage: () => string;
+  getActiveCloseup: () => CloseupPayload | null;
   getVisibleHotspots: () => HotspotDef[];
   getVisibleLocations: () => LocationDef[];
   getFlag: (path: string) => FlagPrimitive | undefined;
@@ -112,6 +114,7 @@ export function createGameSession(
   let log: LogEntry[] = [];
   let nextLogId = 1;
   let activeChoices: ChoiceOption[] = [];
+  let activeCloseup: CloseupPayload | null = null;
   let inkHost: InkHost | null = null;
   let pendingPuzzleHandler: ((req: Omit<PuzzleRequest, 'resolve'>) => boolean) | null = null;
 
@@ -185,6 +188,9 @@ export function createGameSession(
       },
       onFlash: () => {},
       onTitleCard: () => {},
+      onCloseup: (closeup) => {
+        activeCloseup = closeup;
+      },
       onChoices: (choices) => {
         activeChoices = choices;
       },
@@ -208,6 +214,24 @@ export function createGameSession(
     return bundle.region.locations.find((l) => l.id === currentLocation);
   }
 
+  function getCurrentSceneImage(): string {
+    const loc = getCurrentLocation();
+    if (!loc) return '';
+    const ctx = getEvalContext();
+    if (loc.variants) {
+      for (const variant of loc.variants) {
+        if (evaluateCondition(variant.when, ctx)) {
+          return variant.sceneImage;
+        }
+      }
+    }
+    return loc.sceneImage;
+  }
+
+  function getActiveCloseup(): CloseupPayload | null {
+    return activeCloseup;
+  }
+
   function getVisibleHotspots(): HotspotDef[] {
     const loc = getCurrentLocation();
     if (!loc) return [];
@@ -223,6 +247,7 @@ export function createGameSession(
   function enterLocation(locId: string) {
     currentLocation = locId;
     visited[locId] = true;
+    activeCloseup = null;
     const loc = bundle.region.locations.find((l) => l.id === locId);
     if (loc?.visitedFlag) {
       writeFlag(flags, loc.visitedFlag, true);
@@ -254,6 +279,7 @@ export function createGameSession(
     log = [];
     nextLogId = 1;
     activeChoices = [];
+    activeCloseup = null;
     pendingPuzzleHandler = null;
 
     const host = ensureInkHost();
@@ -289,6 +315,13 @@ export function createGameSession(
       }
       throw new Error(`机关 "${req.title}" 需要提供 puzzleAnswer 或 puzzleFail`);
     };
+
+    activeCloseup = spot.closeupImage
+      ? {
+          src: spot.closeupImage,
+          ...(spot.closeupCaption ? { caption: spot.closeupCaption } : {}),
+        }
+      : null;
 
     try {
       const host = ensureInkHost();
@@ -398,6 +431,7 @@ export function createGameSession(
     nextLogId = data.nextLogId;
     host.importStateJson(data.inkStateJson);
     activeChoices = [];
+    activeCloseup = null;
     pendingPuzzleHandler = null;
   }
 
@@ -406,6 +440,8 @@ export function createGameSession(
     start,
     getEvalContext,
     getCurrentLocation,
+    getCurrentSceneImage,
+    getActiveCloseup,
     getVisibleHotspots,
     getVisibleLocations,
     getFlag: (path) => readFlag(flags, path),

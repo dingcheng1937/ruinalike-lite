@@ -2,6 +2,11 @@ import { Story } from 'inkjs';
 import type { HeadlessModuleContext, HeadlessModuleHooks } from './module-hooks.ts';
 import type { ChoiceOption, FlagPrimitive, PuzzleRequest } from './types.ts';
 
+export interface CloseupPayload {
+  src: string;
+  caption?: string;
+}
+
 export interface InkCallbacks {
   hasFlag: (path: string) => boolean;
   getFlagNumber?: (path: string) => number;
@@ -19,6 +24,7 @@ export interface InkCallbacks {
   onLine: (speakerId: string, text: string, mood?: string) => void;
   onFlash: (tone: 'white' | 'red' | 'blue' | 'amber') => void;
   onTitleCard: (eyebrow: string, title: string, subtitle: string) => void;
+  onCloseup?: (closeup: CloseupPayload | null) => void;
   onChoices: (choices: ChoiceOption[]) => void;
   onReturnToMap: (targetId?: string) => void;
   openPuzzle: (req: Omit<PuzzleRequest, 'resolve'>) => Promise<boolean>;
@@ -197,6 +203,19 @@ export function createInkHost(
         } else if (key === 'titleCard') {
           const [title = '', eyebrow = '', subtitle = ''] = value.split(';;').map((s) => s.trim());
           cb.onTitleCard(eyebrow, title, subtitle);
+        } else if (key === 'closeup') {
+          const trimmedVal = value.trim();
+          if (!trimmedVal || trimmedVal === 'clear') {
+            cb.onCloseup?.(null);
+          } else {
+            const [rawSrc = '', rawCaption = ''] = trimmedVal.split(';;').map((s) => s.trim());
+            if (rawSrc) {
+              cb.onCloseup?.({
+                src: rawSrc,
+                ...(rawCaption ? { caption: rawCaption } : {}),
+              });
+            }
+          }
         } else if (key === 'returnToMap') {
           shouldReturnToMap = true;
           pendingReturnToMap = value || undefined;

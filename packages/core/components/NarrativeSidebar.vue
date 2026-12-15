@@ -96,6 +96,7 @@ function onWindowKeyDown(e: KeyboardEvent) {
   if (e.code !== 'Space' || !isTyping.value) return;
   if (
     store.activePuzzle ||
+    store.acquireQueue.length > 0 ||
     store.inventoryOpen ||
     store.inspectedItemId ||
     store.filesOpen ||
@@ -281,6 +282,7 @@ function openLoad() {
         v-show="!isQueued(entry.id)"
         :key="entry.id"
         class="hud-log-entry"
+        :class="{ 'is-system': entry.speakerId === 'system' }"
       >
         <div class="hud-log-meta">
           <span class="hud-log-speaker">{{ entry.speakerName }}</span>
@@ -329,28 +331,19 @@ function openLoad() {
       <span class="hud-quest-text">{{ store.activeQuestSummary.objectiveText }}</span>
     </button>
 
-    <!-- File Unlock Banner -->
-    <button
-      v-if="store.fileBanner"
-      type="button"
-      class="hud-item-banner hud-file-banner"
-      data-testid="ruina-file-banner"
-      role="status"
-      @click="store.openFilesModal(store.fileBanner.id)"
-    >
-      <span>📄 收录档案：<strong>{{ store.fileBanner.title }}</strong>（点击查阅）</span>
-    </button>
-
-    <!-- Item Gain Banner -->
-    <div v-if="store.itemBanner" class="hud-item-banner" data-testid="ruina-item-banner" role="status">
-      <img v-if="store.itemBanner.icon" :src="store.itemBanner.icon" :alt="store.itemBanner.name" class="hud-banner-icon" />
-      <span>获得道具：<strong>{{ store.itemBanner.name }}</strong> ×{{ store.itemBanner.count }}</span>
-    </div>
-
     <!-- Bottom Quick Inventory Strip -->
     <footer class="hud-inv-strip" data-testid="ruina-inv-strip">
       <div class="hud-inv-strip-head">
-        <span>随身证物（{{ store.ownedItems.length }}）</span>
+        <span>
+          随身证物（{{ store.ownedItems.length }}）
+          <span
+            v-if="store.unreadItemIds.length > 0"
+            class="hud-unread-count"
+            data-testid="hud-unread-items-count"
+          >
+            {{ store.unreadItemIds.length }}
+          </span>
+        </span>
         <button
           v-if="store.readyCombines.length > 0"
           type="button"
@@ -367,13 +360,21 @@ function openLoad() {
           :key="item.id"
           type="button"
           class="hud-inv-chip"
-          :class="{ active: store.inspectedItemId === item.id }"
+          :class="{
+            active: store.inspectedItemId === item.id,
+            'has-unread': store.unreadItemIds.includes(item.id),
+          }"
           :data-testid="`ruina-inv-icon-${item.id}`"
           :title="`${item.name}：${item.description}`"
           @click="store.openInventoryModal(item.id)"
         >
           <img v-if="item.icon" :src="item.icon" :alt="item.name" class="hud-inv-chip-img" />
           <span class="hud-inv-chip-name">{{ item.name }}</span>
+          <span
+            v-if="store.unreadItemIds.includes(item.id)"
+            class="hud-inv-unread-dot"
+            aria-label="新获得"
+          />
         </button>
         <span v-if="store.ownedItems.length === 0" class="hud-inv-empty">暂无证物</span>
       </div>

@@ -423,7 +423,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
 .puzzle-closeup-img {
   display: block;
   width: 100%;
-  max-height: 210px;
+  aspect-ratio: 16 / 9;
+  max-height: min(200px, 28vh);
   object-fit: cover;
 }
 

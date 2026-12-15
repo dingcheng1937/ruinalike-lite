@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { defineStore } from 'pinia';
 import activeGame from 'virtual:active-game';
 import { addFlagNumber, buildFlagTree, evaluateCondition, readFlag, writeFlag } from '@core/engine/conditions';
@@ -38,6 +38,29 @@ export function resolveAsset(relPath: string | undefined | null): string {
 
 let fxSeq = 0;
 
+export interface AcquireModalEntry {
+  key: number;
+  kind: 'item' | 'file';
+  id: string;
+  title: string;
+  subtitle?: string;
+  description: string;
+  image: string;
+  count?: number;
+  badge: string;
+}
+
+export interface ToastEntry {
+  key: number;
+  kind: 'item' | 'file' | 'info';
+  id?: string;
+  title: string;
+  detail?: string;
+  icon?: string;
+  count?: number;
+  durationMs: number;
+}
+
 export const useGameStore = defineStore('game', () => {
   const bundle: GameBundle = activeGame;
   const gameId = bundle.manifest.id;
@@ -51,6 +74,7 @@ export const useGameStore = defineStore('game', () => {
   const quests = ref<Record<string, QuestProgress>>({});
   const unlockedFiles = ref<string[]>([]);
   const unreadFileIds = ref<string[]>([]);
+  const unreadItemIds = ref<string[]>([]);
   const log = ref<LogEntry[]>([]);
   const nextLogId = ref(1);
 
@@ -61,6 +85,7 @@ export const useGameStore = defineStore('game', () => {
   const busy = ref(false);
   const activeChoices = ref<ChoiceOption[]>([]);
   const activePuzzle = ref<PuzzleRequest | null>(null);
+  const activeCloseup = ref<{ src: string; caption?: string; key: number } | null>(null);
   const inventoryOpen = ref(false);
   const inventorySelectedId = ref('');
   const inspectedItemId = ref('');
@@ -70,17 +95,21 @@ export const useGameStore = defineStore('game', () => {
   const backlogOpen = ref(false);
   const saveModalMode = ref<'save' | 'load' | null>(null);
   const saveSlots = ref<Record<string, SaveSlotSummary | null>>(listSaves(gameId));
-  const itemBanner = ref<{ id: string; name: string; icon: string; count: number; key: number } | null>(null);
-  const fileBanner = ref<{ id: string; title: string; key: number } | null>(null);
+  const acquireQueue = ref<AcquireModalEntry[]>([]);
+  const toastQueue = ref<ToastEntry[]>([]);
   const screenFlash = ref<{ tone: 'white' | 'red' | 'blue' | 'amber'; key: number } | null>(null);
   const titleCard = ref<{ eyebrow: string; title: string; subtitle: string; key: number } | null>(null);
   const highlightedMapTarget = ref<string | null>(null);
   const autoWalkHint = ref('');
 
   let inkHost: InkHost | null = null;
-  let itemBannerTimer: number | undefined;
-  let fileBannerTimer: number | undefined;
   let hintTimer: number | undefined;
+
+  watch(viewMode, (next) => {
+    if (next === 'map') {
+      activeCloseup.value = null;
+    }
+  });
 
   const evalCtx = computed<EvalContext>(() => ({
     flags: flags.value,
@@ -188,7 +217,13 @@ export const useGameStore = defineStore('game', () => {
   const defaultSpeakerId = computed(() => Object.keys(bundle.region.speakers ?? {})[0] ?? 'narrator');
 
   const latestSpeaker = computed(() => {
-    const last = log.value[log.value.length - 1];
+    let last: LogEntry | undefined;
+    for (let i = log.value.length - 1; i >= 0; i--) {
+      if (log.value[i].speakerId !== 'system') {
+        last = log.value[i];
+        break;
+      }
+    }
     const speakerId = last?.speakerId ?? defaultSpeakerId.value;
     const def = bundle.region.speakers?.[speakerId] ?? bundle.region.speakers?.[defaultSpeakerId.value];
     const mood = last?.mood;
@@ -298,10 +333,13 @@ export const useGameStore = defineStore('game', () => {
   function appendLog(speakerId: string, text: string, mood?: string) {
     const loc = curLocation.value;
     const speakerDef = bundle.region.speakers?.[speakerId];
+    const speakerName =
+      speakerDef?.name ??
+      (speakerId === 'system' ? '系统记录' : speakerId === 'narrator' ? '旁白' : speakerId);
     log.value.push({
       id: nextLogId.value++,
       speakerId,
-      speakerName: speakerDef?.name ?? (speakerId === 'narrator' ? '旁白' : speakerId),
+      speakerName,
       ...(mood ? { mood } : {}),
       text,
       locationId: currentLocation.value,
@@ -327,34 +365,111 @@ export const useGameStore = defineStore('game', () => {
     }, ms);
   }
 
+  function clearCloseup() {
+    activeCloseup.value = null;
+  }
+
+  function pushToast(toast: Omit<ToastEntry, 'key' | 'durationMs'> & { durationMs?: number }) {
+    const entry: ToastEntry = {
+      ...toast,
+      key: ++fxSeq,
+      durationMs: toast.durationMs ?? 4500,
+    };
+    toastQueue.value = [...toastQueue.value.slice(-3), entry];
+  }
+
+  function dismissToast(key: number) {
+    toastQueue.value = toastQueue.value.filter((t) => t.key !== key);
+  }
+
+  function markItemRead(id: string) {
+    if (!id) return;
+    unreadItemIds.value = unreadItemIds.value.filter((x) => x !== id);
+  }
+
+  function dismissAcquireModal(openTarget = false) {
+    const current = acquireQueue.value[0];
+    if (!current) return;
+    acquireQueue.value = acquireQueue.value.slice(1);
+    if (!openTarget) return;
+    if (current.kind === 'item') {
+      openInventoryModal(current.id);
+    } else {
+      openFilesModal(current.id);
+    }
+  }
+
   function showItemGain(id: string, count: number) {
     const def = bundle.items.items[id];
-    const key = ++fxSeq;
-    itemBanner.value = {
+    const name = def?.name ?? id;
+    const icon = resolveAsset(def?.icon);
+    if (!unreadItemIds.value.includes(id)) {
+      unreadItemIds.value.push(id);
+    }
+    appendLog('system', `【获得道具】${name} ×${count}`);
+
+    if ((def?.acquireMode ?? 'toast') === 'modal') {
+      const badgeMap: Record<string, string> = {
+        key: '关键钥匙',
+        quest: '剧情证物',
+        tool: '关键工具',
+        consumable: '补给物品',
+        component: '调配材料',
+      };
+      acquireQueue.value.push({
+        key: ++fxSeq,
+        kind: 'item',
+        id,
+        title: name,
+        description: def?.description ?? '',
+        image: icon,
+        count,
+        badge: badgeMap[def?.kind ?? 'tool'] ?? '获得物品',
+      });
+      return;
+    }
+
+    pushToast({
+      kind: 'item',
       id,
-      name: def?.name ?? id,
-      icon: resolveAsset(def?.icon),
+      title: name,
+      detail: '点击打开证物箱查看',
+      icon,
       count,
-      key,
-    };
-    if (itemBannerTimer) window.clearTimeout(itemBannerTimer);
-    itemBannerTimer = window.setTimeout(() => {
-      if (itemBanner.value?.key === key) itemBanner.value = null;
-    }, 3400);
+    });
   }
 
   function showFileGain(id: string) {
     const def = bundle.files?.files?.[id];
-    const key = ++fxSeq;
-    fileBanner.value = {
+    const title = def?.title ?? id;
+    appendLog('system', `【收录档案】《${title}》`);
+
+    if ((def?.acquireMode ?? 'toast') === 'modal') {
+      const catMap: Record<string, string> = {
+        clue: '关键线索',
+        memo: '内部备忘',
+        manual: '指南手册',
+        map_note: '巡检记录',
+      };
+      acquireQueue.value.push({
+        key: ++fxSeq,
+        kind: 'file',
+        id,
+        title,
+        subtitle: def?.subtitle,
+        description: def?.pages?.[0]?.body ?? '',
+        image: resolveAsset(def?.pages?.[0]?.diagram),
+        badge: catMap[def?.category ?? 'clue'] ?? '收录档案',
+      });
+      return;
+    }
+
+    pushToast({
+      kind: 'file',
       id,
-      title: def?.title ?? id,
-      key,
-    };
-    if (fileBannerTimer) window.clearTimeout(fileBannerTimer);
-    fileBannerTimer = window.setTimeout(() => {
-      if (fileBanner.value?.key === key) fileBanner.value = null;
-    }, 3400);
+      title,
+      detail: '点击查阅档案内容',
+    });
   }
 
   function unlockFile(id: string) {
@@ -400,6 +515,22 @@ export const useGameStore = defineStore('game', () => {
       },
       addFlag: (path, delta) => {
         addFlagNumber(flags.value, path, delta);
+        if (path === 'status.knife_uses' && delta !== 0 && screen.value === 'playing') {
+          const val = readFlag(flags.value, path);
+          const remaining = typeof val === 'number' ? val : 0;
+          const msg =
+            remaining <= 0
+              ? '战斗小刀防身耐久已耗尽（0/3）'
+              : `战斗小刀防身耐久：剩余 ${remaining} 次`;
+          appendLog('system', `【状态变化】${msg}`);
+          pushToast({
+            kind: 'info',
+            id: 'combat_knife',
+            title: msg,
+            detail: remaining <= 0 ? '已无法继续用于防身格挡' : '点击查看证物箱',
+            icon: resolveAsset(bundle.items.items.combat_knife?.icon),
+          });
+        }
       },
       hasItem: (id, count) => (inventory.value[id] ?? 0) >= count,
       addItem: (id, count) => {
@@ -408,8 +539,12 @@ export const useGameStore = defineStore('game', () => {
       },
       removeItem: (id, count) => {
         const next = Math.max(0, (inventory.value[id] ?? 0) - count);
-        if (next === 0) delete inventory.value[id];
-        else inventory.value[id] = next;
+        if (next === 0) {
+          delete inventory.value[id];
+          markItemRead(id);
+        } else {
+          inventory.value[id] = next;
+        }
       },
       startQuest: (questId) => {
         const def = bundle.quests.quests[questId];
@@ -449,10 +584,27 @@ export const useGameStore = defineStore('game', () => {
       onTitleCard: (eyebrow, title, subtitle) => {
         triggerTitleCard(eyebrow, title, subtitle);
       },
+      onCloseup: (closeup) => {
+        if (!closeup) {
+          clearCloseup();
+          return;
+        }
+        const resolved = resolveAsset(closeup.src);
+        if (!resolved) {
+          clearCloseup();
+          return;
+        }
+        activeCloseup.value = {
+          src: resolved,
+          ...(closeup.caption ? { caption: closeup.caption } : {}),
+          key: ++fxSeq,
+        };
+      },
       onChoices: (choices) => {
         activeChoices.value = choices;
       },
       onReturnToMap: (targetId) => {
+        clearCloseup();
         viewMode.value = 'map';
         highlightedMapTarget.value = targetId ?? null;
       },
@@ -528,12 +680,16 @@ export const useGameStore = defineStore('game', () => {
     quests.value = hydrated.quests;
     unlockedFiles.value = hydrated.unlockedFiles ?? [];
     unreadFileIds.value = [];
+    unreadItemIds.value = [];
     log.value = hydrated.log;
     nextLogId.value = hydrated.nextLogId;
     host.importStateJson(hydrated.inkStateJson);
 
     activeChoices.value = [];
     activePuzzle.value = null;
+    activeCloseup.value = null;
+    acquireQueue.value = [];
+    toastQueue.value = [];
     inventoryOpen.value = false;
     inspectedItemId.value = '';
     filesOpen.value = false;
@@ -561,10 +717,12 @@ export const useGameStore = defineStore('game', () => {
     quests.value = {};
     unlockedFiles.value = [];
     unreadFileIds.value = [];
+    unreadItemIds.value = [];
     log.value = [];
     nextLogId.value = 1;
     activeChoices.value = [];
     activePuzzle.value = null;
+    activeCloseup.value = null;
     inventoryOpen.value = false;
     inspectedItemId.value = '';
     filesOpen.value = false;
@@ -572,8 +730,8 @@ export const useGameStore = defineStore('game', () => {
     backlogOpen.value = false;
     saveModalMode.value = null;
     highlightedMapTarget.value = null;
-    itemBanner.value = null;
-    fileBanner.value = null;
+    acquireQueue.value = [];
+    toastQueue.value = [];
     screen.value = 'playing';
     viewMode.value = 'scene';
 
@@ -604,6 +762,17 @@ export const useGameStore = defineStore('game', () => {
   async function triggerHotspot(spot: HotspotDef) {
     if (busy.value) return;
     const host = ensureInkHost();
+    clearCloseup();
+    if (spot.closeupImage) {
+      const resolved = resolveAsset(spot.closeupImage);
+      if (resolved) {
+        activeCloseup.value = {
+          src: resolved,
+          ...(spot.closeupCaption ? { caption: spot.closeupCaption } : {}),
+          key: ++fxSeq,
+        };
+      }
+    }
     busy.value = true;
     try {
       await host.runKnot(spot.action);
@@ -647,7 +816,8 @@ export const useGameStore = defineStore('game', () => {
     const exhausted = Boolean(def?.exhaustedWhen && evaluateCondition(def.exhaustedWhen, evalCtx.value));
     if (!def?.discardable && !exhausted) return;
     delete inventory.value[itemId];
-    appendLog(defaultSpeakerId.value, `已丢弃不再需要的【${def?.name ?? itemId}】。`);
+    markItemRead(itemId);
+    appendLog('system', `【丢弃道具】已丢弃不再需要的【${def?.name ?? itemId}】。`);
     saveToSlot('auto');
   }
 
@@ -667,6 +837,7 @@ export const useGameStore = defineStore('game', () => {
     currentLocation.value = locId;
     visited.value[locId] = true;
     visitCounts.value[locId] = (visitCounts.value[locId] ?? 0) + 1;
+    clearCloseup();
     const loc = bundle.region.locations.find((l) => l.id === locId);
     if (loc?.visitedFlag) {
       writeFlag(flags.value, loc.visitedFlag, true);
@@ -748,6 +919,9 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function openInventoryModal(itemId = '') {
+    if (itemId) {
+      markItemRead(itemId);
+    }
     if (hasInventoryModule.value) {
       inventorySelectedId.value = itemId;
       inventoryOpen.value = true;
@@ -755,6 +929,7 @@ export const useGameStore = defineStore('game', () => {
     }
     const targetId = itemId || ownedItems.value[0]?.id || '';
     if (!targetId) return;
+    markItemRead(targetId);
     inspectedItemId.value = inspectedItemId.value === targetId ? '' : targetId;
   }
 
@@ -764,6 +939,7 @@ export const useGameStore = defineStore('game', () => {
     enterLocation(locId);
     activeChoices.value = [];
     activePuzzle.value = null;
+    activeCloseup.value = null;
     inventoryOpen.value = false;
     inspectedItemId.value = '';
     saveModalMode.value = null;
@@ -808,12 +984,16 @@ export const useGameStore = defineStore('game', () => {
     quests.value = hydrated.quests;
     unlockedFiles.value = hydrated.unlockedFiles ?? [];
     unreadFileIds.value = [];
+    unreadItemIds.value = [];
     log.value = hydrated.log;
     nextLogId.value = hydrated.nextLogId;
     host.importStateJson(hydrated.inkStateJson);
 
     activeChoices.value = [];
     activePuzzle.value = null;
+    activeCloseup.value = null;
+    acquireQueue.value = [];
+    toastQueue.value = [];
     inventoryOpen.value = false;
     inspectedItemId.value = '';
     filesOpen.value = false;
@@ -835,6 +1015,7 @@ export const useGameStore = defineStore('game', () => {
     quests,
     unlockedFiles,
     unreadFileIds,
+    unreadItemIds,
     log,
     screen,
     viewMode,
@@ -842,6 +1023,7 @@ export const useGameStore = defineStore('game', () => {
     busy,
     activeChoices,
     activePuzzle,
+    activeCloseup,
     inventoryOpen,
     inventorySelectedId,
     inspectedItemId,
@@ -853,8 +1035,8 @@ export const useGameStore = defineStore('game', () => {
     backlogOpen,
     saveModalMode,
     saveSlots,
-    itemBanner,
-    fileBanner,
+    acquireQueue,
+    toastQueue,
     screenFlash,
     titleCard,
     highlightedMapTarget,
@@ -884,6 +1066,11 @@ export const useGameStore = defineStore('game', () => {
     chooseNarrativeOption,
     travelTo,
     resolvePuzzle,
+    clearCloseup,
+    pushToast,
+    dismissToast,
+    markItemRead,
+    dismissAcquireModal,
     unlockFile,
     markFileRead,
     openFilesModal,

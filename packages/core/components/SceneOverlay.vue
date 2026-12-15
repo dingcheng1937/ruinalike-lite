@@ -66,7 +66,40 @@ function onPinClick(spot: HotspotDef) {
           </div>
         </Transition>
         <div class="iso-scene-flicker" aria-hidden="true" />
-        <div v-if="!store.busy" class="iso-scene-pins-layer">
+        <Transition name="closeup-fade">
+          <div
+            v-if="store.activeCloseup"
+            :key="store.activeCloseup.key"
+            class="scene-closeup-overlay"
+            data-testid="scene-closeup-overlay"
+            @click.self="store.clearCloseup()"
+          >
+            <figure class="scene-closeup-card">
+              <button
+                type="button"
+                class="btn-mini scene-closeup-close"
+                data-testid="scene-closeup-close"
+                @click="store.clearCloseup()"
+              >
+                关闭特写 (Esc)
+              </button>
+              <img
+                :src="store.activeCloseup.src"
+                :alt="store.activeCloseup.caption || store.curLocation.name"
+                class="scene-closeup-img"
+                data-testid="scene-closeup-img"
+              />
+              <figcaption
+                v-if="store.activeCloseup.caption"
+                class="scene-closeup-caption"
+                data-testid="scene-closeup-caption"
+              >
+                {{ store.activeCloseup.caption }}
+              </figcaption>
+            </figure>
+          </div>
+        </Transition>
+        <div v-if="!store.busy && !store.activeCloseup" class="iso-scene-pins-layer">
           <button
             v-for="spot in store.curHotspots"
             :key="spot.id"
