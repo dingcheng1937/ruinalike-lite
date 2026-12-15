@@ -223,3 +223,106 @@ test('puzzle-graph tracks items and flags produced by location.onEnter and ambie
     fs.rmSync(tmpGamesRoot, { recursive: true, force: true });
   }
 });
+
+test('puzzle-graph collects items from multiple # puzzle branches inside a single Ink knot', () => {
+  const tmpGamesRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ruinalike-multipuzzle-'));
+  try {
+    const gameDir = path.join(tmpGamesRoot, 'multipuzzle-case');
+    fs.mkdirSync(path.join(gameDir, 'public/img'), { recursive: true });
+    fs.writeFileSync(
+      path.join(gameDir, 'items.yaml'),
+      [
+        'items:',
+        '  item_a:',
+        '    name: 物品 A',
+        '    description: 第一分支产物',
+        '    icon: img/a.svg',
+        '  item_b:',
+        '    name: 物品 B',
+        '    description: 第二分支产物',
+        '    icon: img/b.svg',
+      ].join('\n'),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(gameDir, 'quests.yaml'),
+      [
+        'quests:',
+        '  main_q:',
+        '    title: 测试',
+        '    description: 测试',
+        '    objectives:',
+        '      obj_1:',
+        '        description: 目标',
+      ].join('\n'),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(gameDir, 'region.yaml'),
+      [
+        'startLocation: room_1',
+        'map:',
+        '  size: [800, 600]',
+        '  image: img/map.svg',
+        'puzzles:',
+        '  pad_a:',
+        '    mode: keypad',
+        '    answer: "106"',
+        '    title: A 柜',
+        '    okKnot: act_a_ok',
+        '    failKnot: act_fail',
+        '  pad_b:',
+        '    mode: keypad',
+        '    answer: "109"',
+        '    title: B 柜',
+        '    okKnot: act_b_ok',
+        '    failKnot: act_fail',
+        'locations:',
+        '  - id: room_1',
+        '    name: 保管室',
+        '    sceneImage: img/r1.svg',
+        '    pos: [200, 200]',
+        '    hotspots:',
+        '      - id: spot_terminal',
+        '        text: 终端',
+        '        action: act_terminal',
+        '        pin: [50, 50]',
+        'roads: []',
+      ].join('\n'),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(gameDir, 'story.ink'),
+      [
+        'EXTERNAL add_item(id, count)',
+        'EXTERNAL complete_quest(id)',
+        '=== act_terminal ===',
+        '* [开启 106]',
+        '    # puzzle: preset:pad_a',
+        '    [PUZZLE]',
+        '    -> DONE',
+        '* [开启 109]',
+        '    # puzzle: preset:pad_b',
+        '    [PUZZLE]',
+        '    -> DONE',
+        '=== act_a_ok ===',
+        '~ add_item("item_a", 1)',
+        '-> DONE',
+        '=== act_b_ok ===',
+        '~ add_item("item_b", 1)',
+        '~ complete_quest("main_q")',
+        '-> DONE',
+        '=== act_fail ===',
+        '-> DONE',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const report = analyzePuzzleGraph(tmpGamesRoot, 'multipuzzle-case');
+    assert.deepEqual(report.issues, []);
+    assert.equal(report.summary.itemsObtainable, 2);
+    assert.equal(report.summary.questsCompletable, 1);
+  } finally {
+    fs.rmSync(tmpGamesRoot, { recursive: true, force: true });
+  }
+});

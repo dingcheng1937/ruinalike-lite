@@ -76,7 +76,7 @@ interface ProductionEffect {
 
 interface KnotFlowInfo {
   effects: ProductionEffect[];
-  puzzleOkKnot?: string;
+  puzzleOkKnots: string[];
   diverts: string[];
 }
 
@@ -126,7 +126,7 @@ function parseKnotFlows(
   const getFlow = (name: string): KnotFlowInfo => {
     let info = result.get(name);
     if (!info) {
-      info = { effects: [], diverts: [] };
+      info = { effects: [], puzzleOkKnots: [], diverts: [] };
       result.set(name, info);
     }
     return info;
@@ -221,11 +221,16 @@ function parseKnotFlows(
         if (val.startsWith('preset:')) {
           const presetId = val.slice('preset:'.length).trim();
           const preset = presetId ? puzzles?.[presetId] : undefined;
-          if (preset) flow.puzzleOkKnot = preset.okKnot;
+          if (preset && !flow.puzzleOkKnots.includes(preset.okKnot)) {
+            flow.puzzleOkKnots.push(preset.okKnot);
+          }
         } else {
           const parts = val.split(';;').map((s) => s.trim());
           if (parts.length >= 7) {
-            flow.puzzleOkKnot = parts[parts.length - 2];
+            const okKnot = parts[parts.length - 2];
+            if (!flow.puzzleOkKnots.includes(okKnot)) {
+              flow.puzzleOkKnots.push(okKnot);
+            }
           }
         }
       }
@@ -256,7 +261,7 @@ function collectKnotClosureEffects(
     const info = flows.get(k);
     if (!info) continue;
     allEffects.push(...info.effects);
-    if (info.puzzleOkKnot) queue.push(info.puzzleOkKnot);
+    for (const okKnot of info.puzzleOkKnots) queue.push(okKnot);
     for (const d of info.diverts) queue.push(d);
   }
 
