@@ -9,7 +9,7 @@ items:
   first_aid_spray:
     name: 急救喷雾
     description: 绿白便携急救喷雾，可在证物箱中直接使用以大幅恢复体力（+60 HP）。
-    icon: img/icons/first_aid.svg
+    icon: img/icons/first_aid_spray.webp
     category: medical
     kind: consumable
     acquireMode: toast
@@ -25,14 +25,14 @@ items:
   red_herb:
     name: 红色草药
     description: 单独服用无效的药草。与绿色草药调配后可制成能彻底恢复体力的红绿混合草药。
-    icon: img/icons/red_herb.svg
+    icon: img/icons/red_herb.webp
     category: component
     kind: component
     acquireMode: toast
   mixed_herb:
     name: 红绿混合草药
     description: 由绿色草药与红色草药调配而成的强效药剂，可在证物箱中直接使用并恢复全部体力（+100 HP）。
-    icon: img/icons/mixed_herb.svg
+    icon: img/icons/mixed_herb.webp
     category: medical
     kind: consumable
     acquireMode: toast
@@ -40,21 +40,21 @@ items:
   wooden_boards:
     name: 封窗木板
     description: 在西侧走廊拾得的加固木板与铁钉，可在西侧北廊遭遇破窗扑击时直接封死窗口，毫发无伤且不损耗小刀耐久。
-    icon: img/icons/wooden_boards.svg
+    icon: img/icons/wooden_boards.webp
     category: tools
     kind: tool
     acquireMode: modal
   speed_loader:
     name: SLS 60 快速装弹器
     description: 里昂办公桌左侧 NED 抽屉内的五发左轮快速装弹器，克莱尔的 SLS 60 手枪可借此大幅缩短装填时间。
-    icon: img/icons/speed_loader.svg
+    icon: img/icons/speed_loader.webp
     category: gear
     kind: tool
     acquireMode: modal
   hip_pouch:
     name: 皮革腰包
     description: 西侧办公室转盘保险柜内的警用扩展腰包，可额外腾出随身携带空间。
-    icon: img/icons/hip_pouch.svg
+    icon: img/icons/hip_pouch.webp
     category: gear
     kind: tool
     acquireMode: modal

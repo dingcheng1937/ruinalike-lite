@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
-<rect width="120" height="120" rx="12" fill="#23151c"/>
-<path d="M40 34 C38 18 82 18 80 34 L86 64 C78 62 72 58 70 50 L50 50 C48 58 42 62 34 64 Z" fill="#6b3428"/>
-<circle cx="60" cy="46" r="20" fill="#f3c6b6"/>
-<path d="M42 40 C44 26 76 26 78 40 C72 34 48 34 42 40 Z" fill="#6b3428"/>
-<path d="M24 106 C24 76 96 76 96 106 Z" fill="#a82433"/>
-<path d="M48 78 L60 92 L72 78" fill="#1b141a"/>
-<text x="60" y="114" text-anchor="middle" fill="#ffd9df" font-family="Segoe UI" font-size="10.5" font-weight="700">CLAIRE</text>
-</svg>

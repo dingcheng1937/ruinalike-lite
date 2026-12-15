@@ -679,7 +679,7 @@ test('validator strictAssets catches placeholders, missing puzzle images, acquir
     const compatRes = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
     assert.deepEqual(compatRes.errors, []);
 
-    // Asset gap report contains expected sections
+    // Asset gap report contains expected sections and reflects completed strict assets
     const report = generateAssetGapReport(
       path.join(root, 'games'),
       modulesRoot,
@@ -688,6 +688,8 @@ test('validator strictAssets catches placeholders, missing puzzle images, acquir
     assert.match(report, /物品图标与分级/);
     assert.match(report, /机关特写图/);
     assert.match(report, /角色立绘与情绪差分/);
-    assert.match(report, /占位SVG/);
+    assert.match(report, /严格错误（Errors）：\*\*0\*\*/);
+    assert.match(report, /无严格校验错误或警告/);
+    assert.doesNotMatch(report, /占位SVG/);
   });
 });

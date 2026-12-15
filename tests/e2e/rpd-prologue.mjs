@@ -198,6 +198,54 @@ async function main() {
       await page.getByTestId(`iso-scene-pin-${spotId}`).click();
     }
 
+    async function closeSceneCloseupIfAny() {
+      const overlay = page.getByTestId('scene-closeup-overlay');
+      if ((await overlay.count()) > 0 && (await overlay.isVisible().catch(() => false))) {
+        await page.getByTestId('scene-closeup-close').click();
+        await overlay.waitFor({ state: 'hidden', timeout: 5000 });
+      }
+    }
+
+    async function assertSceneCloseup(expectedFile, expectedCaption) {
+      const overlay = page.getByTestId('scene-closeup-overlay');
+      await overlay.waitFor({ state: 'visible', timeout: 5000 });
+      await page.waitForFunction(
+        (file) => {
+          const el = document.querySelector('[data-testid="scene-closeup-img"]');
+          return Boolean(
+            el &&
+              el.src.endsWith(file) &&
+              el.complete &&
+              el.naturalWidth === 960 &&
+              el.naturalHeight === 540,
+          );
+        },
+        expectedFile,
+        { timeout: 5000 },
+      );
+      const caption = await page.getByTestId('scene-closeup-caption').innerText();
+      assert.ok(caption.includes(expectedCaption), `特写字幕应包含「${expectedCaption}」，实际「${caption}」`);
+      await captureShot(`closeup-${expectedFile.split('/').pop().replace('.jpg', '.png')}`);
+    }
+
+    async function assertPuzzleCloseup(expectedFile) {
+      await page.getByTestId('puzzle-closeup-frame').waitFor({ state: 'visible' });
+      await page.waitForFunction(
+        (file) => {
+          const el = document.querySelector('[data-testid="puzzle-closeup-img"]');
+          return Boolean(
+            el &&
+              el.src.endsWith(file) &&
+              el.complete &&
+              el.naturalWidth === 960 &&
+              el.naturalHeight === 540,
+          );
+        },
+        expectedFile,
+        { timeout: 5000 },
+      );
+    }
+
     async function travelPin(locId) {
       await ensureMap();
       await page.getByTestId(`iso-pin-${locId}`).click();
@@ -206,6 +254,7 @@ async function main() {
     async function solveSafe(spotId, nums) {
       await clickHotspot(spotId);
       await page.getByTestId('puzzle-lock-modal').waitFor({ state: 'visible' });
+      await assertPuzzleCloseup('puzzles/west_safe.jpg');
       for (let i = 0; i < 3; i++) {
         await page.getByTestId(`puzzle-safe-${i}`).fill(String(nums[i]));
       }
@@ -216,6 +265,7 @@ async function main() {
     async function solveKeypad(spotId, digits, disabledKeys = []) {
       await clickHotspot(spotId);
       await page.getByTestId('puzzle-lock-modal').waitFor({ state: 'visible' });
+      await assertPuzzleCloseup('puzzles/sdr_keypad.jpg');
       for (const dk of disabledKeys) {
         assert.equal(
           await page.getByTestId(`puzzle-key-${dk}`).isDisabled(),
@@ -248,20 +298,30 @@ async function main() {
     assert.match(await page.getByTestId('status-hp-label').innerText(), /FINE[\s\S]*100%/);
     await assertSceneLoaded('scene_main_hall_1f.jpg');
 
-    // 验证 ambient 热点视觉属性
+    // 验证 ambient 热点视觉属性与女神像底座互动特写层
     assert.equal(
       await page.getByTestId('iso-scene-pin-p_spot_goddess').getAttribute('data-kind'),
       'ambient',
     );
+    await clickHotspot('p_spot_goddess');
+    await assertSceneCloseup('closeups/goddess_base.jpg', '女神像石质底座');
+    await closeSceneCloseupIfAny();
 
     // === 阶段 1：中央大厅与 1F 东翼（含记者室/洗手间过渡房间） ===
     await clickHotspot('p_spot_laptop');
+    await assertSceneCloseup('closeups/laptop_cctv.jpg', '前台监控雪花屏');
+    await closeSceneCloseupIfAny();
     assert.match(await page.getByTestId('ruina-speaker-name').innerText(), /克莱尔/);
     assert.equal(await page.getByTestId('ruina-speaker-card').getAttribute('data-speaker-mood'), 'alert');
     await page.waitForFunction(
       () => {
         const el = document.querySelector('[data-testid="ruina-speaker-portrait"]');
-        return Boolean(el && el.src.endsWith('portrait_claire_alert.svg') && el.complete && el.naturalWidth > 0);
+        return Boolean(
+          el &&
+            el.src.endsWith('portraits/claire_alert.webp') &&
+            el.complete &&
+            el.naturalWidth === 256,
+        );
       },
       null,
       { timeout: 5000 },
@@ -282,6 +342,7 @@ async function main() {
     // 回东侧走廊 -> 挪开倒柜 -> 洗手间拿急救喷雾（ToastStack 悬停暂停 + 点击跳转证物箱）-> 警卫室救人
     await travelPin('east_corridor_1f');
     await clickHotspot('p_spot_east_cabinet');
+    await assertSceneLoaded('scene_east_corridor_1f_cleared.jpg');
     await travelPin('restroom_1f');
     await assertSceneLoaded('scene_restroom_1f.jpg');
     await clickHotspot('p_spot_restroom_spray');
@@ -315,6 +376,9 @@ async function main() {
     assert.equal(diagramOk, true, '档案简图必须正确加载');
     await page.getByTestId('files-next-page').click();
     await page.getByTestId('files-close-btn').click();
+    await assertSceneCloseup('closeups/elliot_shutter.jpg', '警官笔记本');
+    await closeSceneCloseupIfAny();
+    await assertSceneLoaded('scene_watchmans_room_closed.jpg');
 
     // 返程进入东侧走廊时，onEnter 自动弹出归途丧尸伏击抉择（选硬撞 -25 HP -> 75% FINE）
     await travelPin('east_corridor_1f');
@@ -358,12 +422,16 @@ async function main() {
     await travelPin('west_hallway_north');
     await assertSceneLoaded('scene_west_hallway_1f.jpg');
     assert.match(await page.getByTestId('ruina-disco-log-slot').innerText(), /三道深可见砖的骇人爪痕/);
+    await clickHotspot('p_spot_wh_claw_marks');
+    await assertSceneCloseup('closeups/claw_marks.jpg', '非人利爪抓痕');
+    await closeSceneCloseupIfAny();
 
     // 用封窗木板化解北段伏击（0 伤害、小刀耐久仍为 3/3）
     await clickHotspot('p_spot_west_ambush');
     await page.getByTestId('narrative-choice-0').click();
     assert.match(await page.getByTestId('status-hp-label').innerText(), /FINE[\s\S]*75%/);
     assert.match(await page.getByTestId('status-knife-uses').innerText(), /3\/3/);
+    await assertSceneLoaded('scene_west_hallway_1f_boarded.jpg');
 
     // 西侧办公室：指南 + NED（含特写图） + MRG（得红草） + 9|15|7（得腰包）
     await clickHotspot('p_spot_wh_to_office');
@@ -374,24 +442,16 @@ async function main() {
 
     await clickHotspot('p_spot_desk_left');
     await page.getByTestId('puzzle-lock-modal').waitFor({ state: 'visible' });
-    await page.getByTestId('puzzle-closeup-frame').waitFor({ state: 'visible' });
-    await page.waitForFunction(
-      () => {
-        const el = document.querySelector('[data-testid="puzzle-closeup-img"]');
-        return Boolean(el && el.src.endsWith('desk_left.svg') && el.complete && el.naturalWidth > 0);
-      },
-      null,
-      { timeout: 5000 },
-    );
+    await assertPuzzleCloseup('puzzles/desk_left.jpg');
     await page.getByTestId('puzzle-code-input').fill('NED');
     await page.getByTestId('puzzle-submit').click();
     await page.getByTestId('puzzle-lock-modal').waitFor({ state: 'hidden' });
     await confirmAcquireModal('item', 'speed_loader');
 
-    // MRG 先错后对（验证错误提示与无特写图分支）
+    // MRG 先错后对（同样应渲染右侧抽屉字母锁写实特写）
     await clickHotspot('p_spot_desk_right');
     await page.getByTestId('puzzle-lock-modal').waitFor({ state: 'visible' });
-    assert.equal(await page.getByTestId('puzzle-closeup-frame').count(), 0, '未配置 image 的机关不应渲染特写图容器');
+    await assertPuzzleCloseup('puzzles/desk_right.jpg');
     await page.getByTestId('puzzle-code-input').fill('BAD');
     await page.getByTestId('puzzle-submit').click();
     await page.getByTestId('puzzle-error').waitFor({ state: 'visible' });
@@ -432,6 +492,9 @@ async function main() {
     await solveKeypad('p_spot_sdr_keypad', '106', ['2', '3']);
     await confirmAcquireModal('item', 'roll_film');
     await assertWebpIconLoaded('roll_film');
+    await clickHotspot('p_spot_sdr_gm79');
+    await assertSceneCloseup('closeups/gm79_case.jpg', 'GM 79 榴弹发射器');
+    await closeSceneCloseupIfAny();
 
     // 暗房安全屋：冲洗胶卷 + 打字机完成第一章
     await travelPin('west_hallway_north');
@@ -440,9 +503,12 @@ async function main() {
     await assertSceneLoaded('scene_dark_room_1f.jpg');
     await clickHotspot('p_spot_dark_sink');
     await confirmAcquireModal('file', 'file_developed_photo');
+    await assertSceneCloseup('closeups/developed_photo.jpg', '黑白相纸');
+    await closeSceneCloseupIfAny();
+    await assertSceneLoaded('scene_dark_room_1f_developed.jpg');
     await clickHotspot('p_spot_dark_typewriter');
 
-    assert.equal(verifiedScenes.size, 12, `应验证全部 12 张 1F 场景图，实际 ${verifiedScenes.size}`);
+    assert.equal(verifiedScenes.size, 16, `应验证全部 12 张基础场景图与 4 张状态差分图，实际 ${verifiedScenes.size}`);
 
     // 验证偏好设置面板：语速、减弱动效、Toast 时长与 localStorage 持久化
     await page.getByTestId('btn-open-settings').click();

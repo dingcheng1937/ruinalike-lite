@@ -30,6 +30,7 @@
     -> DONE
 }
 ~ set_flag("event.laptop_seen", true)
+# closeup: img/closeups/laptop_cctv.jpg ;; 前台监控雪花屏：东翼警卫室卷帘门下求救的警员
 # flash: blue
 # speaker: claire
 # mood: alert
@@ -50,6 +51,7 @@
     ~ start_objective("rpd_p_claire_1f", "obj_west_ops")
     # flash: amber
     # speaker: marvin
+    # mood: injured
     艾略特最终还是没能撑住吗……拿着这把战斗小刀防身。去割开西侧电箱上的黄色胶带，设法查清西翼和二楼的出路。
     # speaker: claire
     谢谢你，马文警长。撑住，我一定会找到出去的方法——还有我哥哥的下落。
@@ -60,6 +62,7 @@
 -> DONE
 
 === rpd_p_act_goddess ===
+# closeup: img/closeups/goddess_base.jpg ;; 女神像石质底座：三枚空置的狮子、独角兽与少女徽章凹槽
 # speaker: claire
 基座上刻着三个空白凹槽：狮子、独角兽与少女。现在一枚徽章都还没有着落，只能先记下这座雕像。
 -> DONE

@@ -8,12 +8,14 @@
         ~ damage_hp(10)
         ~ set_flag("event.east_return_cleared", true)
         # speaker: claire
+        # mood: injured
         惊险从尸群缝隙滚过，膝盖擦过碎玻璃渗出血丝（-10 HP）。得赶快回到中央大厅！
         -> DONE
     * [举肘硬撞开扑来的丧尸强行突围]
         ~ damage_hp(25)
         ~ set_flag("event.east_return_cleared", true)
         # speaker: claire
+        # mood: injured
         肩膀结结实实挨了一记抓扯后奋力挣脱（-25 HP），卷帘门的微光就在前方！
         -> DONE
 }
@@ -148,8 +150,10 @@
 ~ unlock_file("file_officer_notebook")
 ~ complete_objective("rpd_p_claire_1f", "obj_east_rescue")
 ~ start_objective("rpd_p_claire_1f", "obj_marvin_knife")
+# closeup: img/closeups/elliot_shutter.jpg ;; 半落染血卷帘门缝下沾血的《警官笔记本》
 # flash: red
 # speaker: elliot
+# mood: alert
 别进来……太迟了……拿好这本笔记……三座雕像的线索全在里面……快逃！
 # speaker: claire
 # mood: alert

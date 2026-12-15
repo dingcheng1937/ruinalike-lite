@@ -15,16 +15,23 @@ map:
 speakers:
   claire:
     name: 克莱尔 · 雷德菲尔德
-    portrait: img/portrait_claire.svg
+    portrait: img/portraits/claire_normal.webp
     portraits:
-      normal: img/portrait_claire.svg
-      alert: img/portrait_claire_alert.svg
+      normal: img/portraits/claire_normal.webp
+      alert: img/portraits/claire_alert.webp
+      injured: img/portraits/claire_injured.webp
   marvin:
     name: 马文 · 布拉纳警长
-    portrait: img/portrait_marvin.svg
+    portrait: img/portraits/marvin_normal.webp
+    portraits:
+      normal: img/portraits/marvin_normal.webp
+      injured: img/portraits/marvin_injured.webp
   elliot:
     name: 艾略特 · 爱德华警员
-    portrait: img/portrait_elliot.svg
+    portrait: img/portraits/elliot_normal.webp
+    portraits:
+      normal: img/portraits/elliot_normal.webp
+      alert: img/portraits/elliot_alert.webp
 hud:
   areaLabel: R.P.D. 1F · 克莱尔表关（12 房间）
   badge:
@@ -55,7 +62,7 @@ puzzles:
     answer: NED
     title: 里昂办公桌 · 左侧字母锁
     hint: 查阅《新人报道指南》：左侧三位同事名字首字母
-    image: img/puzzles/desk_left.svg
+    image: img/puzzles/desk_left.jpg
     imageHint: 办公桌左侧抽屉铜锁 · 刻有三枚英文字母滚轮
     okKnot: rpd_p_act_desk_left_ok
     failKnot: rpd_p_act_desk_left_fail
@@ -64,6 +71,8 @@ puzzles:
     answer: MRG
     title: 里昂办公桌 · 右侧字母锁
     hint: 查阅《新人报道指南》：右侧三位同事名字首字母
+    image: img/puzzles/desk_right.jpg
+    imageHint: 办公桌右侧抽屉铜锁 · 刻有三枚英文字母滚轮
     okKnot: rpd_p_act_desk_right_ok
     failKnot: rpd_p_act_desk_right_fail
   west_safe:
@@ -72,6 +81,8 @@ puzzles:
     options: ["1-15", "L,R,L"]
     title: 西侧办公室 · 转盘保险柜
     hint: 查阅《指挥室调拨备忘》按左-右-左顺序拨动刻度
+    image: img/puzzles/west_safe.jpg
+    imageHint: 西侧办公室角落保险柜 · 磨损发亮的圆形刻度转盘
     okKnot: rpd_p_act_west_safe_ok
     failKnot: rpd_p_act_west_safe_fail
   sdr_keypad:
@@ -80,6 +91,8 @@ puzzles:
     options: ["disabled:2,3"]
     title: 1F 保管室 · 编号按键终端
     hint: 查阅《保管室与储物柜巡检表》输入可用编号（2 与 3 键已遗失）
+    image: img/puzzles/sdr_keypad.jpg
+    imageHint: 1F 保管室墙面按键终端 · 2 与 3 号按键已遗失
     okKnot: rpd_p_act_sdr_keypad_ok
     failKnot: rpd_p_act_sdr_keypad_fail
 flags:
@@ -229,6 +242,11 @@ locations:
     digest:
       default: 走廊头顶荧光灯频闪不止，地面积水映着门缝暗影；记者室门虚掩着，一具倒下的铁柜横在深入洗手间与警卫室的通道中央。
       revisit: 倒柜已被扶开，记者室、洗手间与警卫室的动静近在咫尺。
+    variants:
+      - id: cleared
+        when:
+          flag: event.east_cabinet_moved
+        sceneImage: img/scene_east_corridor_1f_cleared.jpg
     hotspots:
       - id: p_spot_east_cabinet
         text: 倒下的文件柜
@@ -374,6 +392,11 @@ locations:
     digest:
       default: 半落的防火卷帘门压住了艾略特，他手里紧攥着一本画有雕像草图的警官笔记本。
       revisit: 防火门已彻底落下，警卫室内只剩下失控晃动的身影。
+    variants:
+      - id: closed
+        when:
+          flag: event.notebook_taken
+        sceneImage: img/scene_watchmans_room_closed.jpg
     hotspots:
       - id: p_spot_elliot
         text: 卷帘门下的艾略特
@@ -573,6 +596,11 @@ locations:
     digest:
       default: 闪电撕裂窗外夜空，墙面上三道深邃抓痕触目惊心，几道摇晃的黑影正逼近西办公室、保管室与暗房门前。
       revisit: 北段走廊的扑击危机已化解，西办公室、保管室与暗房安全屋均已敞开。
+    variants:
+      - id: boarded
+        when:
+          flag: event.west_ambush_cleared
+        sceneImage: img/scene_west_hallway_1f_boarded.jpg
     hotspots:
       - id: p_spot_west_ambush
         text: 破窗走廊丧尸伏击
@@ -775,6 +803,11 @@ locations:
     digest:
       default: 暗红的安全屋灯光隔绝了外头的嘶吼，显影水槽旁的相纸微湿，打字机与道具箱就在手边。
       revisit: 暗房安全屋随时可以安心喘息与显影胶卷，门外楼梯直通尚未踏足的二楼。
+    variants:
+      - id: developed
+        when:
+          flag: event.film_developed
+        sceneImage: img/scene_dark_room_1f_developed.jpg
     hotspots:
       - id: p_spot_dark_sink
         text: 显影水槽（冲洗胶卷）

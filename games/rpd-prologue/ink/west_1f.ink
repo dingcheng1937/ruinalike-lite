@@ -184,10 +184,12 @@
     ~ damage_hp(30)
     ~ set_flag("event.west_ambush_cleared", true)
     # speaker: claire
+    # mood: injured
     肩膀硬吃了一记爪击才撞开通路（-30 HP），好在西办公室、保管室与暗房门前终于安全了。
     -> DONE
 
 === rpd_p_act_wh_claw_marks ===
+# closeup: img/closeups/claw_marks.jpg ;; 西侧走廊北段水泥墙面三道深邃的非人利爪抓痕
 # speaker: claire
 三道平行爪痕斜斜劈进水泥墙面，普通丧尸绝不可能留下这种力道……二楼恐怕潜伏着更可怕的怪物。
 -> DONE
@@ -390,6 +392,7 @@
 -> DONE
 
 === rpd_p_act_sdr_gm79 ===
+# closeup: img/closeups/gm79_case.jpg ;; 1F 保管室防弹玻璃武器柜内封存的 GM 79 榴弹发射器
 # speaker: claire
 防弹玻璃背后架着一具 GM 79 榴弹发射器。面板注明需要 2F 美术室的武器柜钥匙卡，上楼之后一定要回来拿它！
 -> DONE
@@ -419,6 +422,7 @@
     ~ remove_item("roll_film", 1)
     ~ set_flag("event.film_developed", true)
     ~ unlock_file("file_developed_photo")
+    # closeup: img/closeups/developed_photo.jpg ;; 暗房显影槽中浮现出 2F S.T.A.R.S. 办公室与雕像影像的黑白相纸
     # flash: amber
     # speaker: claire
     关上遮光帘将胶卷浸入显影液——黑白相纸逐渐浮现出二楼 S.T.A.R.S. 办公室与雕像底座的影像！《显影照片》已收录至档案册（F）。
