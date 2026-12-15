@@ -2,22 +2,25 @@ items:
   combat_knife:
     name: 战斗小刀
     description: 马文交给克莱尔的制式战术小刀。可划开西侧电箱黄色胶带，亦可在走廊遭丧尸突袭时用于格挡脱身（消耗防身耐久）。
-    icon: img/icons/knife.svg
+    icon: img/icons/combat_knife.webp
     category: tools
     kind: tool
+    acquireMode: modal
   first_aid_spray:
     name: 急救喷雾
     description: 绿白便携急救喷雾，可在证物箱中直接使用以大幅恢复体力（+60 HP）。
     icon: img/icons/first_aid.svg
     category: medical
     kind: consumable
+    acquireMode: toast
     useAction: rpd_p_use_first_aid
   green_herb:
     name: 绿色草药
     description: 浣熊市警局常见的药用草叶。可直接服用恢复少量体力（+30 HP），也可与红色草药调配为强效混合草药。
-    icon: img/icons/green_herb.svg
+    icon: img/icons/green_herb.webp
     category: medical
     kind: consumable
+    acquireMode: toast
     useAction: rpd_p_use_green_herb
   red_herb:
     name: 红色草药
@@ -25,12 +28,14 @@ items:
     icon: img/icons/red_herb.svg
     category: component
     kind: component
+    acquireMode: toast
   mixed_herb:
     name: 红绿混合草药
     description: 由绿色草药与红色草药调配而成的强效药剂，可在证物箱中直接使用并恢复全部体力（+100 HP）。
     icon: img/icons/mixed_herb.svg
     category: medical
     kind: consumable
+    acquireMode: toast
     useAction: rpd_p_use_mixed_herb
   wooden_boards:
     name: 封窗木板
@@ -38,24 +43,28 @@ items:
     icon: img/icons/wooden_boards.svg
     category: tools
     kind: tool
+    acquireMode: modal
   speed_loader:
     name: SLS 60 快速装弹器
     description: 里昂办公桌左侧 NED 抽屉内的五发左轮快速装弹器，克莱尔的 SLS 60 手枪可借此大幅缩短装填时间。
     icon: img/icons/speed_loader.svg
     category: gear
     kind: tool
+    acquireMode: modal
   hip_pouch:
     name: 皮革腰包
     description: 西侧办公室转盘保险柜内的警用扩展腰包，可额外腾出随身携带空间。
     icon: img/icons/hip_pouch.svg
     category: gear
     kind: tool
+    acquireMode: modal
   roll_film:
     name: 未冲洗胶卷（纪念雕像）
     description: 从 1F 保管室 106 号柜取出的黑白胶卷，需要带往 1F 暗房安全屋的显影水槽冲洗。
-    icon: img/icons/roll_film.svg
+    icon: img/icons/roll_film.webp
     category: case
     kind: quest
+    acquireMode: modal
 
 combines:
   - id: rpd_p_comb_mixed_herb

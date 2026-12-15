@@ -3,6 +3,7 @@ files:
     title: 警官笔记本
     subtitle: 艾略特拼命护住的沾血笔记
     category: clue
+    acquireMode: modal
     locationHint: 1F 警卫室
     pages:
       - heading: 三座雕像的秘密通道
@@ -14,6 +15,7 @@ files:
     title: 指挥室调拨备忘
     subtitle: 1F 西办公室保险柜与通道封锁记录
     category: memo
+    acquireMode: modal
     locationHint: 1F 作战室
     pages:
       - heading: 西办公室保险柜密码
@@ -24,6 +26,7 @@ files:
     title: 新人报道指南
     subtitle: 1F 西侧办公室座位与迎新谜题
     category: manual
+    acquireMode: modal
     locationHint: 1F 西侧办公室
     pages:
       - heading: 欢迎加入 R.P.D.，里昂！
@@ -33,6 +36,7 @@ files:
     title: 保管室与储物柜巡检表
     subtitle: 损坏的按键面板与武器柜记录
     category: map_note
+    acquireMode: modal
     locationHint: 1F 保管室
     pages:
       - heading: 保管室按键终端与武器柜
@@ -41,6 +45,7 @@ files:
     title: 显影照片 · 隐藏储物处与下一步去向
     subtitle: 1F 暗房显影水槽冲洗所得
     category: clue
+    acquireMode: modal
     locationHint: 1F 暗房安全屋
     pages:
       - heading: 暗房显影结果
