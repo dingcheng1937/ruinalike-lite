@@ -55,7 +55,11 @@ export function getRoomCompletionStatus(
     return evaluateCondition(loc.resolvedWhen, ctx) ? 'cleared' : 'incomplete';
   }
   const hasPendingInspect = loc.hotspots.some(
-    (spot) => spot.kind !== 'exit' && !spot.repeatable && evaluateCondition(spot.when, ctx),
+    (spot) =>
+      spot.kind !== 'exit' &&
+      spot.kind !== 'ambient' &&
+      !spot.repeatable &&
+      evaluateCondition(spot.when, ctx),
   );
   return hasPendingInspect ? 'incomplete' : 'cleared';
 }
@@ -91,6 +95,19 @@ export function roadTravelMessage(road: RoadDef, reverse: boolean): string {
 export function roadBlockedMessage(road: RoadDef, reverse: boolean): string {
   if (reverse) return road.reverseMessage ?? road.message ?? '此通路尚未开启。';
   return road.message ?? '此通路尚未开启。';
+}
+
+export function collectRouteMessages(region: RegionDef, path: string[]): string[] {
+  const messages: string[] = [];
+  for (let i = 0; i < path.length - 1; i++) {
+    const direct = getDirectRoad(region, path[i], path[i + 1]);
+    if (!direct) continue;
+    const msg = roadTravelMessage(direct.road, direct.reverse).trim();
+    if (msg && messages[messages.length - 1] !== msg) {
+      messages.push(msg);
+    }
+  }
+  return messages;
 }
 
 export function findRoutePath(

@@ -490,3 +490,40 @@ test('validator validates speaker mood portraits and # mood ink tags', () => {
     assert.ok(emptyRes.diagnostics.some((d) => d.code === 'INK_INVALID_MOOD'));
   });
 });
+
+test('validator verifies location.onEnter references existing knot and treats it as referenced', () => {
+  withTempGame((tmpGamesRoot, gameDir) => {
+    const regionPath = path.join(gameDir, 'region.yaml');
+    const originalRegion = fs.readFileSync(regionPath, 'utf8');
+    const inkPath = path.join(gameDir, 'story.ink');
+    const originalInk = fs.readFileSync(inkPath, 'utf8');
+
+    // 1. Missing onEnter knot -> UNKNOWN_KNOT
+    fs.writeFileSync(
+      regionPath,
+      originalRegion.replace('visitedFlag: visited.rpd_d_main_hall', 'visitedFlag: visited.rpd_d_main_hall\n    onEnter: missing_enter_knot'),
+      'utf8',
+    );
+    const missingRes = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    assert.ok(
+      missingRes.diagnostics.some(
+        (d) => d.code === 'UNKNOWN_KNOT' && d.message.includes('location.rpd_d_main_hall.onEnter'),
+      ),
+    );
+
+    // 2. Valid onEnter knot -> zero errors & zero orphan-knot warnings
+    fs.writeFileSync(
+      regionPath,
+      originalRegion.replace('visitedFlag: visited.rpd_d_main_hall', 'visitedFlag: visited.rpd_d_main_hall\n    onEnter: rpd_d_enter_hall'),
+      'utf8',
+    );
+    fs.writeFileSync(
+      inkPath,
+      `${originalInk}\n\n=== rpd_d_enter_hall ===\nRain patters against the tall glass.\n-> DONE\n`,
+      'utf8',
+    );
+    const validRes = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    assert.deepEqual(validRes.errors, []);
+    assert.deepEqual(validRes.warnings, []);
+  });
+});

@@ -116,3 +116,110 @@ test('puzzle-graph detects deadlock cycle when key is locked behind the door it 
     fs.rmSync(tmpGamesRoot, { recursive: true, force: true });
   }
 });
+
+test('puzzle-graph tracks items and flags produced by location.onEnter and ambient hotspots', () => {
+  const tmpGamesRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ruinalike-onenter-'));
+  try {
+    const gameDir = path.join(tmpGamesRoot, 'onenter-case');
+    fs.mkdirSync(path.join(gameDir, 'public/img'), { recursive: true });
+    fs.writeFileSync(
+      path.join(gameDir, 'items.yaml'),
+      [
+        'items:',
+        '  key_enter:',
+        '    name: 进房钥匙',
+        '    description: 由 onEnter 触发获得',
+        '    icon: img/k.svg',
+      ].join('\n'),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(gameDir, 'quests.yaml'),
+      [
+        'quests:',
+        '  main_q:',
+        '    title: 测试',
+        '    description: 测试',
+        '    objectives:',
+        '      obj_1:',
+        '        description: 目标',
+      ].join('\n'),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(gameDir, 'region.yaml'),
+      [
+        'startLocation: room_1',
+        'map:',
+        '  size: [800, 600]',
+        '  image: img/map.svg',
+        'flags:',
+        '  unlock.room_3: false',
+        'locations:',
+        '  - id: room_1',
+        '    name: 房间 1',
+        '    sceneImage: img/r1.svg',
+        '    pos: [100, 300]',
+        '    hotspots:',
+        '      - id: spot_amb',
+        '        text: 墙面线索',
+        '        kind: ambient',
+        '        action: act_amb',
+        '        pin: [40, 50]',
+        '  - id: room_2',
+        '    name: 房间 2',
+        '    sceneImage: img/r2.svg',
+        '    pos: [300, 300]',
+        '    onEnter: enter_r2',
+        '    hotspots: []',
+        '  - id: room_3',
+        '    name: 房间 3',
+        '    sceneImage: img/r3.svg',
+        '    pos: [500, 300]',
+        '    hotspots:',
+        '      - id: spot_fin',
+        '        text: 终点',
+        '        action: act_fin',
+        '        pin: [50, 50]',
+        'roads:',
+        '  - id: r_1_2',
+        '    from: room_1',
+        '    to: room_2',
+        '    default: open',
+        '  - id: r_2_3',
+        '    from: room_2',
+        '    to: room_3',
+        '    default: locked',
+        '    when:',
+        '      flag: unlock.room_3',
+      ].join('\n'),
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(gameDir, 'story.ink'),
+      [
+        'EXTERNAL set_flag(path, val)',
+        'EXTERNAL add_item(id, count)',
+        'EXTERNAL complete_quest(id)',
+        '=== act_amb ===',
+        '~ add_item("key_enter", 1)',
+        '-> DONE',
+        '=== enter_r2 ===',
+        '~ set_flag("unlock.room_3", true)',
+        '-> DONE',
+        '=== act_fin ===',
+        '~ complete_quest("main_q")',
+        '-> DONE',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const report = analyzePuzzleGraph(tmpGamesRoot, 'onenter-case');
+    assert.deepEqual(report.issues, []);
+    assert.equal(report.summary.roomsReachable, 3);
+    assert.equal(report.summary.itemsObtainable, 1);
+    assert.equal(report.summary.questsCompletable, 1);
+  } finally {
+    fs.rmSync(tmpGamesRoot, { recursive: true, force: true });
+  }
+});

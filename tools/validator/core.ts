@@ -1065,6 +1065,22 @@ export function validateSingleGame(
       });
     }
 
+    if (loc.onEnter) {
+      referencedKnots.add(loc.onEnter);
+      if (!hasKnot(loc.onEnter)) {
+        const pos = regionDoc.locate(['locations', locIdx, 'onEnter']);
+        addDiag({
+          severity: 'error',
+          code: 'UNKNOWN_KNOT',
+          file: 'region.yaml',
+          line: pos?.line,
+          column: pos?.column,
+          message: `location.${loc.id}.onEnter 引用的 Ink 节点不存在: "${loc.onEnter}"`,
+          context: locCtx,
+        });
+      }
+    }
+
     checkConditionExpr(
       loc.mapVisibleWhen,
       ['locations', locIdx, 'mapVisibleWhen'],

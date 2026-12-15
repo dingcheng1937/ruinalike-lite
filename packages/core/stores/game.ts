@@ -6,6 +6,7 @@ import { createInkHost, type InkHost } from '@core/engine/ink-runtime';
 import { resolvePuzzlePreset } from '@core/engine/session';
 import { getActiveModules } from '@core/modules/registry';
 import {
+  collectRouteMessages,
   findRoutePath,
   getLocationFloorId,
   getRegionFloors,
@@ -692,6 +693,16 @@ export const useGameStore = defineStore('game', () => {
       if (route.message) appendLog(defaultSpeakerId.value, route.message);
       viewMode.value = 'scene';
       highlightedMapTarget.value = null;
+      const reachedLoc = bundle.region.locations.find((l) => l.id === steps[0]);
+      if (reachedLoc?.onEnter) {
+        const host = ensureInkHost();
+        busy.value = true;
+        try {
+          await host.runKnot(reachedLoc.onEnter);
+        } finally {
+          busy.value = false;
+        }
+      }
       saveToSlot('auto');
       return;
     }
@@ -700,10 +711,14 @@ export const useGameStore = defineStore('game', () => {
     const fast = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     const stepDelayMs = fast ? 20 : 120;
     try {
+      const traversedPath: string[] = [currentLocation.value];
+      let reachedId = currentLocation.value;
       for (let i = 0; i < steps.length; i++) {
         const nextId = steps[i];
         await new Promise((r) => window.setTimeout(r, stepDelayMs));
         enterLocation(nextId);
+        traversedPath.push(nextId);
+        reachedId = nextId;
 
         const isIntermediate = i < steps.length - 1;
         if (isIntermediate) {
@@ -714,8 +729,18 @@ export const useGameStore = defineStore('game', () => {
           }
         }
       }
+      const routeMsgs = collectRouteMessages(bundle.region, traversedPath);
+      const arrivalMsg = routeMsgs[routeMsgs.length - 1];
+      if (arrivalMsg) appendLog(defaultSpeakerId.value, arrivalMsg);
+
       viewMode.value = 'scene';
       highlightedMapTarget.value = null;
+
+      const reachedLoc = bundle.region.locations.find((l) => l.id === reachedId);
+      if (reachedLoc?.onEnter) {
+        const host = ensureInkHost();
+        await host.runKnot(reachedLoc.onEnter);
+      }
       saveToSlot('auto');
     } finally {
       busy.value = false;

@@ -686,6 +686,17 @@ button:disabled {
   transition: transform 140ms ease;
 }
 
+.iso-scene-pin-ambient {
+  width: 15px;
+  height: 15px;
+  transform: rotate(45deg);
+  border-radius: 3px;
+  border: 1.5px solid rgba(214, 228, 245, 0.85);
+  background: rgba(148, 173, 214, 0.32);
+  box-shadow: 0 0 10px rgba(173, 198, 232, 0.45);
+  transition: transform 140ms ease, background 140ms ease;
+}
+
 .iso-visual-exit-core {
   width: 28px;
   height: 28px;
@@ -704,6 +715,12 @@ button:disabled {
 .iso-scene-pin:hover .iso-scene-pin-diamond,
 .iso-scene-pin.active .iso-scene-pin-diamond {
   transform: rotate(45deg) scale(1.22);
+}
+
+.iso-scene-pin:hover .iso-scene-pin-ambient,
+.iso-scene-pin.active .iso-scene-pin-ambient {
+  transform: rotate(45deg) scale(1.2);
+  background: rgba(173, 198, 232, 0.56);
 }
 
 .iso-scene-pin:hover .iso-visual-exit-core,
@@ -735,6 +752,10 @@ button:disabled {
 
 .iso-scene-pin.is-exit-pin .iso-scene-pin-tip {
   border-color: rgba(111, 227, 242, 0.55);
+}
+
+.iso-scene-pin.is-ambient-pin .iso-scene-pin-tip {
+  border-color: rgba(173, 198, 232, 0.45);
 }
 
 .iso-scene-pin-tip small {
@@ -785,6 +806,11 @@ button:disabled {
   color: var(--accent-cyan);
 }
 
+.iso-caption-badge.ambient {
+  background: rgba(173, 198, 232, 0.16);
+  color: #cfe0f5;
+}
+
 .iso-caption-badge.idle {
   background: rgba(148, 173, 214, 0.15);
   color: var(--text-muted);
@@ -810,6 +836,11 @@ button:disabled {
 .iso-caption-copy em.cyan {
   font-style: normal;
   color: var(--accent-cyan);
+}
+
+.iso-caption-copy em.silver {
+  font-style: normal;
+  color: #cfe0f5;
 }
 
 .iso-scene-footer-controls {

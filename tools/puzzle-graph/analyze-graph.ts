@@ -357,9 +357,24 @@ export function analyzePuzzleGraph(gamesRoot: string, gameDirName: string): Puzz
     }
   }
 
-  // Extract hotspot & combine effects + prerequisites
+  // Extract onEnter, hotspot & combine effects + prerequisites
+  const onEnterEffects = new Map<string, ProductionEffect[]>();
   const hotspotEffects = new Map<string, { yamlFlags: Set<string>; yamlItems: Set<string>; effects: ProductionEffect[] }>();
   for (const loc of region.locations) {
+    if (loc.onEnter) {
+      const enterEffects = collectKnotClosureEffects(loc.onEnter, knotFlows);
+      onEnterEffects.set(loc.id, enterEffects);
+      for (const eff of enterEffects) {
+        if (eff.kind === 'item') {
+          addEdge(`room:${loc.id}`, `item:${eff.target}`, 'produces');
+        } else if (eff.kind === 'flag' || eff.kind === 'flagAdd') {
+          addNode(`flag:${eff.target}`, 'flag', eff.target, false);
+          addEdge(`room:${loc.id}`, `flag:${eff.target}`, 'produces');
+        } else if (eff.kind === 'quest') {
+          addEdge(`room:${loc.id}`, `quest:${eff.target}`, 'completes');
+        }
+      }
+    }
     for (const spot of loc.hotspots) {
       const yamlFlags = new Set<string>();
       const yamlItems = new Set<string>();
@@ -472,6 +487,9 @@ export function analyzePuzzleGraph(gamesRoot: string, gameDirName: string): Puzz
 
     for (const loc of region.locations) {
       if (!reachableRooms.has(loc.id)) continue;
+      for (const eff of onEnterEffects.get(loc.id) ?? []) {
+        if (applyEffect(eff)) progress = true;
+      }
       for (const spot of loc.hotspots) {
         const info = hotspotEffects.get(spot.id);
         if (!info) continue;

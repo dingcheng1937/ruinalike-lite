@@ -53,7 +53,10 @@ export interface HeadlessGameSession {
   getUnlockedFiles: () => string[];
   getLog: () => LogEntry[];
   clickHotspot: (hotspotId: string, opts?: HotspotRunOptions) => Promise<void>;
-  travelTo: (targetId: string) => { allowed: boolean; path: string[]; message: string };
+  travelTo: (
+    targetId: string,
+    opts?: { choices?: number[] },
+  ) => Promise<{ allowed: boolean; path: string[]; message: string }>;
   combine: (recipeId: string) => Promise<void>;
   useItem: (itemId: string) => Promise<void>;
   discardItem: (itemId: string) => void;
@@ -296,7 +299,10 @@ export function createGameSession(
     }
   }
 
-  function travelTo(targetId: string): { allowed: boolean; path: string[]; message: string } {
+  async function travelTo(
+    targetId: string,
+    opts?: { choices?: number[] },
+  ): Promise<{ allowed: boolean; path: string[]; message: string }> {
     if (targetId === currentLocation) {
       return { allowed: true, path: [currentLocation], message: '' };
     }
@@ -305,9 +311,11 @@ export function createGameSession(
       return route;
     }
     const steps = route.path.slice(1);
+    let reachedId = currentLocation;
     for (let i = 0; i < steps.length; i++) {
       const nextId = steps[i];
       enterLocation(nextId);
+      reachedId = nextId;
       const isIntermediate = i < steps.length - 1;
       if (isIntermediate) {
         const midLoc = bundle.region.locations.find((l) => l.id === nextId);
@@ -315,6 +323,12 @@ export function createGameSession(
           break;
         }
       }
+    }
+    const reachedLoc = bundle.region.locations.find((l) => l.id === reachedId);
+    if (reachedLoc?.onEnter) {
+      const host = ensureInkHost();
+      await host.runKnot(reachedLoc.onEnter);
+      await drainChoices(opts?.choices);
     }
     return route;
   }
@@ -566,7 +580,7 @@ async function runStepSequence(
           choices: step.choices,
         });
       } else if (step.travel) {
-        const res = session.travelTo(step.travel);
+        const res = await session.travelTo(step.travel, { choices: step.choices });
         if (step.expectBlocked) {
           if (res.allowed) {
             throw new Error(`预期移动至 "${step.travel}" 被封锁，但实际可通行`);

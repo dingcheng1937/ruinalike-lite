@@ -455,6 +455,10 @@
             "type": "string",
             "minLength": 1
           },
+          "onEnter": {
+            "type": "string",
+            "minLength": 1
+          },
           "mapVisibleWhen": {
             "$ref": "#/$defs/__schema0"
           },
@@ -550,7 +554,8 @@
                   "type": "string",
                   "enum": [
                     "inspect",
-                    "exit"
+                    "exit",
+                    "ambient"
                   ]
                 },
                 "exitTo": {

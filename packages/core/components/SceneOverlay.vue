@@ -74,6 +74,7 @@ function onPinClick(spot: HotspotDef) {
             class="iso-scene-pin"
             :class="{
               'is-exit-pin': spot.kind === 'exit',
+              'is-ambient-pin': spot.kind === 'ambient',
               active: hoveredSpot?.id === spot.id,
             }"
             :data-kind="spot.kind || 'inspect'"
@@ -88,6 +89,7 @@ function onPinClick(spot: HotspotDef) {
             @click="onPinClick(spot)"
           >
             <span v-if="spot.kind === 'exit'" class="iso-visual-exit-core" aria-hidden="true">↪</span>
+            <span v-else-if="spot.kind === 'ambient'" class="iso-scene-pin-ambient" aria-hidden="true" />
             <span v-else class="iso-scene-pin-diamond" aria-hidden="true" />
             <span class="iso-scene-pin-tip">
               <strong>{{ spot.text }}</strong>
@@ -102,8 +104,11 @@ function onPinClick(spot: HotspotDef) {
     <footer class="iso-scene-footer" data-testid="iso-scene-footer">
       <div class="iso-scene-caption" data-testid="iso-scene-caption">
         <template v-if="hoveredSpot">
-          <span class="iso-caption-badge" :class="hoveredSpot.kind === 'exit' ? 'exit' : 'inspect'">
-            {{ hoveredSpot.kind === 'exit' ? '门道出口' : '调查物件' }}
+          <span
+            class="iso-caption-badge"
+            :class="hoveredSpot.kind === 'exit' ? 'exit' : hoveredSpot.kind === 'ambient' ? 'ambient' : 'inspect'"
+          >
+            {{ hoveredSpot.kind === 'exit' ? '门道出口' : hoveredSpot.kind === 'ambient' ? '环境观察' : '调查物件' }}
           </span>
           <div class="iso-caption-copy">
             <strong>{{ hoveredSpot.text }}</strong>
@@ -113,7 +118,7 @@ function onPinClick(spot: HotspotDef) {
         <template v-else-if="!store.busy">
           <span class="iso-caption-badge idle">看图互动</span>
           <div class="iso-caption-copy">
-            <span>悬停画中光点查看详情：<em class="amber">◈ 物件/线索</em> · <em class="cyan">↪ 门道出口</em></span>
+            <span>悬停画中光点查看详情：<em class="amber">◈ 关键物件</em> · <em class="silver">◇ 环境观察</em> · <em class="cyan">↪ 门道出口</em></span>
           </div>
         </template>
         <template v-else>

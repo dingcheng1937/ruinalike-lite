@@ -16,6 +16,7 @@ import { addFlagNumber, buildFlagTree, evaluateCondition, readFlag, writeFlag } 
 import { createInkHost } from '../packages/core/engine/ink-runtime.ts';
 import type { HeadlessModuleHooks } from '../packages/core/engine/module-hooks.ts';
 import {
+  collectRouteMessages,
   findRoutePath,
   getLocationFloorId,
   getRegionFloors,
@@ -773,4 +774,107 @@ test('ink-runtime parses # mood tags and session records mood on LogEntry', asyn
   const lastLog = session.getLog().at(-1);
   assert.equal(lastLog?.speakerId, 'leon');
   assert.equal(lastLog?.mood, 'alert');
+});
+
+test('onEnter hooks run on travelTo with choices, ambient hotspots do not block cleared, and collectRouteMessages deduplicates transitions', async () => {
+  const compiler = new Compiler(
+    [
+      'EXTERNAL set_flag(path, val)',
+      'EXTERNAL add_item(id, count)',
+      '=== k_enter_r2 ===',
+      '~ set_flag("event.entered_r2", true)',
+      '# speaker: claire',
+      'A sudden noise echoes in the hall.',
+      '* [Stay quiet]',
+      '    ~ add_item("herb", 1)',
+      '    -> DONE',
+      '* [Run]',
+      '    -> DONE',
+      '=== k_ambient ===',
+      'Dust drifts in the rainlight.',
+      '-> DONE',
+    ].join('\n'),
+  );
+  const compiled = compiler.Compile();
+  assert.deepEqual(compiler.errors, []);
+
+  const region: RegionDef = {
+    startLocation: 'r1',
+    map: { size: [600, 400], image: 'img/map.svg' },
+    speakers: { claire: { name: 'Claire', portrait: 'img/c.svg' } },
+    flags: { 'event.entered_r2': false },
+    locations: [
+      {
+        id: 'r1',
+        name: 'Room 1',
+        sceneImage: 'img/r1.jpg',
+        pos: [100, 100],
+        hotspots: [
+          { id: 'h_amb', text: 'Ambient Plaque', kind: 'ambient', action: 'k_ambient', pin: [20, 20] },
+        ],
+      },
+      {
+        id: 'r2',
+        name: 'Room 2',
+        sceneImage: 'img/r2.jpg',
+        pos: [300, 100],
+        onEnter: 'k_enter_r2',
+        hotspots: [
+          { id: 'h_amb_2', text: 'Dusty Photo', kind: 'ambient', action: 'k_ambient', pin: [40, 40] },
+        ],
+      },
+      {
+        id: 'r3',
+        name: 'Room 3',
+        sceneImage: 'img/r3.jpg',
+        pos: [500, 100],
+        hotspots: [],
+      },
+    ],
+    roads: [
+      {
+        id: 'road_1_2',
+        from: 'r1',
+        to: 'r2',
+        default: 'open',
+        travelMessage: 'Stepping into the corridor.',
+      },
+      {
+        id: 'road_2_3',
+        from: 'r2',
+        to: 'r3',
+        default: 'open',
+        travelMessage: 'Pushing open the office door.',
+      },
+    ],
+  };
+
+  assert.deepEqual(collectRouteMessages(region, ['r1', 'r2', 'r3']), [
+    'Stepping into the corridor.',
+    'Pushing open the office door.',
+  ]);
+
+  const bundle: GameBundle = {
+    manifest: { id: 'transition_test', title: 'Transition Test' },
+    region,
+    items: { items: { herb: { name: 'Herb', description: 'H', icon: 'img/h.svg' } } },
+    quests: { quests: { q1: { title: 'Q', description: 'D', objectives: { o1: { description: 'O1' } } } } },
+    story: JSON.parse(compiled!.ToJson()!) as Record<string, unknown>,
+  };
+
+  const session = createGameSession(bundle);
+  await session.start();
+  const r1 = session.bundle.region.locations[0];
+  assert.equal(getRoomCompletionStatus(r1, session.getEvalContext(), { r1: true }), 'cleared');
+
+  const res = await session.travelTo('r2', { choices: [0] });
+  assert.equal(res.allowed, true);
+  assert.equal(session.getFlag('event.entered_r2'), true);
+  assert.equal(session.getItemCount('herb'), 1);
+  assert.equal(
+    session.getLog().some((l) => l.text.includes('sudden noise')),
+    true,
+  );
+  const r2 = session.bundle.region.locations[1];
+  assert.equal(getRoomCompletionStatus(r2, session.getEvalContext(), { r1: true, r2: true }), 'cleared');
 });
