@@ -1,17 +1,19 @@
 startLocation: main_hall_1f
 onStart: rpd_p_init
 map:
-  size: [1152, 864]
-  image: img/map_rpd_1f.svg
+  size: [1180, 826]
+  image: img/map_rpd_1f.png
   initialZoom: 0.72
-  minZoom: 0.58
-  maxZoom: 1.4
+  minZoom: 0.56
+  maxZoom: 1.45
   fog:
-    color: "#090d14"
-    opacity: 0.90
-    exploredOpacity: 0.34
-    corridorWidth: 54
-    defaultRadius: [165, 130]
+    color: "#070b12"
+    opacity: 0.92
+    blueprintFlag: event.map_1f_taken
+    blueprintOpacity: 0.54
+    exploredOpacity: 0.30
+    corridorWidth: 46
+    defaultRadius: [125, 105]
 speakers:
   claire:
     name: 克莱尔 · 雷德菲尔德
@@ -147,6 +149,7 @@ flags:
   event.reception_herb_taken: false
   event.boards_taken: false
   event.ops_memo_taken: false
+  event.map_1f_taken: false
   event.west_ambush_cleared: false
   event.rookie_guide_taken: false
   event.desk_left_open: false
@@ -163,8 +166,9 @@ locations:
     sceneImage: img/scene_main_hall_1f.jpg
     motion: zoom
     vignette: 0.35
-    pos: [640, 470]
-    fogRadius: [195, 235]
+    atmosphere: rain
+    pos: [582, 412]
+    fogRadius: [155, 220]
     critical: true
     pinStyle: safe
     visitedFlag: visited.main_hall_1f
@@ -232,7 +236,9 @@ locations:
     sceneImage: img/scene_east_corridor_1f.jpg
     motion: pan
     vignette: 0.55
-    pos: [875, 470]
+    atmosphere: dark
+    pos: [860, 396]
+    fogRadius: [165, 130]
     visitedFlag: visited.east_corridor_1f
     onEnter: rpd_p_enter_east_corridor
     mapVisibleWhen:
@@ -302,7 +308,9 @@ locations:
     sceneImage: img/scene_press_room_1f.jpg
     motion: still
     vignette: 0.5
-    pos: [875, 220]
+    atmosphere: flicker
+    pos: [882, 290]
+    fogRadius: [95, 100]
     visitedFlag: visited.press_room_1f
     onEnter: rpd_p_enter_press_room
     mapVisibleWhen:
@@ -340,7 +348,9 @@ locations:
     sceneImage: img/scene_restroom_1f.jpg
     motion: still
     vignette: 0.6
-    pos: [1030, 340]
+    atmosphere: flicker
+    pos: [1026, 348]
+    fogRadius: [80, 75]
     visitedFlag: visited.restroom_1f
     onEnter: rpd_p_enter_restroom
     mapVisibleWhen:
@@ -380,7 +390,9 @@ locations:
     sceneImage: img/scene_watchmans_room.jpg
     motion: zoom
     vignette: 0.65
-    pos: [990, 680]
+    atmosphere: flicker
+    pos: [1052, 468]
+    fogRadius: [80, 95]
     critical: true
     pinStyle: enemy
     visitedFlag: visited.watchmans_room
@@ -427,7 +439,9 @@ locations:
     sceneImage: img/scene_reception_1f.jpg
     motion: pan
     vignette: 0.5
-    pos: [430, 560]
+    atmosphere: rain
+    pos: [408, 538]
+    fogRadius: [105, 85]
     visitedFlag: visited.reception_1f
     onEnter: rpd_p_enter_reception
     mapVisibleWhen:
@@ -474,7 +488,9 @@ locations:
     sceneImage: img/scene_west_hallway_south_1f.jpg
     motion: zoom
     vignette: 0.6
-    pos: [250, 620]
+    atmosphere: rain
+    pos: [194, 560]
+    fogRadius: [145, 115]
     visitedFlag: visited.west_hallway_south
     onEnter: rpd_p_enter_west_south
     mapVisibleWhen:
@@ -528,7 +544,9 @@ locations:
     sceneImage: img/scene_operations_room.jpg
     motion: still
     vignette: 0.45
-    pos: [155, 435]
+    atmosphere: dark
+    pos: [160, 212]
+    fogRadius: [110, 105]
     critical: true
     visitedFlag: visited.operations_room
     onEnter: rpd_p_enter_operations
@@ -585,7 +603,9 @@ locations:
     sceneImage: img/scene_west_hallway_1f.jpg
     motion: zoom
     vignette: 0.65
-    pos: [290, 290]
+    atmosphere: dark
+    pos: [242, 344]
+    fogRadius: [120, 145]
     pinStyle: enemy
     visitedFlag: visited.west_hallway_north
     onEnter: rpd_p_enter_west_north
@@ -658,7 +678,9 @@ locations:
     sceneImage: img/scene_west_office.jpg
     motion: still
     vignette: 0.4
-    pos: [445, 340]
+    atmosphere: dark
+    pos: [364, 464]
+    fogRadius: [130, 105]
     critical: true
     pinStyle: treasure
     visitedFlag: visited.west_office
@@ -738,7 +760,9 @@ locations:
     sceneImage: img/scene_safety_deposit_room.jpg
     motion: still
     vignette: 0.45
-    pos: [145, 210]
+    atmosphere: dark
+    pos: [298, 198]
+    fogRadius: [80, 115]
     visitedFlag: visited.safety_deposit_room
     onEnter: rpd_p_enter_sdr
     mapVisibleWhen:
@@ -789,7 +813,9 @@ locations:
     sceneImage: img/scene_dark_room_1f.jpg
     motion: zoom
     vignette: 0.35
-    pos: [290, 120]
+    atmosphere: safe
+    pos: [414, 268]
+    fogRadius: [85, 100]
     critical: true
     pinStyle: safe
     visitedFlag: visited.dark_room_1f
@@ -858,9 +884,9 @@ roads:
     when:
       flag: unlock.east_shutter
     lockBadge:
-      kind: keycard
+      kind: shutter
       label: 东侧卷帘门 · 需确认监控后开启
-    waypoints: [[755, 470]]
+    waypoints: [[582, 540], [748, 540], [748, 396]]
     message: 先确认大厅监控电脑上的情况，再钻入东侧卷帘门。
     travelMessage: 矮身钻过 Keep Out 卷帘门，冷白应急灯映出满地污水与血迹。
     reverseTravelMessage: 穿过卷帘门缝隙重返 1F 中央大厅，暴雨敲窗声再度清晰。
@@ -870,7 +896,7 @@ roads:
     to: press_room_1f
     bidirectional: true
     default: open
-    waypoints: [[875, 345]]
+    waypoints: [[884, 396], [884, 380]]
     travelMessage: 推开虚掩的木门步入 1F 记者室，广播杂音迎面扑来。
     reverseTravelMessage: 退出记者室，回到频闪的东侧走廊。
 
@@ -884,7 +910,7 @@ roads:
     lockBadge:
       kind: latch
       label: 倒柜阻隔 · 需先推开文件柜
-    waypoints: [[955, 405]]
+    waypoints: [[958, 396], [958, 336], [984, 336]]
     message: 倒下的文件柜挡住了走廊后半段，需先将它挪开。
     travelMessage: 推开洗手间木门，刺鼻消毒水与潮湿霉味混在一起。
     reverseTravelMessage: 离开洗手间，退回 1F 东侧走廊。
@@ -899,7 +925,7 @@ roads:
     lockBadge:
       kind: latch
       label: 倒柜阻隔 · 需先推开文件柜
-    waypoints: [[935, 575]]
+    waypoints: [[960, 396], [1004, 396], [1004, 548], [1054, 548], [1054, 520]]
     message: 倒下的文件柜挡住了走廊尽头的警卫室，需先挪开铁柜。
     travelMessage: 跨过杂物冲向尽头防火门，艾略特的求救声就在门后。
     reverseTravelMessage: 从失控的警卫室猛然抽身，冲回 1F 东侧走廊！
@@ -914,7 +940,7 @@ roads:
     lockBadge:
       kind: knife
       label: 西侧电箱 · 需战斗小刀
-    waypoints: [[535, 515]]
+    waypoints: [[582, 538], [474, 538]]
     message: 西侧电箱被黄色封条缠死，需先取得战斗小刀割开电闸。
     travelMessage: 钻过缓缓升起的西侧卷帘门，踏入荧光灯闪烁的接待处。
     reverseTravelMessage: 穿过西侧卷帘门折返 1F 中央大厅。
@@ -924,7 +950,7 @@ roads:
     to: west_hallway_south
     bidirectional: true
     default: open
-    waypoints: [[340, 590]]
+    waypoints: [[342, 574]]
     travelMessage: 绕过服务台向西步入昏暗的长廊南段，窗外雷雨交加。
     reverseTravelMessage: 沿长廊退回 1F 西侧接待处。
 
@@ -933,7 +959,7 @@ roads:
     to: operations_room
     bidirectional: true
     default: open
-    waypoints: [[202, 528]]
+    waypoints: [[78, 560], [78, 122], [160, 122], [160, 138]]
     travelMessage: 推开双开红门进入 1F 作战室，满墙红线地图映入眼帘。
     reverseTravelMessage: 离开作战室，回到 1F 西侧长廊南段。
 
@@ -948,7 +974,7 @@ roads:
     lockBadge:
       kind: latch
       label: 作战室捷径窗 · 从内侧拨栓
-    waypoints: [[222, 362]]
+    waypoints: [[226, 232], [238, 232], [238, 344]]
     message: 北侧小窗从作战室内侧反锁，需先拨开插销才可翻入西侧北廊。
     travelMessage: 踩着木箱翻过作战室捷径窗，落入阴冷的西侧走廊北段。
     reverseTravelMessage: 踩住窗台翻回 1F 作战室。
@@ -962,11 +988,23 @@ roads:
       flag: event.west_ambush_cleared
     lockBadge:
       kind: latch
-      label: 走廊扑击 · 需先化解伏击
-    waypoints: [[368, 315]]
-    message: 破窗扑出的丧尸正堵在门前，必须先化解北段走廊的伏击！
+      label: 走廊破窗 · 需先封窗或穿越
+    waypoints: [[282, 344], [282, 378], [282, 464]]
+    message: 破窗处的危险阻断了通道，必须先封窗或穿过北段走廊！
     travelMessage: 推开木门步入绿台灯照亮的 1F 西侧办公室。
     reverseTravelMessage: 退回 1F 西侧走廊北段。
+
+  - id: road_hall_west_office_spade
+    from: main_hall_1f
+    to: west_office
+    bidirectional: true
+    shortcut: true
+    default: locked
+    lockBadge:
+      kind: spade
+      label: 黑桃钥匙门
+    waypoints: [[474, 396], [428, 396]]
+    message: 通往西侧办公室的木门刻着黑桃记号，需取得三楼的黑桃钥匙方可开启。
 
   - id: road_wh_sdr
     from: west_hallway_north
@@ -977,9 +1015,9 @@ roads:
       flag: event.west_ambush_cleared
     lockBadge:
       kind: latch
-      label: 走廊扑击 · 需先化解伏击
-    waypoints: [[218, 250]]
-    message: 破窗丧尸封住了去路，先摆脱北段走廊的纠缠再进保管室。
+      label: 走廊破窗 · 需先封窗或穿越
+    waypoints: [[314, 344], [314, 314]]
+    message: 破窗处的危险阻断了通道，必须先封窗或穿过北段走廊再进保管室。
     travelMessage: 推开厚重铁门，步入整排金属储物柜构成的 1F 保管室。
     reverseTravelMessage: 离开保管室回到 1F 西侧走廊北段。
 
@@ -992,8 +1030,8 @@ roads:
       flag: event.west_ambush_cleared
     lockBadge:
       kind: latch
-      label: 走廊扑击 · 需先化解伏击
-    waypoints: [[290, 205]]
-    message: 必须先摆脱走廊上的丧尸，才能顺利推开暗房安全屋的门。
+      label: 走廊破窗 · 需先封窗或穿越
+    waypoints: [[238, 140], [432, 140], [432, 178]]
+    message: 必须先安全通过北段走廊，才能顺利推开暗房安全屋的门。
     travelMessage: 推门躲进暗红灯光笼罩的 1F 暗房安全屋，外头的喧嚣瞬间远去。
     reverseTravelMessage: 离开安全屋的庇护，重新踏入 1F 西侧走廊北段。
