@@ -13,6 +13,7 @@ import {
   isLocationVisible,
 } from '@core/engine/routes';
 import { deleteSave, hydrateSaveData, listSaves, readSave, writeSave } from '@core/engine/save';
+import { useSettingsStore } from './settings';
 import type {
   ChoiceOption,
   CombineRecipe,
@@ -64,6 +65,7 @@ export interface ToastEntry {
 export const useGameStore = defineStore('game', () => {
   const bundle: GameBundle = activeGame;
   const gameId = bundle.manifest.id;
+  const settings = useSettingsStore();
 
   // Persistent state
   const currentLocation = ref<string>(bundle.region.startLocation);
@@ -93,6 +95,7 @@ export const useGameStore = defineStore('game', () => {
   const selectedFileId = ref('');
   const questLogOpen = ref(false);
   const backlogOpen = ref(false);
+  const settingsOpen = ref(false);
   const saveModalMode = ref<'save' | 'load' | null>(null);
   const saveSlots = ref<Record<string, SaveSlotSummary | null>>(listSaves(gameId));
   const acquireQueue = ref<AcquireModalEntry[]>([]);
@@ -348,7 +351,7 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function triggerFlash(tone: 'white' | 'red' | 'blue' | 'amber') {
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+    if (settings.effectiveReducedMotion) return;
     const key = ++fxSeq;
     screenFlash.value = { tone, key };
     window.setTimeout(() => {
@@ -359,7 +362,7 @@ export const useGameStore = defineStore('game', () => {
   function triggerTitleCard(eyebrow: string, title: string, subtitle: string) {
     const key = ++fxSeq;
     titleCard.value = { eyebrow, title, subtitle, key };
-    const ms = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 120 : 2100;
+    const ms = settings.effectiveReducedMotion ? 120 : 2100;
     window.setTimeout(() => {
       if (titleCard.value?.key === key) titleCard.value = null;
     }, ms);
@@ -373,7 +376,7 @@ export const useGameStore = defineStore('game', () => {
     const entry: ToastEntry = {
       ...toast,
       key: ++fxSeq,
-      durationMs: toast.durationMs ?? 4500,
+      durationMs: toast.durationMs ?? settings.toastDurationMs,
     };
     toastQueue.value = [...toastQueue.value.slice(-3), entry];
   }
@@ -695,6 +698,7 @@ export const useGameStore = defineStore('game', () => {
     filesOpen.value = false;
     questLogOpen.value = false;
     backlogOpen.value = false;
+    settingsOpen.value = false;
     saveModalMode.value = null;
     highlightedMapTarget.value = null;
     screen.value = 'playing';
@@ -728,6 +732,7 @@ export const useGameStore = defineStore('game', () => {
     filesOpen.value = false;
     questLogOpen.value = false;
     backlogOpen.value = false;
+    settingsOpen.value = false;
     saveModalMode.value = null;
     highlightedMapTarget.value = null;
     acquireQueue.value = [];
@@ -879,7 +884,7 @@ export const useGameStore = defineStore('game', () => {
     }
 
     busy.value = true;
-    const fast = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    const fast = settings.effectiveReducedMotion;
     const stepDelayMs = fast ? 20 : 120;
     try {
       const traversedPath: string[] = [currentLocation.value];
@@ -999,6 +1004,7 @@ export const useGameStore = defineStore('game', () => {
     filesOpen.value = false;
     questLogOpen.value = false;
     backlogOpen.value = false;
+    settingsOpen.value = false;
     saveModalMode.value = null;
     highlightedMapTarget.value = null;
     screen.value = 'playing';
@@ -1033,6 +1039,7 @@ export const useGameStore = defineStore('game', () => {
     selectedFileId,
     questLogOpen,
     backlogOpen,
+    settingsOpen,
     saveModalMode,
     saveSlots,
     acquireQueue,

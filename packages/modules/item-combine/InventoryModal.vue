@@ -21,6 +21,9 @@ watch(open, (val) => {
       preferred && ownedItems.value.some((i) => i.id === preferred)
         ? preferred
         : (ownedItems.value[0]?.id ?? '');
+    if (selectedId.value) {
+      store.markItemRead(selectedId.value);
+    }
   }
 });
 
@@ -28,6 +31,17 @@ const selectedItem = computed(
   () => ownedItems.value.find((i) => i.id === selectedId.value) ?? ownedItems.value[0] ?? null,
 );
 const canCombineAny = computed(() => combines.value.length > 0 && ownedItems.value.length >= 2);
+const combinablePartners = computed(() => {
+  const map = new Map<string, string[]>();
+  for (const recipe of store.readyCombines) {
+    const [a, b] = recipe.inputs;
+    const nameA = store.bundle.items.items[a]?.name ?? a;
+    const nameB = store.bundle.items.items[b]?.name ?? b;
+    map.set(a, [...(map.get(a) ?? []), nameB]);
+    map.set(b, [...(map.get(b) ?? []), nameA]);
+  }
+  return map;
+});
 
 function closeDrawer() {
   store.inventoryOpen = false;
@@ -37,6 +51,7 @@ function closeDrawer() {
 }
 
 function selectItem(id: string) {
+  store.markItemRead(id);
   if (combiningSourceId.value) {
     if (combiningSourceId.value === id) {
       combiningSourceId.value = '';
@@ -111,6 +126,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
           <img v-if="item.icon" :src="item.icon" :alt="item.name" class="field-inv-icon" />
           <span v-else class="field-inv-icon-fallback">◆</span>
           <span class="field-inv-name">{{ item.name }}</span>
+          <span
+            v-if="combinablePartners.has(item.id)"
+            class="field-inv-combinable"
+            :data-testid="`inv-combinable-${item.id}`"
+          >
+            ✦ 可合成
+          </span>
           <span v-if="item.exhausted" class="field-inv-exhausted" :data-testid="`inv-exhausted-${item.id}`">✓ 已用尽</span>
           <span v-if="item.amount > 1" class="field-inv-qty">×{{ item.amount }}</span>
         </button>
@@ -124,6 +146,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
             <span v-if="selectedItem.exhausted" class="field-inv-exhausted-inline">（已用尽 · 可丢弃）</span>
           </strong>
           <p>{{ selectedItem.description }}</p>
+          <p v-if="combinablePartners.has(selectedItem.id)" class="field-inv-combine-hint">
+            ✦ 可与【{{ combinablePartners.get(selectedItem.id)?.join('、') }}】调配合成
+          </p>
         </div>
         <div class="field-inv-detail-actions">
           <button
@@ -262,6 +287,22 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
 .field-inv-exhausted-inline {
   font-size: 11.5px;
   color: var(--accent-emerald);
+  font-weight: 600;
+}
+
+.field-inv-combinable {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(244, 203, 114, 0.16);
+  border: 1px solid rgba(244, 203, 114, 0.45);
+  color: var(--accent-amber);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.field-inv-combine-hint {
+  margin-top: 6px !important;
+  color: var(--accent-amber) !important;
   font-weight: 600;
 }
 </style>

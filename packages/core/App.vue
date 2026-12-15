@@ -4,6 +4,7 @@ import devTools from 'virtual:dev-tools';
 import { getActiveModules } from '@core/modules/registry';
 import type { ModuleContext } from '@core/modules/types';
 import { useGameStore } from '@core/stores/game';
+import { useSettingsStore } from '@core/stores/settings';
 import AcquireModal from './components/AcquireModal.vue';
 import BacklogModal from './components/BacklogModal.vue';
 import FilesModal from './components/FilesModal.vue';
@@ -13,10 +14,12 @@ import QuestLogModal from './components/QuestLogModal.vue';
 import SaveLoadModal from './components/SaveLoadModal.vue';
 import SceneOverlay from './components/SceneOverlay.vue';
 import ScreenEffects from './components/ScreenEffects.vue';
+import SettingsModal from './components/SettingsModal.vue';
 import TitleScreen from './components/TitleScreen.vue';
 import ToastStack from './components/ToastStack.vue';
 
 const store = useGameStore();
+const settings = useSettingsStore();
 const activeModules = getActiveModules();
 const devToolsEnabled = __RUINALIKE_DEV_TOOLS__;
 const moduleCleanups: Array<() => void> = [];
@@ -40,6 +43,7 @@ const moduleContext: ModuleContext = {
         store.filesOpen ||
         store.questLogOpen ||
         store.backlogOpen ||
+        store.settingsOpen ||
         store.saveModalMode,
     ),
 };
@@ -56,6 +60,7 @@ function onKeyDown(e: KeyboardEvent) {
     store.filesOpen ||
     store.questLogOpen ||
     store.backlogOpen ||
+    store.settingsOpen ||
     store.saveModalMode
   ) {
     if (e.key === 'Escape') {
@@ -64,6 +69,7 @@ function onKeyDown(e: KeyboardEvent) {
       store.filesOpen = false;
       store.questLogOpen = false;
       store.backlogOpen = false;
+      store.settingsOpen = false;
     }
     return;
   }
@@ -75,6 +81,11 @@ function onKeyDown(e: KeyboardEvent) {
   }
 
   const key = e.key.toLowerCase();
+  if (key === ',') {
+    e.preventDefault();
+    store.settingsOpen = true;
+    return;
+  }
   if (key === 'f' && store.hasFilesCatalog) {
     e.preventDefault();
     store.openFilesModal();
@@ -147,7 +158,11 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="app-shell" :data-theme="store.bundle.manifest.theme ?? 'horror'">
+  <div
+    class="app-shell"
+    :class="{ 'reduce-effects': settings.effectiveReducedMotion }"
+    :data-theme="store.bundle.manifest.theme ?? 'horror'"
+  >
     <TitleScreen v-if="store.screen === 'title'" />
 
     <main v-else class="dual-column-shell" data-testid="dual-column-shell">
@@ -162,6 +177,7 @@ onUnmounted(() => {
     <FilesModal />
     <QuestLogModal />
     <BacklogModal />
+    <SettingsModal />
     <AcquireModal />
     <ToastStack />
     <component

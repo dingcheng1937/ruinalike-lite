@@ -50,6 +50,14 @@ function openLoad() {
         >
           读取存档
         </button>
+        <button
+          type="button"
+          class="btn-secondary title-btn"
+          data-testid="btn-open-settings-title"
+          @click="store.settingsOpen = true"
+        >
+          偏好设置
+        </button>
       </div>
     </section>
   </main>

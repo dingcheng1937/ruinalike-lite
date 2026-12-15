@@ -3,14 +3,15 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { LogEntry } from '@core/engine/types';
 import { getActiveModules } from '@core/modules/registry';
 import { useGameStore } from '@core/stores/game';
+import { useSettingsStore } from '@core/stores/settings';
 
 const store = useGameStore();
+const settings = useSettingsStore();
 const activeModules = getActiveModules();
 const logSlotEl = ref<HTMLElement | null>(null);
 const speakerPulse = ref(false);
 let speakerPulseTimer: number | undefined;
 
-const CHAR_INTERVAL_MS = 22;
 const typingEntryId = ref<number | null>(null);
 const typingVisibleChars = ref(0);
 const queuedEntryIds = ref<number[]>([]);
@@ -19,7 +20,7 @@ let typingTimer: number | undefined;
 const isTyping = computed(() => typingEntryId.value !== null);
 
 function prefersReducedMotion(): boolean {
-  return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+  return settings.effectiveReducedMotion;
 }
 
 function clearTypingTimer() {
@@ -59,6 +60,12 @@ function startEntryTyping(entryId: number) {
     return;
   }
 
+  const intervalMs = settings.charIntervalMs;
+  if (intervalMs <= 0) {
+    finishTyping();
+    return;
+  }
+
   typingEntryId.value = entryId;
   typingVisibleChars.value = 1;
   typingTimer = window.setInterval(() => {
@@ -78,7 +85,7 @@ function startEntryTyping(entryId: number) {
     } else {
       finishTyping();
     }
-  }, CHAR_INTERVAL_MS);
+  }, intervalMs);
 }
 
 function isQueued(entryId: number): boolean {
@@ -102,6 +109,7 @@ function onWindowKeyDown(e: KeyboardEvent) {
     store.filesOpen ||
     store.questLogOpen ||
     store.backlogOpen ||
+    store.settingsOpen ||
     store.saveModalMode
   ) {
     return;
@@ -135,6 +143,7 @@ watch(
     if (
       newLen <= prevLen ||
       prefersReducedMotion() ||
+      settings.charIntervalMs <= 0 ||
       store.screen !== 'playing' ||
       newLen - prevLen > 3
     ) {
@@ -234,6 +243,15 @@ function openLoad() {
           </button>
           <button type="button" class="btn-mini" data-testid="btn-open-save" @click="openSave">存档</button>
           <button type="button" class="btn-mini" data-testid="btn-open-load-hud" @click="openLoad">读档</button>
+          <button
+            type="button"
+            class="btn-mini"
+            data-testid="btn-open-settings"
+            title="游戏偏好设置 (,)"
+            @click="store.settingsOpen = true"
+          >
+            设置
+          </button>
         </div>
       </div>
     </header>

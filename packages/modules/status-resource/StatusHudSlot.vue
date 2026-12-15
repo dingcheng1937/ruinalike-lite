@@ -47,8 +47,17 @@ const knifeUses = computed<number | null>(() => {
       <div class="status-bio-bar" :class="conditionInfo.tone" :style="{ width: `${hp}%` }" />
     </div>
 
-    <div v-if="knifeUses !== null" class="status-knife-pill" data-testid="status-knife-uses">
-      小刀防身 {{ knifeUses }}
+    <div
+      v-if="knifeUses !== null"
+      class="status-knife-pill"
+      :class="{ depleted: knifeUses <= 0 }"
+      data-testid="status-knife-uses"
+      :title="knifeUses > 0 ? `战斗小刀剩余 ${knifeUses}/3 次防身格挡耐久` : '战斗小刀防身耐久已耗尽（0/3）'"
+    >
+      <span>小刀防身 {{ knifeUses > 0 ? `${knifeUses}/3` : '已耗尽' }}</span>
+      <span class="status-knife-pips" aria-hidden="true">
+        <i v-for="n in 3" :key="n" class="status-knife-pip" :class="{ filled: n <= knifeUses }" />
+      </span>
     </div>
   </section>
 </template>
@@ -122,11 +131,35 @@ const knifeUses = computed<number | null>(() => {
 
 .status-knife-pill {
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 2px 7px;
   border-radius: 4px;
   border: 1px solid var(--border-subtle);
   background: var(--bg-card);
   color: var(--text-muted);
   font-size: 11px;
+}
+
+.status-knife-pill.depleted {
+  border-color: rgba(240, 110, 110, 0.45);
+  color: #fca5a5;
+}
+
+.status-knife-pips {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.status-knife-pip {
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: rgba(148, 173, 214, 0.22);
+}
+
+.status-knife-pip.filled {
+  background: var(--accent-amber);
 }
 </style>
