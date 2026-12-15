@@ -11,6 +11,9 @@ steps:
   - label: 负向检查：未取战斗小刀前西侧电箱卷帘门封锁
     travel: reception_1f
     expectBlocked: true
+    assert:
+      flags:
+        event.marvin_rescued: false
 
   - label: 负向检查：未看监控前拉东侧开关仍应保持封锁
     hotspot: p_spot_hall_east
@@ -113,37 +116,36 @@ steps:
       roomStatus:
         watchmans_room: cleared
 
-  - label: 冲回 1F 东侧走廊并触发归途丧尸伏击 onEnter（低身翻滚 -10 HP）
+  - label: 冲回 1F 中央大厅前先穿过东侧走廊（无战斗频闪惊魂脱险，0 掉血）
     travel: east_corridor_1f
-    choices: [0]
     assert:
       location: east_corridor_1f
       flags:
         event.east_return_cleared: true
-        status.hp: 90
+        status.hp: 100
 
-  - label: 钻回 1F 中央大厅（触发马文接应演出）
+  - label: 钻回 1F 中央大厅（触发马文首次现身救场演出）
     travel: main_hall_1f
     assert:
       location: main_hall_1f
       flags:
-        enter.main_hall_knife_hint: true
+        event.marvin_rescued: true
 
-  - label: 向马文汇报并取得战斗小刀（耐久 3）
+  - label: 向马文汇报并取得战斗小刀
     hotspot: p_spot_marvin
     assert:
       items:
         combat_knife: 1
       flags:
         event.marvin_knife: true
-        status.knife_uses: 3
       objectiveCompleted: [rpd_p_claire_1f, obj_marvin_knife]
       roomStatus:
         main_hall_1f: cleared
 
   # === 阶段 2：1F 西翼南段与作战室 ===
-  - label: 用战斗小刀划开西侧电箱胶带解锁接待处
+  - label: 显式使用战斗小刀划开西侧电箱胶带解锁接待处
     hotspot: p_spot_hall_west
+    choices: [0]
     assert:
       flags:
         unlock.west_shutter: true
@@ -205,10 +207,17 @@ steps:
       flags:
         enter.operations_seen: true
 
+  - label: 拾取作战室《R.P.D. 1F 警局平面图》（解锁 1F 完整建筑蓝图轮廓）
+    hotspot: p_spot_ops_map
+    assert:
+      files: [file_officer_notebook, file_rpd_1f_map]
+      flags:
+        event.map_1f_taken: true
+
   - label: 阅读《指挥室调拨备忘》
     hotspot: p_spot_ops_memo
     assert:
-      files: [file_officer_notebook, file_ops_memo]
+      files: [file_officer_notebook, file_rpd_1f_map, file_ops_memo]
       flags:
         event.ops_memo_taken: true
 
@@ -236,7 +245,7 @@ steps:
       flags:
         enter.west_north_seen: true
 
-  - label: 用封窗木板死死封住窗口化解伏击（零掉血、不耗小刀耐久）
+  - label: 用封窗木板钉死北段走廊破窗（无战斗安全通过）
     hotspot: p_spot_west_ambush
     choices: [0]
     assert:
@@ -244,8 +253,7 @@ steps:
         wooden_boards: 0
       flags:
         event.west_ambush_cleared: true
-        status.knife_uses: 3
-        status.hp: 90
+        status.hp: 100
       roomStatus:
         west_hallway_north: cleared
 
@@ -261,7 +269,7 @@ steps:
   - label: 阅读桌面《新人报道指南》
     hotspot: p_spot_rookie_guide
     assert:
-      files: [file_officer_notebook, file_ops_memo, file_rookie_guide]
+      files: [file_officer_notebook, file_rpd_1f_map, file_ops_memo, file_rookie_guide]
       flags:
         event.rookie_guide_taken: true
 
@@ -301,11 +309,11 @@ steps:
         red_herb: 0
         mixed_herb: 1
 
-  - label: 使用红绿混合草药恢复满血（90 -> 100 HP）
+  - label: 满血状态下尝试使用混合草药（不浪费补给）
     useItem: mixed_herb
     assert:
       items:
-        mixed_herb: 0
+        mixed_herb: 1
       flags:
         status.hp: 100
 
@@ -337,6 +345,7 @@ steps:
     assert:
       files:
         - file_officer_notebook
+        - file_rpd_1f_map
         - file_ops_memo
         - file_rookie_guide
         - file_locker_note
@@ -346,8 +355,9 @@ steps:
   - label: 观察玻璃柜内的 GM 79 榴弹发射器（ambient 伏笔）
     hotspot: p_spot_sdr_gm79
 
-  - label: 输入保管室按键终端密码 106 取得未冲洗胶卷
+  - label: 排查保管室 106 号证物柜取得未冲洗胶卷
     hotspot: p_spot_sdr_keypad
+    choices: [0]
     puzzleAnswer: "106"
     assert:
       items:
@@ -358,6 +368,16 @@ steps:
       objectiveCompleted: [rpd_p_claire_1f, obj_west_puzzles]
       roomStatus:
         safety_deposit_room: cleared
+
+  - label: 排查保管室 109 号备用补给柜取得急救喷雾
+    hotspot: p_spot_sdr_keypad
+    choices: [0]
+    puzzleAnswer: "109"
+    assert:
+      items:
+        first_aid_spray: 2
+      flags:
+        event.sdr_locker_109_open: true
 
   - label: 返回 1F 西侧走廊北段
     travel: west_hallway_north
@@ -370,8 +390,9 @@ steps:
       flags:
         enter.dark_room_seen: true
 
-  - label: 在显影水槽冲洗 106 号柜胶卷并解锁《显影照片》
+  - label: 在显影水槽显式冲洗 106 号柜胶卷并解锁《显影照片》
     hotspot: p_spot_dark_sink
+    choices: [0]
     assert:
       items:
         roll_film: 0
@@ -379,14 +400,16 @@ steps:
         event.film_developed: true
       files:
         - file_officer_notebook
+        - file_rpd_1f_map
         - file_ops_memo
         - file_rookie_guide
         - file_locker_note
         - file_developed_photo
 
-  - label: 在红灯打字机前存档整备完成第一章（不点击其余 ambient 热点也应全室 cleared）
+  - label: 在红灯打字机前写下第一章完结记录（不点击其余 ambient 热点也应全室 cleared）
     checkpoint: cleared
     hotspot: p_spot_dark_typewriter
+    choices: [1]
     assert:
       flags:
         event.chapter_one_done: true
@@ -407,7 +430,7 @@ steps:
 
 segments:
   - id: seg_east_wing_1f
-    title: 分段 1：1F 东翼潜入、归途硬闯掉血与急救喷雾恢复
+    title: 分段 1：1F 东翼潜入、无战斗脱险与马文救场
     steps:
       - label: 查看前台监控电脑
         hotspot: p_spot_laptop
@@ -417,32 +440,31 @@ segments:
         travel: east_corridor_1f
       - label: 挪开倒下的文件柜
         hotspot: p_spot_east_cabinet
-      - label: 进入 1F 洗手间拾取急救喷雾
-        travel: restroom_1f
-      - label: 拾取急救喷雾
-        hotspot: p_spot_restroom_spray
-      - label: 回到东侧走廊
-        travel: east_corridor_1f
       - label: 进入 1F 警卫室
         travel: watchmans_room
       - label: 抢下《警官笔记本》
         hotspot: p_spot_elliot
-      - label: 返回东侧走廊硬撞突围（-25 HP）
+      - label: 趁频闪无战斗脱险回到东侧走廊
         travel: east_corridor_1f
-        choices: [1]
         assert:
           flags:
-            status.hp: 75
-      - label: 使用急救喷雾恢复至满血
-        useItem: first_aid_spray
+            event.east_return_cleared: true
+            status.hp: 100
+      - label: 回到中央大厅触发马文首次救场
+        travel: main_hall_1f
+        assert:
+          flags:
+            event.marvin_rescued: true
+      - label: 从马文手中接过战斗小刀
+        hotspot: p_spot_marvin
         assert:
           items:
-            first_aid_spray: 0
+            combat_knife: 1
           flags:
-            status.hp: 100
+            event.marvin_knife: true
 
   - id: seg_west_wing_1f
-    title: 分段 2：1F 西翼北段小刀格挡、安全屋休整与暗房终局
+    title: 分段 2：1F 西翼北段贴墙擦伤、安全屋休整与暗房终局
     initialState:
       location: west_hallway_north
       visited:
@@ -458,20 +480,22 @@ segments:
         green_herb: 1
       files:
         - file_officer_notebook
+        - file_rpd_1f_map
         - file_ops_memo
       flags:
         event.laptop_seen: true
         event.east_cabinet_moved: true
         event.notebook_taken: true
         event.east_return_cleared: true
+        event.marvin_rescued: true
         event.marvin_knife: true
         event.reception_herb_taken: true
+        event.map_1f_taken: true
         event.ops_memo_taken: true
         unlock.east_shutter: true
         unlock.west_shutter: true
         unlock.ops_window: true
-        status.knife_uses: 3
-        status.hp: 90
+        status.hp: 100
         world.reveal_east_corridor_1f: true
         world.reveal_watchmans_room: true
         world.reveal_reception_1f: true
@@ -479,13 +503,13 @@ segments:
         world.reveal_operations_room: true
         world.reveal_west_hallway_north: true
     steps:
-      - label: 用小刀格挡北段走廊丧尸伏击（消耗 1 点小刀耐久）
+      - label: 未备木板时低身贴墙穿过破窗走廊（碎玻璃擦伤 -15 HP）
         hotspot: p_spot_west_ambush
         choices: [0]
         assert:
           flags:
             event.west_ambush_cleared: true
-            status.knife_uses: 2
+            status.hp: 85
       - label: 显露西侧办公室
         hotspot: p_spot_wh_to_office
       - label: 进入西侧办公室
@@ -511,6 +535,7 @@ segments:
         hotspot: p_spot_sdr_note
       - label: 输 106 取胶卷
         hotspot: p_spot_sdr_keypad
+        choices: [0]
         puzzleAnswer: "106"
       - label: 返回西侧走廊北段
         travel: west_hallway_north
@@ -518,14 +543,16 @@ segments:
         hotspot: p_spot_wh_to_dark
       - label: 进入暗房安全屋
         travel: dark_room_1f
-      - label: 暗房医疗台休整（90 + 25 -> 100 HP）
+      - label: 暗房医疗台休整（85 + 25 -> 100 HP）
         hotspot: p_spot_dark_rest
         assert:
           flags:
             status.hp: 100
-      - label: 显影胶卷
+      - label: 显式显影胶卷
         hotspot: p_spot_dark_sink
+        choices: [0]
       - label: 打字机完成第一章
         hotspot: p_spot_dark_typewriter
+        choices: [1]
         assert:
           questCompleted: rpd_p_claire_1f
