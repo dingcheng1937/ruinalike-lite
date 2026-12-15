@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +9,8 @@ import { chromium } from 'playwright';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const IS_WIN = process.platform === 'win32';
 const PRODUCTION_BUILD = process.argv.includes('--production');
+const CAPTURE_REPORT = process.argv.includes('--capture-report');
+const REPORT_DIR = path.join(ROOT, 'docs', 'verification-report-assets', 'prologue-mvp');
 
 function findFreePort() {
   return new Promise((resolve, reject) => {
@@ -87,6 +90,51 @@ async function main() {
         failedRequests.push(`${res.status()} ${res.url()}`);
       }
     });
+
+    async function captureShot(filename) {
+      if (!CAPTURE_REPORT) return;
+      fs.mkdirSync(REPORT_DIR, { recursive: true });
+      await page.screenshot({ path: path.join(REPORT_DIR, filename) });
+    }
+
+    async function confirmAcquireModal(expectedKind, expectedId, { inspect = false, shot = '' } = {}) {
+      const modal = page.getByTestId('acquire-modal');
+      await modal.waitFor({ state: 'visible', timeout: 5000 });
+      assert.equal(await modal.getAttribute('data-acquire-kind'), expectedKind);
+      assert.equal(await modal.getAttribute('data-acquire-id'), expectedId);
+      const preview = page.getByTestId('acquire-preview-img');
+      if ((await preview.count()) > 0) {
+        await page.waitForFunction(
+          () => {
+            const el = document.querySelector('[data-testid="acquire-preview-img"]');
+            return Boolean(el && el.complete && el.naturalWidth > 0);
+          },
+          null,
+          { timeout: 5000 },
+        );
+      }
+      if (shot) {
+        await captureShot(shot);
+      }
+      if (inspect) {
+        await page.getByTestId('acquire-inspect-btn').click();
+      } else {
+        await page.getByTestId('acquire-confirm-btn').click();
+      }
+      await modal.waitFor({ state: 'hidden', timeout: 5000 });
+    }
+
+    async function assertWebpIconLoaded(itemId) {
+      const selector = `[data-testid="ruina-inv-icon-${itemId}"] img`;
+      await page.waitForFunction(
+        (sel) => {
+          const el = document.querySelector(sel);
+          return Boolean(el && el.src.endsWith('.webp') && el.complete && el.naturalWidth === 256);
+        },
+        selector,
+        { timeout: 5000 },
+      );
+    }
 
     async function ensureScene() {
       const sceneVisible = await page.getByTestId('iso-scene-stage').isVisible().catch(() => false);
@@ -184,6 +232,14 @@ async function main() {
 
     await page.goto(baseUrl, { waitUntil: 'networkidle' });
     await page.getByTestId('title-screen').waitFor({ state: 'visible' });
+
+    // 验证标题页偏好设置弹窗可打开并关闭
+    await page.getByTestId('btn-open-settings-title').click();
+    await page.getByTestId('settings-modal').waitFor({ state: 'visible' });
+    await captureShot('01-title-settings.png');
+    await page.getByTestId('settings-close-btn').click();
+    await page.getByTestId('settings-modal').waitFor({ state: 'hidden' });
+
     await page.getByTestId('btn-start-game').click();
     await page.getByTestId('iso-world-stage').waitFor({ state: 'visible' });
 
@@ -223,21 +279,34 @@ async function main() {
     await ensureMap();
     assert.equal(await page.getByTestId('iso-pin-press_room_1f').getAttribute('data-status'), 'cleared');
 
-    // 回东侧走廊 -> 挪开倒柜 -> 洗手间拿急救喷雾 -> 警卫室救人
+    // 回东侧走廊 -> 挪开倒柜 -> 洗手间拿急救喷雾（ToastStack 悬停暂停 + 点击跳转证物箱）-> 警卫室救人
     await travelPin('east_corridor_1f');
     await clickHotspot('p_spot_east_cabinet');
     await travelPin('restroom_1f');
     await assertSceneLoaded('scene_restroom_1f.jpg');
     await clickHotspot('p_spot_restroom_spray');
 
+    const sprayToast = page.locator('[data-testid="ruina-item-banner"][data-toast-id="first_aid_spray"]');
+    await sprayToast.waitFor({ state: 'visible' });
+    await sprayToast.hover();
+    assert.equal(await sprayToast.getAttribute('data-paused'), 'true', '悬停补给 Toast 应暂停倒计时');
+    await captureShot('04-toast-supply.png');
+    await sprayToast.click();
+    await page.getByTestId('field-inventory-drawer').waitFor({ state: 'visible' });
+    assert.equal(await page.getByTestId('hud-unread-items-count').count(), 0, '查看后未读道具红点应清零');
+    await page.getByTestId('inv-close-btn').click();
+    await page.getByTestId('field-inventory-drawer').waitFor({ state: 'hidden' });
+
     await travelPin('east_corridor_1f');
     await travelPin('watchmans_room');
     await assertSceneLoaded('scene_watchmans_room.jpg');
     await clickHotspot('p_spot_elliot');
-    await page.getByTestId('ruina-file-banner').waitFor({ state: 'visible' });
 
-    // 快捷键 F 打开档案册，校验 SVG 简图与翻页
-    await page.keyboard.press('f');
+    // 关键档案改为 AcquireModal 确认，直接点击“立即阅读”打开档案册校验 SVG 简图与翻页
+    await confirmAcquireModal('file', 'file_officer_notebook', {
+      inspect: true,
+      shot: '02-acquire-file-modal.png',
+    });
     await page.getByTestId('files-modal').waitFor({ state: 'visible' });
     await page.getByTestId('file-item-file_officer_notebook').waitFor({ state: 'visible' });
     const diagramOk = await page
@@ -253,11 +322,14 @@ async function main() {
     await page.getByTestId('narrative-choice-1').click();
     assert.match(await page.getByTestId('status-hp-label').innerText(), /FINE[\s\S]*75%/);
 
-    // 回到中央大厅自动触发马文接应演出，对话领取战斗小刀（耐久 3）
+    // 回到中央大厅自动触发马文接应演出，对话领取战斗小刀（AcquireModal + 256x256 WebP + 耐久 3/3）
     await travelPin('main_hall_1f');
     assert.match(await page.getByTestId('ruina-disco-log-slot').innerText(), /马文替你挡住/);
     await clickHotspot('p_spot_marvin');
-    assert.match(await page.getByTestId('status-knife-uses').innerText(), /3/);
+    await confirmAcquireModal('item', 'combat_knife', { shot: '03-acquire-item-modal.png' });
+    await assertWebpIconLoaded('combat_knife');
+    assert.match(await page.getByTestId('status-knife-uses').innerText(), /3\/3/);
+    assert.equal(await page.locator('.status-knife-pip.filled').count(), 3);
 
     // === 阶段 2：1F 西翼南段与作战室 ===
     await clickHotspot('p_spot_hall_west');
@@ -266,16 +338,20 @@ async function main() {
     // 验证接待处 onEnter 吊尸闪电惊吓自动入日志
     assert.match(await page.getByTestId('ruina-disco-log-slot').innerText(), /悬着一具警员尸体/);
     await clickHotspot('p_spot_rec_herb');
+    await page.locator('[data-testid="ruina-item-banner"][data-toast-id="green_herb"]').waitFor({ state: 'visible' });
+    await assertWebpIconLoaded('green_herb');
 
     await clickHotspot('p_spot_rec_to_south');
     await travelPin('west_hallway_south');
     await assertSceneLoaded('scene_west_hallway_south_1f.jpg');
     await clickHotspot('p_spot_south_boards');
+    await confirmAcquireModal('item', 'wooden_boards');
     await clickHotspot('p_spot_south_to_ops');
 
     await travelPin('operations_room');
     await assertSceneLoaded('scene_operations_room.jpg');
     await clickHotspot('p_spot_ops_memo');
+    await confirmAcquireModal('file', 'file_ops_memo');
     await clickHotspot('p_spot_ops_shortcut');
 
     // === 阶段 3：1F 西翼北段（木板封窗 + 合成混合草药 + 四类锁 + 暗房胶卷终局） ===
@@ -283,17 +359,18 @@ async function main() {
     await assertSceneLoaded('scene_west_hallway_1f.jpg');
     assert.match(await page.getByTestId('ruina-disco-log-slot').innerText(), /三道深可见砖的骇人爪痕/);
 
-    // 用封窗木板化解北段伏击（0 伤害、小刀耐久仍为 3）
+    // 用封窗木板化解北段伏击（0 伤害、小刀耐久仍为 3/3）
     await clickHotspot('p_spot_west_ambush');
     await page.getByTestId('narrative-choice-0').click();
     assert.match(await page.getByTestId('status-hp-label').innerText(), /FINE[\s\S]*75%/);
-    assert.match(await page.getByTestId('status-knife-uses').innerText(), /3/);
+    assert.match(await page.getByTestId('status-knife-uses').innerText(), /3\/3/);
 
     // 西侧办公室：指南 + NED（含特写图） + MRG（得红草） + 9|15|7（得腰包）
     await clickHotspot('p_spot_wh_to_office');
     await travelPin('west_office');
     await assertSceneLoaded('scene_west_office.jpg');
     await clickHotspot('p_spot_rookie_guide');
+    await confirmAcquireModal('file', 'file_rookie_guide');
 
     await clickHotspot('p_spot_desk_left');
     await page.getByTestId('puzzle-lock-modal').waitFor({ state: 'visible' });
@@ -309,6 +386,7 @@ async function main() {
     await page.getByTestId('puzzle-code-input').fill('NED');
     await page.getByTestId('puzzle-submit').click();
     await page.getByTestId('puzzle-lock-modal').waitFor({ state: 'hidden' });
+    await confirmAcquireModal('item', 'speed_loader');
 
     // MRG 先错后对（验证错误提示与无特写图分支）
     await clickHotspot('p_spot_desk_right');
@@ -320,10 +398,14 @@ async function main() {
     await page.getByTestId('puzzle-code-input').fill('MRG');
     await page.getByTestId('puzzle-submit').click();
     await page.getByTestId('puzzle-lock-modal').waitFor({ state: 'hidden' });
+    await page.locator('[data-testid="ruina-item-banner"][data-toast-id="red_herb"]').waitFor({ state: 'visible' });
 
-    // 证物箱调配 green_herb + red_herb -> mixed_herb 并直接使用回满体力（75% -> 100%）
+    // 证物箱：断言 ✦ 可合成 徽标，调配 green_herb + red_herb -> mixed_herb 并直接使用回满体力（75% -> 100%）
     await page.keyboard.press('i');
     await page.getByTestId('field-inventory-drawer').waitFor({ state: 'visible' });
+    await page.getByTestId('inv-combinable-green_herb').waitFor({ state: 'visible' });
+    await page.getByTestId('inv-combinable-red_herb').waitFor({ state: 'visible' });
+    await captureShot('05-inventory-combinable.png');
     await page.getByTestId('inv-item-green_herb').click();
     await page.getByTestId('inv-combine-btn').click();
     await page.getByTestId('inv-item-red_herb').click();
@@ -338,6 +420,7 @@ async function main() {
     assert.match(await page.getByTestId('status-hp-label').innerText(), /FINE[\s\S]*100%/);
 
     await solveSafe('p_spot_west_safe', [9, 15, 7]);
+    await confirmAcquireModal('item', 'hip_pouch');
 
     // 保管室：106 终端（验证 2/3 键损坏禁用）取未冲洗胶卷
     await travelPin('west_hallway_north');
@@ -345,7 +428,10 @@ async function main() {
     await travelPin('safety_deposit_room');
     await assertSceneLoaded('scene_safety_deposit_room.jpg');
     await clickHotspot('p_spot_sdr_note');
+    await confirmAcquireModal('file', 'file_locker_note');
     await solveKeypad('p_spot_sdr_keypad', '106', ['2', '3']);
+    await confirmAcquireModal('item', 'roll_film');
+    await assertWebpIconLoaded('roll_film');
 
     // 暗房安全屋：冲洗胶卷 + 打字机完成第一章
     await travelPin('west_hallway_north');
@@ -353,18 +439,39 @@ async function main() {
     await travelPin('dark_room_1f');
     await assertSceneLoaded('scene_dark_room_1f.jpg');
     await clickHotspot('p_spot_dark_sink');
-    await page.getByTestId('ruina-file-banner').waitFor({ state: 'visible' });
+    await confirmAcquireModal('file', 'file_developed_photo');
     await clickHotspot('p_spot_dark_typewriter');
 
     assert.equal(verifiedScenes.size, 12, `应验证全部 12 张 1F 场景图，实际 ${verifiedScenes.size}`);
 
-    // 快捷键 J 打开任务日志、L 打开对话回顾并搜索
+    // 验证偏好设置面板：语速、减弱动效、Toast 时长与 localStorage 持久化
+    await page.getByTestId('btn-open-settings').click();
+    await page.getByTestId('settings-modal').waitFor({ state: 'visible' });
+    await page.getByTestId('settings-speed-instant').click();
+    await page.getByTestId('settings-reduce-effects-btn').click();
+    await page.getByTestId('settings-toast-7000').click();
+    const savedSettings = await page.evaluate(() =>
+      JSON.parse(window.localStorage.getItem('ruinalike-lite:settings:v1') ?? '{}'),
+    );
+    assert.equal(savedSettings.typewriterSpeed, 'instant');
+    assert.equal(savedSettings.reduceEffects, true);
+    assert.equal(savedSettings.toastDurationMs, 7000);
+    assert.equal(await page.locator('.app-shell.reduce-effects').count(), 1);
+    await captureShot('06-settings-hud.png');
+    await page.getByTestId('settings-reset-btn').click();
+    await page.getByTestId('settings-done-btn').click();
+    await page.getByTestId('settings-modal').waitFor({ state: 'hidden' });
+
+    // 快捷键 J 打开任务日志、L 打开对话回顾并搜索（校验道具与档案获取已入 Backlog）
     await page.keyboard.press('j');
     await page.getByTestId('quest-log-modal').waitFor({ state: 'visible' });
     await page.getByTestId('quest-log-close').click();
 
     await page.keyboard.press('l');
     await page.getByTestId('backlog-modal').waitFor({ state: 'visible' });
+    const fullBacklogText = await page.getByTestId('backlog-modal').innerText();
+    assert.match(fullBacklogText, /【获得道具】战斗小刀/);
+    assert.match(fullBacklogText, /【收录档案】《警官笔记本》/);
     await page.getByTestId('backlog-search').fill('艾略特');
     assert.match(await page.getByTestId('backlog-modal').innerText(), /艾略特/);
     await page.getByTestId('backlog-close').click();
@@ -411,15 +518,19 @@ async function main() {
     const layoutMetrics = await page.evaluate(() => {
       const hud = document.querySelector('[data-testid="ruina-hud"]')?.getBoundingClientRect();
       const stage = document.querySelector('[data-testid="iso-world-stage"]')?.getBoundingClientRect();
+      const settingsBtn = document.querySelector('[data-testid="btn-open-settings"]')?.getBoundingClientRect();
       return {
         scrollW: document.documentElement.scrollWidth,
         innerW: window.innerWidth,
         stageRight: stage?.right ?? 0,
         hudLeft: hud?.left ?? 0,
+        settingsRight: settingsBtn?.right ?? 0,
       };
     });
     assert.equal(layoutMetrics.scrollW <= layoutMetrics.innerW + 2, true, '900x600 不应产生水平溢出');
     assert.equal(layoutMetrics.hudLeft >= layoutMetrics.stageRight - 2, true, '地图舞台与右侧栏不应重叠');
+    assert.equal(layoutMetrics.settingsRight <= layoutMetrics.innerW + 1, true, '900x600 右侧栏系统按钮不应被裁切');
+    await captureShot('07-compact-900x600.png');
 
     // 验证标准动效模式（reducedMotion: 'no-preference'）下 Ken Burns 与打字机快进正常
     const motionCtx = await browser.newContext({

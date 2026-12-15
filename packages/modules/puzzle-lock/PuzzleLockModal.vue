@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { resolveAsset, useGameStore } from '@core/stores/game';
+import { useSettingsStore } from '@core/stores/settings';
 
 const SYMBOL_GLYPHS: Record<string, string> = {
   狮子: '🦁',
@@ -22,6 +23,7 @@ const SYMBOL_GLYPHS: Record<string, string> = {
 };
 
 const store = useGameStore();
+const settings = useSettingsStore();
 const req = computed(() => store.activePuzzle);
 const values = ref<string[]>(['', '', '']);
 const errorMsg = ref('');
@@ -180,9 +182,11 @@ function submit() {
       ? '面板发出短促的蜂鸣——编号无效或按键缺失。'
       : '机关纹丝不动——组合似乎不对。';
   shaking.value = false;
-  window.requestAnimationFrame(() => {
-    shaking.value = true;
-  });
+  if (!settings.effectiveReducedMotion) {
+    window.requestAnimationFrame(() => {
+      shaking.value = true;
+    });
+  }
 }
 
 function cancel() {

@@ -902,6 +902,7 @@ button:disabled {
 
 .hud-pills-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -911,6 +912,7 @@ button:disabled {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
 }
 
 .hud-pill {
@@ -931,7 +933,7 @@ button:disabled {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-  flex-shrink: 0;
+  max-width: 100%;
 }
 
 .hud-unread-count {
@@ -2006,8 +2008,7 @@ button:disabled {
 
 .app-shell.reduce-effects .iso-scene-bg-img,
 .app-shell.reduce-effects .iso-scene-flicker,
-.app-shell.reduce-effects .hud-typing-caret,
-.app-shell.reduce-effects .puzzle-lock-modal.shaking {
+.app-shell.reduce-effects .hud-typing-caret {
   animation: none !important;
 }
 

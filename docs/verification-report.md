@@ -394,3 +394,34 @@ pnpm release -- --game rpd-prologue --zip
 1. 构建输出来自 `zod@4.6.7` 的 Rollup 注释告警（`v4/core/util.js:400`、`v4/core/regexes.js:74`），Rollup 会自动移除该注释，不影响产物与运行。
 2. 多条 `ExperimentalWarning: Type Stripping is an experimental feature` 来自 Node 22 直接执行 `.ts` 工具脚本，属于环境提示，所有命令退出码均为 0。
 3. 本次入库的全部 29 张 RE2 实景场景图均来自公开图文攻略，按用户决定仅用于个人学习与内部测试；报告保留逐图来源链接与授权边界声明，若项目日后公开发布须替换为已授权素材并保留来源署名。`rpd-prologue` 全 20 房间 / 22 张场景图已无 SVG 标题卡残留，均受 `validate --all --strict` 与 `tests/e2e/rpd-prologue.mjs` 双重校验守护。
+
+---
+
+## 九、MVP 收口迭代验证增补（第 48–53 批 · 克莱尔表关 1F 12 房间）
+
+- **补充验证范围**：
+  - **阶段 1（第 48 批）**：Schema 新增 `strictAssets`、`acquireMode`、`hotspot.closeupImage/closeupCaption`、`location.allowReuseImage`，同步 `schemas/*.schema.json`；校验器新增 `--strict-assets` 与 `--asset-report` 缺口清单导出及 `# closeup:` 静态校验。
+  - **阶段 2（第 49–50 批）**：新增 `AcquireModal.vue`（关键道具/档案确认弹窗队列）、`ToastStack.vue`（可悬停暂停、点击跳转的提示栈）、未读道具红点、系统获取记录写入 `BacklogModal`、三层画面特写同步（`# closeup:` + 切房/切地图/读档清零）、`SettingsModal.vue`（语速/减弱动效与闪屏/Toast 时长，不含音频）及 `InventoryModal` `✦ 可合成` 徽标与 `StatusHudSlot` 3 格小刀耐久条。
+  - **阶段 3a（第 51–52 批）**：更新 [docs/art-spec.md](art-spec.md)，落盘首批 3 张 256×256 写实 WebP 图标（`combat_knife.webp`、`green_herb.webp`、`roll_film.webp`），为 `rpd-prologue` 全部 9 件道具与 5 份档案配置 `acquireMode`，并导出精确待补清单 [docs/rpd-prologue-asset-gaps.md](rpd-prologue-asset-gaps.md)（其余 27 张写实资产待生图配额恢复或外部素材到位后补齐并开启 `strictAssets: true`）。
+
+### 1. 本轮新增 MVP 验收截图（`docs/verification-report-assets/prologue-mvp/`）
+
+| 编号 | 文件 | 验证点 |
+| --- | --- | --- |
+| 01 | [01-title-settings.png](verification-report-assets/prologue-mvp/01-title-settings.png) | 标题页打开偏好设置弹窗（语速 / 减弱动效 / Toast 时长） |
+| 02 | [02-acquire-file-modal.png](verification-report-assets/prologue-mvp/02-acquire-file-modal.png) | `AcquireModal` 关键档案确认弹窗（含简图缩略图与“立即阅读”按钮） |
+| 03 | [03-acquire-item-modal.png](verification-report-assets/prologue-mvp/03-acquire-item-modal.png) | `AcquireModal` 关键道具确认弹窗（256×256 写实 `combat_knife.webp` 与耐久 `3/3`） |
+| 04 | [04-toast-supply.png](verification-report-assets/prologue-mvp/04-toast-supply.png) | `ToastStack` 普通补给悬停暂停卡片（点击跳转证物箱并消除未读红点） |
+| 05 | [05-inventory-combinable.png](verification-report-assets/prologue-mvp/05-inventory-combinable.png) | `InventoryModal` 绿草+红草 `✦ 可合成` 徽标与新 WebP 图标加载 |
+| 06 | [06-settings-hud.png](verification-report-assets/prologue-mvp/06-settings-hud.png) | 局内偏好设置弹窗开启瞬间显示/减弱动效/7 秒 Toast 并写入 `localStorage` |
+| 07 | [07-compact-900x600.png](verification-report-assets/prologue-mvp/07-compact-900x600.png) | `900×600` 紧凑屏右侧系统按钮自动换行不裁切、无水平溢出 |
+
+### 2. 本轮最终门禁与发布审计结果
+
+- `pnpm validate -- --all --strict`：三包 0 error / 0 warning（`amber-lighthouse` 5 房、`rpd-demo` 7 房、`rpd-prologue` 12 房 82 Ink knots）。
+- `pnpm export:schemas -- --check`：6 schemas synced；`pnpm graph -- --all --check`：三包可达无死锁。
+- `pnpm typecheck && pnpm lint`：0 error / 0 warning（76 文件）。
+- `pnpm test`：41/41 单元测试全部通过（含 `--strict-assets`、`# closeup:` 与三层同步单测）。
+- `pnpm test:walkthrough -- --all`：`amber-lighthouse` 18 步、`rpd-demo` 33 步、`rpd-prologue` 83 步全部通过。
+- `pnpm test:e2e -- --production` & `pnpm test:e2e:demo`：均无控制台/页面/请求错误通过。
+- `pnpm release -- --game rpd-prologue --zip` & `pnpm release -- --game amber-lighthouse`：均 `audit=CLEAN`（`rpd-prologue` 32 文件 1271 KB / zip 910 KB；`amber-lighthouse` 17 文件 435 KB，零禁用模块残留）。
