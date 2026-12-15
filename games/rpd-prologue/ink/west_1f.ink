@@ -94,6 +94,23 @@
 }
 -> DONE
 
+=== rpd_p_act_ops_map ===
+{ has_flag("event.map_1f_taken"):
+    # speaker: claire
+    《R.P.D. 1F 警局平面图》已收录，完整楼层布局已在地图上显露。
+    -> DONE
+}
+~ set_flag("event.map_1f_taken", true)
+~ unlock_file("file_rpd_1f_map")
+{ has_flag("event.ops_memo_taken") and has_flag("unlock.ops_window"):
+    ~ complete_objective("rpd_p_claire_1f", "obj_west_ops")
+    ~ start_objective("rpd_p_claire_1f", "obj_west_puzzles")
+}
+# flash: amber
+# speaker: claire
+从黑板图钉下取下【R.P.D. 1F 警局平面图】！现在打开平面图，整座一楼的走廊、档案室与东侧办公区轮廓都已一览无余。
+-> DONE
+
 === rpd_p_act_ops_memo ===
 { has_flag("event.ops_memo_taken"):
     # speaker: claire
@@ -102,7 +119,7 @@
 }
 ~ set_flag("event.ops_memo_taken", true)
 ~ unlock_file("file_ops_memo")
-{ has_flag("unlock.ops_window"):
+{ has_flag("unlock.ops_window") and has_flag("event.map_1f_taken"):
     ~ complete_objective("rpd_p_claire_1f", "obj_west_ops")
     ~ start_objective("rpd_p_claire_1f", "obj_west_puzzles")
 }
@@ -130,7 +147,7 @@
 }
 ~ set_flag("unlock.ops_window", true)
 ~ set_flag("world.reveal_west_hallway_north", true)
-{ has_flag("event.ops_memo_taken"):
+{ has_flag("event.ops_memo_taken") and has_flag("event.map_1f_taken"):
     ~ complete_objective("rpd_p_claire_1f", "obj_west_ops")
     ~ start_objective("rpd_p_claire_1f", "obj_west_puzzles")
 }
@@ -160,32 +177,25 @@
 === rpd_p_act_west_ambush ===
 { has_flag("event.west_ambush_cleared"):
     # speaker: claire
-    北段走廊的伏击已经化解，几扇关键门道均已畅通。
+    北段走廊的高窗已经处理妥当，几扇关键门道均已畅通。
     -> DONE
 }
 # speaker: claire
 # mood: alert
-玻璃窗轰然碎裂，一头腐烂的丧尸从窗框猛扑过来，同时挡住了办公室与暗房前的狭长通道！
-* { has_item("wooden_boards", 1) } [趁隙抡起封窗木板死死钉封窗口（消耗封窗木板 · 零伤害）]
+雷声炸响的瞬间玻璃窗哗啦裂开，窗外黑影正试图挤进狭长的西侧通道，恰好卡在办公室、保管室与暗房门前！
+* { has_item("wooden_boards", 1) } [使用【封窗木板】迅速钉死晃动的破窗（无伤通过）]
     ~ remove_item("wooden_boards", 1)
     ~ set_flag("event.west_ambush_cleared", true)
     # flash: amber
     # speaker: claire
-    咔咔几声将木板横钉在窗框上，丧尸瞬间被死死卡在窗外！既没受伤也省下了宝贵的小刀耐久。
+    咔咔几声把木板死死抵在窗框上钉紧，外头的抓挠声立刻被隔绝在雨夜里——走廊终于安全了。
     -> DONE
-* { has_item("combat_knife", 1) and has_flag("status.knife_uses") } [反手拔出战斗小刀架开利爪脱身（消耗 1 点小刀耐久）]
-    ~ add_flag("status.knife_uses", -1)
-    ~ set_flag("event.west_ambush_cleared", true)
-    # flash: amber
-    # speaker: claire
-    刀锋精准顶开丧尸下颚后顺势抽身，毫发无伤地摆脱纠缠！
-    -> DONE
-* [矮身硬冲过去（承受扑击 -30 HP）]
-    ~ damage_hp(30)
+* [趁黑影尚未彻底挤入，低身贴墙快速穿过走廊]
+    ~ damage_hp(15)
     ~ set_flag("event.west_ambush_cleared", true)
     # speaker: claire
     # mood: injured
-    肩膀硬吃了一记爪击才撞开通路（-30 HP），好在西办公室、保管室与暗房门前终于安全了。
+    屏住呼吸贴着内侧墙根擦过碎玻璃（手臂轻微划伤 -15 HP），总算有惊无险穿过狭长走廊，几扇门就在眼前。
     -> DONE
 
 === rpd_p_act_wh_claw_marks ===
@@ -360,18 +370,27 @@
 ~ set_flag("event.locker_note_taken", true)
 ~ unlock_file("file_locker_note")
 # speaker: claire
-台面上的《保管室与储物柜巡检表》注明按键 2 与 3 已丢失，目前可直接开启【106】号柜——已收录至档案册（F）。
+台面上的《保管室与储物柜巡检表》注明按键 2 与 3 已丢失，目前可直接开启【106】与【109】号柜——已收录至档案册（F）。
 -> DONE
 
 === rpd_p_act_sdr_keypad ===
-{ has_flag("event.sdr_locker_open"):
+{ has_flag("event.sdr_locker_open") and has_flag("event.sdr_locker_109_open"):
     # speaker: claire
-    106 号证物柜已经开启。
+    106 号与 109 号证物柜均已开启。
     -> DONE
 }
-# puzzle: preset:sdr_keypad
-[PUZZLE]
--> DONE
+# speaker: claire
+按键终端屏幕上缺失了 2 与 3 键，但其余数字键仍能响应对应编号的证物柜。
+* { not has_flag("event.sdr_locker_open") } [操作终端：排查 106 号证物胶卷柜]
+    # puzzle: preset:sdr_keypad
+    [PUZZLE]
+    -> DONE
+* { not has_flag("event.sdr_locker_109_open") } [操作终端：排查 109 号备用补给柜]
+    # puzzle: preset:sdr_keypad_109
+    [PUZZLE]
+    -> DONE
++ [暂时离开终端]
+    -> DONE
 
 === rpd_p_act_sdr_keypad_ok ===
 ~ set_flag("event.sdr_locker_open", true)
@@ -389,6 +408,19 @@
 === rpd_p_act_sdr_keypad_fail ===
 # speaker: claire
 终端发出错误蜂鸣——2 与 3 键已遗失，查看《保管室与储物柜巡检表》确认可用编号。
+-> DONE
+
+=== rpd_p_act_sdr_109_ok ===
+~ set_flag("event.sdr_locker_109_open", true)
+~ add_item("first_aid_spray", 1)
+# flash: amber
+# speaker: claire
+输入 109——右侧备用柜应声弹开！里面封存着一罐备用的【急救喷雾】。
+-> DONE
+
+=== rpd_p_act_sdr_109_fail ===
+# speaker: claire
+终端发出错误蜂鸣——再对照《保管室与储物柜巡检表》确认 109 号备用柜编号。
 -> DONE
 
 === rpd_p_act_sdr_gm79 ===
@@ -419,14 +451,19 @@
     -> DONE
 }
 { has_item("roll_film", 1):
-    ~ remove_item("roll_film", 1)
-    ~ set_flag("event.film_developed", true)
-    ~ unlock_file("file_developed_photo")
-    # closeup: img/closeups/developed_photo.jpg ;; 暗房显影槽中浮现出 2F S.T.A.R.S. 办公室与雕像影像的黑白相纸
-    # flash: amber
     # speaker: claire
-    关上遮光帘将胶卷浸入显影液——黑白相纸逐渐浮现出二楼 S.T.A.R.S. 办公室与雕像底座的影像！《显影照片》已收录至档案册（F）。
-    -> DONE
+    暗房显影水槽正散发着刺鼻的定影液气味，手里的【未冲洗胶卷（纪念雕像）】正好可以浸入冲洗。
+    * [将【未冲洗胶卷】浸入显影槽冲洗]
+        ~ remove_item("roll_film", 1)
+        ~ set_flag("event.film_developed", true)
+        ~ unlock_file("file_developed_photo")
+        # closeup: img/closeups/developed_photo.jpg ;; 暗房显影槽中浮现出 2F S.T.A.R.S. 办公室与雕像影像的黑白相纸
+        # flash: amber
+        # speaker: claire
+        关上遮光帘将胶卷浸入显影液——黑白相纸逐渐浮现出二楼 S.T.A.R.S. 办公室与雕像底座的影像！《显影照片》已收录至档案册（F）。
+        -> DONE
+    + [先保留胶卷，稍后再洗]
+        -> DONE
 }
 # speaker: claire
 暗房显影槽准备就绪，去 1F 保管室开启 106 号柜就能找到未冲洗胶卷。
@@ -435,10 +472,19 @@
 === rpd_p_act_dark_typewriter ===
 { has_flag("event.chapter_one_done"):
     # speaker: claire
-    第一章的整备记录已保存妥当，二楼的未知危机就在门外等待。
-    -> DONE
+    第一章的整备记录已保存妥当，仍可在打字机前随时存档。
+    + [在打字机上记录当前进度]
+        # openSave
+        -> DONE
+    + [离开打字机]
+        -> DONE
 }
-{ has_flag("event.film_developed") and has_flag("event.desk_left_open") and has_flag("event.desk_right_open") and has_flag("event.west_safe_open"):
+# speaker: claire
+暗红安全灯照在老式打字机色带上，这里能稳妥记录当前探索进度。
++ [在打字机上记录当前进度]
+    # openSave
+    -> DONE
+* { has_flag("event.film_developed") and has_flag("event.desk_left_open") and has_flag("event.desk_right_open") and has_flag("event.west_safe_open") } [确认 1F 探索与整备完毕，写下第一章完结记录]
     ~ set_flag("event.chapter_one_done", true)
     ~ complete_objective("rpd_p_claire_1f", "obj_darkroom_finale")
     ~ complete_quest("rpd_p_claire_1f")
@@ -447,10 +493,8 @@
     # speaker: claire
     咔哒一声敲下色带——呼吸终于稳了下来。胶卷显影与一楼整备全部完成，接下来就是沿着门外楼梯登上二楼，继续寻找克里斯的线索！
     -> DONE
-}
-# speaker: claire
-离开一楼前还有些关键物品没处理完（确保已开启西办公室两把字母锁与保险柜，并在显影槽冲洗 106 号柜胶卷），再在打字机前存档整备吧。
--> DONE
++ [暂不操作，先检查其余房间]
+    -> DONE
 
 === rpd_p_act_dark_rest ===
 { has_flag("event.dark_rested"):

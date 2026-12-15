@@ -40,7 +40,17 @@ files:
     locationHint: 1F 保管室
     pages:
       - heading: 保管室按键终端与武器柜
-        body: "· 1F 保管室数字面板：按键 2 与 3 遗失未修，目前无需备用按键即可开启的证物柜编号为【106】（内存未冲洗胶卷）。\n· 玻璃武器柜内封存着 GM 79 榴弹发射器，需 2F 美术室的武器柜钥匙卡方可刷卡开启。"
+        body: "· 1F 保管室数字面板：按键 2 与 3 遗失未修，目前无需备用按键即可开启的证物柜编号为【106】（未冲洗胶卷）与【109】（备用急救喷雾）。\n· 玻璃武器柜内封存着 GM 79 榴弹发射器，需 2F 美术室的武器柜钥匙卡方可刷卡开启。"
+  file_rpd_1f_map:
+    title: R.P.D. 1F 警局平面图
+    subtitle: 1F 作战室拾得的建筑蓝图
+    category: map_note
+    acquireMode: modal
+    locationHint: 1F 作战室
+    pages:
+      - heading: 一楼区域布局与主要封锁点
+        body: "· 东翼：东侧办公室被粗铁链反锁，需断线钳方可剪开；东侧卷帘门控制盒缺少保险丝。\n· 西翼：档案室门锁刻着梅花/红心记号，西侧办公室通往大厅的木门则是黑桃钥匙门；可借作战室内侧高窗绕行北段走廊。"
+        diagram: img/map_rpd_1f.png
   file_developed_photo:
     title: 显影照片 · 隐藏储物处与下一步去向
     subtitle: 1F 暗房显影水槽冲洗所得

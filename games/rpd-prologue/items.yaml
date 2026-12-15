@@ -1,7 +1,7 @@
 items:
   combat_knife:
     name: 战斗小刀
-    description: 马文交给克莱尔的制式战术小刀。可划开西侧电箱黄色胶带，亦可在走廊遭丧尸突袭时用于格挡脱身（消耗防身耐久）。
+    description: 马文交给克莱尔的制式战术小刀。可划开西侧电箱的黄色胶带，后续在警局探索中也常用于开启封条与杂物。
     icon: img/icons/combat_knife.webp
     category: tools
     kind: tool
@@ -39,7 +39,7 @@ items:
     useAction: rpd_p_use_mixed_herb
   wooden_boards:
     name: 封窗木板
-    description: 在西侧走廊拾得的加固木板与铁钉，可在西侧北廊遭遇破窗扑击时直接封死窗口，毫发无伤且不损耗小刀耐久。
+    description: 在西侧走廊拾得的加固木板与铁钉，可在西侧走廊北段提前钉死破损高窗，彻底隔绝窗外危险并安全通行。
     icon: img/icons/wooden_boards.webp
     category: tools
     kind: tool

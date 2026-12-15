@@ -1,23 +1,14 @@
 === rpd_p_enter_east_corridor ===
 { has_flag("event.notebook_taken") and not has_flag("event.east_return_cleared"):
+    ~ set_flag("event.east_return_cleared", true)
     # flash: red
     # speaker: claire
     # mood: alert
-    玻璃碎裂声猛地炸响！两头腐烂的警员丧尸破窗拦在了回大厅的过道上——还没拿到防身武器，必须立刻脱身！
-    * [紧贴墙根低身翻滚冲向卷帘门]
-        ~ damage_hp(10)
-        ~ set_flag("event.east_return_cleared", true)
-        # speaker: claire
-        # mood: injured
-        惊险从尸群缝隙滚过，膝盖擦过碎玻璃渗出血丝（-10 HP）。得赶快回到中央大厅！
-        -> DONE
-    * [举肘硬撞开扑来的丧尸强行突围]
-        ~ damage_hp(25)
-        ~ set_flag("event.east_return_cleared", true)
-        # speaker: claire
-        # mood: injured
-        肩膀结结实实挨了一记抓扯后奋力挣脱（-25 HP），卷帘门的微光就在前方！
-        -> DONE
+    走廊头顶的日光灯骤然灭掉半排，玻璃碎裂声炸响在积水走廊——几道扭曲的身影拖着脚步从两侧逼近！
+    # speaker: claire
+    # mood: alert
+    不能在这里停下！克莱尔压低呼吸贴着墙角绕开散落的椅子，趁照明频闪的间隙一路冲向大厅卷帘门方向！
+    -> DONE
 }
 { not has_flag("enter.east_corridor_seen"):
     ~ set_flag("enter.east_corridor_seen", true)
@@ -42,7 +33,12 @@
 
 === rpd_p_act_east_blood_wall ===
 # speaker: claire
-墙面拖着一道长长的血手印。旁边通往东侧办公室的卷帘门黑着灯——电箱保险丝已经烧毁空置，外侧防火梯多半也被锁死了，目前只能从大厅西侧再想办法。
+墙面拖着一道长长的血手印。旁边通往中央大厅的备用电子卷帘门旁是个空荡荡的保险丝盒——少了主保险丝没法通电升起，只能暂先从西翼另寻路径绕回或上楼。
+-> DONE
+
+=== rpd_p_act_east_office_chain ===
+# speaker: claire
+东侧办公室的双开玻璃门把手被粗重铁链死死缠住，锁芯早已锈死。透过毛玻璃隐约能看见办公桌与配电箱轮廓——以后要是能找到重型断线钳，一定得回来剪开它。
 -> DONE
 
 === rpd_p_act_east_to_press ===

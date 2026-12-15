@@ -1,24 +1,29 @@
 === rpd_p_init ===
 ~ start_quest("rpd_p_claire_1f")
 # titleCard: 浣熊市警局 1F · 克莱尔表关 ;; 1998 · 暴雨夜 ;; 寻找哥哥克里斯与一线生机
-# speaker: marvin
-小姐，整个警局已经彻底失控了！先去前台看一眼监控电脑——东侧走廊好像还有名活着的警员。
 # speaker: claire
-我叫克莱尔，我是来找哥哥克里斯的……明白，我先看看东翼是什么情况！
+暴雨顺着警局铜门缝隙灌进门厅……整个中央大厅空无一人，只有高窗外的闪电与前台电脑屏的冷光在交替闪烁。
+# speaker: claire
+克里斯的线索应该就在警局里。先去前台那台还亮着的电脑看看吧。
 -> DONE
 
 === rpd_p_enter_main_hall ===
-{ has_flag("event.notebook_taken") and not has_flag("event.marvin_knife") and not has_flag("enter.main_hall_knife_hint"):
-    ~ set_flag("enter.main_hall_knife_hint", true)
+{ has_flag("event.notebook_taken") and not has_flag("event.marvin_rescued"):
+    ~ set_flag("event.marvin_rescued", true)
     # flash: amber
     # speaker: marvin
-    抓紧我的手钻过来！卷帘门落下的瞬间，马文替你挡住扑出的黑影——快来服务台这边！
+    # mood: injured
+    “快过来！”一只强壮的手猛地把克莱尔拉进大厅，紧接着铁闸卷帘门轰然砸落，将门外晃动的尸影死死挡在东翼！
+    # speaker: claire
+    谢谢你救了我……刚才东侧警卫室有位叫艾略特的警员……
+    # speaker: marvin
+    先喘口气，小姐。到服务台这边来，我叫马文·布拉纳。
     -> DONE
 }
 { not has_flag("enter.main_hall_seen"):
     ~ set_flag("enter.main_hall_seen", true)
     # speaker: claire
-    高耸的哥特穹顶下空无一人，唯有雨点打在彩窗上的闷响。先去看看前台监控电脑吧。
+    高耸的哥特穹顶下静得可怕，唯有雨点打在彩窗上的闷响。先去看看前台监控电脑吧。
     -> DONE
 }
 -> DONE
@@ -46,19 +51,32 @@
 { has_flag("event.notebook_taken"):
     ~ set_flag("event.marvin_knife", true)
     ~ add_item("combat_knife", 1)
-    ~ set_flag("status.knife_uses", 3)
     ~ complete_objective("rpd_p_claire_1f", "obj_marvin_knife")
     ~ start_objective("rpd_p_claire_1f", "obj_west_ops")
     # flash: amber
     # speaker: marvin
     # mood: injured
-    艾略特最终还是没能撑住吗……拿着这把战斗小刀防身。去割开西侧电箱上的黄色胶带，设法查清西翼和二楼的出路。
+    艾略特最终还是没能撑住吗……拿好这把战斗小刀。用它割开西侧卷帘门电箱上的黄色胶带，设法查清西翼和二楼的出路。
     # speaker: claire
     谢谢你，马文警长。撑住，我一定会找到出去的方法——还有我哥哥的下落。
     -> DONE
 }
 # speaker: marvin
 先去东侧确认监控里那名警员的情况，有消息立刻回来找我。
+-> DONE
+
+=== rpd_p_act_hall_typewriter ===
+# speaker: claire
+服务台角落放着一台尚能使用的机械打字机，色带依然湿润。
++ [在打字机上记录当前进度]
+    # openSave
+    -> DONE
++ [暂时离开]
+    -> DONE
+
+=== rpd_p_act_hall_spade_door ===
+# speaker: claire
+大厅西墙的木门锁孔刻着醒目的黑桃记号，门后正是 1F 西侧办公室——得去楼上找到黑桃钥匙才能打开这条捷径。
 -> DONE
 
 === rpd_p_act_goddess ===
@@ -102,14 +120,19 @@
     -> DONE
 }
 { has_item("combat_knife", 1):
-    ~ set_flag("unlock.west_shutter", true)
-    ~ set_flag("world.reveal_reception_1f", true)
-    # flash: amber
     # speaker: claire
-    用战斗小刀利落地划开黄色封条并拉下电闸，西侧卷帘门缓缓升起——1F 西侧接待处已显现在地图上。
-    # returnToMap: reception_1f
-    -> DONE
+    电箱控制盒缠着厚实的黄色封条，正好可以用马文交给我的战斗小刀划开。
+    * [使用【战斗小刀】划开黄色胶带并拉下电闸]
+        ~ set_flag("unlock.west_shutter", true)
+        ~ set_flag("world.reveal_reception_1f", true)
+        # flash: amber
+        # speaker: claire
+        刀锋干脆利落地割开封条，推上电闸后西侧卷帘门缓缓升起——1F 西侧接待处已显现在地图上。
+        # returnToMap: reception_1f
+        -> DONE
+    + [先留在大厅]
+        -> DONE
 }
 # speaker: claire
-电箱拉杆被厚实的黄色胶带死死缠住，徒手撕不开——先去东翼拿回线索找马文要一把趁手的工具。
+电箱拉杆被厚实的黄色胶带死死缠住，徒手撕不开——先去东翼查探监控里的求救信号，再想办法找工具。
 -> DONE

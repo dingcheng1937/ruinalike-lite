@@ -97,9 +97,18 @@ puzzles:
     imageHint: 1F 保管室墙面按键终端 · 2 与 3 号按键已遗失
     okKnot: rpd_p_act_sdr_keypad_ok
     failKnot: rpd_p_act_sdr_keypad_fail
+  sdr_keypad_109:
+    mode: keypad
+    answer: "109"
+    options: ["disabled:2,3"]
+    title: 1F 保管室 · 109 号证物柜终端
+    hint: 查阅《保管室与储物柜巡检表》输入另一组可用编号（2 与 3 键已遗失）
+    image: img/puzzles/sdr_keypad.jpg
+    imageHint: 1F 保管室墙面按键终端 · 2 与 3 号按键已遗失
+    okKnot: rpd_p_act_sdr_109_ok
+    failKnot: rpd_p_act_sdr_109_fail
 flags:
   status.hp: 100
-  status.knife_uses: 0
   phase.puzzles_solved: 0
   visited.main_hall_1f: true
   visited.east_corridor_1f: false
@@ -128,7 +137,6 @@ flags:
   unlock.west_shutter: false
   unlock.ops_window: false
   enter.main_hall_seen: false
-  enter.main_hall_knife_hint: false
   enter.east_corridor_seen: false
   enter.press_room_seen: false
   enter.restroom_seen: false
@@ -144,6 +152,7 @@ flags:
   event.east_cabinet_moved: false
   event.notebook_taken: false
   event.east_return_cleared: false
+  event.marvin_rescued: false
   event.marvin_knife: false
   event.restroom_spray_taken: false
   event.reception_herb_taken: false
@@ -157,6 +166,7 @@ flags:
   event.west_safe_open: false
   event.locker_note_taken: false
   event.sdr_locker_open: false
+  event.sdr_locker_109_open: false
   event.dark_rested: false
   event.film_developed: false
   event.chapter_one_done: false
@@ -176,14 +186,17 @@ locations:
     resolvedWhen:
       flag: event.marvin_knife
     digest:
-      default: 暴雨敲打着哥特式彩窗，由美术馆改建而成的警局大厅空旷压抑；马文靠坐在服务台旁，电脑屏幕正闪着东翼监控红光。
+      default: 暴雨敲打着哥特式彩窗，由美术馆改建而成的警局大厅空旷死寂，不见半个人影；唯有前台监控电脑屏幕微弱地闪着雪花蓝光。
       when:
         - condition:
             flag: event.chapter_one_done
           text: 1F 探索与暗房整备均已完成，大厅与东西两翼已连成一线。
         - condition:
             flag: event.marvin_knife
-          text: 马文将战斗小刀交给了克莱尔，西侧电箱的黄色封条随时可划开。
+          text: 马文警长将战斗小刀交给了克莱尔，西侧电箱的黄色封条随时可用小刀划开。
+        - condition:
+            flag: event.marvin_rescued
+          text: 马文警长拉下卷帘门挡住东翼尸群，此刻正靠在服务台旁喘息，似乎有东西要交给你。
       revisit: 回到 1F 中央大厅。服务台旁打字机与女神像静立在雨影中。
     hotspots:
       - id: p_spot_laptop
@@ -195,13 +208,29 @@ locations:
         pin: [74, 54]
       - id: p_spot_marvin
         text: 服务台旁的马文
-        hint: 汇报东翼状况并接过防身小刀
+        hint: 汇报东翼状况并接过战斗小刀
         kind: inspect
         action: rpd_p_act_marvin
         when:
-          not:
-            flag: event.marvin_knife
+          all:
+            - flag: event.marvin_rescued
+            - not:
+                flag: event.marvin_knife
         pin: [62, 66]
+      - id: p_spot_hall_typewriter
+        text: 前台打字机
+        hint: 记录当前探索进度（随时存档）
+        kind: ambient
+        repeatable: true
+        action: rpd_p_act_hall_typewriter
+        pin: [67, 63]
+      - id: p_spot_hall_spade_door
+        text: 西侧黑桃钥匙门
+        hint: 通往 1F 西侧办公室的锁闭捷径门
+        kind: ambient
+        repeatable: true
+        action: rpd_p_act_hall_spade_door
+        pin: [23, 62]
       - id: p_spot_goddess
         text: 女神像三徽章底座
         hint: 观察空置的狮子、独角兽、少女徽章凹槽
@@ -264,12 +293,19 @@ locations:
             flag: event.east_cabinet_moved
         pin: [56, 48]
       - id: p_spot_east_blood_wall
-        text: 墙面血手印与断电电箱
-        hint: 观察东侧办公室卷帘门的断电痕迹
+        text: 东侧卷帘门与空保险丝盒
+        hint: 查看缺失保险丝的东侧主卷帘门开关
         kind: ambient
         repeatable: true
         action: rpd_p_act_east_blood_wall
         pin: [86, 46]
+      - id: p_spot_east_office_chain
+        text: 东侧办公室铁链门
+        hint: 观察粗铁链锁闭的东侧大办公室（需断线钳）
+        kind: ambient
+        repeatable: true
+        action: rpd_p_act_east_office_chain
+        pin: [64, 58]
       - id: p_spot_east_to_press
         text: 记者室木门
         hint: 前往 1F 记者室查看残留线索
@@ -555,11 +591,21 @@ locations:
     resolvedWhen:
       all:
         - flag: event.ops_memo_taken
+        - flag: event.map_1f_taken
         - flag: unlock.ops_window
     digest:
-      default: 作战室黑板旁贴着《指挥室调拨备忘》，内侧储藏室铁门缠着粗铁链；北墙高处的反锁窗门正对着西侧走廊北段。
-      revisit: 调拨备忘已收录，从北侧捷径窗门可直接翻入西侧走廊北段。
+      default: 作战室黑板旁贴着《指挥室调拨备忘》与《R.P.D. 1F 警局平面图》，内侧储藏室铁门缠着粗铁链；北墙高处的反锁窗门正对着西侧走廊北段。
+      revisit: 1F 地图与调拨备忘已收录，从北侧捷径窗门可直接翻入西侧走廊北段。
     hotspots:
+      - id: p_spot_ops_map
+        text: 《R.P.D. 1F 警局平面图》
+        hint: 收录 1F 完整建筑蓝图，迷雾下显现全部墙体与房间轮廓
+        kind: inspect
+        action: rpd_p_act_ops_map
+        when:
+          not:
+            flag: event.map_1f_taken
+        pin: [36, 42]
       - id: p_spot_ops_memo
         text: 《指挥室调拨备忘》
         hint: 收录进档案册查阅西办公室保险柜密码
@@ -623,8 +669,8 @@ locations:
         sceneImage: img/scene_west_hallway_1f_boarded.jpg
     hotspots:
       - id: p_spot_west_ambush
-        text: 破窗走廊丧尸伏击
-        hint: 抉择：使用封窗木板免伤封堵、消耗小刀格挡或硬闯突围
+        text: 破窗渗出的黑影逼近走廊
+        hint: 使用封窗木板钉死破窗，或趁隙低身贴墙快速穿过
         kind: inspect
         action: rpd_p_act_west_ambush
         when:
@@ -786,12 +832,15 @@ locations:
         pin: [16, 62]
       - id: p_spot_sdr_keypad
         text: 保管室数字按键面板
-        hint: 输入可用编号开启 106 号证物柜
+        hint: 输入可用编号开启 106（胶卷）与 109（补给）号证物柜
         kind: inspect
         action: rpd_p_act_sdr_keypad
         when:
-          not:
-            flag: event.sdr_locker_open
+          any:
+            - not:
+                flag: event.sdr_locker_open
+            - not:
+                flag: event.sdr_locker_109_open
         pin: [88, 56]
       - id: p_spot_sdr_gm79
         text: 玻璃武器柜（GM 79 榴弹发射器）
@@ -846,12 +895,10 @@ locations:
         pin: [32, 58]
       - id: p_spot_dark_typewriter
         text: 红灯下的打字机
-        hint: 胶卷显影与西翼机关完成后存档结束第一章
+        hint: 随时记录进度；1F 探索与胶卷显影完毕后可写下第一章完结记录
         kind: inspect
+        repeatable: true
         action: rpd_p_act_dark_typewriter
-        when:
-          not:
-            flag: event.chapter_one_done
         pin: [64, 62]
       - id: p_spot_dark_rest
         text: 安全屋医疗台休整
