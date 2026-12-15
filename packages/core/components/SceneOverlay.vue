@@ -47,6 +47,7 @@ function onPinClick(spot: HotspotDef) {
       <div
         class="iso-scene-canvas-frame"
         :style="canvasFrameStyle"
+        :data-atmosphere="store.curLocation.atmosphere ?? 'none'"
         data-testid="iso-scene-canvas-frame"
       >
         <Transition name="scene-fade" mode="out-in">

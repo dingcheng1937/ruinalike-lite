@@ -17,6 +17,8 @@ export const GameManifestSchema = z.object({
 export const FogDefSchema = z.object({
   color: z.string().optional(),
   opacity: z.number().min(0).max(1).optional(),
+  blueprintFlag: z.string().min(1).optional(),
+  blueprintOpacity: z.number().min(0).max(1).optional(),
   exploredOpacity: z.number().min(0).max(1).optional(),
   corridorWidth: z.number().positive().optional(),
   defaultRadius: CoordTupleSchema.optional(),
@@ -108,6 +110,7 @@ export const LocationDefSchema = z.object({
   allowReuseImage: z.boolean().optional(),
   motion: z.enum(['still', 'pan', 'zoom']).optional(),
   vignette: z.number().min(0).max(1).optional(),
+  atmosphere: z.enum(['rain', 'dark', 'flicker', 'safe']).optional(),
   pos: CoordTupleSchema,
   fogRadius: CoordTupleSchema.optional(),
   critical: z.boolean().optional(),

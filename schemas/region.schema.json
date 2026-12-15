@@ -57,6 +57,15 @@
               "minimum": 0,
               "maximum": 1
             },
+            "blueprintFlag": {
+              "type": "string",
+              "minLength": 1
+            },
+            "blueprintOpacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
             "exploredOpacity": {
               "type": "number",
               "minimum": 0,
@@ -135,6 +144,15 @@
                 "type": "string"
               },
               "opacity": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "blueprintFlag": {
+                "type": "string",
+                "minLength": 1
+              },
+              "blueprintOpacity": {
                 "type": "number",
                 "minimum": 0,
                 "maximum": 1
@@ -412,6 +430,15 @@
             "type": "number",
             "minimum": 0,
             "maximum": 1
+          },
+          "atmosphere": {
+            "type": "string",
+            "enum": [
+              "rain",
+              "dark",
+              "flicker",
+              "safe"
+            ]
           },
           "pos": {
             "type": "array",

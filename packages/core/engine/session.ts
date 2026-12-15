@@ -195,6 +195,7 @@ export function createGameSession(
         activeChoices = choices;
       },
       onReturnToMap: () => {},
+      onOpenSave: () => {},
       openPuzzle: async (req) => {
         if (!pendingPuzzleHandler) {
           throw new Error(`触发机关 "${req.title}"，但未提供 puzzleAnswer 或 puzzleFail 策略`);

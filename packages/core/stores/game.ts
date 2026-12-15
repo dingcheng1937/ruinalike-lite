@@ -611,6 +611,9 @@ export const useGameStore = defineStore('game', () => {
         viewMode.value = 'map';
         highlightedMapTarget.value = targetId ?? null;
       },
+      onOpenSave: () => {
+        saveModalMode.value = 'save';
+      },
       openPuzzle: (req) =>
         new Promise<boolean>((resolve) => {
           activePuzzle.value = { ...req, resolve };

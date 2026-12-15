@@ -27,6 +27,7 @@ export interface InkCallbacks {
   onCloseup?: (closeup: CloseupPayload | null) => void;
   onChoices: (choices: ChoiceOption[]) => void;
   onReturnToMap: (targetId?: string) => void;
+  onOpenSave?: () => void;
   openPuzzle: (req: Omit<PuzzleRequest, 'resolve'>) => Promise<boolean>;
   getPuzzlePreset?: (id: string) => Omit<PuzzleRequest, 'resolve'> | undefined;
 }
@@ -180,6 +181,7 @@ export function createInkHost(
   async function drain(): Promise<void> {
     let pendingReturnToMap: string | undefined;
     let shouldReturnToMap = false;
+    let shouldOpenSave = false;
 
     while (story.canContinue) {
       const rawLine = story.Continue() ?? '';
@@ -219,6 +221,8 @@ export function createInkHost(
         } else if (key === 'returnToMap') {
           shouldReturnToMap = true;
           pendingReturnToMap = value || undefined;
+        } else if (key === 'openSave') {
+          shouldOpenSave = true;
         } else {
           const modHandler = tagHandlers.get(key);
           if (modHandler) {
@@ -250,6 +254,8 @@ export function createInkHost(
     cb.onChoices([]);
     if (shouldReturnToMap) {
       cb.onReturnToMap(pendingReturnToMap);
+    } else if (shouldOpenSave) {
+      cb.onOpenSave?.();
     }
   }
 

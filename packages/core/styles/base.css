@@ -545,6 +545,45 @@ button:disabled {
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.72);
 }
 
+.iso-scene-canvas-frame::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.iso-scene-canvas-frame[data-atmosphere='rain']::before {
+  opacity: 1;
+  background: linear-gradient(180deg, rgba(110, 168, 235, 0.14) 0%, transparent 48%, rgba(6, 12, 24, 0.3) 100%);
+}
+
+.iso-scene-canvas-frame[data-atmosphere='dark']::before {
+  opacity: 1;
+  background: radial-gradient(
+    circle at 52% 48%,
+    rgba(255, 244, 214, 0.08) 0%,
+    rgba(4, 8, 16, 0.24) 48%,
+    rgba(2, 4, 10, 0.58) 100%
+  );
+}
+
+.iso-scene-canvas-frame[data-atmosphere='flicker']::before {
+  opacity: 1;
+  background: linear-gradient(180deg, rgba(188, 225, 245, 0.09), rgba(6, 10, 18, 0.32));
+}
+
+.iso-scene-canvas-frame[data-atmosphere='safe']::before {
+  opacity: 1;
+  background: radial-gradient(
+    circle at 46% 42%,
+    rgba(255, 116, 88, 0.18),
+    rgba(244, 178, 114, 0.08) 46%,
+    rgba(16, 6, 8, 0.32) 100%
+  );
+}
+
 .iso-scene-canvas-frame::after {
   content: '';
   position: absolute;
@@ -617,6 +656,20 @@ button:disabled {
   .iso-scene-flicker {
     animation: sceneAmbientFlicker 7.5s ease-in-out infinite;
   }
+
+  .iso-scene-canvas-frame[data-atmosphere='rain'] .iso-scene-flicker {
+    background: radial-gradient(circle at 48% 20%, rgba(190, 224, 255, 0.26), rgba(14, 28, 52, 0.18));
+    animation: atmosphereRainLightning 9.5s ease-in-out infinite;
+  }
+
+  .iso-scene-canvas-frame[data-atmosphere='flicker'] .iso-scene-flicker {
+    background: radial-gradient(circle at 50% 25%, rgba(220, 240, 255, 0.22), rgba(0, 0, 0, 0.4));
+    animation: atmosphereFluorescentFlicker 5.4s steps(2, end) infinite;
+  }
+
+  .iso-scene-canvas-frame[data-atmosphere='safe']::before {
+    animation: atmosphereSafeBreath 6.4s ease-in-out infinite;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -626,7 +679,8 @@ button:disabled {
   }
 
   .iso-scene-bg-img,
-  .iso-scene-flicker {
+  .iso-scene-flicker,
+  .iso-scene-canvas-frame::before {
     animation: none !important;
   }
 }
@@ -661,6 +715,39 @@ button:disabled {
   }
   76% {
     opacity: calc(var(--scene-flicker-opacity, 0.05) * 0.85);
+  }
+}
+
+@keyframes atmosphereRainLightning {
+  0%, 72%, 78%, 100% {
+    opacity: 0;
+  }
+  73% {
+    opacity: 0.24;
+  }
+  75% {
+    opacity: 0.05;
+  }
+  76.5% {
+    opacity: 0.34;
+  }
+}
+
+@keyframes atmosphereFluorescentFlicker {
+  0%, 38%, 42%, 81%, 85%, 100% {
+    opacity: 0.03;
+  }
+  40%, 83% {
+    opacity: 0.22;
+  }
+}
+
+@keyframes atmosphereSafeBreath {
+  0%, 100% {
+    opacity: 0.85;
+  }
+  50% {
+    opacity: 1;
   }
 }
 
@@ -2008,6 +2095,7 @@ button:disabled {
 
 .app-shell.reduce-effects .iso-scene-bg-img,
 .app-shell.reduce-effects .iso-scene-flicker,
+.app-shell.reduce-effects .iso-scene-canvas-frame::before,
 .app-shell.reduce-effects .hud-typing-caret {
   animation: none !important;
 }

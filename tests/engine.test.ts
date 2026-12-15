@@ -973,3 +973,79 @@ test('three-layer visual sync: variants switch sceneImage and closeup clears on 
   session.importStateData(saved);
   assert.equal(session.getActiveCloseup(), null);
 });
+
+test('openSave ink tag fires onOpenSave when drained without choices and is ignored headlessly; FogDef & LocationDef parse blueprintFlag and atmosphere', async () => {
+  const compiler = new Compiler(
+    [
+      '=== k_typewriter ===',
+      '记录进度中。',
+      '# openSave',
+      '-> DONE',
+    ].join('\n'),
+  );
+  const compiled = compiler.Compile();
+  assert.deepEqual(compiler.errors, []);
+  const storyJson = JSON.parse(compiled!.ToJson()!) as Record<string, unknown>;
+
+  let openSaveCalls = 0;
+  const host = createInkHost(storyJson, {
+    hasFlag: () => false,
+    setFlag: () => {},
+    addFlag: () => {},
+    hasItem: () => false,
+    addItem: () => {},
+    removeItem: () => {},
+    startQuest: () => {},
+    startObjective: () => {},
+    completeObjective: () => {},
+    completeQuest: () => {},
+    onLine: () => {},
+    onFlash: () => {},
+    onTitleCard: () => {},
+    onChoices: () => {},
+    onReturnToMap: () => {},
+    onOpenSave: () => {
+      openSaveCalls++;
+    },
+    openPuzzle: async () => true,
+  });
+  await host.runKnot('k_typewriter');
+  assert.equal(openSaveCalls, 1);
+
+  const region: RegionDef = {
+    startLocation: 'r1',
+    map: {
+      size: [800, 600],
+      image: 'img/map.png',
+      fog: {
+        opacity: 0.92,
+        blueprintFlag: 'event.got_map',
+        blueprintOpacity: 0.54,
+      },
+    },
+    flags: { 'event.got_map': false },
+    locations: [
+      {
+        id: 'r1',
+        name: 'Safe Room',
+        sceneImage: 'img/r1.jpg',
+        atmosphere: 'safe',
+        pos: [100, 100],
+        hotspots: [{ id: 'h_save', text: 'Save', action: 'k_typewriter', pin: [50, 50] }],
+      },
+    ],
+    roads: [],
+  };
+  assert.equal(RegionDefSchema.safeParse(region).success, true);
+
+  const session = createGameSession({
+    manifest: { id: 'save_tag_test', title: 'Save Tag Test' },
+    region,
+    items: { items: {} },
+    quests: { quests: { q1: { title: 'Q', description: 'D', objectives: { o1: { description: 'O1' } } } } },
+    story: storyJson,
+  });
+  await session.start();
+  await session.clickHotspot('h_save');
+  assert.equal(session.getLog().some((l) => l.text.includes('记录进度中')), true);
+});

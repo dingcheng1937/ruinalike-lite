@@ -73,6 +73,7 @@ Ink 剧本只写叙事、选项、轻量标签与外部函数调用，**严禁�
 | `# flash: white\|red\|blue\|amber` | 触发全屏瞬时闪屏演出 |
 | `# titleCard: <标题>;;<眉标>;;<副标题>` | 触发章节/事件标题卡演出 |
 | `# returnToMap` 或 `# returnToMap: <locationId>` | 当前节点排空且无待选分支后退回平面迷雾地图，并高亮指定目标房间 |
+| `# openSave` | 当前节点排空且无待选分支后呼出多槽位存档弹窗（无头回归中静默忽略） |
 | `# puzzle: <mode>;;<answer>;;<optionsCsv>;;<title>;;<hint>;;<okKnot>;;<failKnot>` | 挂起叙事并打开 `puzzle-lock` 弹窗（`mode` 为 `symbols\|code\|safe`），依据解谜结果自动跳转至 `okKnot` 或 `failKnot` |
 
 > 静默指令占位文本 `[PUZZLE]`、`[CMD]` 由 [ink-runtime.ts](../packages/core/engine/ink-runtime.ts) 自动过滤，不会进入玩家叙事日志流。

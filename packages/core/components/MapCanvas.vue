@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { readFlag } from '@core/engine/conditions';
 import {
   getLocationFloorId,
   getRegionFloors,
@@ -272,6 +273,29 @@ function pinMeta(loc: LocationDef) {
   return { isCurrent, visited, resolved, frontier, incomplete, status, highlighted };
 }
 
+function lockBadgeIcon(kind?: string): string {
+  switch (kind) {
+    case 'spade':
+      return '♠';
+    case 'club':
+      return '♣';
+    case 'heart':
+      return '♥';
+    case 'diamond':
+      return '♦';
+    case 'chain':
+      return '⛓';
+    case 'knife':
+      return '🔪';
+    case 'shutter':
+      return '🚧';
+    case 'fuse':
+      return '⚡';
+    default:
+      return '🔒';
+  }
+}
+
 function drawFog() {
   const canvas = fogCanvasEl.value;
   if (!canvas) return;
@@ -282,7 +306,8 @@ function drawFog() {
   const h = mapH.value;
   const fog = activeFloor.value?.fog;
   const fogColor = fog?.color ?? '#090d14';
-  const baseOpacity = fog?.opacity ?? 0.9;
+  const hasBlueprint = Boolean(fog?.blueprintFlag && readFlag(store.flags, fog.blueprintFlag));
+  const baseOpacity = hasBlueprint ? (fog?.blueprintOpacity ?? 0.54) : (fog?.opacity ?? 0.9);
   const exploredOpacity = fog?.exploredOpacity ?? 0.34;
   const defaultRad = fog?.defaultRadius ?? [175, 135];
   const corridorW = fog?.corridorWidth ?? 56;
@@ -480,11 +505,12 @@ onUnmounted(() => {
           :key="`badge-${item.road.id}`"
           v-show="item.showBadge"
           class="iso-lock-badge"
+          :data-lock-kind="item.road.lockBadge?.kind ?? 'default'"
           :data-testid="`iso-lock-badge-${item.road.id}`"
           :style="{ left: `${item.midpoint[0]}px`, top: `${item.midpoint[1]}px` }"
           :title="item.road.lockBadge?.label"
         >
-          🔒 {{ item.road.lockBadge?.label }}
+          {{ lockBadgeIcon(item.road.lockBadge?.kind) }} {{ item.road.lockBadge?.label }}
         </div>
 
         <button

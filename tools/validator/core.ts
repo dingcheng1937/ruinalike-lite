@@ -698,6 +698,8 @@ export function validateSingleGame(
           context: ctx,
         });
       }
+    } else if (tag.key === 'openSave') {
+      // Valid UI directive: opens multi-slot save dialog when knot drains without choices
     } else if (tag.key === 'puzzle') {
       if (!enabledModules.has('puzzle-lock')) {
         addDiag({
@@ -930,6 +932,18 @@ export function validateSingleGame(
   // Map, speakers, HUD
   if (region.map) {
     checkAsset(region.map.image, 'region.map.image', 'region.yaml', regionDoc, ['map', 'image']);
+    const bpFlag = region.map.fog?.blueprintFlag;
+    if (bpFlag && !declaredFlags.has(bpFlag)) {
+      const pos = regionDoc.locate(['map', 'fog', 'blueprintFlag']);
+      addDiag({
+        severity: 'error',
+        code: 'YAML_UNKNOWN_FLAG',
+        file: 'region.yaml',
+        line: pos?.line,
+        column: pos?.column,
+        message: `map.fog.blueprintFlag 引用了未声明旗标 "${bpFlag}"`,
+      });
+    }
   }
   (region.maps ?? []).forEach((floorMap, floorIdx) => {
     checkAsset(
@@ -939,6 +953,18 @@ export function validateSingleGame(
       regionDoc,
       ['maps', floorIdx, 'image'],
     );
+    const bpFlag = floorMap.fog?.blueprintFlag;
+    if (bpFlag && !declaredFlags.has(bpFlag)) {
+      const pos = regionDoc.locate(['maps', floorIdx, 'fog', 'blueprintFlag']);
+      addDiag({
+        severity: 'error',
+        code: 'YAML_UNKNOWN_FLAG',
+        file: 'region.yaml',
+        line: pos?.line,
+        column: pos?.column,
+        message: `maps[${floorIdx}].fog.blueprintFlag 引用了未声明旗标 "${bpFlag}"`,
+      });
+    }
   });
   for (const [speakerId, speaker] of Object.entries(region.speakers ?? {})) {
     checkAsset(
