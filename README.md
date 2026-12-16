@@ -34,5 +34,8 @@ pnpm dev                          # 启动开发服务器（支持 GAME=<id> pnp
 pnpm workbench                    # 启动外置可视化工作台 (http://127.0.0.1:5174)
 pnpm build                        # 校验并构建预览包
 pnpm test:e2e -- --production     # Playwright 真实浏览器闭环回归
+pnpm verify:manual                # 一键人工验证：全量门禁 + 开发服 + 浏览器（详见 docs/pre-art-flow-manual.md）
 pnpm release -- --game <id> --zip # 单游戏独立 Web 构建 + 零残留产物审计 + zip 分发包
 ```
+
+Windows 用户可直接双击 `tools/manual-verify/双击运行人工验证.cmd`，无需输入命令；详细走查清单见 [人工验证快速通道](docs/pre-art-flow-manual.md#人工验证快速通道推荐)。
