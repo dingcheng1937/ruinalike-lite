@@ -1821,6 +1821,81 @@ button:disabled {
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
 }
 
+.scene-closeup-beat {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  z-index: 3;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.72);
+}
+
+.hud-beat-bar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 0 2px;
+}
+
+.hud-beat-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 7px;
+  border: 1px solid rgba(244, 203, 114, 0.6);
+  background: linear-gradient(135deg, rgba(244, 203, 114, 0.18), rgba(244, 203, 114, 0.08));
+  color: var(--accent-gold, #f4cb72);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.hud-beat-btn:hover {
+  border-color: rgba(244, 203, 114, 0.9);
+  background: linear-gradient(135deg, rgba(244, 203, 114, 0.28), rgba(244, 203, 114, 0.14));
+  transform: translateY(-1px);
+}
+
+.hud-beat-btn kbd {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(244, 203, 114, 0.4);
+  background: rgba(0, 0, 0, 0.35);
+  font-family: inherit;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .iso-scene-canvas-frame.is-shake-light {
+    animation: sceneShakeLight 360ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  }
+
+  .iso-scene-canvas-frame.is-shake-heavy {
+    animation: sceneShakeHeavy 520ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  }
+}
+
+@keyframes sceneShakeLight {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-4px, 2px, 0); }
+  40% { transform: translate3d(4px, -2px, 0); }
+  60% { transform: translate3d(-3px, -1px, 0); }
+  80% { transform: translate3d(2px, 1px, 0); }
+}
+
+@keyframes sceneShakeHeavy {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  12% { transform: translate3d(-9px, 4px, 0); }
+  25% { transform: translate3d(9px, -5px, 0); }
+  37% { transform: translate3d(-8px, -4px, 0); }
+  50% { transform: translate3d(7px, 5px, 0); }
+  65% { transform: translate3d(-5px, 3px, 0); }
+  80% { transform: translate3d(4px, -2px, 0); }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .closeup-fade-enter-active,
   .closeup-fade-leave-active {
@@ -2096,6 +2171,8 @@ button:disabled {
 .app-shell.reduce-effects .iso-scene-bg-img,
 .app-shell.reduce-effects .iso-scene-flicker,
 .app-shell.reduce-effects .iso-scene-canvas-frame::before,
+.app-shell.reduce-effects .iso-scene-canvas-frame.is-shake-light,
+.app-shell.reduce-effects .iso-scene-canvas-frame.is-shake-heavy,
 .app-shell.reduce-effects .hud-typing-caret {
   animation: none !important;
 }

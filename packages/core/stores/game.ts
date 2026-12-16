@@ -101,12 +101,16 @@ export const useGameStore = defineStore('game', () => {
   const acquireQueue = ref<AcquireModalEntry[]>([]);
   const toastQueue = ref<ToastEntry[]>([]);
   const screenFlash = ref<{ tone: 'white' | 'red' | 'blue' | 'amber'; key: number } | null>(null);
+  const screenShake = ref<{ intensity: 'light' | 'heavy'; key: number } | null>(null);
+  const pendingBeat = ref<{ label: string; resolve: () => void } | null>(null);
   const titleCard = ref<{ eyebrow: string; title: string; subtitle: string; key: number } | null>(null);
   const highlightedMapTarget = ref<string | null>(null);
   const autoWalkHint = ref('');
 
   let inkHost: InkHost | null = null;
   let hintTimer: number | undefined;
+  let shakeTimer: number | undefined;
+  let sessionEpoch = 0;
 
   watch(viewMode, (next) => {
     if (next === 'map') {
@@ -359,6 +363,30 @@ export const useGameStore = defineStore('game', () => {
     }, 420);
   }
 
+  function triggerShake(intensity: 'light' | 'heavy') {
+    if (settings.effectiveReducedMotion) return;
+    const key = ++fxSeq;
+    screenShake.value = { intensity, key };
+    if (shakeTimer !== undefined) window.clearTimeout(shakeTimer);
+    shakeTimer = window.setTimeout(() => {
+      if (screenShake.value?.key === key) screenShake.value = null;
+    }, intensity === 'heavy' ? 520 : 360);
+  }
+
+  function advanceBeat() {
+    const current = pendingBeat.value;
+    if (!current) return;
+    pendingBeat.value = null;
+    current.resolve();
+  }
+
+  function resetPendingSessionEffects() {
+    sessionEpoch += 1;
+    pendingBeat.value = null;
+    screenShake.value = null;
+    busy.value = false;
+  }
+
   function triggerTitleCard(eyebrow: string, title: string, subtitle: string) {
     const key = ++fxSeq;
     titleCard.value = { eyebrow, title, subtitle, key };
@@ -507,6 +535,7 @@ export const useGameStore = defineStore('game', () => {
 
   function ensureInkHost(): InkHost {
     if (inkHost) return inkHost;
+    const hostEpoch = sessionEpoch;
     inkHost = createInkHost(bundle.story, {
       hasFlag: (path) => Boolean(readFlag(flags.value, path)),
       getFlagNumber: (path) => {
@@ -514,9 +543,11 @@ export const useGameStore = defineStore('game', () => {
         return typeof val === 'number' ? val : 0;
       },
       setFlag: (path, val: FlagPrimitive) => {
+        if (hostEpoch !== sessionEpoch) return;
         writeFlag(flags.value, path, val);
       },
       addFlag: (path, delta) => {
+        if (hostEpoch !== sessionEpoch) return;
         addFlagNumber(flags.value, path, delta);
         if (path === 'status.knife_uses' && delta !== 0 && screen.value === 'playing') {
           const val = readFlag(flags.value, path);
@@ -579,15 +610,28 @@ export const useGameStore = defineStore('game', () => {
         unlockFile(id);
       },
       onLine: (speakerId, text, mood) => {
+        if (hostEpoch !== sessionEpoch) return;
         appendLog(speakerId, text, mood);
       },
       onFlash: (tone) => {
+        if (hostEpoch !== sessionEpoch) return;
         triggerFlash(tone);
       },
+      onShake: (intensity) => {
+        if (hostEpoch !== sessionEpoch) return;
+        triggerShake(intensity);
+      },
+      onBeat: (label) =>
+        new Promise<void>((resolve) => {
+          if (hostEpoch !== sessionEpoch) return;
+          pendingBeat.value = { label: label?.trim() || '继续', resolve };
+        }),
       onTitleCard: (eyebrow, title, subtitle) => {
+        if (hostEpoch !== sessionEpoch) return;
         triggerTitleCard(eyebrow, title, subtitle);
       },
       onCloseup: (closeup) => {
+        if (hostEpoch !== sessionEpoch) return;
         if (!closeup) {
           clearCloseup();
           return;
@@ -676,6 +720,7 @@ export const useGameStore = defineStore('game', () => {
     const snap = readSave(gameId, slotId);
     if (!snap) return false;
     const hydrated = hydrateSaveData(snap.data, bundle);
+    resetPendingSessionEffects();
     inkHost = null;
     const host = ensureInkHost();
     currentLocation.value = hydrated.currentLocation;
@@ -715,6 +760,7 @@ export const useGameStore = defineStore('game', () => {
   }
 
   async function startNewGame() {
+    resetPendingSessionEffects();
     inkHost = null;
     currentLocation.value = bundle.region.startLocation;
     visited.value = { [bundle.region.startLocation]: true };
@@ -744,15 +790,16 @@ export const useGameStore = defineStore('game', () => {
     viewMode.value = 'scene';
 
     const host = ensureInkHost();
+    const runEpoch = sessionEpoch;
     if (bundle.region.onStart) {
       busy.value = true;
       try {
         await host.runKnot(bundle.region.onStart);
       } finally {
-        busy.value = false;
+        if (runEpoch === sessionEpoch) busy.value = false;
       }
     }
-    saveToSlot('auto');
+    if (runEpoch === sessionEpoch) saveToSlot('auto');
   }
 
   function continueLatestSave(): boolean {
@@ -781,12 +828,13 @@ export const useGameStore = defineStore('game', () => {
         };
       }
     }
+    const runEpoch = sessionEpoch;
     busy.value = true;
     try {
       await host.runKnot(spot.action);
-      saveToSlot('auto');
+      if (runEpoch === sessionEpoch) saveToSlot('auto');
     } finally {
-      busy.value = false;
+      if (runEpoch === sessionEpoch) busy.value = false;
     }
   }
 
@@ -794,12 +842,13 @@ export const useGameStore = defineStore('game', () => {
     if (busy.value) return;
     const host = ensureInkHost();
     inventoryOpen.value = false;
+    const runEpoch = sessionEpoch;
     busy.value = true;
     try {
       await host.runKnot(recipe.action);
-      saveToSlot('auto');
+      if (runEpoch === sessionEpoch) saveToSlot('auto');
     } finally {
-      busy.value = false;
+      if (runEpoch === sessionEpoch) busy.value = false;
     }
   }
 
@@ -809,12 +858,13 @@ export const useGameStore = defineStore('game', () => {
     if (!def?.useAction) return;
     const host = ensureInkHost();
     inventoryOpen.value = false;
+    const runEpoch = sessionEpoch;
     busy.value = true;
     try {
       await host.runKnot(def.useAction);
-      saveToSlot('auto');
+      if (runEpoch === sessionEpoch) saveToSlot('auto');
     } finally {
-      busy.value = false;
+      if (runEpoch === sessionEpoch) busy.value = false;
     }
   }
 
@@ -832,12 +882,13 @@ export const useGameStore = defineStore('game', () => {
   async function chooseNarrativeOption(index: number) {
     if (busy.value) return;
     const host = ensureInkHost();
+    const runEpoch = sessionEpoch;
     busy.value = true;
     try {
       await host.choose(index);
-      saveToSlot('auto');
+      if (runEpoch === sessionEpoch) saveToSlot('auto');
     } finally {
-      busy.value = false;
+      if (runEpoch === sessionEpoch) busy.value = false;
     }
   }
 
@@ -875,17 +926,20 @@ export const useGameStore = defineStore('game', () => {
       const reachedLoc = bundle.region.locations.find((l) => l.id === steps[0]);
       if (reachedLoc?.onEnter) {
         const host = ensureInkHost();
+        const runEpoch = sessionEpoch;
         busy.value = true;
         try {
           await host.runKnot(reachedLoc.onEnter);
         } finally {
-          busy.value = false;
+          if (runEpoch === sessionEpoch) busy.value = false;
         }
+        if (runEpoch !== sessionEpoch) return;
       }
       saveToSlot('auto');
       return;
     }
 
+    const runEpoch = sessionEpoch;
     busy.value = true;
     const fast = settings.effectiveReducedMotion;
     const stepDelayMs = fast ? 20 : 120;
@@ -895,6 +949,7 @@ export const useGameStore = defineStore('game', () => {
       for (let i = 0; i < steps.length; i++) {
         const nextId = steps[i];
         await new Promise((r) => window.setTimeout(r, stepDelayMs));
+        if (runEpoch !== sessionEpoch) return;
         enterLocation(nextId);
         traversedPath.push(nextId);
         reachedId = nextId;
@@ -920,9 +975,9 @@ export const useGameStore = defineStore('game', () => {
         const host = ensureInkHost();
         await host.runKnot(reachedLoc.onEnter);
       }
-      saveToSlot('auto');
+      if (runEpoch === sessionEpoch) saveToSlot('auto');
     } finally {
-      busy.value = false;
+      if (runEpoch === sessionEpoch) busy.value = false;
     }
   }
 
@@ -982,6 +1037,7 @@ export const useGameStore = defineStore('game', () => {
 
   function debugApplyState(data: import('@core/engine/types').SaveStateData) {
     const hydrated = hydrateSaveData(data, bundle);
+    resetPendingSessionEffects();
     inkHost = null;
     const host = ensureInkHost();
     currentLocation.value = hydrated.currentLocation;
@@ -1048,6 +1104,8 @@ export const useGameStore = defineStore('game', () => {
     acquireQueue,
     toastQueue,
     screenFlash,
+    screenShake,
+    pendingBeat,
     titleCard,
     highlightedMapTarget,
     autoWalkHint,
@@ -1077,6 +1135,7 @@ export const useGameStore = defineStore('game', () => {
     travelTo,
     resolvePuzzle,
     clearCloseup,
+    advanceBeat,
     pushToast,
     dismissToast,
     markItemRead,

@@ -1049,3 +1049,90 @@ test('openSave ink tag fires onOpenSave when drained without choices and is igno
   await session.clickHotspot('h_save');
   assert.equal(session.getLog().some((l) => l.text.includes('记录进度中')), true);
 });
+
+test('ink-runtime pauses on # beat when onBeat is provided, fires # shake, and skips headlessly', async () => {
+  const compiler = new Compiler(
+    [
+      '=== k_beats ===',
+      '# closeup: img/beat1.jpg ;; Beat 1',
+      '# speaker: claire',
+      '第一拍台词。',
+      '# beat: 下一拍',
+      '# closeup: img/beat2.jpg ;; Beat 2',
+      '# shake: heavy',
+      '# speaker: marvin',
+      '第二拍台词。',
+      '-> DONE',
+    ].join('\n'),
+  );
+  const compiled = compiler.Compile();
+  assert.deepEqual(compiler.errors, []);
+  const storyJson = JSON.parse(compiled!.ToJson()!) as Record<string, unknown>;
+
+  const events: string[] = [];
+  let resumeBeat: (() => void) | null = null;
+  const host = createInkHost(storyJson, {
+    hasFlag: () => false,
+    setFlag: () => {},
+    addFlag: () => {},
+    hasItem: () => false,
+    addItem: () => {},
+    removeItem: () => {},
+    startQuest: () => {},
+    startObjective: () => {},
+    completeObjective: () => {},
+    completeQuest: () => {},
+    onLine: (speaker, text) => events.push(`line:${speaker}:${text}`),
+    onFlash: () => {},
+    onTitleCard: () => {},
+    onShake: (intensity) => events.push(`shake:${intensity}`),
+    onCloseup: (c) => events.push(`closeup:${c?.src ?? 'null'}`),
+    onBeat: (label) =>
+      new Promise<void>((resolve) => {
+        events.push(`beat:${label ?? ''}`);
+        resumeBeat = resolve;
+      }),
+    onChoices: () => {},
+    onReturnToMap: () => {},
+    openPuzzle: async () => true,
+  });
+
+  const runPromise = host.runKnot('k_beats');
+  await new Promise((r) => setTimeout(r, 15));
+  assert.deepEqual(events, ['closeup:img/beat1.jpg', 'line:claire:第一拍台词。', 'beat:下一拍']);
+  assert.ok(resumeBeat);
+
+  (resumeBeat as () => void)();
+  await runPromise;
+  assert.deepEqual(events, [
+    'closeup:img/beat1.jpg',
+    'line:claire:第一拍台词。',
+    'beat:下一拍',
+    'closeup:img/beat2.jpg',
+    'shake:heavy',
+    'line:marvin:第二拍台词。',
+  ]);
+
+  // Headless without onBeat runs straight through
+  const headlessLines: string[] = [];
+  const headlessHost = createInkHost(storyJson, {
+    hasFlag: () => false,
+    setFlag: () => {},
+    addFlag: () => {},
+    hasItem: () => false,
+    addItem: () => {},
+    removeItem: () => {},
+    startQuest: () => {},
+    startObjective: () => {},
+    completeObjective: () => {},
+    completeQuest: () => {},
+    onLine: (_s, text) => headlessLines.push(text),
+    onFlash: () => {},
+    onTitleCard: () => {},
+    onChoices: () => {},
+    onReturnToMap: () => {},
+    openPuzzle: async () => true,
+  });
+  await headlessHost.runKnot('k_beats');
+  assert.deepEqual(headlessLines, ['第一拍台词。', '第二拍台词。']);
+});

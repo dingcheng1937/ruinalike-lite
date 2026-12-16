@@ -46,6 +46,7 @@ function onPinClick(spot: HotspotDef) {
     <div class="iso-scene-frame-wrap">
       <div
         class="iso-scene-canvas-frame"
+        :class="store.screenShake ? `is-shake-${store.screenShake.intensity}` : ''"
         :style="canvasFrameStyle"
         :data-atmosphere="store.curLocation.atmosphere ?? 'none'"
         data-testid="iso-scene-canvas-frame"
@@ -73,10 +74,11 @@ function onPinClick(spot: HotspotDef) {
             :key="store.activeCloseup.key"
             class="scene-closeup-overlay"
             data-testid="scene-closeup-overlay"
-            @click.self="store.clearCloseup()"
+            @click.self="!store.pendingBeat && store.clearCloseup()"
           >
             <figure class="scene-closeup-card">
               <button
+                v-if="!store.pendingBeat"
                 type="button"
                 class="btn-mini scene-closeup-close"
                 data-testid="scene-closeup-close"
@@ -97,6 +99,15 @@ function onPinClick(spot: HotspotDef) {
               >
                 {{ store.activeCloseup.caption }}
               </figcaption>
+              <button
+                v-if="store.pendingBeat"
+                type="button"
+                class="btn-primary scene-closeup-beat"
+                data-testid="closeup-beat-continue"
+                @click="store.advanceBeat()"
+              >
+                {{ store.pendingBeat.label }} ▸ (Space)
+              </button>
             </figure>
           </div>
         </Transition>

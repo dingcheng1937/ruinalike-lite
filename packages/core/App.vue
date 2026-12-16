@@ -74,7 +74,7 @@ function onKeyDown(e: KeyboardEvent) {
     return;
   }
 
-  if (e.key === 'Escape' && store.activeCloseup) {
+  if (e.key === 'Escape' && store.activeCloseup && !store.pendingBeat) {
     e.preventDefault();
     store.clearCloseup();
     return;

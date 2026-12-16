@@ -100,7 +100,7 @@ function getDisplayedText(entry: LogEntry): string {
 }
 
 function onWindowKeyDown(e: KeyboardEvent) {
-  if (e.code !== 'Space' || !isTyping.value) return;
+  if (e.code !== 'Space' && e.code !== 'Enter') return;
   if (
     store.activePuzzle ||
     store.acquireQueue.length > 0 ||
@@ -116,8 +116,17 @@ function onWindowKeyDown(e: KeyboardEvent) {
   }
   const tag = (document.activeElement as HTMLElement | null)?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
-  e.preventDefault();
-  finishTyping();
+
+  if (e.code === 'Space' && isTyping.value) {
+    e.preventDefault();
+    finishTyping();
+    return;
+  }
+
+  if (store.pendingBeat && !isTyping.value) {
+    e.preventDefault();
+    store.advanceBeat();
+  }
 }
 
 watch(
@@ -172,7 +181,7 @@ onUnmounted(() => {
 });
 
 watch(
-  [() => store.log.length, () => store.activeChoices.length, () => typingEntryId.value],
+  [() => store.log.length, () => store.activeChoices.length, () => typingEntryId.value, () => Boolean(store.pendingBeat)],
   async () => {
     await nextTick();
     if (logSlotEl.value) {
@@ -320,6 +329,17 @@ function openLoad() {
       >
         点击或按空格显示全文 ▸
       </button>
+
+      <div v-if="store.pendingBeat && !isTyping" class="hud-beat-bar">
+        <button
+          type="button"
+          class="hud-beat-btn"
+          data-testid="narrative-beat-continue"
+          @click.stop="store.advanceBeat()"
+        >
+          {{ store.pendingBeat.label }} ▸ <kbd>Space</kbd>
+        </button>
+      </div>
 
       <!-- Inline Ink Choices (ready for branching narrative) -->
       <div v-if="store.activeChoices.length > 0" class="hud-choices">

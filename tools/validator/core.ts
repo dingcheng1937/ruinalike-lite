@@ -698,6 +698,20 @@ export function validateSingleGame(
           context: ctx,
         });
       }
+    } else if (tag.key === 'shake') {
+      if (tag.value && !['light', 'heavy'].includes(tag.value)) {
+        addDiag({
+          severity: 'error',
+          code: 'INK_INVALID_SHAKE',
+          file: tagFile,
+          line: tag.line,
+          column: tag.column,
+          message: `# shake 不支持强度 "${tag.value}"（仅支持 light|heavy）`,
+          context: ctx,
+        });
+      }
+    } else if (tag.key === 'beat') {
+      // Valid multi-beat staging directive (# beat or # beat: <label>)
     } else if (tag.key === 'openSave') {
       // Valid UI directive: opens multi-slot save dialog when knot drains without choices
     } else if (tag.key === 'puzzle') {

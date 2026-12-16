@@ -693,3 +693,26 @@ test('validator strictAssets catches placeholders, missing puzzle images, acquir
     assert.doesNotMatch(report, /占位SVG/);
   });
 });
+
+test('validator validates # beat and # shake ink tags and rejects invalid shake intensity', () => {
+  withTempGame((tmpGamesRoot, gameDir) => {
+    const inkPath = path.join(gameDir, 'story.ink');
+    const original = fs.readFileSync(inkPath, 'utf8');
+
+    fs.writeFileSync(
+      inkPath,
+      `${original}\n=== k_beat_ok ===\n第一段\n# beat: 继续\n# shake: heavy\n第二段\n-> DONE\n`,
+      'utf8',
+    );
+    const okRes = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    assert.equal(okRes.diagnostics.some((d) => d.code === 'INK_INVALID_SHAKE'), false);
+
+    fs.writeFileSync(
+      inkPath,
+      `${original}\n=== k_shake_bad ===\n# shake: mega\n震动异常\n-> DONE\n`,
+      'utf8',
+    );
+    const badRes = validateSingleGame(tmpGamesRoot, modulesRoot, 'rpd-demo');
+    assert.ok(badRes.diagnostics.some((d) => d.code === 'INK_INVALID_SHAKE'));
+  });
+});

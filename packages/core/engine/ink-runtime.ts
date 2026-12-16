@@ -25,6 +25,8 @@ export interface InkCallbacks {
   onFlash: (tone: 'white' | 'red' | 'blue' | 'amber') => void;
   onTitleCard: (eyebrow: string, title: string, subtitle: string) => void;
   onCloseup?: (closeup: CloseupPayload | null) => void;
+  onShake?: (intensity: 'light' | 'heavy') => void;
+  onBeat?: (label?: string) => Promise<void>;
   onChoices: (choices: ChoiceOption[]) => void;
   onReturnToMap: (targetId?: string) => void;
   onOpenSave?: () => void;
@@ -186,6 +188,21 @@ export function createInkHost(
     while (story.canContinue) {
       const rawLine = story.Continue() ?? '';
       const tags = story.currentTags ?? [];
+
+      let hasBeat = false;
+      let beatLabel: string | undefined;
+      for (const t of tags) {
+        const { key, value } = parseTag(t);
+        if (key === 'beat') {
+          hasBeat = true;
+          beatLabel = value || undefined;
+          break;
+        }
+      }
+      if (hasBeat && cb.onBeat) {
+        await cb.onBeat(beatLabel);
+      }
+
       let speaker = 'narrator';
       let mood: string | undefined;
       const pendingModuleTags: Array<{
@@ -195,13 +212,18 @@ export function createInkHost(
 
       for (const t of tags) {
         const { key, value } = parseTag(t);
-        if (key === 'speaker' && value) {
+        if (key === 'beat') {
+          continue;
+        } else if (key === 'speaker' && value) {
           speaker = value;
         } else if (key === 'mood' && value) {
           mood = value;
         } else if (key === 'flash') {
           const tone = value === 'red' || value === 'blue' || value === 'amber' ? value : 'white';
           cb.onFlash(tone);
+        } else if (key === 'shake') {
+          const intensity = value === 'heavy' ? 'heavy' : 'light';
+          cb.onShake?.(intensity);
         } else if (key === 'titleCard') {
           const [title = '', eyebrow = '', subtitle = ''] = value.split(';;').map((s) => s.trim());
           cb.onTitleCard(eyebrow, title, subtitle);
