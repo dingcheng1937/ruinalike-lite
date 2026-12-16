@@ -68,7 +68,7 @@ function onPinClick(spot: HotspotDef) {
           </div>
         </Transition>
         <div class="iso-scene-flicker" aria-hidden="true" />
-        <Transition name="closeup-fade">
+        <Transition name="closeup-fade" mode="out-in">
           <div
             v-if="store.activeCloseup"
             :key="store.activeCloseup.key"

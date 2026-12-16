@@ -206,6 +206,21 @@ async function main() {
       }
     }
 
+    async function advanceBeat(preferCloseup = true) {
+      const closeupBtn = page.getByTestId('closeup-beat-continue');
+      const sideBtn = page.getByTestId('narrative-beat-continue');
+      if (preferCloseup && (await closeupBtn.isVisible().catch(() => false))) {
+        await closeupBtn.click();
+        return;
+      }
+      if (await sideBtn.isVisible().catch(() => false)) {
+        await sideBtn.click();
+        return;
+      }
+      await closeupBtn.waitFor({ state: 'visible', timeout: 5000 });
+      await closeupBtn.click();
+    }
+
     async function assertSceneCloseup(expectedFile, expectedCaption) {
       const overlay = page.getByTestId('scene-closeup-overlay');
       await overlay.waitFor({ state: 'visible', timeout: 5000 });
@@ -332,14 +347,22 @@ async function main() {
     assert.equal(await page.getByTestId('iso-scene-pin-p_spot_marvin').count(), 0, '开场空寂大厅马文不应在场');
     assert.match(await page.getByTestId('ruina-disco-log-slot').innerText(), /整个中央大厅空无一人/);
 
-    // 验证大厅前台打字机可触发 # openSave 真实弹出存档弹窗
+    // 验证大厅前台打字机可触发 # openSave 真实弹出存档弹窗（带特写展示）
     await clickHotspot('p_spot_hall_typewriter');
+    await assertSceneCloseup('closeups/hall_itembox.jpg', '机械打字机');
     await page.getByTestId('narrative-choice-0').waitFor({ state: 'visible' });
     await page.getByTestId('narrative-choice-0').click();
     await page.getByTestId('save-slot-slot-1').waitFor({ state: 'visible' });
     await captureShot('02b-typewriter-save-modal.png');
     await page.getByTestId('save-modal-close').click();
     await page.getByTestId('save-slot-slot-1').waitFor({ state: 'hidden' });
+    await closeSceneCloseupIfAny();
+
+    // 验证前台道具箱旁《大厅前台值班交接单》氛围档案收录
+    await clickHotspot('p_spot_hall_itembox');
+    await assertSceneCloseup('closeups/hall_itembox.jpg', '道具箱与值班档案');
+    await closeSceneCloseupIfAny();
+    assert.match(await page.getByTestId('ruina-disco-log-slot').innerText(), /大厅前台值班交接单/);
 
     // 验证 ambient 热点视觉属性与女神像底座互动特写层
     assert.equal(
@@ -383,10 +406,14 @@ async function main() {
     assert.match(await page.getByTestId('ruina-disco-log-slot').innerText(), /三脚架/);
     await ensureMap();
     assert.equal(await page.getByTestId('iso-pin-press_room_1f').getAttribute('data-status'), 'cleared');
+    await clickHotspot('p_spot_press_podium');
+    await assertSceneCloseup('closeups/press_podium.jpg', '记者招待台');
+    await closeSceneCloseupIfAny();
 
     // 回东侧走廊 -> 挪开倒柜 -> 洗手间拿急救喷雾（ToastStack 悬停暂停 + 点击跳转证物箱）-> 警卫室救人
     await travelPin('east_corridor_1f');
     await clickHotspot('p_spot_east_cabinet');
+    await closeSceneCloseupIfAny();
     await assertSceneLoaded('scene_east_corridor_1f_cleared.jpg');
     await travelPin('restroom_1f');
     await assertSceneLoaded('scene_restroom_1f.jpg');
@@ -402,11 +429,16 @@ async function main() {
     assert.equal(await page.getByTestId('hud-unread-items-count').count(), 0, '查看后未读道具红点应清零');
     await page.getByTestId('inv-close-btn').click();
     await page.getByTestId('field-inventory-drawer').waitFor({ state: 'hidden' });
+    await closeSceneCloseupIfAny();
 
     await travelPin('east_corridor_1f');
     await travelPin('watchmans_room');
     await assertSceneLoaded('scene_watchmans_room.jpg');
+    await clickHotspot('p_spot_watchman_radio');
     await clickHotspot('p_spot_elliot');
+    await assertSceneCloseup('closeups/elliot_shutter.jpg', '求救手腕');
+    await page.getByTestId('narrative-choice-0').waitFor({ state: 'visible' });
+    await page.getByTestId('narrative-choice-0').click();
 
     // 关键档案改为 AcquireModal 确认，直接点击“立即阅读”打开档案册校验 SVG 简图与翻页
     await confirmAcquireModal('file', 'file_officer_notebook', {
@@ -421,20 +453,41 @@ async function main() {
     assert.equal(diagramOk, true, '档案简图必须正确加载');
     await page.getByTestId('files-next-page').click();
     await page.getByTestId('files-close-btn').click();
-    await assertSceneCloseup('closeups/elliot_shutter.jpg', '警官笔记本');
+    await assertSceneCloseup('closeups/elliot_notebook_pages.jpg', '手绘三徽章通道图');
+    await advanceBeat();
+    await assertSceneCloseup('closeups/elliot_shutter_closed.jpg', '防火门重重砸落');
     await closeSceneCloseupIfAny();
     await assertSceneLoaded('scene_watchmans_room_closed.jpg');
 
-    // 返程进入东侧走廊触发无战斗频闪惊魂脱险（不弹出战斗二选一、0 掉血）
+    // 返程进入东侧走廊触发 2 拍惊魂脱险与玩家抉择（0 掉血）
     await travelPin('east_corridor_1f');
+    await assertSceneCloseup('closeups/east_corridor_ambush.jpg', '丧尸身影');
+    await advanceBeat();
+    await assertSceneCloseup('closeups/east_corridor_return.jpg', '照明频闪空隙');
+    await page.getByTestId('narrative-choice-0').waitFor({ state: 'visible' });
+    await page.getByTestId('narrative-choice-0').click();
+    await closeSceneCloseupIfAny();
     assert.match(await page.getByTestId('ruina-disco-log-slot').innerText(), /日光灯骤然灭掉半排/);
     assert.match(await page.getByTestId('status-hp-label').innerText(), /FINE[\s\S]*100%/);
 
-    // 回到中央大厅触发马文首次现身救场演出，对话领取战斗小刀（AcquireModal + 256x256 WebP）
+    // 回到中央大厅触发马文 2 拍救场演出，对话分支追问并领取战斗小刀（AcquireModal + 256x256 WebP）
     await travelPin('main_hall_1f');
-    assert.match(await page.getByTestId('ruina-disco-log-slot').innerText(), /一只强壮的手猛地把克莱尔拉进大厅/);
+    await assertSceneCloseup('closeups/marvin_crawl_danger.jpg', '丧尸扑咬千钧一发');
+    await advanceBeat();
+    await assertSceneCloseup('closeups/marvin_rescue_shutter.jpg', '砸落铁闸');
+    await closeSceneCloseupIfAny();
+    assert.match(await page.getByTestId('ruina-disco-log-slot').innerText(), /铁闸卷帘门轰然砸落/);
     await clickHotspot('p_spot_marvin');
+    await assertSceneCloseup('closeups/marvin_talking.jpg', '望向克莱尔');
+    await page.getByTestId('narrative-choice-1').waitFor({ state: 'visible' });
+    await page.getByTestId('narrative-choice-1').click();
+    await page.getByTestId('narrative-choice-0').waitFor({ state: 'visible' });
+    await page.getByTestId('narrative-choice-0').click();
     await confirmAcquireModal('item', 'combat_knife', { shot: '03-acquire-item-modal.png' });
+    await assertSceneCloseup('closeups/combat_knife_inspect.jpg', '制式战斗小刀');
+    await advanceBeat();
+    await assertSceneCloseup('closeups/marvin_talking.jpg', '马文神色凝重');
+    await closeSceneCloseupIfAny();
     await assertWebpIconLoaded('combat_knife');
     assert.equal(await page.getByTestId('status-knife-uses').count(), 0);
 
@@ -607,7 +660,7 @@ async function main() {
       assert.equal(finalState.flags.event.film_developed, true);
       assert.equal(finalState.flags.event.chapter_one_done, true);
       assert.equal(finalState.quests.rpd_p_claire_1f.completed, true);
-      assert.equal(finalState.unlockedFiles.length, 6);
+      assert.equal(finalState.unlockedFiles.length, 9);
     }
 
     await ensureMap();
@@ -635,7 +688,7 @@ async function main() {
     const loadedSave = JSON.parse(loadedRaw ?? '{}');
     assert.equal(loadedSave.schemaVersion, 2);
     assert.equal(loadedSave.data?.currentLocation, 'dark_room_1f');
-    assert.equal(loadedSave.data?.unlockedFiles?.length, 6);
+    assert.equal(loadedSave.data?.unlockedFiles?.length, 9);
     assert.equal(loadedSave.data?.flags?.event?.chapter_one_done, true);
 
     // 900x600 紧凑窗口布局无溢出、无重叠断言

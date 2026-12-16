@@ -170,6 +170,10 @@ flags:
   event.dark_rested: false
   event.film_developed: false
   event.chapter_one_done: false
+  event.hall_duty_log_taken: false
+  event.press_draft_taken: false
+  event.watchman_log_taken: false
+  event.restroom_stall_checked: false
 locations:
   - id: main_hall_1f
     name: 1F 中央大厅
@@ -205,7 +209,7 @@ locations:
         kind: inspect
         repeatable: true
         action: rpd_p_act_laptop
-        pin: [74, 54]
+        pin: [55, 42]
       - id: p_spot_marvin
         text: 服务台旁的马文
         hint: 汇报东翼状况并接过战斗小刀
@@ -216,49 +220,93 @@ locations:
             - flag: event.marvin_rescued
             - not:
                 flag: event.marvin_knife
-        pin: [62, 66]
+        pin: [52, 54]
+      - id: p_spot_marvin_talk
+        text: 喘息中的马文警长
+        hint: 追问哥哥克里斯的行踪与警局现状
+        kind: ambient
+        repeatable: true
+        action: rpd_p_act_marvin
+        when:
+          flag: event.marvin_knife
+        pin: [52, 54]
       - id: p_spot_hall_typewriter
         text: 前台打字机
         hint: 记录当前探索进度（随时存档）
         kind: ambient
         repeatable: true
         action: rpd_p_act_hall_typewriter
-        pin: [67, 63]
+        closeupImage: img/closeups/hall_itembox.jpg
+        closeupCaption: 服务台角落的机械打字机与道具箱
+        pin: [48, 43]
+      - id: p_spot_hall_itembox
+        text: 前台道具箱与交接单
+        hint: 翻阅压在道具箱旁的大厅值班交接单
+        kind: ambient
+        repeatable: true
+        action: rpd_p_act_hall_itembox
+        closeupImage: img/closeups/hall_itembox.jpg
+        closeupCaption: 警局大厅服务台道具箱与值班档案
+        pin: [60, 44]
       - id: p_spot_hall_spade_door
         text: 西侧黑桃钥匙门
         hint: 通往 1F 西侧办公室的锁闭捷径门
         kind: ambient
         repeatable: true
         action: rpd_p_act_hall_spade_door
-        pin: [23, 62]
+        closeupImage: img/closeups/hall_spade_door.jpg
+        closeupCaption: 刻着黑桃记号的厚重木门，目前无法从大厅侧打开
+        pin: [14, 42]
       - id: p_spot_goddess
         text: 女神像三徽章底座
         hint: 观察空置的狮子、独角兽、少女徽章凹槽
         kind: ambient
         repeatable: true
         action: rpd_p_act_goddess
-        pin: [55, 38]
+        pin: [41, 24]
       - id: p_spot_hall_plaque
         text: 美术馆改建铜牌与高窗雨幕
         hint: 了解这座警局建筑的前身
         kind: ambient
         repeatable: true
         action: rpd_p_act_hall_plaque
-        pin: [42, 24]
+        pin: [26, 38]
+      - id: p_spot_hall_upper_stairs
+        text: 通往二楼回廊的石梯
+        hint: 仰望大厅二层黑暗回廊与狮子雕像方向
+        kind: ambient
+        repeatable: true
+        action: rpd_p_act_hall_upper_stairs
+        closeupImage: img/closeups/hall_upper_stairs.jpg
+        closeupCaption: 大厅二楼回廊与狮子雕像方向（后续路线）
+        pin: [62, 26]
+      - id: p_spot_hall_front_gate
+        text: 反锁的警局铜大门与雨夜前庭
+        hint: 回望来时的暴雨前庭与废弃警车
+        kind: ambient
+        repeatable: true
+        action: rpd_p_act_hall_front_gate
+        closeupImage: img/closeups/hall_front_gate.jpg
+        closeupCaption: 浣熊市警局正门外暴雨倾盆、丧尸徘徊
+        pin: [48, 84]
       - id: p_spot_hall_east
         text: 东侧 Keep Out 卷帘门
         hint: 前往 1F 东侧走廊
         kind: exit
         exitTo: east_corridor_1f
         action: rpd_p_act_hall_east
-        pin: [88, 52]
+        closeupImage: img/closeups/hall_east_shutter.jpg
+        closeupCaption: 贴着 Keep Out 纸条的东侧卷帘门与红色拉闸
+        pin: [84, 52]
       - id: p_spot_hall_west
         text: 西侧黄胶带电箱卷帘门
         hint: 需用战斗小刀割开封条前往西翼
         kind: exit
         exitTo: reception_1f
         action: rpd_p_act_hall_west
-        pin: [16, 52]
+        closeupImage: img/closeups/hall_west_tape_box.jpg
+        closeupCaption: 缠满黄色封条的西侧卷帘门电闸盒
+        pin: [18, 62]
 
   - id: east_corridor_1f
     name: 1F 东侧走廊
@@ -288,16 +336,29 @@ locations:
         hint: 咬牙扶开铁柜才能前往洗手间与警卫室
         kind: inspect
         action: rpd_p_act_east_cabinet
+        closeupImage: img/closeups/east_cabinet.jpg
+        closeupCaption: 倾倒横亘在东侧走廊中段的沉重铁质文件柜
         when:
           not:
             flag: event.east_cabinet_moved
         pin: [56, 48]
+      - id: p_spot_east_flashlight
+        text: 走廊积水与破门暗影
+        hint: 观察东侧走廊两侧渗水瓷砖与侧门暗影
+        kind: ambient
+        repeatable: true
+        action: rpd_p_act_east_flashlight
+        closeupImage: img/closeups/east_corridor_ambush.jpg
+        closeupCaption: 积水走廊深处侧门摇晃的异常人影
+        pin: [38, 66]
       - id: p_spot_east_blood_wall
         text: 东侧卷帘门与空保险丝盒
         hint: 查看缺失保险丝的东侧主卷帘门开关
         kind: ambient
         repeatable: true
         action: rpd_p_act_east_blood_wall
+        closeupImage: img/closeups/east_fuse_box.jpg
+        closeupCaption: 东侧 EXIT 卷帘门旁缺少主保险丝的电路盒
         pin: [86, 46]
       - id: p_spot_east_office_chain
         text: 东侧办公室铁链门
@@ -305,6 +366,8 @@ locations:
         kind: ambient
         repeatable: true
         action: rpd_p_act_east_office_chain
+        closeupImage: img/closeups/east_office_chain.jpg
+        closeupCaption: 粗重铁链锁闭门扉（需后续取得重型断线钳剪开）
         pin: [64, 58]
       - id: p_spot_east_to_press
         text: 记者室木门
@@ -363,14 +426,27 @@ locations:
         kind: ambient
         repeatable: true
         action: rpd_p_act_press_radio
+        closeupImage: img/closeups/press_light.jpg
+        closeupCaption: 记者室角落杂物架与老式无线电收音机区域
         pin: [61, 19]
       - id: p_spot_press_podium
         text: 倾倒的采访讲台与笔记
-        hint: 翻看记者来不及发出的手稿
+        hint: 翻看记者来不及发出的手稿（可收录档案）
         kind: ambient
         repeatable: true
         action: rpd_p_act_press_podium
+        closeupImage: img/closeups/press_podium.jpg
+        closeupCaption: 血迹斑斑的记者招待台与倒地人员
         pin: [76, 36]
+      - id: p_spot_press_camera
+        text: 墙角照明电闸与翻倒器材
+        hint: 检查老式三脚架与墙边配电盒
+        kind: ambient
+        repeatable: true
+        action: rpd_p_act_press_camera
+        closeupImage: img/closeups/press_light.jpg
+        closeupCaption: 记者室墙边配电盒与凌乱摄影器材
+        pin: [24, 34]
       - id: p_spot_press_back
         text: 返回 1F 东侧走廊
         hint: 退出记者室
@@ -402,6 +478,8 @@ locations:
         hint: 拾取便携急救喷雾（可选生存物资）
         kind: ambient
         action: rpd_p_act_restroom_spray
+        closeupImage: img/closeups/restroom_spray.jpg
+        closeupCaption: 马桶水箱上遗留的绿色便携急救喷雾
         when:
           not:
             flag: event.restroom_spray_taken
@@ -413,6 +491,13 @@ locations:
         repeatable: true
         action: rpd_p_act_restroom_mirror
         pin: [34, 48]
+      - id: p_spot_restroom_stall
+        text: 反锁的尽头隔间与门缝血水
+        hint: 推试一下始终在渗水的最里侧隔间门
+        kind: ambient
+        repeatable: true
+        action: rpd_p_act_restroom_stall
+        pin: [68, 52]
       - id: p_spot_restroom_back
         text: 返回 1F 东侧走廊
         hint: 退回东侧走廊
@@ -448,27 +533,34 @@ locations:
     hotspots:
       - id: p_spot_elliot
         text: 卷帘门下的艾略特
-        hint: 抢下《警官笔记本》并从门缝脱身
+        hint: 拼命拉起防火门抢救艾略特与《警官笔记本》
         kind: inspect
         action: rpd_p_act_elliot
         when:
           not:
             flag: event.notebook_taken
-        pin: [36, 52]
+        pin: [56, 36]
+      - id: p_spot_watchman_radio
+        text: 值班台执勤簿与步话机
+        hint: 翻查艾略特留下的东翼巡逻记录
+        kind: ambient
+        repeatable: true
+        action: rpd_p_act_watchman_radio
+        pin: [54, 58]
       - id: p_spot_watchman_cctv
-        text: 碎裂的警卫室监控屏
-        hint: 观察各楼层陷入盲区的画面
+        text: 墙面告示板与监控盲区
+        hint: 观察各楼层陷入混乱的值班通告
         kind: ambient
         repeatable: true
         action: rpd_p_act_watchman_cctv
-        pin: [62, 36]
+        pin: [86, 46]
       - id: p_spot_watchman_to_east
         text: 撤回 1F 东侧走廊
         hint: 冲出警卫室返回走廊
         kind: exit
         exitTo: east_corridor_1f
         action: rpd_p_act_watchman_to_east
-        pin: [82, 74]
+        pin: [24, 72]
 
   - id: reception_1f
     name: 1F 西侧接待处

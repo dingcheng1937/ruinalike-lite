@@ -24,6 +24,13 @@ steps:
   - label: 查看大厅前门铜牌环境点（ambient 不阻塞完成度）
     hotspot: p_spot_hall_plaque
 
+  - label: 翻阅前台道具箱旁《大厅前台值班交接单》
+    hotspot: p_spot_hall_itembox
+    assert:
+      flags:
+        event.hall_duty_log_taken: true
+      files: [file_hall_duty_log]
+
   - label: 查看前台监控电脑确认东翼求救信号
     hotspot: p_spot_laptop
     assert:
@@ -64,6 +71,13 @@ steps:
   - label: 倾听记者室桌面紧急广播环境点
     hotspot: p_spot_press_radio
 
+  - label: 翻看记者室讲台手稿收录《浣熊市日报未发急稿》
+    hotspot: p_spot_press_podium
+    assert:
+      flags:
+        event.press_draft_taken: true
+      files: [file_press_draft]
+
   - label: 返回 1F 东侧走廊
     travel: east_corridor_1f
     assert:
@@ -96,6 +110,12 @@ steps:
       flags:
         event.restroom_spray_taken: true
 
+  - label: 试探洗手间反锁的尽头隔间
+    hotspot: p_spot_restroom_stall
+    assert:
+      flags:
+        event.restroom_stall_checked: true
+
   - label: 返回 1F 东侧走廊
     travel: east_corridor_1f
 
@@ -106,8 +126,16 @@ steps:
       flags:
         enter.watchman_seen: true
 
+  - label: 翻查警卫室执勤簿收录《东翼巡逻异常记录》
+    hotspot: p_spot_watchman_radio
+    assert:
+      flags:
+        event.watchman_log_taken: true
+      files: [file_watchman_log]
+
   - label: 从卷帘门缝抢下《警官笔记本》
     hotspot: p_spot_elliot
+    choices: [0]
     assert:
       flags:
         event.notebook_taken: true
@@ -118,6 +146,7 @@ steps:
 
   - label: 冲回 1F 中央大厅前先穿过东侧走廊（无战斗频闪惊魂脱险，0 掉血）
     travel: east_corridor_1f
+    choices: [0]
     assert:
       location: east_corridor_1f
       flags:
@@ -133,6 +162,7 @@ steps:
 
   - label: 向马文汇报并取得战斗小刀
     hotspot: p_spot_marvin
+    choices: [0]
     assert:
       items:
         combat_knife: 1
@@ -444,8 +474,10 @@ segments:
         travel: watchmans_room
       - label: 抢下《警官笔记本》
         hotspot: p_spot_elliot
+        choices: [0]
       - label: 趁频闪无战斗脱险回到东侧走廊
         travel: east_corridor_1f
+        choices: [0]
         assert:
           flags:
             event.east_return_cleared: true
@@ -457,6 +489,7 @@ segments:
             event.marvin_rescued: true
       - label: 从马文手中接过战斗小刀
         hotspot: p_spot_marvin
+        choices: [0]
         assert:
           items:
             combat_knife: 1

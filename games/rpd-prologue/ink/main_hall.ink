@@ -10,10 +10,19 @@
 === rpd_p_enter_main_hall ===
 { has_flag("event.notebook_taken") and not has_flag("event.marvin_rescued"):
     ~ set_flag("event.marvin_rescued", true)
+    # closeup: img/closeups/marvin_crawl_danger.jpg ;; 卷帘门缝外丧尸扑咬千钧一发
+    # shake: heavy
+    # flash: red
+    # speaker: claire
+    # mood: alert
+    “快过来！”克莱尔刚钻出半截身子，身后一只丧尸便猛扑过来撕扯门缝！
+    # beat: 抓住伸来的手臂
+    # closeup: img/closeups/marvin_rescue_shutter.jpg ;; 马文猛然拉住克莱尔并砸落铁闸
     # flash: amber
+    # shake: heavy
     # speaker: marvin
     # mood: injured
-    “快过来！”一只强壮的手猛地把克莱尔拉进大厅，紧接着铁闸卷帘门轰然砸落，将门外晃动的尸影死死挡在东翼！
+    一双厚实的手猛地将克莱尔拖进大厅，紧接着铁闸卷帘门轰然砸落，将门外晃动的尸影死死挡在东翼！
     # speaker: claire
     谢谢你救了我……刚才东侧警卫室有位叫艾略特的警员……
     # speaker: marvin
@@ -30,6 +39,7 @@
 
 === rpd_p_act_laptop ===
 { has_flag("event.laptop_seen"):
+    # closeup: img/closeups/laptop_cctv.jpg ;; 前台监控雪花屏：东翼警卫室卷帘门下求救的警员
     # speaker: claire
     监控画面定格在东侧走廊，那名警员正拼命拍打警卫室的卷帘门。
     -> DONE
@@ -44,22 +54,46 @@
 
 === rpd_p_act_marvin ===
 { has_flag("event.marvin_knife"):
+    # closeup: img/closeups/marvin_talking.jpg ;; 靠在服务台沙发旁喘息的马文警长
     # speaker: marvin
     用小刀划开西侧电箱封条吧，克莱尔。这栋大楼以前是美术馆，三座雕像的秘密就在你手里那本笔记上。
-    -> DONE
+    + [追问哥哥克里斯是否曾回过警局]
+        # speaker: claire
+        马文警长，你最近真的见过我哥哥克里斯吗？
+        # speaker: marvin
+        # mood: injured
+        ……克里斯几周前就已经休假去了欧洲，没再回过局里。不过二楼 S.T.A.R.S. 办公室还留着他的私人物品，先活下去再上去查吧。
+        -> DONE
+    + [先去处理西侧电箱]
+        -> DONE
 }
 { has_flag("event.notebook_taken"):
-    ~ set_flag("event.marvin_knife", true)
-    ~ add_item("combat_knife", 1)
-    ~ complete_objective("rpd_p_claire_1f", "obj_marvin_knife")
-    ~ start_objective("rpd_p_claire_1f", "obj_west_ops")
-    # flash: amber
+    # closeup: img/closeups/marvin_talking.jpg ;; 马文紧盯着手里的记录望向克莱尔
     # speaker: marvin
     # mood: injured
-    艾略特最终还是没能撑住吗……拿好这把战斗小刀。用它割开西侧卷帘门电箱上的黄色胶带，设法查清西翼和二楼的出路。
-    # speaker: claire
-    谢谢你，马文警长。撑住，我一定会找到出去的方法——还有我哥哥的下落。
-    -> DONE
+    克莱尔，你没事吧？刚才东侧那阵动静……艾略特怎么样了？
+    * [汇报艾略特的不幸，接过防身武器]
+        ~ set_flag("event.marvin_knife", true)
+        ~ add_item("combat_knife", 1)
+        ~ complete_objective("rpd_p_claire_1f", "obj_marvin_knife")
+        ~ start_objective("rpd_p_claire_1f", "obj_west_ops")
+        # closeup: img/closeups/combat_knife_inspect.jpg ;; 马文交付的制式战斗小刀
+        # flash: amber
+        # speaker: marvin
+        # mood: injured
+        艾略特最终还是没能撑住吗……拿好这把战斗小刀。用它割开西侧卷帘门电箱上的黄色胶带，设法查清西翼和二楼的出路。
+        # beat: 接过战斗小刀并询问克里斯
+        # closeup: img/closeups/marvin_talking.jpg ;; 马文神色凝重地望向克莱尔
+        # speaker: claire
+        谢谢你，马文警长。对了——你刚才问我是谁的妹妹，你认识我哥哥克里斯？
+        # speaker: marvin
+        克里斯几周前就动身去欧洲休假了，没有留在这里……先撑过今晚吧，二楼 S.T.A.R.S. 办公室也许还留着他的线索。
+        -> DONE
+    + [先追问警局今晚究竟发生了什么]
+        # speaker: marvin
+        # mood: injured
+        从昨天傍晚起无线电就彻底失控了，咬伤和恐慌在一夜之间吞掉了大半个分局……先把艾略特带出的东西交给我看看吧。
+        -> rpd_p_act_marvin
 }
 # speaker: marvin
 先去东侧确认监控里那名警员的情况，有消息立刻回来找我。
@@ -73,6 +107,19 @@
     -> DONE
 + [暂时离开]
     -> DONE
+
+=== rpd_p_act_hall_itembox ===
+{ has_flag("event.hall_duty_log_taken"):
+    # speaker: claire
+    道具箱旁的大厅值班交接单已经收录进档案册，上面记着克里斯几周前已休假离市。
+    -> DONE
+}
+~ set_flag("event.hall_duty_log_taken", true)
+~ unlock_file("file_hall_duty_log")
+# flash: blue
+# speaker: claire
+道具箱旁压着一张《大厅前台值班交接单》，上面写着“克里斯·雷德菲尔德数周前已休假赴欧”……哥哥到底在隐瞒什么？先收录进档案册（F）。
+-> DONE
 
 === rpd_p_act_hall_spade_door ===
 # speaker: claire
@@ -88,6 +135,16 @@
 === rpd_p_act_hall_plaque ===
 # speaker: claire
 铜牌写着这座建筑原为浣熊市美术馆，1969 年改建为警察局。怪不得大厅摆着这么奇特的机械雕像。
+-> DONE
+
+=== rpd_p_act_hall_upper_stairs ===
+# speaker: claire
+抬头望向大厅二层回廊，石栏杆阴影里立着一座青铜狮子雕像——等一楼情势明朗，就得上去查看。
+-> DONE
+
+=== rpd_p_act_hall_front_gate ===
+# speaker: claire
+厚重的铜大门外雨幕如注，废弃警车与游荡的尸影彻底封死了正门退路……只能往警局深处寻找离开这里的通道。
 -> DONE
 
 === rpd_p_act_hall_east ===

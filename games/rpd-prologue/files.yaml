@@ -60,3 +60,30 @@ files:
     pages:
       - heading: 暗房显影结果
         body: "黑白相纸慢慢浮现出二楼 S.T.A.R.S. 办公室与雕像底座的影像。克莱尔轻声自语：『先稳住呼吸整备好状态，等上到二楼就能找到哥哥克里斯的线索了。』"
+  file_hall_duty_log:
+    title: 大厅前台值班交接单
+    subtitle: 压在 1F 中央大厅道具箱旁的值班备忘
+    category: memo
+    acquireMode: toast
+    locationHint: 1F 中央大厅
+    pages:
+      - heading: 值班记录与休假去向
+        body: "9 月 26 日值班交接：近期郊区离奇袭人案激增，S.T.A.R.S. 成员克里斯·雷德菲尔德已于数周前正式提交休假申请前往欧洲，目前楼上办公室仅留存部分个人文件。"
+  file_press_draft:
+    title: 浣熊市日报未发急稿
+    subtitle: 记者室采访讲台边缘留存的手写报道底稿
+    category: clue
+    acquireMode: toast
+    locationHint: 1F 记者室
+    pages:
+      - heading: 无限期推迟的发布会
+        body: "9 月 28 日晚稿：保护伞公司与市政卫生署联合封锁外围道路，原定在警局召开的市民安全说明会临时取消。无线电各频段开始出现混乱求救呼号。"
+  file_watchman_log:
+    title: 东翼巡逻异常记录
+    subtitle: 1F 警卫室值班桌上的撕页执勤簿
+    category: memo
+    acquireMode: toast
+    locationHint: 1F 警卫室
+    pages:
+      - heading: 艾略特的最后记录
+        body: "东侧卷帘门开关线路反复掉压，东侧办公室外侧不知被谁缠上了粗铁链。如果地面出口彻底堵死，唯一的活路只剩下大厅女神像底座下方的地下通道。"
