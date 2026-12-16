@@ -28,8 +28,9 @@ EXTERNAL complete_quest(id)
 ~ complete_objective("rpd_demo_escape", "rpd_d_obj_laptop")
 ~ start_objective("rpd_demo_escape", "rpd_d_obj_notebook")
 # flash: blue
+# shake: light
 # speaker: leon
-笔记本屏幕雪花闪烁，最后一格监控里，东侧走廊的警员被什么东西逼到了防火门前——他还在喊人。
+笔记本屏幕雪花闪烁，最后一格监控里，东侧走廊的警员被什么东西逼到了防火门前——他还在喊人。画面猛地一抖，人影从镜头边缘闪过。
 -> DONE
 
 === rpd_d_act_goddess ===
@@ -77,8 +78,9 @@ EXTERNAL complete_quest(id)
 ~ set_flag("unlock.rpd_d_east_shutter", true)
 ~ set_flag("world.rpd_d_reveal_east_hall", true)
 # flash: amber
+# shake: heavy
 # speaker: leon
-红色开关咔哒落下，Keep Out 卷帘门升起半人高的缝隙——东侧走廊出现在地图上。
+红色开关咔哒落下，Keep Out 卷帘门带着刺耳的金属摩擦声升起半人高的缝隙——东侧走廊出现在地图上。
 # returnToMap: rpd_d_east_hall
 -> DONE
 
@@ -96,8 +98,9 @@ EXTERNAL complete_quest(id)
     ~ complete_objective("rpd_demo_escape", "rpd_d_obj_shutter")
     ~ start_objective("rpd_demo_escape", "rpd_d_obj_map")
     # flash: amber
+    # shake: light
     # speaker: leon
-    用战斗小刀划开黄色胶带、拉下电箱开关——西侧卷帘门缓缓升起，接待区的轮廓出现在平面图上。
+    用战斗小刀划开黄色胶带、拉下电箱开关——西侧卷帘门在一阵震颤中缓缓升起，接待区的轮廓出现在平面图上。
     # returnToMap: rpd_d_reception
     -> DONE
 }
@@ -114,8 +117,9 @@ EXTERNAL complete_quest(id)
     -> DONE
 }
 ~ set_flag("event.rpd_d_cabinet_moved", true)
+# shake: light
 # speaker: leon
-双手抵住柜底用力一推，文件柜擦着地面挪开，走廊深处露出通往记者室与女厕的岔路。
+双手抵住柜底用力一推，文件柜擦着地面挪开，背后传来一声闷响——走廊深处露出通往记者室与女厕的岔路。
 -> DONE
 
 === rpd_d_act_press ===
@@ -168,16 +172,18 @@ EXTERNAL complete_quest(id)
 ~ add_flag("phase.rpd_d_chapter", 1)
 ~ complete_objective("rpd_demo_escape", "rpd_d_obj_notebook")
 ~ start_objective("rpd_demo_escape", "rpd_d_obj_shutter")
-# flash: white
+# flash: red
+# shake: heavy
 # speaker: elliot
 别过来……走开！这本笔记本……带给外面的人……
 # speaker: leon
-你拼命拽住艾略特的手臂试图将他拉出，门后猛扑而来的黑影却把防火卷帘门压得死死——门闭合前，你只抢下了那本沾血的警官笔记本。
+你拼命拽住艾略特的手臂试图将他拉出，门后猛扑而来的黑影却把防火卷帘门压得死死——金属门框在撞击中剧烈震颤，门闭合前，你只抢下了那本沾血的警官笔记本。
 -> DONE
 
 === rpd_d_act_watchman_back ===
+# shake: heavy
 # speaker: leon
-从破门而出的丧尸群中冲回东侧走廊，防火门在身后轰然合拢。
+从破门而出的丧尸群中冲回东侧走廊，防火门在身后轰然合拢，撞得整条走廊都在震。
 # returnToMap: rpd_d_east_hall
 -> DONE
 
@@ -227,6 +233,17 @@ EXTERNAL complete_quest(id)
 -> DONE
 
 === rpd_d_act_safe_memo ===
+{ has_flag("event.rpd_d_safe_open"):
+    # speaker: leon
+    便笺上的刻度已经用过了——9、15、7，腰包到手，这张纸可以收起来了。
+    -> DONE
+}
+{ has_flag("event.rpd_d_safe_memo_seen"):
+    # speaker: leon
+    再核对一遍那行铅笔字：左转至 9，右转至 15，再左转至 7。顺序不能颠倒。
+    -> DONE
+}
+~ set_flag("event.rpd_d_safe_memo_seen", true)
 # speaker: leon
 调拨便笺背面用铅笔抄着一行给值班警官的备忘：「西侧办公室保险柜密码已重置——左转至 9，右转至 15，再左转至 7。」
 -> DONE
@@ -247,6 +264,17 @@ EXTERNAL complete_quest(id)
 // --- 西侧办公室 ---
 
 === rpd_d_act_welcome_letter ===
+{ has_flag("event.rpd_d_desk_open"):
+    # speaker: leon
+    欢迎信的使命完成了——N-E-D，抽屉已经打开。
+    -> DONE
+}
+{ has_flag("event.rpd_d_welcome_seen"):
+    # speaker: leon
+    欢迎信上圈出的三个名字：Neil、Elliot、David。首字母连起来，就是桌锁的答案。
+    -> DONE
+}
+~ set_flag("event.rpd_d_welcome_seen", true)
 # speaker: leon
 桌上压着马文写给新人的欢迎信：「里昂，你的欢迎桌左抽屉密码由你三位相邻老同事的名字首字母组成——Neil、Elliot、David。」
 -> DONE

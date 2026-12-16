@@ -70,6 +70,8 @@ flags:
   event.rpd_d_marvin_knife: false
   event.rpd_d_rec_aid: false
   event.rpd_d_board_seen: false
+  event.rpd_d_safe_memo_seen: false
+  event.rpd_d_welcome_seen: false
   event.rpd_d_desk_open: false
   event.rpd_d_safe_open: false
   event.rpd_d_darkroom_done: false
@@ -78,6 +80,9 @@ locations:
   - id: rpd_d_main_hall
     name: 1F 中央大厅
     sceneImage: img/scene_main_hall.jpg
+    motion: zoom
+    vignette: 0.45
+    atmosphere: rain
     pos: [740, 445]
     fogRadius: [190, 260]
     critical: true
@@ -137,6 +142,9 @@ locations:
   - id: rpd_d_east_hall
     name: 1F 东侧走廊
     sceneImage: img/scene_east_hall.jpg
+    motion: pan
+    vignette: 0.68
+    atmosphere: dark
     pos: [995, 445]
     fogRadius: [175, 130]
     visitedFlag: visited.rpd_d_east_hall
@@ -149,6 +157,13 @@ locations:
         - flag: event.rpd_d_east_aid
     digest:
       default: 地面积着污水与血迹，一具倒柜堵住去路；记者室的门半掩，女厕里传来滴水声，走廊尽头是警卫室。
+      when:
+        - condition:
+            flag: event.rpd_d_notebook
+          text: 警卫室的呼救已经停了，笔记本握在手里。倒柜还没挪开，走廊深处的滴水声格外清晰。
+        - condition:
+            flag: event.rpd_d_cabinet_moved
+          text: 倒柜已经推开，记者室与女厕的岔路露了出来——但尽头防火门后似乎还有东西在动。
       revisit: 东侧走廊已恢复安静，倒柜移开后通道畅通。
     hotspots:
       - id: rpd_d_spot_cabinet
@@ -202,6 +217,9 @@ locations:
   - id: rpd_d_watchman
     name: 警卫室
     sceneImage: img/scene_watchman.jpg
+    motion: still
+    vignette: 0.6
+    atmosphere: flicker
     pos: [995, 675]
     fogRadius: [160, 120]
     critical: true
@@ -235,6 +253,9 @@ locations:
   - id: rpd_d_reception
     name: 1F 西侧接待区
     sceneImage: img/scene_reception.jpg
+    motion: zoom
+    vignette: 0.58
+    atmosphere: flicker
     pos: [480, 445]
     fogRadius: [185, 125]
     visitedFlag: visited.rpd_d_reception
@@ -244,6 +265,10 @@ locations:
       flag: event.rpd_d_rec_aid
     digest:
       default: 荧光灯忽明忽暗，长椅上散着手枪弹药，窗边挂着急救喷雾；门外吊着的尸体缓缓摇晃。
+      when:
+        - condition:
+            flag: world.rpd_d_reveal_operations
+          text: 补给已收进背包，红门后的指挥室在平面图上标了出来——黑板上的地图应该就在里面。
       revisit: 接待区已搜刮完毕，红门后就是指挥室。
     hotspots:
       - id: rpd_d_spot_rec_aid
@@ -273,6 +298,9 @@ locations:
   - id: rpd_d_operations
     name: 指挥室
     sceneImage: img/scene_operations.jpg
+    motion: still
+    vignette: 0.5
+    atmosphere: dark
     pos: [215, 445]
     fogRadius: [170, 130]
     critical: true
@@ -319,6 +347,9 @@ locations:
   - id: rpd_d_west_office
     name: 西侧办公室
     sceneImage: img/scene_west_office.jpg
+    motion: still
+    vignette: 0.42
+    atmosphere: dark
     pos: [215, 215]
     fogRadius: [175, 145]
     critical: true
@@ -377,6 +408,9 @@ locations:
   - id: rpd_d_dark_room
     name: 暗房
     sceneImage: img/scene_dark_room.jpg
+    motion: still
+    vignette: 0.4
+    atmosphere: safe
     pos: [480, 215]
     fogRadius: [160, 120]
     critical: true
