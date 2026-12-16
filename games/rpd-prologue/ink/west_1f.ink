@@ -2,9 +2,17 @@
 { not has_flag("enter.reception_seen"):
     ~ set_flag("enter.reception_seen", true)
     # flash: white
+    # closeup: img/closeups/rec_hanging_corpse.jpg ;; 惨白闪电劈过西侧雨窗外晃动的警员剪影
     # speaker: claire
     # mood: alert
-    一道惨白闪电恰好劈过窗外——西侧走廊外竟然悬着一具警员尸体，正随着狂风缓缓晃动！克莱尔屏住呼吸强压下惊悸。
+    一道惨白闪电恰好劈过窗外——西侧走廊外竟然悬着一具警员尸体，正随着狂风缓缓晃动！
+    # beat: 定睛望向窗外
+    # shake: light
+    # flash: white
+    # closeup: img/closeups/south_window_zombie.jpg ;; 紧贴在高窗冰冷玻璃外抓挠的黑影
+    # speaker: claire
+    # mood: alert
+    窗玻璃外紧贴着一道苍白腐烂的轮廓，湿冷掌印正死死拍在雨幕之中！克莱尔屏住呼吸强压下惊悸。
     -> DONE
 }
 -> DONE
@@ -152,6 +160,10 @@
     ~ start_objective("rpd_p_claire_1f", "obj_west_puzzles")
 }
 # flash: amber
+# closeup: img/closeups/ops_window_crate.jpg ;; 叠放在作战室北墙高窗下的垫脚木箱
+# speaker: claire
+作战室北墙高窗插销似乎还能从里侧拨开……先把窗下的木箱稳稳踩实。
+# beat: 踩稳木箱拨开窗栓
 # speaker: claire
 踩上垫脚木箱拨开北墙高窗的插销——窗外正是 1F 西侧走廊北段！以后穿行西翼再也不用绕远了。
 # returnToMap: west_hallway_north
@@ -180,12 +192,15 @@
     北段走廊的高窗已经处理妥当，几扇关键门道均已畅通。
     -> DONE
 }
+# closeup: img/closeups/wh_shells_floor.jpg ;; 破窗下方散落一地的空弹壳与碎玻璃
+# shake: heavy
 # speaker: claire
 # mood: alert
 雷声炸响的瞬间玻璃窗哗啦裂开，窗外黑影正试图挤进狭长的西侧通道，恰好卡在办公室、保管室与暗房门前！
 * { has_item("wooden_boards", 1) } [使用【封窗木板】迅速钉死晃动的破窗（无伤通过）]
     ~ remove_item("wooden_boards", 1)
     ~ set_flag("event.west_ambush_cleared", true)
+    # closeup: img/closeups/wh_boarded_window.jpg ;; 被粗木板死死钉封住的北段走廊破窗
     # flash: amber
     # speaker: claire
     咔咔几声把木板死死抵在窗框上钉紧，外头的抓挠声立刻被隔绝在雨夜里——走廊终于安全了。
@@ -193,6 +208,7 @@
 * [趁黑影尚未彻底挤入，低身贴墙快速穿过走廊]
     ~ damage_hp(15)
     ~ set_flag("event.west_ambush_cleared", true)
+    # shake: light
     # speaker: claire
     # mood: injured
     屏住呼吸贴着内侧墙根擦过碎玻璃（手臂轻微划伤 -15 HP），总算有惊无险穿过狭长走廊，几扇门就在眼前。
@@ -400,6 +416,7 @@
     ~ complete_objective("rpd_p_claire_1f", "obj_west_puzzles")
     ~ start_objective("rpd_p_claire_1f", "obj_darkroom_finale")
 }
+# closeup: img/closeups/sdr_locker_106.jpg ;; 106 号证物铁皮柜弹开后露出的未冲洗胶卷
 # flash: amber
 # speaker: claire
 输入 106——电子锁咔哒弹开！柜内躺着一卷【未冲洗胶卷（纪念雕像）】，可以拿去 1F 暗房显影！
@@ -457,10 +474,14 @@
         ~ remove_item("roll_film", 1)
         ~ set_flag("event.film_developed", true)
         ~ unlock_file("file_developed_photo")
+        # closeup: img/closeups/dark_sink_tray.jpg ;; 浸泡在暗红显影液槽中的相纸
+        # speaker: claire
+        关上遮光帘，将胶卷小心浸入显影液槽缓缓晃动……
+        # beat: 观察相纸显影
         # closeup: img/closeups/developed_photo.jpg ;; 暗房显影槽中浮现出 2F S.T.A.R.S. 办公室与雕像影像的黑白相纸
         # flash: amber
         # speaker: claire
-        关上遮光帘将胶卷浸入显影液——黑白相纸逐渐浮现出二楼 S.T.A.R.S. 办公室与雕像底座的影像！《显影照片》已收录至档案册（F）。
+        黑白相纸逐渐浮现出二楼 S.T.A.R.S. 办公室与雕像底座的影像！《显影照片》已收录至档案册（F）。
         -> DONE
     + [先保留胶卷，稍后再洗]
         -> DONE
@@ -517,4 +538,94 @@
 # speaker: claire
 离开暗房安全屋，回到 1F 西侧走廊北段。
 # returnToMap: west_hallway_north
+-> DONE
+
+=== rpd_p_act_rec_visitor_book ===
+{ not has_flag("event.visitor_book_taken"):
+    ~ set_flag("event.visitor_book_taken", true)
+    ~ unlock_file("file_visitor_book")
+    # flash: amber
+    # speaker: claire
+    翻开浸湿的前台登记簿，9 月 28 日之后再也没有平民签入记录……《接待室访客登记簿》已收录。
+    -> DONE
+}
+# speaker: claire
+登记簿最后一页停留在 9 月 28 日深夜，昨晚过后整座警局就彻底与外界断联了。
+-> DONE
+
+=== rpd_p_act_south_trolley ===
+{ not has_flag("event.south_trolley_checked"):
+    ~ set_flag("event.south_trolley_checked", true)
+}
+# speaker: claire
+翻倒的金属推车旁散落着拆封的急救纱布与对讲机电池，看起来警员是在慌乱撤往作战室时撞翻了它。
+-> DONE
+
+=== rpd_p_act_ops_radio ===
+{ not has_flag("event.evac_order_taken"):
+    ~ set_flag("event.evac_order_taken", true)
+    ~ unlock_file("file_evac_order")
+    # flash: amber
+    # speaker: claire
+    从白板夹层取下折起的红字简报——上面标出了从北墙高窗爬箱绕行北段走廊的撤离路线。《作战室紧急撤离通告》已收录。
+    -> DONE
+}
+# speaker: claire
+简报再次提醒：一楼外围出口已全部锁死，必须善用作战室北侧高窗穿行西翼。
+-> DONE
+
+=== rpd_p_act_wh_shells ===
+{ not has_flag("event.wh_shells_checked"):
+    ~ set_flag("event.wh_shells_checked", true)
+}
+# closeup: img/closeups/wh_shells_floor.jpg ;; 散落在走廊地面积水中的空弹壳与碎玻璃
+# speaker: claire
+地砖缝里滚落着好几枚大口径散弹空壳，玻璃渣一直溅到暗房门口——哪怕开枪也只勉强拖延了它们片刻。
+-> DONE
+
+=== rpd_p_act_wo_nameplates ===
+# closeup: img/closeups/wo_nameplates_left.jpg ;; 左侧工位铭牌：Neil Carlsen / Elliot Edward
+# speaker: claire
+新人桌左侧的两张工位铭牌分别是 Neil Carlsen（N）与 Elliot Edward（E）——对照中间的 David（D），首字母拼起来正好是 NED！
+# beat: 查看右侧同事工位铭牌
+# closeup: img/closeups/wo_nameplates_right.jpg ;; 右侧工位铭牌：Marvin Branagh 等警员名牌
+# speaker: claire
+另一侧工位铭牌列着 Marvin Branagh（M）与 Rita、George 的名字——按《新人报道指南》排列首字母，右侧铜锁多半就是 MRG。
+-> DONE
+
+=== rpd_p_act_wo_welcome_card ===
+{ not has_flag("event.welcome_card_taken"):
+    ~ set_flag("event.welcome_card_taken", true)
+    ~ unlock_file("file_welcome_card")
+    # closeup: img/closeups/wo_rookie_note.jpg ;; 新人桌面上同事留给里昂的欢迎卡片
+    # flash: amber
+    # speaker: claire
+    桌面压着一张写给新人警员“里昂·S·肯尼迪”的入职欢迎卡……连祝贺的话都还没来得及说出口。《欢迎新人便笺》已收录。
+    -> DONE
+}
+# closeup: img/closeups/wo_rookie_note.jpg ;; 新人桌面上同事留给里昂的欢迎卡片
+# speaker: claire
+真希望这位名叫里昂的新人此刻还安全在警局某处。
+-> DONE
+
+=== rpd_p_act_sdr_manifest ===
+{ not has_flag("event.sdr_manifest_checked"):
+    ~ set_flag("event.sdr_manifest_checked", true)
+}
+# closeup: img/closeups/sdr_locker_106.jpg ;; 保管室铁皮柜上贴着的 106 与 109 号证物登记签
+# speaker: claire
+柜门铁签记录着：106 号柜封存着纪念雕像相关胶卷，109 号柜则是警员备用急救物资——偏偏终端坏掉了 2 和 3 两个按键。
+-> DONE
+
+=== rpd_p_act_dark_photo_wall ===
+{ not has_flag("event.stars_photo_taken"):
+    ~ set_flag("event.stars_photo_taken", true)
+    ~ unlock_file("file_stars_photo_note")
+    # flash: amber
+    # speaker: claire
+    显影台旁压着一张底片标签纸，记录着二楼 S.T.A.R.S. 办公室与秘密通道的冲洗备忘。《显影室档案便条》已收录。
+    -> DONE
+}
+# speaker: claire
+暗房里的显影药水依然有效，只要手头有未冲洗胶卷就能立刻在这里显影查看。
 -> DONE

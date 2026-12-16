@@ -198,6 +198,13 @@ steps:
       flags:
         event.reception_herb_taken: true
 
+  - label: 翻阅接待台访客登记簿并收录档案
+    hotspot: p_spot_rec_visitor_book
+    assert:
+      files: [file_visitor_book]
+      flags:
+        event.visitor_book_taken: true
+
   - label: 显露 1F 西侧长廊南段
     hotspot: p_spot_rec_to_south
     assert:
@@ -223,6 +230,12 @@ steps:
 
   - label: 观察反锁的档案室双开门（解释为何必须绕行作战室）
     hotspot: p_spot_south_records_door
+
+  - label: 检查歪倒的警务推车与散落杂物
+    hotspot: p_spot_south_trolley
+    assert:
+      flags:
+        event.south_trolley_checked: true
 
   - label: 显露 1F 作战室
     hotspot: p_spot_south_to_ops
@@ -250,6 +263,13 @@ steps:
       files: [file_officer_notebook, file_rpd_1f_map, file_ops_memo]
       flags:
         event.ops_memo_taken: true
+
+  - label: 查阅白板旁《作战室紧急撤离通告》并收录档案
+    hotspot: p_spot_ops_radio
+    assert:
+      files: [file_evac_order]
+      flags:
+        event.evac_order_taken: true
 
   - label: 负向检查：未拨开作战室北窗前无法直接前往西侧走廊北段
     travel: west_hallway_north
@@ -287,6 +307,12 @@ steps:
       roomStatus:
         west_hallway_north: cleared
 
+  - label: 检查破窗下方散落的空弹壳与碎玻璃
+    hotspot: p_spot_wh_shells
+    assert:
+      flags:
+        event.wh_shells_checked: true
+
   - label: 显露 1F 西侧办公室
     hotspot: p_spot_wh_to_office
   - label: 进入 1F 西侧办公室（触发 Welcome Leon 横幅 onEnter）
@@ -302,6 +328,16 @@ steps:
       files: [file_officer_notebook, file_rpd_1f_map, file_ops_memo, file_rookie_guide]
       flags:
         event.rookie_guide_taken: true
+
+  - label: 逐一核对新人桌左右两侧同事工位铭牌（NED / MRG）
+    hotspot: p_spot_wo_nameplates
+
+  - label: 查看迎新桌面卡片并收录《欢迎新人便笺》
+    hotspot: p_spot_wo_welcome_card
+    assert:
+      files: [file_welcome_card]
+      flags:
+        event.welcome_card_taken: true
 
   - label: 解开里昂办公桌左侧字母锁（NED）获得 SLS 60 快速装弹器
     hotspot: p_spot_desk_left
@@ -385,6 +421,12 @@ steps:
   - label: 观察玻璃柜内的 GM 79 榴弹发射器（ambient 伏笔）
     hotspot: p_spot_sdr_gm79
 
+  - label: 核对 106 与 109 号证物柜扣押清单
+    hotspot: p_spot_sdr_manifest
+    assert:
+      flags:
+        event.sdr_manifest_checked: true
+
   - label: 排查保管室 106 号证物柜取得未冲洗胶卷
     hotspot: p_spot_sdr_keypad
     choices: [0]
@@ -419,6 +461,13 @@ steps:
       location: dark_room_1f
       flags:
         enter.dark_room_seen: true
+
+  - label: 查阅显影台底片备忘并收录《显影室档案便条》
+    hotspot: p_spot_dark_photo_wall
+    assert:
+      files: [file_stars_photo_note]
+      flags:
+        event.stars_photo_taken: true
 
   - label: 在显影水槽显式冲洗 106 号柜胶卷并解锁《显影照片》
     hotspot: p_spot_dark_sink

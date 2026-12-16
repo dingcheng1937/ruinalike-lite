@@ -496,28 +496,42 @@ async function main() {
     await page.getByTestId('narrative-choice-0').waitFor({ state: 'visible' });
     await page.getByTestId('narrative-choice-0').click();
     await travelPin('reception_1f');
+    await assertSceneCloseup('closeups/rec_hanging_corpse.jpg', '闪电劈过');
+    await advanceBeat();
+    await assertSceneCloseup('closeups/south_window_zombie.jpg', '冰冷玻璃外');
+    await closeSceneCloseupIfAny();
     await assertSceneLoaded('scene_reception_1f.jpg');
     await assertAtmosphere('rain');
     // 验证接待处 onEnter 吊尸闪电惊吓自动入日志
-    assert.match(await page.getByTestId('ruina-disco-log-slot').innerText(), /悬着一具警员尸体/);
+    assert.match(await page.getByTestId('ruina-disco-log-slot').innerText(), /紧贴着一道苍白腐烂的轮廓/);
     await clickHotspot('p_spot_rec_herb');
     await page.locator('[data-testid="ruina-item-banner"][data-toast-id="green_herb"]').waitFor({ state: 'visible' });
     await assertWebpIconLoaded('green_herb');
+    await clickHotspot('p_spot_rec_visitor_book');
+    assert.match(await page.getByTestId('ruina-disco-log-slot').innerText(), /接待室访客登记簿/);
 
     await clickHotspot('p_spot_rec_to_south');
     await travelPin('west_hallway_south');
     await assertSceneLoaded('scene_west_hallway_south_1f.jpg');
     await clickHotspot('p_spot_south_boards');
     await confirmAcquireModal('item', 'wooden_boards');
+    await closeSceneCloseupIfAny();
     await clickHotspot('p_spot_south_to_ops');
 
     await travelPin('operations_room');
     await assertSceneLoaded('scene_operations_room.jpg');
     await clickHotspot('p_spot_ops_map');
     await confirmAcquireModal('file', 'file_rpd_1f_map');
+    await closeSceneCloseupIfAny();
     await clickHotspot('p_spot_ops_memo');
     await confirmAcquireModal('file', 'file_ops_memo');
+    await closeSceneCloseupIfAny();
+    await clickHotspot('p_spot_ops_radio');
+    assert.match(await page.getByTestId('ruina-disco-log-slot').innerText(), /作战室紧急撤离通告/);
     await clickHotspot('p_spot_ops_shortcut');
+    await assertSceneCloseup('closeups/ops_window_crate.jpg', '垫脚木箱');
+    await advanceBeat();
+    await closeSceneCloseupIfAny();
 
     // === 阶段 3：1F 西翼北段（蓝图迷雾显露 + 黑桃锁标 + 木板封窗 + 双草药 + 双柜 + 暗房安全屋） ===
     await travelPin('west_hallway_north');
@@ -532,10 +546,15 @@ async function main() {
     // 用封窗木板钉死北段破窗（0 伤害、场景切换 boarded 差分图）
     await clickHotspot('p_spot_west_ambush');
     await page.getByTestId('narrative-choice-0').click();
+    await assertSceneCloseup('closeups/wh_boarded_window.jpg', '钉封住');
+    await closeSceneCloseupIfAny();
     assert.match(await page.getByTestId('status-hp-label').innerText(), /FINE[\s\S]*100%/);
     await assertSceneLoaded('scene_west_hallway_1f_boarded.jpg');
+    await clickHotspot('p_spot_wh_shells');
+    await assertSceneCloseup('closeups/wh_shells_floor.jpg', '空弹壳');
+    await closeSceneCloseupIfAny();
 
-    // 西侧办公室：验证黑桃锁标可见、指南 + NED + MRG（得红草） + 9|15|7（得腰包）
+    // 西侧办公室：验证黑桃锁标可见、指南 + 工位铭牌 2 拍 + 欢迎卡 + NED + MRG（得红草） + 9|15|7（得腰包）
     await clickHotspot('p_spot_wh_to_office');
     await travelPin('west_office');
     await assertSceneLoaded('scene_west_office.jpg');
@@ -547,6 +566,16 @@ async function main() {
 
     await clickHotspot('p_spot_rookie_guide');
     await confirmAcquireModal('file', 'file_rookie_guide');
+    await closeSceneCloseupIfAny();
+    await clickHotspot('p_spot_wo_nameplates');
+    await assertSceneCloseup('closeups/wo_nameplates_left.jpg', 'Neil Carlsen');
+    await advanceBeat();
+    await assertSceneCloseup('closeups/wo_nameplates_right.jpg', 'Marvin Branagh');
+    await closeSceneCloseupIfAny();
+    await clickHotspot('p_spot_wo_welcome_card');
+    await assertSceneCloseup('closeups/wo_rookie_note.jpg', '欢迎卡片');
+    await closeSceneCloseupIfAny();
+    assert.match(await page.getByTestId('ruina-disco-log-slot').innerText(), /欢迎新人便笺/);
 
     await clickHotspot('p_spot_desk_left');
     await page.getByTestId('puzzle-lock-modal').waitFor({ state: 'visible' });
@@ -590,8 +619,11 @@ async function main() {
     await assertSceneLoaded('scene_safety_deposit_room.jpg');
     await clickHotspot('p_spot_sdr_note');
     await confirmAcquireModal('file', 'file_locker_note');
+    await closeSceneCloseupIfAny();
     await solveKeypad('p_spot_sdr_keypad', '106', ['2', '3'], 0);
     await confirmAcquireModal('item', 'roll_film');
+    await assertSceneCloseup('closeups/sdr_locker_106.jpg', '106 号证物铁皮柜');
+    await closeSceneCloseupIfAny();
     await assertWebpIconLoaded('roll_film');
     await solveKeypad('p_spot_sdr_keypad', '109', ['2', '3'], 0);
     await page.locator('[data-testid="ruina-item-banner"][data-toast-id="first_aid_spray"]').waitFor({ state: 'visible' });
@@ -599,23 +631,28 @@ async function main() {
     await assertSceneCloseup('closeups/gm79_case.jpg', 'GM 79 榴弹发射器');
     await closeSceneCloseupIfAny();
 
-    // 暗房安全屋：safe 氛围 + 显式冲洗胶卷 + 打字机完成第一章
+    // 暗房安全屋：safe 氛围 + 显式冲洗胶卷（2 拍） + 打字机完成第一章
     await travelPin('west_hallway_north');
     await clickHotspot('p_spot_wh_to_dark');
     await travelPin('dark_room_1f');
     await assertSceneLoaded('scene_dark_room_1f.jpg');
     await assertAtmosphere('safe');
     await captureShot('05b-darkroom-safe.png');
+    await clickHotspot('p_spot_dark_photo_wall');
+    assert.match(await page.getByTestId('ruina-disco-log-slot').innerText(), /显影室档案便条/);
     await clickHotspot('p_spot_dark_sink');
     await page.getByTestId('narrative-choice-0').waitFor({ state: 'visible' });
     await page.getByTestId('narrative-choice-0').click();
     await confirmAcquireModal('file', 'file_developed_photo');
+    await assertSceneCloseup('closeups/dark_sink_tray.jpg', '浸泡在暗红显影液槽');
+    await advanceBeat();
     await assertSceneCloseup('closeups/developed_photo.jpg', '黑白相纸');
     await closeSceneCloseupIfAny();
     await assertSceneLoaded('scene_dark_room_1f_developed.jpg');
     await clickHotspot('p_spot_dark_typewriter');
     await page.getByTestId('narrative-choice-1').waitFor({ state: 'visible' });
     await page.getByTestId('narrative-choice-1').click();
+    await closeSceneCloseupIfAny();
 
     assert.equal(verifiedScenes.size, 16, `应验证全部 12 张基础场景图与 4 张状态差分图，实际 ${verifiedScenes.size}`);
 
@@ -660,7 +697,7 @@ async function main() {
       assert.equal(finalState.flags.event.film_developed, true);
       assert.equal(finalState.flags.event.chapter_one_done, true);
       assert.equal(finalState.quests.rpd_p_claire_1f.completed, true);
-      assert.equal(finalState.unlockedFiles.length, 9);
+      assert.equal(finalState.unlockedFiles.length, 13);
     }
 
     await ensureMap();
@@ -688,7 +725,7 @@ async function main() {
     const loadedSave = JSON.parse(loadedRaw ?? '{}');
     assert.equal(loadedSave.schemaVersion, 2);
     assert.equal(loadedSave.data?.currentLocation, 'dark_room_1f');
-    assert.equal(loadedSave.data?.unlockedFiles?.length, 9);
+    assert.equal(loadedSave.data?.unlockedFiles?.length, 13);
     assert.equal(loadedSave.data?.flags?.event?.chapter_one_done, true);
 
     // 900x600 紧凑窗口布局无溢出、无重叠断言

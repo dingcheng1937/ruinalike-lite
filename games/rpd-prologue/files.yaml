@@ -87,3 +87,39 @@ files:
     pages:
       - heading: 艾略特的最后记录
         body: "东侧卷帘门开关线路反复掉压，东侧办公室外侧不知被谁缠上了粗铁链。如果地面出口彻底堵死，唯一的活路只剩下大厅女神像底座下方的地下通道。"
+  file_visitor_book:
+    title: 接待室访客登记簿
+    subtitle: 1F 前台登记台上的水渍登记簿
+    category: memo
+    acquireMode: toast
+    locationHint: 1F 接待室
+    pages:
+      - heading: 9 月 28 日末班记录
+        body: "昨夜起所有平民访客均已被紧急劝离，前台仅剩零星值班记录。克莱尔来打听哥哥克里斯的下落时，整座接待室已空无一人。"
+  file_evac_order:
+    title: 作战室紧急撤离通告
+    subtitle: 1F 作战室战术白板旁的红色撤离简报
+    category: memo
+    acquireMode: toast
+    locationHint: 1F 作战室
+    pages:
+      - heading: 警局撤离与封锁指示
+        body: "一楼所有外围通道已被暴徒与异变感染者堵死，作战室东门外侧也被粗铁链锁死。白板上的红线标出了从高窗爬箱翻入西侧北部走廊的备用通路。"
+  file_welcome_card:
+    title: 欢迎新人便笺
+    subtitle: 1F 西侧办公室新人桌上的欢迎卡片
+    category: memo
+    acquireMode: toast
+    locationHint: 1F 西侧办公室
+    pages:
+      - heading: 致里昂·S·肯尼迪
+        body: "今天原本是新警员里昂·S·肯尼迪入职报到的第一天，同僚们还在天花板挂上了 WELCOME LEON 的欢迎横幅，桌牌却还没等来它的主人。"
+  file_stars_photo_note:
+    title: 显影室档案便条
+    subtitle: 1F 暗房显影台边的旧底片标签纸
+    category: clue
+    acquireMode: toast
+    locationHint: 1F 暗房
+    pages:
+      - heading: 显影底片备忘
+        body: "底片柜旁留着 S.T.A.R.S. 办公室的冲洗批注：任何可疑胶卷都必须经由显影液槽显影还原，才能看清隐藏在二楼雕像与旧照背后的线索。"

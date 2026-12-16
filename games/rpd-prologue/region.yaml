@@ -174,6 +174,13 @@ flags:
   event.press_draft_taken: false
   event.watchman_log_taken: false
   event.restroom_stall_checked: false
+  event.visitor_book_taken: false
+  event.evac_order_taken: false
+  event.welcome_card_taken: false
+  event.stars_photo_taken: false
+  event.sdr_manifest_checked: false
+  event.south_trolley_checked: false
+  event.wh_shells_checked: false
 locations:
   - id: main_hall_1f
     name: 1F 中央大厅
@@ -586,6 +593,8 @@ locations:
         kind: ambient
         repeatable: true
         action: rpd_p_act_rec_silhouette
+        closeupImage: img/closeups/rec_hanging_corpse.jpg
+        closeupCaption: 闪电照亮西侧雨窗外晃动的警员剪影
         pin: [46, 34]
       - id: p_spot_rec_herb
         text: 服务台后的绿色草药
@@ -595,14 +604,21 @@ locations:
         when:
           not:
             flag: event.reception_herb_taken
-        pin: [72, 60]
+        pin: [54, 54]
+      - id: p_spot_rec_visitor_book
+        text: 接待台访客登记簿
+        hint: 翻阅 9 月 28 日停留在暴雨夜的来访记录
+        kind: ambient
+        repeatable: true
+        action: rpd_p_act_rec_visitor_book
+        pin: [18, 52]
       - id: p_spot_rec_to_south
         text: 西向通道 · 西侧长廊南段
         hint: 沿走廊深入西翼作战室方向
         kind: exit
         exitTo: west_hallway_south
         action: rpd_p_act_rec_to_south
-        pin: [18, 48]
+        pin: [38, 48]
       - id: p_spot_rec_to_hall
         text: 返回 1F 中央大厅
         hint: 穿过西侧卷帘门回到大厅
@@ -637,6 +653,8 @@ locations:
         when:
           not:
             flag: event.boards_taken
+        closeupImage: img/closeups/south_boards.jpg
+        closeupCaption: 靠在潮湿墙边的备用封窗木板
         pin: [66, 74]
       - id: p_spot_south_records_door
         text: 反锁的档案室双开木门
@@ -651,7 +669,16 @@ locations:
         kind: ambient
         repeatable: true
         action: rpd_p_act_south_window
+        closeupImage: img/closeups/south_window_zombie.jpg
+        closeupCaption: 隔着雨幕紧贴在高窗外抓挠的感染者轮廓
         pin: [38, 36]
+      - id: p_spot_south_trolley
+        text: 歪倒的警务推车与杂物
+        hint: 翻看撤离时撞倒的装备推车
+        kind: ambient
+        repeatable: true
+        action: rpd_p_act_south_trolley
+        pin: [76, 62]
       - id: p_spot_south_to_ops
         text: 双开红门 · 1F 作战室
         hint: 进入作战室寻找调拨记录与绕行出口
@@ -697,6 +724,8 @@ locations:
         when:
           not:
             flag: event.map_1f_taken
+        closeupImage: img/closeups/ops_map_board.jpg
+        closeupCaption: 战术黑板旁贴着的 R.P.D. 1F 建筑平面图
         pin: [36, 42]
       - id: p_spot_ops_memo
         text: 《指挥室调拨备忘》
@@ -706,6 +735,8 @@ locations:
         when:
           not:
             flag: event.ops_memo_taken
+        closeupImage: img/closeups/ops_memo_desk.jpg
+        closeupCaption: 写着西侧办公室保险柜旋转刻度的调拨备忘
         pin: [42, 54]
       - id: p_spot_ops_chain_door
         text: 铁链锁闭的储藏内门
@@ -713,7 +744,9 @@ locations:
         kind: ambient
         repeatable: true
         action: rpd_p_act_ops_chain_door
-        pin: [74, 58]
+        closeupImage: img/closeups/ops_chain_door.jpg
+        closeupCaption: 缠绕粗铁链锁死的储藏室内门
+        pin: [72, 56]
       - id: p_spot_ops_coffee
         text: 半杯未凉的警员咖啡与隔离图
         hint: 感受警员不久前才仓促撤离的痕迹
@@ -721,6 +754,13 @@ locations:
         repeatable: true
         action: rpd_p_act_ops_coffee
         pin: [28, 66]
+      - id: p_spot_ops_radio
+        text: 白板旁的紧急撤离简报
+        hint: 查阅《作战室紧急撤离通告》了解北段绕行路线
+        kind: ambient
+        repeatable: true
+        action: rpd_p_act_ops_radio
+        pin: [54, 48]
       - id: p_spot_ops_shortcut
         text: 北侧反锁窗门（翻窗捷径）
         hint: 踩上木箱拨开插销翻入 1F 西侧走廊北段
@@ -768,6 +808,8 @@ locations:
         when:
           not:
             flag: event.west_ambush_cleared
+        closeupImage: img/closeups/wh_shells_floor.jpg
+        closeupCaption: 散落在破窗下方积水里的空弹壳与碎玻璃
         pin: [48, 42]
       - id: p_spot_wh_claw_marks
         text: 墙面与天花板的深爪痕
@@ -775,7 +817,18 @@ locations:
         kind: ambient
         repeatable: true
         action: rpd_p_act_wh_claw_marks
+        closeupImage: img/closeups/claw_marks.jpg
+        closeupCaption: 墙面与天花板交界处三道深邃的利爪抓痕
         pin: [34, 24]
+      - id: p_spot_wh_shells
+        text: 散落弹壳与封窗痕迹
+        hint: 蹲下检查此前警员开火反击留下的痕迹
+        kind: ambient
+        repeatable: true
+        action: rpd_p_act_wh_shells
+        closeupImage: img/closeups/wh_shells_floor.jpg
+        closeupCaption: 破窗下的散落弹壳与碎玻璃
+        pin: [64, 70]
       - id: p_spot_wh_to_office
         text: 西侧办公室木门
         hint: 进入写着 Welcome Leon 的办公室
@@ -843,7 +896,9 @@ locations:
         when:
           not:
             flag: event.rookie_guide_taken
-        pin: [38, 56]
+        closeupImage: img/closeups/wo_report_file.jpg
+        closeupCaption: 新人办公桌上的蓝色《新人报道指南》文件夹
+        pin: [42, 58]
       - id: p_spot_desk_left
         text: 办公桌左侧字母锁
         hint: 三字母铜锁（线索见《新人报道指南》）
@@ -877,7 +932,25 @@ locations:
         kind: ambient
         repeatable: true
         action: rpd_p_act_wo_banner
-        pin: [58, 22]
+        pin: [50, 24]
+      - id: p_spot_wo_nameplates
+        text: 办公桌同事工位铭牌
+        hint: 逐一核对新人桌左右两排同事的姓名铭牌
+        kind: inspect
+        repeatable: true
+        action: rpd_p_act_wo_nameplates
+        closeupImage: img/closeups/wo_nameplates_left.jpg
+        closeupCaption: 左侧工位铭牌：Neil Carlsen / Elliot Edward
+        pin: [48, 54]
+      - id: p_spot_wo_welcome_card
+        text: 迎新桌面卡片与便笺
+        hint: 查看同事替里昂准备的入职欢迎卡
+        kind: ambient
+        repeatable: true
+        action: rpd_p_act_wo_welcome_card
+        closeupImage: img/closeups/wo_rookie_note.jpg
+        closeupCaption: 放在桌面上的新人入职欢迎卡片
+        pin: [34, 62]
       - id: p_spot_wo_spade_door
         text: 东墙黑桃木门（需 3F 黑桃钥匙）
         hint: 通往中央大厅的捷径门，目前从大厅侧锁闭
@@ -921,6 +994,8 @@ locations:
         when:
           not:
             flag: event.locker_note_taken
+        closeupImage: img/closeups/sdr_note_memo.jpg
+        closeupCaption: 保管室终端旁贴着的《保管室与储物柜巡检表》
         pin: [16, 62]
       - id: p_spot_sdr_keypad
         text: 保管室数字按键面板
@@ -940,7 +1015,18 @@ locations:
         kind: ambient
         repeatable: true
         action: rpd_p_act_sdr_gm79
+        closeupImage: img/closeups/gm79_case.jpg
+        closeupCaption: 玻璃武器柜里封存的 GM 79 榴弹发射器
         pin: [52, 42]
+      - id: p_spot_sdr_manifest
+        text: 扣押物清单与空白柜签
+        hint: 查看 106 与 109 号证物柜的封存登记
+        kind: ambient
+        repeatable: true
+        action: rpd_p_act_sdr_manifest
+        closeupImage: img/closeups/sdr_locker_106.jpg
+        closeupCaption: 标着胶卷封存编号的证物铁皮柜
+        pin: [30, 48]
       - id: p_spot_sdr_to_wh
         text: 返回 1F 西侧走廊北段
         hint: 回到西侧走廊北段
@@ -984,28 +1070,41 @@ locations:
         when:
           not:
             flag: event.film_developed
-        pin: [32, 58]
+        closeupImage: img/closeups/dark_sink_tray.jpg
+        closeupCaption: 暗房深处泛着红光的显影液槽
+        pin: [62, 48]
       - id: p_spot_dark_typewriter
         text: 红灯下的打字机
         hint: 随时记录进度；1F 探索与胶卷显影完毕后可写下第一章完结记录
         kind: inspect
         repeatable: true
         action: rpd_p_act_dark_typewriter
-        pin: [64, 62]
+        closeupImage: img/closeups/dark_typewriter.jpg
+        closeupCaption: 红灯门外玄关处的打字机与道具箱
+        pin: [8, 68]
       - id: p_spot_dark_rest
         text: 安全屋医疗台休整
         hint: 稳定伤口状态（一次性恢复 +25 HP）
         kind: ambient
         repeatable: true
         action: rpd_p_act_dark_rest
-        pin: [80, 56]
+        pin: [36, 36]
       - id: p_spot_dark_2f_stairs
         text: 通往二楼的西侧楼梯
         hint: 展望下一幕：二楼淋浴间与 S.T.A.R.S. 办公室
         kind: ambient
         repeatable: true
         action: rpd_p_act_dark_2f_stairs
-        pin: [54, 24]
+        closeupImage: img/closeups/dark_2f_stairs.jpg
+        closeupCaption: 暗房走廊尽头通往二楼的楼梯转角
+        pin: [77, 36]
+      - id: p_spot_dark_photo_wall
+        text: 显影台底片备忘便条
+        hint: 查阅胶卷冲洗说明与二楼旧照线索
+        kind: ambient
+        repeatable: true
+        action: rpd_p_act_dark_photo_wall
+        pin: [48, 56]
       - id: p_spot_dark_to_wh
         text: 返回 1F 西侧走廊北段
         hint: 推门回到西侧走廊北段
