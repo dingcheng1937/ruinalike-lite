@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { resolveAsset, useGameStore } from '@core/stores/game';
+import { useSettingsStore } from '@core/stores/settings';
 import { DepthCombatEngine, type MatchStatus } from '../engine/combat-engine';
 import { VIEWPORT } from '../engine/config';
 import { DEPTH_COMBAT_MODULE_ID, type DepthCombatRequest } from '../hooks';
 import { WhiteboxRenderer } from '../renderer/whitebox-renderer';
 
 const store = useGameStore();
+const settings = useSettingsStore();
 const canvasEl = ref<HTMLCanvasElement | null>(null);
 const engineRef = shallowRef<DepthCombatEngine | null>(null);
 const rendererRef = shallowRef<WhiteboxRenderer | null>(null);
@@ -17,11 +19,31 @@ const req = computed(() =>
 );
 
 const matchStatus = ref<MatchStatus>('PLAYING');
-const trackpadAim = ref(false);
 const showHitboxes = ref(false);
 const uiTick = ref(0);
+const resultReveal = ref(false);
+const tutorialVisible = ref(false);
+const didAim = ref(false);
 let rafId: number | null = null;
 let lastFrameMs = 0;
+let resultTimer: number | undefined;
+const TUTORIAL_STORAGE_KEY = 'ruinalike-lite:tutorial:depth-combat:v1';
+
+function isTutorialSeen(): boolean {
+  try {
+    return window.localStorage.getItem(TUTORIAL_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markTutorialSeen(): void {
+  try {
+    window.localStorage.setItem(TUTORIAL_STORAGE_KEY, '1');
+  } catch {
+    /* ignore storage restrictions */
+  }
+}
 
 function stopLoop() {
   if (rafId !== null) {
@@ -44,9 +66,13 @@ function tick(nowMs: number) {
   lastFrameMs = nowMs;
 
   engine.update(dt);
+  if (engine.player.focus >= 0.9) didAim.value = true;
   renderer.render(engine);
   matchStatus.value = engine.matchStatus;
   uiTick.value = (uiTick.value + 1) % 100000;
+  if (tutorialVisible.value && tutorialItems.value.every((item) => item.done)) {
+    finishTutorial();
+  }
   rafId = window.requestAnimationFrame(tick);
 }
 
@@ -54,12 +80,19 @@ watch(
   [isOpen, req],
   async ([open, payload]) => {
     stopLoop();
+    if (resultTimer !== undefined) {
+      window.clearTimeout(resultTimer);
+      resultTimer = undefined;
+    }
+    resultReveal.value = false;
     if (!open || !payload) {
       engineRef.value = null;
       rendererRef.value = null;
       return;
     }
 
+    didAim.value = false;
+    tutorialVisible.value = !isTutorialSeen();
     const combatCfg = store.bundle.combat;
     const engine = new DepthCombatEngine({
       wave: payload.encounter.wave,
@@ -68,7 +101,7 @@ watch(
       archetypes: combatCfg?.archetypes,
       tuning: {
         ...combatCfg?.tuning,
-        alwaysAimTrackpad: trackpadAim.value,
+        alwaysAimTrackpad: settings.combatInputScheme === 'trackpad',
         showHitboxes: showHitboxes.value,
       },
       seed: payload.encounter.seed ?? `${store.gameId}:${payload.encounterId}`,
@@ -89,6 +122,10 @@ watch(
     await nextTick();
     if (!canvasEl.value) return;
     const renderer = new WhiteboxRenderer(canvasEl.value);
+    renderer.setAccessibility({
+      highContrast: settings.highContrast,
+      colorBlindSafe: settings.colorBlindSafe,
+    });
     if (payload.encounter.backdrop) {
       renderer.setBackdropImage(resolveAsset(payload.encounter.backdrop));
     }
@@ -115,12 +152,39 @@ watch(
   { immediate: true },
 );
 
-watch(trackpadAim, (val) => {
-  if (engineRef.value) engineRef.value.tuning.alwaysAimTrackpad = val;
-});
+watch(
+  () => settings.combatInputScheme,
+  (val) => {
+    if (engineRef.value) engineRef.value.tuning.alwaysAimTrackpad = val === 'trackpad';
+  },
+);
 
 watch(showHitboxes, (val) => {
   if (engineRef.value) engineRef.value.tuning.showHitboxes = val;
+});
+
+watch(
+  [() => settings.highContrast, () => settings.colorBlindSafe],
+  ([highContrast, colorBlindSafe]) => {
+    rendererRef.value?.setAccessibility({ highContrast, colorBlindSafe });
+  },
+);
+
+watch(matchStatus, (status) => {
+  if (resultTimer !== undefined) {
+    window.clearTimeout(resultTimer);
+    resultTimer = undefined;
+  }
+  if (status === 'PLAYING') {
+    resultReveal.value = false;
+    return;
+  }
+  resultReveal.value = false;
+  const delay = settings.effectiveReducedMotion ? 120 : 700;
+  resultTimer = window.setTimeout(() => {
+    resultTimer = undefined;
+    resultReveal.value = true;
+  }, delay);
 });
 
 function updateMousePos(e: MouseEvent) {
@@ -222,6 +286,39 @@ const outcomeLabel = computed(() => {
   return '防线崩溃 · 倒地';
 });
 
+const outcomeShortLabel = computed(() => {
+  if (matchStatus.value === 'VICTORY') return '威胁肃清';
+  if (matchStatus.value === 'EVACUATED') return '撤离成功';
+  return '防线崩溃';
+});
+
+const tutorialItems = computed(() => {
+  void uiTick.value;
+  const e = engineRef.value;
+  const stats = e?.stats;
+  return [
+    { key: 'aim', label: '举枪稳瞄', done: didAim.value },
+    { key: 'hit', label: '开火命中', done: (stats?.shotsHit ?? 0) > 0 },
+    {
+      key: 'parry',
+      label: '格挡 / 精防',
+      done: (stats?.parries ?? 0) + (stats?.blocks ?? 0) > 0,
+    },
+    { key: 'melee', label: '破韧处决', done: (stats?.meleeExecutions ?? 0) > 0 },
+    {
+      key: 'turn',
+      label: '转身撤离',
+      done: e?.player.facing === 'BACK' || e?.matchStatus === 'EVACUATED',
+    },
+  ];
+});
+
+function finishTutorial() {
+  if (!tutorialVisible.value) return;
+  tutorialVisible.value = false;
+  markTutorialSeen();
+}
+
 const liveLogs = computed(() => {
   void uiTick.value;
   return engineRef.value?.logs.slice(0, 6) ?? [];
@@ -259,6 +356,10 @@ onMounted(() => {
 
 onUnmounted(() => {
   stopLoop();
+  if (resultTimer !== undefined) {
+    window.clearTimeout(resultTimer);
+    resultTimer = undefined;
+  }
   window.removeEventListener('keydown', onWindowKeyDown);
   window.removeEventListener('keyup', onWindowKeyUp);
   window.removeEventListener('mouseup', onWindowMouseUp);
@@ -282,16 +383,53 @@ onUnmounted(() => {
             </p>
           </div>
           <div class="depth-combat-toggles">
-            <label class="depth-combat-chk">
-              <input v-model="trackpadAim" type="checkbox" />
-              <span>触控板常驻举枪</span>
-            </label>
+            <div class="depth-combat-scheme" role="group" aria-label="战斗输入方案">
+              <span class="depth-combat-scheme-label">输入方案</span>
+              <button
+                type="button"
+                class="btn-mini"
+                :class="{ active: settings.combatInputScheme === 'mouse' }"
+                data-testid="depth-combat-scheme-mouse"
+                @click="settings.combatInputScheme = 'mouse'"
+              >
+                键鼠
+              </button>
+              <button
+                type="button"
+                class="btn-mini"
+                :class="{ active: settings.combatInputScheme === 'trackpad' }"
+                data-testid="depth-combat-scheme-trackpad"
+                @click="settings.combatInputScheme = 'trackpad'"
+              >
+                触控板
+              </button>
+            </div>
             <label class="depth-combat-chk">
               <input v-model="showHitboxes" type="checkbox" />
               <span>显示部位判定框</span>
             </label>
           </div>
         </header>
+
+        <div v-if="tutorialVisible" class="depth-combat-tutorial" data-testid="depth-combat-tutorial">
+          <strong class="depth-combat-tutorial-title">首次交战指引</strong>
+          <span
+            v-for="step in tutorialItems"
+            :key="step.key"
+            class="depth-combat-tutorial-step"
+            :class="{ done: step.done }"
+          >
+            {{ step.done ? '✓' : '○' }} {{ step.label }}
+          </span>
+          <button
+            type="button"
+            class="btn-mini"
+            data-testid="depth-combat-tutorial-skip"
+            @click="finishTutorial"
+          >
+            跳过引导
+          </button>
+        </div>
 
         <div class="depth-combat-main">
           <div class="depth-combat-stage-wrap">
@@ -307,7 +445,16 @@ onUnmounted(() => {
             />
 
             <div
-              v-if="matchStatus !== 'PLAYING' && liveStats"
+              v-if="matchStatus !== 'PLAYING' && !resultReveal"
+              class="depth-combat-outcome-flash"
+              :data-outcome="liveStats?.outcome ?? 'defeated'"
+              data-testid="depth-combat-outcome-flash"
+            >
+              <span>{{ outcomeShortLabel }}</span>
+            </div>
+
+            <div
+              v-if="matchStatus !== 'PLAYING' && resultReveal && liveStats"
               class="depth-combat-overlay"
               data-testid="depth-combat-result-overlay"
             >
@@ -356,7 +503,11 @@ onUnmounted(() => {
             <div class="depth-combat-card">
               <h4>操作速查</h4>
               <ul class="depth-combat-keys">
-                <li><strong>右键 / Shift</strong>：举枪缩圈（0.55s 稳瞄）</li>
+                <li>
+                  <strong>右键 / Shift</strong>：举枪缩圈（0.55s 稳瞄）{{
+                    settings.combatInputScheme === 'trackpad' ? ' · 触控板方案常驻举枪' : ''
+                  }}
+                </li>
                 <li><strong>左键</strong>：开火（命中头部/膝盖/持械手破韧）</li>
                 <li><strong>E</strong>：目标硬直且纵深 ≤55 时回旋踢 AoE</li>
                 <li><strong>F</strong>：举刀格挡 / 青闪瞬间精防弹反</li>
@@ -433,8 +584,56 @@ onUnmounted(() => {
 
 .depth-combat-toggles {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 14px;
   font-size: 12px;
+}
+
+.depth-combat-scheme {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.depth-combat-scheme-label {
+  color: var(--text-muted);
+}
+
+.depth-combat-scheme .btn-mini.active {
+  border-color: var(--accent-amber);
+  color: var(--accent-amber);
+  background: rgba(244, 203, 114, 0.14);
+}
+
+.depth-combat-tutorial {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(111, 227, 242, 0.35);
+  background: rgba(12, 30, 42, 0.78);
+  font-size: 12px;
+}
+
+.depth-combat-tutorial-title {
+  color: var(--accent-cyan);
+  letter-spacing: 0.04em;
+}
+
+.depth-combat-tutorial-step {
+  color: var(--text-muted);
+}
+
+.depth-combat-tutorial-step.done {
+  color: var(--accent-emerald);
+  font-weight: 600;
+}
+
+.depth-combat-tutorial .btn-mini {
+  margin-left: auto;
 }
 
 .depth-combat-chk {
@@ -481,6 +680,64 @@ onUnmounted(() => {
   padding: 16px;
 }
 
+.depth-combat-outcome-flash {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 45%, rgba(244, 203, 114, 0.2), rgba(6, 9, 15, 0.25) 70%);
+  animation: depthCombatOutcomePop 620ms ease-out both;
+}
+
+.depth-combat-outcome-flash[data-outcome='victory'] {
+  background: radial-gradient(circle at 50% 45%, rgba(244, 203, 114, 0.26), rgba(6, 9, 15, 0.28) 72%);
+}
+
+.depth-combat-outcome-flash[data-outcome='evacuated'] {
+  background: radial-gradient(circle at 50% 45%, rgba(52, 211, 153, 0.24), rgba(6, 9, 15, 0.28) 72%);
+}
+
+.depth-combat-outcome-flash[data-outcome='defeated'] {
+  background: radial-gradient(circle at 50% 45%, rgba(239, 68, 68, 0.28), rgba(6, 9, 15, 0.34) 72%);
+}
+
+.depth-combat-outcome-flash span {
+  font-size: clamp(26px, 4vw, 44px);
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #fff7e6;
+  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.8);
+  animation: depthCombatOutcomeText 620ms ease-out both;
+}
+
+@keyframes depthCombatOutcomePop {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.92;
+  }
+}
+
+@keyframes depthCombatOutcomeText {
+  0% {
+    transform: scale(0.82);
+    opacity: 0;
+  }
+  35% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
 .depth-combat-result-card {
   width: min(440px, 92%);
   background: #111827;
@@ -491,6 +748,16 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 12px;
   text-align: center;
+  animation: depthCombatCardPop 180ms ease-out;
+}
+
+@keyframes depthCombatCardPop {
+  from {
+    transform: scale(0.96);
+  }
+  to {
+    transform: scale(1);
+  }
 }
 
 .depth-combat-result-card h4 {

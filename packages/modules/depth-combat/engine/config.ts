@@ -135,7 +135,7 @@ export const DEFAULT_ENEMY_ARCHETYPES: Record<string, DepthEnemyArchetypeDef> = 
   },
   thrower: {
     id: 'thrower',
-    name: '飞斧手',
+    name: '投掷手',
     maxHp: 85,
     poiseMax: { HEAD: 25, LEGS: 22, WEAPON_ARM: 15 },
     moveSpeed: 3.0,

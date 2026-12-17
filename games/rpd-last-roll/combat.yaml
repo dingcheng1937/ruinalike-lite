@@ -38,7 +38,7 @@ encounters:
   enc_office_guard:
     id: enc_office_guard
     name: 西侧办公室外廊守卫
-    subtitle: 两名感染者与一名远程投掷者死死卡住办公室木门
+    subtitle: 两名感染者与一名投掷手死死卡住办公室木门
     backdrop: img/lr_scene_office.jpg
     seed: lr-office-guard
     canEvacuate: true

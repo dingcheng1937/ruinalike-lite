@@ -109,6 +109,8 @@ export interface CombatEnemy {
   stateTimer: number;
   staggerImmuneTimer: number;
   hitFlash: number;
+  lastHitPart: BodyPartName | null;
+  lastHitTimer: number;
   walkPhase: number;
   attackDealt: boolean;
   parryCueShown: boolean;
@@ -198,6 +200,7 @@ export class DepthCombatEngine {
   time: number;
   hitstop: number;
   screenShake: number;
+  hitMarker: number;
   matchStatus: MatchStatus;
 
   activeAttackTokenUid: string | null;
@@ -264,6 +267,7 @@ export class DepthCombatEngine {
     this.time = 0;
     this.hitstop = 0;
     this.screenShake = 0;
+    this.hitMarker = 0;
     this.matchStatus = 'PLAYING';
     this.activeAttackTokenUid = null;
     this.attackTokenCooldown = 0;
@@ -407,6 +411,8 @@ export class DepthCombatEngine {
       stateTimer: 0,
       staggerImmuneTimer: 0,
       hitFlash: 0,
+      lastHitPart: null,
+      lastHitTimer: 0,
       walkPhase: this.nextRand() * Math.PI * 2,
       attackDealt: false,
       parryCueShown: false,
@@ -757,6 +763,7 @@ export class DepthCombatEngine {
         this.stats.shotsHit++;
         this.stats.axesShotDown++;
         this.hitstop = 0.04;
+        this.hitMarker = 0.16;
         this.addFloatText(proj.screenX, proj.screenY, '凌空击落!', '#40c4ff');
         this.log('拦截', '精准一枪击落空中飞斧！', 'good');
         return;
@@ -800,6 +807,8 @@ export class DepthCombatEngine {
             ) {
               other.hp -= spec.splashAdjDmg;
               other.hitFlash = 0.14;
+              other.lastHitPart = 'TORSO';
+              other.lastHitTimer = 0.35;
               if (other.depth <= DEPTH_TIERS.CLOSE_MAX) {
                 this.knockDownEnemy(other, 24);
               }
@@ -834,6 +843,9 @@ export class DepthCombatEngine {
 
     enemy.hp -= finalDmg;
     enemy.hitFlash = 0.15;
+    enemy.lastHitPart = part;
+    enemy.lastHitTimer = 0.5;
+    this.hitMarker = 0.16;
 
     if (part !== 'TORSO') this.stats.weakpointHits++;
 
@@ -891,10 +903,11 @@ export class DepthCombatEngine {
 
     if (!triggeredStagger) {
       const tag = isCounter ? '破招 ' : '';
+      const partTag = part === 'TORSO' ? '' : `${partMult.label} `;
       this.addFloatText(
         bx,
         by - 10,
-        `${tag}-${finalDmg}`,
+        `${tag}${partTag}-${finalDmg}`,
         part === 'TORSO' ? '#cfd8dc' : partMult.color,
       );
 
@@ -919,6 +932,7 @@ export class DepthCombatEngine {
     this.stats.parries++;
     this.stats.staggers++;
     this.hitstop = 0.075;
+    this.hitMarker = 0.22;
     this.screenShake = Math.max(this.screenShake, 7);
 
     enemy.state = 'STAGGER_PARRIED';
@@ -992,6 +1006,7 @@ export class DepthCombatEngine {
     }
 
     this.time += dt;
+    this.hitMarker = Math.max(0, this.hitMarker - dt);
     this.screenShake = Math.max(0, this.screenShake - dt * 28);
     this.player.recoilOffsetY = Math.max(0, this.player.recoilOffsetY - dt * 65);
     if (this.player.invulnTimer > 0) {
@@ -1142,6 +1157,7 @@ export class DepthCombatEngine {
   private executeMeleeImpact(): void {
     this.hitstop = 0.08;
     this.screenShake = 14;
+    this.hitMarker = 0.24;
 
     const target = this.enemies.find(
       (e) => e.uid === this.player.meleeTargetUid && e.state !== 'DEAD',
@@ -1196,6 +1212,10 @@ export class DepthCombatEngine {
       const arch = this.getArchetype(e.archetypeId);
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
       if (e.staggerImmuneTimer > 0) e.staggerImmuneTimer = Math.max(0, e.staggerImmuneTimer - dt);
+      if (e.lastHitTimer > 0) {
+        e.lastHitTimer = Math.max(0, e.lastHitTimer - dt);
+        if (e.lastHitTimer === 0) e.lastHitPart = null;
+      }
 
       for (const part of parts) {
         if (e.poiseAccum[part] > 0 && this.time - e.lastHitTime[part] > 2.5) {

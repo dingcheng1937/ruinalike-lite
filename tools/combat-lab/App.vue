@@ -8,7 +8,7 @@ import type { WeaponModMap } from '@modules/grid-case/engine/case-board';
 
 const WAVE_PRESETS: Record<string, { label: string; wave: DepthWaveUnit[] }> = {
   stress_v3: {
-    label: 'v3 压力波次 (3杂兵+飞斧+重甲)',
+    label: 'v3 压力波次 (3 感染者+投掷手+重甲狂徒)',
     wave: DEFAULT_INITIAL_WAVE,
   },
   entry_guard: {
@@ -19,7 +19,7 @@ const WAVE_PRESETS: Record<string, { label: string; wave: DepthWaveUnit[] }> = {
     ],
   },
   office_guard: {
-    label: '办公室门口 (2 感染者+1 飞斧手)',
+    label: '办公室门口 (2 感染者+1 投掷手)',
     wave: [
       { archetypeId: 'infected', slot: 1, depth: 52 },
       { archetypeId: 'infected', slot: 3, depth: 66 },
@@ -300,13 +300,13 @@ onUnmounted(() => {
 
       <aside class="lab-sidebar">
         <section class="lab-card">
-          <h3>波次预设与攻击令牌</h3>
+          <h3>波次预设与敌人出手节奏</h3>
           <select v-model="selectedPreset" class="lab-select" @change="blurEl">
             <option v-for="(p, id) in WAVE_PRESETS" :key="id" :value="id">
               {{ p.label }}
             </option>
           </select>
-          <div class="lab-stat">Attack Token 持有者：<strong>{{ tokenOwner }}</strong></div>
+          <div class="lab-stat">当前出手目标：<strong>{{ tokenOwner }}</strong></div>
         </section>
 
         <section class="lab-card">
@@ -340,7 +340,7 @@ onUnmounted(() => {
             <input v-model.number="parryWindowSec" type="range" min="0.15" max="0.45" step="0.01" @change="blurEl" />
           </label>
           <label class="lab-slider">
-            <span>Attack Token 错峰间隔：{{ attackTokenCooldownSec.toFixed(2) }}s</span>
+            <span>敌人出手间隔：{{ attackTokenCooldownSec.toFixed(2) }}s</span>
             <input v-model.number="attackTokenCooldownSec" type="range" min="0" max="1.5" step="0.05" @change="blurEl" />
           </label>
           <label class="lab-chk">

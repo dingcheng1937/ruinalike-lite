@@ -299,7 +299,7 @@ locations:
     hotspots:
       - id: lr_spot_gate_office_combat
         text: 突入西侧办公室（迎击门口守卫）
-        hint: 肃清办公室门前 2 名感染者与 1 名飞斧手，打通办公室木门
+        hint: 肃清办公室门前 2 名感染者与 1 名投掷手，打通办公室木门
         kind: inspect
         repeatable: true
         action: lr_act_office_combat

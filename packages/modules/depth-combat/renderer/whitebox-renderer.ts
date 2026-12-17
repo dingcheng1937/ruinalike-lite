@@ -9,11 +9,43 @@ import {
 } from '../engine/config.ts';
 import type { DepthCombatEngine } from '../engine/combat-engine.ts';
 
+export interface RenderAccessibilityOptions {
+  highContrast?: boolean;
+  colorBlindSafe?: boolean;
+}
+
 export class WhiteboxRenderer {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private backdropImg: HTMLImageElement | null = null;
   private backdropReady = false;
+  private highContrast = false;
+  private colorBlindSafe = false;
+
+  setAccessibility(opts: RenderAccessibilityOptions): void {
+    this.highContrast = Boolean(opts.highContrast);
+    this.colorBlindSafe = Boolean(opts.colorBlindSafe);
+  }
+
+  private hpColor(ratio: number): string {
+    if (this.colorBlindSafe) return ratio > 0.35 ? '#56b4e9' : '#e69f00';
+    return ratio > 0.35 ? '#22c55e' : '#ef4444';
+  }
+
+  private strokeLabel(
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    x: number,
+    y: number,
+    color: string,
+    stroke = 'rgba(4, 8, 14, 0.92)',
+  ): void {
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = stroke;
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y);
+  }
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -104,24 +136,48 @@ export class WhiteboxRenderer {
 
   private drawFrontCorridor(ctx: CanvasRenderingContext2D, W: number, H: number): void {
     const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-    bgGrad.addColorStop(0, '#0c1017');
-    bgGrad.addColorStop(0.42, '#141b26');
-    bgGrad.addColorStop(1, '#1b2230');
+    if (this.highContrast) {
+      bgGrad.addColorStop(0, '#182231');
+      bgGrad.addColorStop(0.42, '#243247');
+      bgGrad.addColorStop(1, '#33455f');
+    } else {
+      bgGrad.addColorStop(0, '#101722');
+      bgGrad.addColorStop(0.42, '#1a2434');
+      bgGrad.addColorStop(1, '#233044');
+    }
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
 
     if (this.backdropImg && this.backdropReady) {
       ctx.save();
-      ctx.globalAlpha = 0.2;
+      ctx.globalAlpha = this.highContrast ? 0.42 : 0.34;
       ctx.drawImage(this.backdropImg, 0, 0, W, H);
       ctx.restore();
+    }
+
+    // Floor perspective grid for depth readability
+    const floorY0 = VIEWPORT.horizonY + 65;
+    ctx.strokeStyle = this.highContrast
+      ? 'rgba(191, 219, 254, 0.34)'
+      : 'rgba(148, 163, 184, 0.2)';
+    ctx.lineWidth = 1.5;
+    for (let i = 1; i <= 6; i++) {
+      const t = i / 6;
+      const y = floorY0 + t * (VIEWPORT.floorBottomY - floorY0);
+      const halfW = 140 + t * (W * 0.5 - 140);
+      ctx.beginPath();
+      ctx.moveTo(W * 0.5 - halfW, y);
+      ctx.lineTo(W * 0.5 + halfW, y);
+      ctx.stroke();
     }
 
     const vx = W * 0.5;
     const vy = VIEWPORT.horizonY;
 
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = this.highContrast
+      ? 'rgba(191, 219, 254, 0.5)'
+      : 'rgba(148, 163, 184, 0.28)';
+    ctx.lineWidth = 2;
     ctx.strokeRect(vx - 140, vy - 75, 280, 140);
 
     const corners: Array<[number, number, number, number]> = [
@@ -154,9 +210,9 @@ export class WhiteboxRenderer {
       ctx.fillText(label, vx - halfW + 8, y - 5);
     };
 
-    drawDepthLine(65, 'FAR / MID (65)', 'rgba(96, 165, 250, 0.35)');
-    drawDepthLine(55, '体术锁敌线 (55)', 'rgba(251, 191, 36, 0.35)');
-    drawDepthLine(25, 'CLOSE 危险线 (25)', 'rgba(248, 113, 113, 0.55)');
+    drawDepthLine(65, 'FAR / MID (65)', this.highContrast ? 'rgba(147, 197, 253, 0.65)' : 'rgba(96, 165, 250, 0.5)');
+    drawDepthLine(55, '体术锁敌线 (55)', this.highContrast ? 'rgba(253, 224, 71, 0.7)' : 'rgba(251, 191, 36, 0.5)');
+    drawDepthLine(25, 'CLOSE 危险线 (25)', this.highContrast ? 'rgba(255, 158, 61, 0.85)' : 'rgba(248, 113, 113, 0.72)');
   }
 
   private drawBackExitCorridor(
@@ -250,13 +306,18 @@ export class WhiteboxRenderer {
       ctx.fill();
 
       const isStaggered = ['STAGGER_HEAD', 'STAGGER_KNEE', 'STAGGER_PARRIED'].includes(e.state);
+      const dangerCol = this.colorBlindSafe ? '#e69f00' : '#ef4444';
+      const airCol = this.colorBlindSafe ? '#56b4e9' : '#00e5ff';
       let mainFill = arch.bodyColor;
       if (e.hitFlash > 0) mainFill = '#ffffff';
-      else if (e.state === 'PARRY_WINDOW') mainFill = '#00e5ff';
-      else if (e.state === 'WINDUP') mainFill = '#d97706';
-      else if (e.state === 'ATTACK_ACTIVE') mainFill = '#ef4444';
-      else if (isStaggered) mainFill = '#eab308';
-      else if (e.state === 'KNOCKED_DOWN') mainFill = '#475569';
+      else if (e.state === 'PARRY_WINDOW') mainFill = airCol;
+      else if (e.state === 'WINDUP') mainFill = '#f59e0b';
+      else if (e.state === 'ATTACK_ACTIVE') mainFill = dangerCol;
+      else if (isStaggered) mainFill = '#facc15';
+      else if (e.state === 'KNOCKED_DOWN') mainFill = '#64748b';
+      if (this.highContrast && e.hitFlash <= 0 && !isStaggered && e.state !== 'PARRY_WINDOW' && e.state !== 'WINDUP' && e.state !== 'ATTACK_ACTIVE' && e.state !== 'KNOCKED_DOWN') {
+        mainFill = arch.accentColor;
+      }
 
       const drawPartBox = (
         norm: { x: number; y: number; w: number; h: number },
@@ -277,20 +338,38 @@ export class WhiteboxRenderer {
         ctx.stroke();
       };
 
-      const strokeCol = isStaggered ? '#fef08a' : 'rgba(15, 23, 42, 0.85)';
+      const strokeCol = isStaggered
+        ? '#fef08a'
+        : this.highContrast
+          ? 'rgba(241, 245, 249, 0.9)'
+          : 'rgba(15, 23, 42, 0.85)';
       drawPartBox(hitboxes.LEGS, mainFill, strokeCol, 5);
       drawPartBox(hitboxes.TORSO, mainFill, strokeCol, 6);
       drawPartBox(hitboxes.HEAD, e.hitFlash > 0 ? '#ffffff' : arch.accentColor, strokeCol, 8);
 
       const armCol =
         e.state === 'PARRY_WINDOW'
-          ? '#40f0ff'
+          ? airCol
           : e.state === 'WINDUP'
             ? '#fbbf24'
             : e.state === 'ATTACK_ACTIVE'
-              ? '#f87171'
+              ? dangerCol
               : mainFill;
       drawPartBox(hitboxes.WEAPON_ARM, armCol, strokeCol, 4);
+
+      // Highlight recently hit body part for clear hit feedback
+      if (e.lastHitPart && e.lastHitTimer > 0) {
+        const norm = hitboxes[e.lastHitPart];
+        const pRect = getPartScreenRect(rect, norm, e.depth, e.lastHitPart);
+        const pulse = 0.55 + 0.45 * Math.sin(engine.time * 30);
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, e.lastHitTimer * 2.4) * pulse;
+        ctx.strokeStyle = PART_MULTIPLIERS[e.lastHitPart].color;
+        ctx.lineWidth = 3.5;
+        ctx.setLineDash([]);
+        ctx.strokeRect(pRect.x - 2, pRect.y - 2, pRect.w + 4, pRect.h + 4);
+        ctx.restore();
+      }
 
       if (e.state === 'PARRY_WINDOW') {
         const armR = getPartScreenRect(rect, hitboxes.WEAPON_ARM, 0, 'WEAPON_ARM');
@@ -323,14 +402,20 @@ export class WhiteboxRenderer {
 
       ctx.restore();
 
-      const barW = Math.max(54, rect.w * 0.72);
+      const barW = Math.max(78, rect.w * 0.86);
       const barX = rect.centerX - barW * 0.5;
       const barY = rect.y - 16;
+      const hpRatio = Math.max(0, Math.min(1, e.hp / e.maxHp));
 
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-      ctx.fillRect(barX, barY, barW, 7);
-      ctx.fillStyle = e.hp / e.maxHp > 0.35 ? '#22c55e' : '#ef4444';
-      ctx.fillRect(barX, barY, barW * (e.hp / e.maxHp), 7);
+      ctx.fillStyle = 'rgba(4, 8, 14, 0.92)';
+      ctx.fillRect(barX - 1, barY - 1, barW + 2, 12);
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.95)';
+      ctx.fillRect(barX, barY, barW, 10);
+      ctx.fillStyle = this.hpColor(hpRatio);
+      ctx.fillRect(barX, barY, barW * hpRatio, 10);
+      ctx.strokeStyle = 'rgba(203, 213, 225, 0.7)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(barX - 1, barY - 1, barW + 2, 12);
 
       const stateLabelMap: Record<string, { txt: string; col: string }> = {
         WINDUP: { txt: '▲ 抬手蓄力', col: '#fbbf24' },
@@ -345,29 +430,69 @@ export class WhiteboxRenderer {
       };
 
       ctx.textAlign = 'center';
-      ctx.font = '11px monospace';
-      ctx.fillStyle = '#cbd5e1';
-      ctx.fillText(`${arch.name} d:${Math.round(e.depth)}`, rect.centerX, barY - 4);
+      ctx.font = 'bold 12px monospace';
+      this.strokeLabel(
+        ctx,
+        `${arch.name} · ${Math.ceil(e.hp)}/${e.maxHp} · d:${Math.round(e.depth)}`,
+        rect.centerX,
+        barY - 5,
+        '#e2e8f0',
+      );
 
       const stInfo = stateLabelMap[e.state];
       if (stInfo) {
-        ctx.font = 'bold 12px sans-serif';
-        ctx.fillStyle = stInfo.col;
-        ctx.fillText(stInfo.txt, rect.centerX, barY - 18);
+        ctx.font = 'bold 13px sans-serif';
+        this.strokeLabel(ctx, stInfo.txt, rect.centerX, barY - 21, stInfo.col);
       }
 
       if (meleeCandidate && meleeCandidate.uid === e.uid) {
-        const blink = 0.7 + 0.3 * Math.sin(engine.time * 14);
+        const blink = 0.78 + 0.22 * Math.sin(engine.time * 14);
+        const remain = Math.max(0, e.stateTimer);
+        const label = `[E] 回旋踢处决  ${remain.toFixed(1)}s`;
         ctx.save();
         ctx.globalAlpha = blink;
         ctx.fillStyle = '#facc15';
         ctx.beginPath();
-        ctx.roundRect(rect.centerX - 58, rect.y + rect.h * 0.28, 116, 28, 6);
+        ctx.roundRect(rect.centerX - 82, rect.y + rect.h * 0.28, 164, 30, 6);
         ctx.fill();
         ctx.fillStyle = '#0f172a';
         ctx.font = 'bold 14px sans-serif';
-        ctx.fillText('[E] 回旋踢处决', rect.centerX, rect.y + rect.h * 0.28 + 19);
+        ctx.fillText(label, rect.centerX, rect.y + rect.h * 0.28 + 20);
         ctx.restore();
+      } else if (isStaggered && e.depth > 55) {
+        const remain = Math.max(0, e.stateTimer);
+        ctx.save();
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.95)';
+        ctx.beginPath();
+        ctx.roundRect(rect.centerX - 96, rect.y + rect.h * 0.28, 192, 24, 6);
+        ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.fillText(`硬直 ${remain.toFixed(1)}s · 靠近至纵深≤55 处决`, rect.centerX, rect.y + rect.h * 0.28 + 16);
+        ctx.restore();
+      } else if (!isStaggered && e.depth <= 55 && e.poiseAccum) {
+        // Show most-progressed poise bar to hint upcoming stagger
+        const partsForPoise: Array<'HEAD' | 'LEGS' | 'WEAPON_ARM'> = ['HEAD', 'LEGS', 'WEAPON_ARM'];
+        let bestPart: 'HEAD' | 'LEGS' | 'WEAPON_ARM' | null = null;
+        let bestRatio = 0.18;
+        for (const pName of partsForPoise) {
+          const ratio = e.poiseAccum[pName] / Math.max(1, arch.poiseMax[pName]);
+          if (ratio > bestRatio) {
+            bestRatio = ratio;
+            bestPart = pName;
+          }
+        }
+        if (bestPart) {
+          ctx.fillStyle = PART_MULTIPLIERS[bestPart].color;
+          ctx.font = 'bold 11px sans-serif';
+          this.strokeLabel(
+            ctx,
+            `${PART_MULTIPLIERS[bestPart].label}韧性 ${Math.round(Math.min(1, bestRatio) * 100)}%`,
+            rect.centerX,
+            barY - 21,
+            PART_MULTIPLIERS[bestPart].color,
+          );
+        }
       }
       ctx.textAlign = 'left';
     }
@@ -444,12 +569,13 @@ export class WhiteboxRenderer {
       } else if (fx.type === 'text' && fx.x !== undefined && fx.y !== undefined && fx.text) {
         ctx.save();
         ctx.globalAlpha = alpha;
-        ctx.font = 'bold 14px sans-serif';
+        ctx.font = 'bold 17px "Segoe UI", "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillStyle = '#000000';
-        ctx.fillText(fx.text, fx.x + 1, fx.y - t * 34 + 1);
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(3, 6, 12, 0.95)';
+        ctx.strokeText(fx.text, fx.x, fx.y - t * 36);
         ctx.fillStyle = fx.color;
-        ctx.fillText(fx.text, fx.x, fx.y - t * 34);
+        ctx.fillText(fx.text, fx.x, fx.y - t * 36);
         ctx.restore();
       }
     }
@@ -515,6 +641,22 @@ export class WhiteboxRenderer {
     ctx.moveTo(mx, my + radius - 2);
     ctx.lineTo(mx, my + radius + tick);
     ctx.stroke();
+
+    if (engine.hitMarker > 0) {
+      const hmAlpha = Math.min(1, engine.hitMarker / 0.1);
+      const d = 13;
+      ctx.save();
+      ctx.globalAlpha = hmAlpha;
+      ctx.strokeStyle = '#fff7ed';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(mx - d, my - d); ctx.lineTo(mx - 5, my - 5);
+      ctx.moveTo(mx + d, my - d); ctx.lineTo(mx + 5, my - 5);
+      ctx.moveTo(mx - d, my + d); ctx.lineTo(mx - 5, my + 5);
+      ctx.moveTo(mx + d, my + d); ctx.lineTo(mx + 5, my + 5);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     ctx.fillStyle = isFocused ? '#4ade80' : '#f87171';
     ctx.beginPath();
@@ -663,15 +805,25 @@ export class WhiteboxRenderer {
     const meleeTarget = engine.getMeleeCandidate();
 
     if (meleeTarget && p.state !== 'MELEE_EXECUTION') {
+      const remain = Math.max(0, meleeTarget.stateTimer);
+      const ratio = Math.max(0, Math.min(1, remain / 2.8));
       ctx.save();
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.92)';
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.94)';
       ctx.beginPath();
-      ctx.roundRect(W * 0.5 - 150, H - 106, 300, 32, 8);
+      ctx.roundRect(W * 0.5 - 185, H - 110, 370, 38, 8);
       ctx.fill();
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+      ctx.fillRect(W * 0.5 - 175, H - 80, 350, 4);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(W * 0.5 - 175, H - 80, 350 * ratio, 4);
       ctx.fillStyle = '#0f172a';
       ctx.font = 'bold 14px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('⚡ 目标硬直！立刻按 [E] 冲刺回旋踢清场', W * 0.5, H - 85);
+      ctx.fillText(
+        `⚡ 目标硬直！立刻按 [E] 回旋踢处决（窗口 ${remain.toFixed(1)}s）`,
+        W * 0.5,
+        H - 90,
+      );
       ctx.restore();
     }
 

@@ -272,7 +272,7 @@ EXTERNAL combat_repair_knife(amount)
 }
 # speaker: claire
 # mood: alert
-握紧武器迎击卡在西侧办公室门前的感染者与飞斧手！
+握紧武器迎击卡在西侧办公室门前的感染者与投掷手！
 # combat: preset:enc_office_guard
 [COMBAT]
 -> DONE
