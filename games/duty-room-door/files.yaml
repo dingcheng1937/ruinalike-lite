@@ -1,0 +1,10 @@
+files:
+  file_duty_log:
+    title: 值班档案
+    subtitle: 门闩旁的封条备忘
+    category: clue
+    acquireMode: modal
+    locationHint: 值班室桌面
+    pages:
+      - heading: 门闩说明
+        body: 封条上写着：蓝色标签朝上时，拨开门闩即可开门。

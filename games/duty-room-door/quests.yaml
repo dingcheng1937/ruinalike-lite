@@ -1,0 +1,9 @@
+quests:
+  duty_escape:
+    title: 离开值班室
+    description: 读懂门闩线索，打开门，并用近道返回值班室。
+    succeededDescription: 门已打开，近道也畅通，夜班巡行闭环完成。
+    objectives:
+      duty_obj_return:
+        description: 打开档案间的近道并返回值班室
+        succeededDescription: 近道已打开，值班室与档案间重新连通。

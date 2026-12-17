@@ -371,7 +371,7 @@ test('validator checks 16:9 aspect ratio, minimum resolution, and corrupt scene 
 
 test('all shipped games pass strict validation with zero scene image errors or warnings', () => {
   const gamesRoot = path.join(root, 'games');
-  for (const gameId of ['amber-lighthouse', 'rpd-demo', 'rpd-prologue']) {
+  for (const gameId of ['amber-lighthouse', 'rpd-demo', 'rpd-prologue', 'duty-room-door']) {
     const res = validateSingleGame(gamesRoot, modulesRoot, gameId);
     assert.deepEqual(res.errors, [], `${gameId} should have zero errors`);
     assert.deepEqual(res.warnings, [], `${gameId} should have zero warnings`);

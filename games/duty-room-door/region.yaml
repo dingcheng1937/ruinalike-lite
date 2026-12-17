@@ -1,0 +1,123 @@
+startLocation: duty_room
+onStart: duty_init
+map:
+  size: [1152, 864]
+  image: img/map.svg
+  initialZoom: 0.72
+  minZoom: 0.55
+  maxZoom: 1.4
+speakers:
+  hero:
+    name: 探索者
+    portrait: img/portrait_hero.svg
+hud:
+  areaLabel: 值班室的门
+  badge:
+    default: 值班中
+    alertFlag: unlock.duty_gate
+    alertLabel: 门已开启
+flags:
+  visited.duty_room: true
+  visited.duty_archive: false
+  visited.duty_corridor: false
+  event.duty_file_read: false
+  phase.duty_file_reads: 0
+  unlock.duty_gate: false
+  world.reveal_archive: false
+  unlock.duty_shortcut: false
+  phase.duty_shortcuts: 0
+locations:
+  - id: duty_room
+    name: 值班室
+    sceneImage: img/scene_room_1.svg
+    pos: [180, 430]
+    visitedFlag: visited.duty_room
+    digest:
+      default: 桌上压着一份值班档案，门闩旁贴着封条。
+      revisit: 档案还在原处，门后的世界已经不必再猜。
+    hotspots:
+      - id: duty_spot_file
+        text: 桌上的值班档案
+        hint: 反复阅读也不会重复收录
+        kind: inspect
+        action: duty_act_read_file
+        repeatable: true
+        pin: [32, 58]
+      - id: duty_spot_gate
+        text: 通往档案间的门
+        hint: 先读档案找门闩线索
+        kind: exit
+        exitTo: duty_archive
+        action: duty_act_gate
+        pin: [78, 50]
+  - id: duty_archive
+    name: 档案间
+    sceneImage: img/scene_room_2.svg
+    pos: [576, 320]
+    visitedFlag: visited.duty_archive
+    mapVisibleWhen:
+      flag: world.reveal_archive
+    digest:
+      default: 档案架后有一块检修板，另一侧通往走廊。
+    hotspots:
+      - id: duty_spot_shortcut
+        text: 回值班室的近道
+        hint: 开门后可掀起检修板
+        kind: exit
+        exitTo: duty_room
+        action: duty_act_shortcut
+        repeatable: true
+        pin: [16, 52]
+      - id: duty_spot_to_corridor
+        text: 通往走廊
+        hint: 档案间另一侧的出口
+        kind: exit
+        exitTo: duty_corridor
+        action: duty_act_to_corridor
+        pin: [78, 50]
+  - id: duty_corridor
+    name: 走廊
+    sceneImage: img/scene_room_3.svg
+    pos: [972, 430]
+    visitedFlag: visited.duty_corridor
+    mapVisibleWhen:
+      flag: world.reveal_archive
+    digest:
+      default: 空走廊里只有应急灯在闪，尽头是夜色。
+    hotspots:
+      - id: duty_spot_back_archive
+        text: 返回档案间
+        hint: 沿走廊原路退回
+        kind: exit
+        exitTo: duty_archive
+        action: duty_act_back_archive
+        pin: [16, 52]
+roads:
+  - id: duty_road_gate
+    from: duty_room
+    to: duty_archive
+    bidirectional: false
+    default: locked
+    when:
+      flag: unlock.duty_gate
+    lockBadge:
+      kind: key
+      label: 需门闩线索
+    message: 门闩卡死了，先读桌上的值班档案。
+  - id: duty_road_archive_corridor
+    from: duty_archive
+    to: duty_corridor
+    bidirectional: true
+    default: open
+  - id: duty_road_shortcut
+    from: duty_archive
+    to: duty_room
+    bidirectional: false
+    shortcut: true
+    default: locked
+    when:
+      flag: unlock.duty_shortcut
+    lockBadge:
+      kind: ladder
+      label: 检修板近道
+    message: 检修板还被螺丝固定着。
