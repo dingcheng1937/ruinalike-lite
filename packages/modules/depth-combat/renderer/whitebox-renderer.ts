@@ -1,3 +1,4 @@
+import { combatPalette } from './palette.ts';
 import {
   DEPTH_TIERS,
   getEnemyScreenRect,
@@ -20,16 +21,15 @@ export class WhiteboxRenderer {
   private backdropImg: HTMLImageElement | null = null;
   private backdropReady = false;
   private highContrast = false;
-  private colorBlindSafe = false;
+  private palette = combatPalette();
 
   setAccessibility(opts: RenderAccessibilityOptions): void {
     this.highContrast = Boolean(opts.highContrast);
-    this.colorBlindSafe = Boolean(opts.colorBlindSafe);
+    this.palette = combatPalette(opts.highContrast, opts.colorBlindSafe);
   }
 
   private hpColor(ratio: number): string {
-    if (this.colorBlindSafe) return ratio > 0.35 ? '#56b4e9' : '#e69f00';
-    return ratio > 0.35 ? '#22c55e' : '#ef4444';
+    return ratio > 0.35 ? this.palette.healthy : this.palette.danger;
   }
 
   private strokeLabel(
@@ -136,21 +136,14 @@ export class WhiteboxRenderer {
 
   private drawFrontCorridor(ctx: CanvasRenderingContext2D, W: number, H: number): void {
     const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-    if (this.highContrast) {
-      bgGrad.addColorStop(0, '#182231');
-      bgGrad.addColorStop(0.42, '#243247');
-      bgGrad.addColorStop(1, '#33455f');
-    } else {
-      bgGrad.addColorStop(0, '#101722');
-      bgGrad.addColorStop(0.42, '#1a2434');
-      bgGrad.addColorStop(1, '#233044');
-    }
+    bgGrad.addColorStop(0, this.palette.sky);
+    bgGrad.addColorStop(1, this.palette.depth);
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
 
     if (this.backdropImg && this.backdropReady) {
       ctx.save();
-      ctx.globalAlpha = this.highContrast ? 0.42 : 0.34;
+      ctx.globalAlpha = this.highContrast ? 0.36 : 0.68;
       ctx.drawImage(this.backdropImg, 0, 0, W, H);
       ctx.restore();
     }
@@ -306,8 +299,7 @@ export class WhiteboxRenderer {
       ctx.fill();
 
       const isStaggered = ['STAGGER_HEAD', 'STAGGER_KNEE', 'STAGGER_PARRIED'].includes(e.state);
-      const dangerCol = this.colorBlindSafe ? '#e69f00' : '#ef4444';
-      const airCol = this.colorBlindSafe ? '#56b4e9' : '#00e5ff';
+      const { danger: dangerCol, guard: airCol } = this.palette;
       let mainFill = arch.bodyColor;
       if (e.hitFlash > 0) mainFill = '#ffffff';
       else if (e.state === 'PARRY_WINDOW') mainFill = airCol;
@@ -319,34 +311,6 @@ export class WhiteboxRenderer {
         mainFill = arch.accentColor;
       }
 
-      const drawPartBox = (
-        norm: { x: number; y: number; w: number; h: number },
-        fill: string,
-        stroke: string,
-        radius = 4,
-      ) => {
-        const px = rect.x + norm.x * rect.w;
-        const py = rect.y + norm.y * rect.h;
-        const pw = norm.w * rect.w;
-        const ph = norm.h * rect.h;
-        ctx.fillStyle = fill;
-        ctx.strokeStyle = stroke;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.roundRect(px, py, pw, ph, radius);
-        ctx.fill();
-        ctx.stroke();
-      };
-
-      const strokeCol = isStaggered
-        ? '#fef08a'
-        : this.highContrast
-          ? 'rgba(241, 245, 249, 0.9)'
-          : 'rgba(15, 23, 42, 0.85)';
-      drawPartBox(hitboxes.LEGS, mainFill, strokeCol, 5);
-      drawPartBox(hitboxes.TORSO, mainFill, strokeCol, 6);
-      drawPartBox(hitboxes.HEAD, e.hitFlash > 0 ? '#ffffff' : arch.accentColor, strokeCol, 8);
-
       const armCol =
         e.state === 'PARRY_WINDOW'
           ? airCol
@@ -355,7 +319,60 @@ export class WhiteboxRenderer {
             : e.state === 'ATTACK_ACTIVE'
               ? dangerCol
               : mainFill;
-      drawPartBox(hitboxes.WEAPON_ARM, armCol, strokeCol, 4);
+      // Segmented silhouettes follow the same normalized anchors as the hit tests.
+      const heavy = arch.widthBase > 170;
+      const stride = e.state === 'APPROACH' ? Math.sin(e.walkPhase) : 0;
+      const outline = this.highContrast ? '#eef6ff' : '#111827';
+      ctx.save();
+      ctx.translate(rect.x, rect.y);
+      ctx.scale(rect.w / 100, rect.h / 200);
+      ctx.lineJoin = 'round';
+      const poly = (fill: string, coords: number[], stroke = outline) => {
+        ctx.beginPath();
+        for (let i = 0; i < coords.length; i += 2) ctx.lineTo(coords[i], coords[i + 1]);
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      };
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.translate(50, 112);
+        ctx.scale(side, 1);
+        const step = stride * side * 8;
+        poly(mainFill, [1,0,21,0,27,35,24,72+step,10,72+step,9,40]);
+        poly('#202733', [9,63+step,25,62+step,33,78+step,10,78+step]);
+        poly('#38404c', [8,30,26,27,28,42,11,45]);
+        ctx.restore();
+      }
+      poly(mainFill, [31,46,13,52,6,86,14,122,24,119,21,84,34,74]);
+      poly(mainFill, [25,47,43,40,62,41,78,49,71,102,75,120,26,120,28,90,20,61]);
+      poly('#222b38', [23,52,44,47,49,64,56,46,76,52,66,105,33,105]);
+      poly(mainFill, [31,59,67,57,65,83,53,96,35,87]);
+      poly('#151c25', [26,100,72,98,74,112,25,113]);
+      poly(arch.accentColor, [43,101,56,101,56,110,43,110]);
+      if (heavy) {
+        poly(mainFill, [11,44,34,42,37,61,15,68]);
+        poly(mainFill, [66,42,90,46,95,65,70,62]);
+        for (const y of [65,76,87]) poly('#502f2f',[35,y,65,y,64,y+6,36,y+6]);
+      }
+      poly(e.hitFlash > 0 ? '#ffffff' : arch.accentColor, [35,15,42,7,59,8,65,17,62,35,55,46,42,43,35,29]);
+      poly('#1a1e29', [34,22,65,19,63,29,37,31]);
+      poly(heavy ? '#ff9470' : '#ffe19b', [40,25,60,23,57,26,41,28], 'transparent');
+      poly('#252832',[43,35,58,33,56,43,46,43]);
+      ctx.save();
+      ctx.translate(75,56);
+      if (e.state === 'WINDUP' || e.state === 'PARRY_WINDOW') ctx.rotate(-0.65);
+      poly(armCol,[-6,-6,10,-5,22,26,13,51,-2,47,4,27]);
+      poly('#2c3441',[2,29,22,29,18,45,-1,43]);
+      if (arch.isRanged || heavy) {
+        poly('#c8b08a',[4,53,16,-5,20,-4,10,55]);
+        poly(armCol,[13,-9,34,-14,33,7,11,3]);
+      }
+      ctx.restore();
+      ctx.restore();
 
       // Highlight recently hit body part for clear hit feedback
       if (e.lastHitPart && e.lastHitTimer > 0) {
@@ -382,11 +399,7 @@ export class WhiteboxRenderer {
         ctx.arc(cx, cy, pulse, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.fillStyle = '#40f0ff';
-        ctx.font = 'bold 14px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('⚡ [F] 精防!', rect.centerX, rect.y - 34);
-        ctx.textAlign = 'left';
+
       }
 
       if (engine.tuning.showHitboxes) {
@@ -402,9 +415,9 @@ export class WhiteboxRenderer {
 
       ctx.restore();
 
-      const barW = Math.max(78, rect.w * 0.86);
+      const barW = Math.max(66, Math.min(106, rect.w * 0.78));
       const barX = rect.centerX - barW * 0.5;
-      const barY = rect.y - 16;
+      const barY = rect.y - 16 - (e.slot % 2 ? 0 : 18);
       const hpRatio = Math.max(0, Math.min(1, e.hp / e.maxHp));
 
       ctx.fillStyle = 'rgba(4, 8, 14, 0.92)';
@@ -419,7 +432,7 @@ export class WhiteboxRenderer {
 
       const stateLabelMap: Record<string, { txt: string; col: string }> = {
         WINDUP: { txt: '▲ 抬手蓄力', col: '#fbbf24' },
-        PARRY_WINDOW: { txt: '⚡ 精防时机!', col: '#40f0ff' },
+        PARRY_WINDOW: { txt: '[F] 精防', col: '#40f0ff' },
         ATTACK_ACTIVE: { txt: '✖ 攻击判定!', col: '#f87171' },
         ATTACK_RECOVERY: { txt: '○ 后摇破绽', col: '#94a3b8' },
         STAGGER_HEAD: { txt: '★ 捂头硬直', col: '#fde047' },
@@ -433,7 +446,7 @@ export class WhiteboxRenderer {
       ctx.font = 'bold 12px monospace';
       this.strokeLabel(
         ctx,
-        `${arch.name} · ${Math.ceil(e.hp)}/${e.maxHp} · d:${Math.round(e.depth)}`,
+        `${arch.name}  ${Math.ceil(e.hp)}`,
         rect.centerX,
         barY - 5,
         '#e2e8f0',
@@ -465,10 +478,10 @@ export class WhiteboxRenderer {
         ctx.font = 'bold 12px sans-serif';
         ctx.fillStyle = 'rgba(250, 204, 21, 0.95)';
         ctx.beginPath();
-        ctx.roundRect(rect.centerX - 96, rect.y + rect.h * 0.28, 192, 24, 6);
+        ctx.roundRect(rect.centerX - 44, rect.y + rect.h * 0.28, 88, 24, 6);
         ctx.fill();
         ctx.fillStyle = '#0f172a';
-        ctx.fillText(`硬直 ${remain.toFixed(1)}s · 靠近至纵深≤55 处决`, rect.centerX, rect.y + rect.h * 0.28 + 16);
+        ctx.fillText(`硬直 ${remain.toFixed(1)}s`, rect.centerX, rect.y + rect.h * 0.28 + 16);
         ctx.restore();
       } else if (!isStaggered && e.depth <= 55 && e.poiseAccum) {
         // Show most-progressed poise bar to hint upcoming stagger
@@ -850,12 +863,19 @@ export class WhiteboxRenderer {
     ctx.fillStyle = p.knifeDurability > 25 ? '#38bdf8' : '#f97316';
     ctx.fillRect(212, H - 34, 145 * (p.knifeDurability / 100), 14);
 
-    const spreadPx = engine.getCurrentSpreadRadiusPx().toFixed(1);
+    const ready = p.state === 'RELOADING' ? '正在换弹 ' + p.stateTimer.toFixed(1) + 's'
+      : p.facing === 'BACK' ? '按住 W 撤离'
+      : wState.mag === 0 ? (wState.reserve ? '空仓 · R 换弹' : '弹药耗尽 · 1/2 换枪')
+      : p.state === 'GUARDING' ? '举刀防御'
+      : p.state === 'FIRE_RECOVERY' ? '后坐恢复'
+      : p.focus >= 0.96 ? '稳瞄就绪' : '按住右键稳瞄';
     ctx.fillStyle = '#cbd5e1';
-    ctx.fillText(`散布半径: ${spreadPx}px | 缩圈: ${Math.round(p.focus * 100)}%`, 380, H - 38);
-    ctx.fillStyle = '#64748b';
-    ctx.font = '11px monospace';
-    ctx.fillText(`状态: ${p.state} | 朝向: ${p.facing}`, 380, H - 18);
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText(ready, 380, H - 38);
+    ctx.fillStyle = '#314256';
+    ctx.fillRect(380, H - 29, 174, 6);
+    ctx.fillStyle = p.focus >= 0.96 ? this.palette.healthy : '#69cbea';
+    ctx.fillRect(380, H - 29, 174 * p.focus, 6);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = '#f8fafc';

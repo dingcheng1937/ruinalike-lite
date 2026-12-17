@@ -38,6 +38,10 @@ test('DepthCombat headshot poise break enables [E] melee AoE execution with invu
   assert.ok(engine.player.focus >= 0.99);
 
   engine.pressFire();
+  assert.equal(target.lastHitPart, 'HEAD');
+  assert.ok(target.lastHitTimer > 0 && engine.hitMarker > 0);
+  assert.ok(engine.effects.some(effect => effect.text?.includes('爆头')));
+  assert.ok(target.stateTimer > 0);
   for (let i = 0; i < 6; i++) engine.update(0.05);
   assert.ok(
     target.state === 'STAGGER_HEAD' || target.state === 'DEAD',
@@ -163,4 +167,31 @@ test('Case weaponMods shorten reload/focus time and in-combat heal updates inven
   assert.equal(modded.useMedicalItem('first_aid_spray'), true);
   assert.equal(modded.player.hp, 100);
   assert.equal(modded.exportResult().inventoryDelta.first_aid_spray, -1);
+});
+
+test('combat input merges aim sources and clears held and queued actions on blur', async () => {
+  const { combatControls } = await import('../packages/modules/depth-combat/engine/controls.ts');
+  const e = new DepthCombatEngine({wave: [{ archetypeId: 'infected', slot: 2, depth: 50 }]});
+  const controls = combatControls(() => e);
+  controls.aim('mouse', true);
+  controls.key('ShiftRight', true);
+  controls.aim('mouse', false);
+  assert.ok(e.input.aimHeld);
+  e.pressFire();
+  controls.key('KeyF', true);
+  controls.key('KeyF', false);
+  assert.equal(e.input.bufferedAction, null);
+  controls.key('KeyW', true);
+  controls.reset();
+  assert.ok(!e.input.aimHeld && !e.input.guardHeld && !e.input.retreatHeld);
+});
+
+test('all accessibility palettes preserve contrast and safe danger cues', async () => {
+  const {combatPalette} = await import('../packages/modules/depth-combat/renderer/palette.ts');
+  for (const high of [false, true]) for (const safe of [false,true]) {
+    const p = combatPalette(high,safe);
+    assert.equal(p.danger, safe ? '#e69f00' : '#ef4444');
+    assert.notEqual(p.sky, combatPalette(!high,safe).sky);
+    assert.notEqual(p.healthy,p.danger);
+  }
 });

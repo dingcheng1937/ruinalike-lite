@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { combatControls } from '@modules/depth-combat/engine/controls';
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import type { DepthWaveUnit } from '@schema/combat';
 import { DepthCombatEngine, type MatchStatus } from '@modules/depth-combat/engine/combat-engine';
@@ -77,7 +78,10 @@ function buildWeaponMods(): WeaponModMap {
   };
 }
 
+const controls = combatControls(() => engineRef.value);
+
 function initEngine() {
+  controls.reset();
   const preset = WAVE_PRESETS[selectedPreset.value] ?? WAVE_PRESETS.stress_v3;
   engineRef.value = new DepthCombatEngine({
     wave: preset.wave,
@@ -159,74 +163,23 @@ function onMouseDown(ev: MouseEvent) {
   if (!e) return;
   updateMouse(ev);
   if (ev.button === 0) e.pressFire();
-  else if (ev.button === 2) e.setAimHeld(true);
+  else if (ev.button === 2) controls.aim('mouse', true);
 }
 
 function onMouseUp(ev: MouseEvent) {
-  if (ev.button === 2) engineRef.value?.setAimHeld(false);
+  if (ev.button === 2) controls.aim('mouse', false);
 }
 
-function onKeyDown(ev: KeyboardEvent) {
-  const e = engineRef.value;
-  if (!e) return;
-  if (
-    ev.repeat &&
-    ['KeyR', 'KeyE', 'KeyQ', 'Space', 'KeyF', 'Digit1', 'Digit2', 'KeyH'].includes(ev.code)
-  ) {
-    return;
-  }
-  switch (ev.code) {
-    case 'KeyR':
-      ev.preventDefault();
-      e.pressReload();
-      break;
-    case 'KeyE':
-      ev.preventDefault();
-      e.pressMelee();
-      break;
-    case 'KeyF':
-      ev.preventDefault();
-      e.pressGuard();
-      break;
-    case 'KeyQ':
-    case 'Space':
-      ev.preventDefault();
-      e.pressTurn180();
-      break;
-    case 'KeyW':
-      e.setRetreatHeld(true);
-      break;
-    case 'ShiftLeft':
-    case 'ShiftRight':
-      e.setAimHeld(true);
-      break;
-    case 'Digit1':
-      e.switchWeapon('pistol');
-      break;
-    case 'Digit2':
-      e.switchWeapon('shotgun');
-      break;
-    case 'KeyH':
-      e.useMedicalItem();
-      break;
-  }
+function onKeyDown(e: KeyboardEvent) {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented) return;
+  const target = e.target as HTMLElement | null;
+  if (target?.matches('input,textarea,select,[contenteditable=true]')) return;
+  if (e.code === 'Space' && target?.matches('button')) return;
+  if (!e.repeat && controls.key(e.code, true)) e.preventDefault();
 }
 
-function onKeyUp(ev: KeyboardEvent) {
-  const e = engineRef.value;
-  if (!e) return;
-  switch (ev.code) {
-    case 'KeyF':
-      e.releaseGuard();
-      break;
-    case 'KeyW':
-      e.setRetreatHeld(false);
-      break;
-    case 'ShiftLeft':
-    case 'ShiftRight':
-      e.setAimHeld(false);
-      break;
-  }
+function onKeyUp(e: KeyboardEvent) {
+  controls.key(e.code, false);
 }
 
 function blurEl(ev: Event) {
@@ -244,6 +197,8 @@ const logs = computed(() => {
 });
 
 onMounted(() => {
+  window.addEventListener('blur', controls.reset);
+  document.addEventListener('visibilitychange', controls.reset);
   initEngine();
   if (canvasEl.value) {
     rendererRef.value = new WhiteboxRenderer(canvasEl.value);
@@ -256,6 +211,8 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  window.removeEventListener('blur', controls.reset);
+  document.removeEventListener('visibilitychange', controls.reset);
   if (rafId !== null) window.cancelAnimationFrame(rafId);
   window.removeEventListener('keydown', onKeyDown);
   window.removeEventListener('keyup', onKeyUp);

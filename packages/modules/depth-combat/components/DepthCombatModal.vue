@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { combatControls } from '@modules/depth-combat/engine/controls';
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { resolveAsset, useGameStore } from '@core/stores/game';
 import { useSettingsStore } from '@core/stores/settings';
@@ -45,7 +46,10 @@ function markTutorialSeen(): void {
   }
 }
 
+const controls = combatControls(() => engineRef.value);
+
 function stopLoop() {
+  controls.reset();
   if (rafId !== null) {
     window.cancelAnimationFrame(rafId);
     rafId = null;
@@ -155,6 +159,7 @@ watch(
 watch(
   () => settings.combatInputScheme,
   (val) => {
+    controls.reset();
     if (engineRef.value) engineRef.value.tuning.alwaysAimTrackpad = val === 'trackpad';
   },
 );
@@ -200,84 +205,32 @@ function updateMousePos(e: MouseEvent) {
 function onCanvasMouseDown(e: MouseEvent) {
   const engine = engineRef.value;
   if (!engine) return;
+  (document.activeElement as HTMLElement | null)?.blur();
   updateMousePos(e);
   if (e.button === 0) {
     engine.pressFire();
   } else if (e.button === 2) {
-    engine.setAimHeld(true);
+    controls.aim('mouse', true);
   }
 }
 
 function onWindowMouseUp(e: MouseEvent) {
   if (!isOpen.value || !engineRef.value) return;
   if (e.button === 2) {
-    engineRef.value.setAimHeld(false);
+    controls.aim('mouse', false);
   }
 }
 
 function onWindowKeyDown(e: KeyboardEvent) {
-  if (!isOpen.value || !engineRef.value) return;
-  const engine = engineRef.value;
-  if (
-    e.repeat &&
-    ['KeyR', 'KeyE', 'KeyQ', 'Space', 'KeyF', 'Digit1', 'Digit2', 'KeyH'].includes(e.code)
-  ) {
-    return;
-  }
-
-  switch (e.code) {
-    case 'KeyR':
-      e.preventDefault();
-      engine.pressReload();
-      break;
-    case 'KeyE':
-      e.preventDefault();
-      engine.pressMelee();
-      break;
-    case 'KeyF':
-      e.preventDefault();
-      engine.pressGuard();
-      break;
-    case 'KeyQ':
-    case 'Space':
-      e.preventDefault();
-      engine.pressTurn180();
-      break;
-    case 'KeyW':
-      engine.setRetreatHeld(true);
-      break;
-    case 'ShiftLeft':
-    case 'ShiftRight':
-      engine.setAimHeld(true);
-      break;
-    case 'Digit1':
-      engine.switchWeapon('pistol');
-      break;
-    case 'Digit2':
-      engine.switchWeapon('shotgun');
-      break;
-    case 'KeyH':
-      e.preventDefault();
-      engine.useMedicalItem();
-      break;
-  }
+  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented) return;
+  const target = e.target as HTMLElement | null;
+  if (target?.matches('input,textarea,select,[contenteditable=true]')) return;
+  if (e.code === 'Space' && target?.matches('button')) return;
+  if (!e.repeat && controls.key(e.code, true)) e.preventDefault();
 }
 
 function onWindowKeyUp(e: KeyboardEvent) {
-  if (!isOpen.value || !engineRef.value) return;
-  const engine = engineRef.value;
-  switch (e.code) {
-    case 'KeyF':
-      engine.releaseGuard();
-      break;
-    case 'KeyW':
-      engine.setRetreatHeld(false);
-      break;
-    case 'ShiftLeft':
-    case 'ShiftRight':
-      engine.setAimHeld(false);
-      break;
-  }
+  controls.key(e.code, false);
 }
 
 const outcomeLabel = computed(() => {
@@ -296,21 +249,11 @@ const tutorialItems = computed(() => {
   void uiTick.value;
   const e = engineRef.value;
   const stats = e?.stats;
-  return [
-    { key: 'aim', label: '举枪稳瞄', done: didAim.value },
-    { key: 'hit', label: '开火命中', done: (stats?.shotsHit ?? 0) > 0 },
-    {
-      key: 'parry',
-      label: '格挡 / 精防',
-      done: (stats?.parries ?? 0) + (stats?.blocks ?? 0) > 0,
-    },
-    { key: 'melee', label: '破韧处决', done: (stats?.meleeExecutions ?? 0) > 0 },
-    {
-      key: 'turn',
-      label: '转身撤离',
-      done: e?.player.facing === 'BACK' || e?.matchStatus === 'EVACUATED',
-    },
+  const steps = [
+    { key: 'aim', label: '按住右键稳瞄', done: didAim.value },
+    { key: 'hit', label: '左键开火 · R 换弹', done: (stats?.shotsHit ?? 0) > 0 },
   ];
+  return steps;
 });
 
 function finishTutorial() {
@@ -349,12 +292,16 @@ function confirmFinish() {
 }
 
 onMounted(() => {
+  window.addEventListener('blur', controls.reset);
+  document.addEventListener('visibilitychange', controls.reset);
   window.addEventListener('keydown', onWindowKeyDown);
   window.addEventListener('keyup', onWindowKeyUp);
   window.addEventListener('mouseup', onWindowMouseUp);
 });
 
 onUnmounted(() => {
+  window.removeEventListener('blur', controls.reset);
+  document.removeEventListener('visibilitychange', controls.reset);
   stopLoop();
   if (resultTimer !== undefined) {
     window.clearTimeout(resultTimer);
@@ -504,7 +451,7 @@ onUnmounted(() => {
               <h4>操作速查</h4>
               <ul class="depth-combat-keys">
                 <li>
-                  <strong>右键 / Shift</strong>：举枪缩圈（0.55s 稳瞄）{{
+                  <strong>右键 / Shift</strong>：举枪缩圈（{{ engineRef?.getEffectiveFocusTimeSec().toFixed(2) }}s 稳瞄）{{
                     settings.combatInputScheme === 'trackpad' ? ' · 触控板方案常驻举枪' : ''
                   }}
                 </li>
@@ -512,7 +459,7 @@ onUnmounted(() => {
                 <li><strong>E</strong>：目标硬直且纵深 ≤55 时回旋踢 AoE</li>
                 <li><strong>F</strong>：举刀格挡 / 青闪瞬间精防弹反</li>
                 <li><strong>R / 1 / 2</strong>：换弹 / 切换手枪与霰弹枪</li>
-                <li><strong>Q 或 Space + W</strong>：180° 急转身按住跑 3s 撤离</li>
+                <li><strong>Q / 空格</strong>：转身后按住 W 跑向出口</li>
               </ul>
             </div>
 
@@ -824,5 +771,17 @@ onUnmounted(() => {
 .depth-combat-muted {
   font-size: 11px;
   color: var(--text-muted);
+}
+
+.depth-combat-aside { max-height: calc(96vh - 166px); overflow: auto; }
+.depth-combat-main { grid-template-columns: minmax(0, 1fr) clamp(210px, 21vw, 270px); }
+.depth-combat-stage-wrap { width: min(100%, calc((96vh - 155px) * 1.655)); justify-self: center; }
+.depth-combat-shell { width: min(1240px, 97vw); }
+.depth-combat-keys, .depth-combat-logs, .depth-combat-sub { font-size: calc(12px * var(--ui-scale, 1)); }
+.depth-combat-canvas { cursor: none; }
+@media (max-height: 680px) {
+  .depth-combat-shell { padding: 8px; gap: 6px; }
+  .depth-combat-eyebrow { display: none; }
+  .depth-combat-overlay { overflow: auto; place-items: safe center; }
 }
 </style>

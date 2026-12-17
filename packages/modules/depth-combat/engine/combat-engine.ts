@@ -313,6 +313,14 @@ export class DepthCombatEngine {
       isRetreating: false,
     };
 
+    // Removing an extended magazine must not destroy or duplicate loaded rounds.
+    for (const id of ['pistol', 'shotgun'] as const) {
+      const ammo = this.player.weapons[id];
+      const excess = Math.max(0, ammo.mag - this.getWeaponSpec(id).magSize);
+      ammo.mag -= excess;
+      ammo.reserve += excess;
+    }
+
     this.input = {
       aimHeld: false,
       guardHeld: false,
@@ -589,6 +597,7 @@ export class DepthCombatEngine {
   }
 
   releaseGuard(): void {
+    if (this.input.bufferedAction?.type === 'GUARD') this.input.bufferedAction = null;
     this.input.guardHeld = false;
     if (this.player.state === 'GUARDING') {
       this.player.state = this.isAimActive() ? 'AIMING' : 'IDLE_READY';
@@ -691,7 +700,11 @@ export class DepthCombatEngine {
     const wState = this.player.weapons[this.player.weaponId];
 
     if (wState.mag <= 0) {
-      this.addFloatText(this.input.mouseX, this.input.mouseY - 16, '空仓!', '#f87171');
+      if (!wState.reserve) {
+        this.addFloatText(this.input.mouseX, this.input.mouseY - 16, '无弹药 · 1/2 换枪或 Q 转身撤离', '#f87171');
+        return;
+      }
+      this.addFloatText(this.input.mouseX, this.input.mouseY - 16, '空仓 · 自动换弹', '#fbbf24');
       this.pressReload();
       return;
     }
@@ -705,7 +718,7 @@ export class DepthCombatEngine {
     this.screenShake = Math.max(this.screenShake, this.player.weaponId === 'shotgun' ? 9 : 3.5);
     this.player.state = 'FIRE_RECOVERY';
     this.player.stateTimer = spec.fireRecovery;
-    this.player.focus = 0;
+    this.player.focus = this.isAimActive() && spec.pellets === 1 ? focusAtShot * 0.32 : 0;
     this.player.recoilOffsetY = spec.recoilY;
 
     const samplePoint = () => {
@@ -1008,7 +1021,7 @@ export class DepthCombatEngine {
     this.time += dt;
     this.hitMarker = Math.max(0, this.hitMarker - dt);
     this.screenShake = Math.max(0, this.screenShake - dt * 28);
-    this.player.recoilOffsetY = Math.max(0, this.player.recoilOffsetY - dt * 65);
+    this.player.recoilOffsetY = Math.max(0, this.player.recoilOffsetY - dt * 84);
     if (this.player.invulnTimer > 0) {
       this.player.invulnTimer = Math.max(0, this.player.invulnTimer - dt);
     }
@@ -1076,7 +1089,7 @@ export class DepthCombatEngine {
           this.input.mouseY - this.input.lastMouseY,
         );
         const speedPxPerSec = moveDist / Math.max(0.001, dt);
-        if (speedPxPerSec > 480) {
+        if (moveDist > 8 && speedPxPerSec > 640) {
           p.focus = Math.max(0, p.focus - dt * 1.1);
         } else {
           p.focus = Math.min(1, p.focus + dt / this.getEffectiveFocusTimeSec());
