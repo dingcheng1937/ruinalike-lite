@@ -76,7 +76,7 @@ function pickBoardItem(inst: CaseInstance) {
   const originX = inst.x;
   const originY = inst.y;
   const originRot = inst.rotation;
-  board.value.moveToTray(inst.uid);
+  hoveredInst.value = null;
   picking.value = {
     mode: 'board',
     uid: inst.uid,
@@ -122,13 +122,15 @@ function placeAt(x: number, y: number) {
         store.addItemDirect(resDef.exploreItemId, 1);
       }
     }
+    board.value.acknowledgeInventory(store.inventory);
     picking.value = null;
     saveBoard();
     statusToast.value = `合成完成并装入【${board.value.getDef(p.itemId)?.name ?? p.itemId}】`;
     return;
   }
 
-  const res = board.value.placeFromTray(p.uid, x, y, p.rotation);
+  const res = p.mode === 'board' ? board.value.moveOnBoard(p.uid, x, y, p.rotation)
+    : board.value.placeFromTray(p.uid, x, y, p.rotation);
   if (!res.ok) {
     statusToast.value = res.reason ?? '此处无法放置';
     return;
@@ -149,9 +151,7 @@ function cancelPick() {
     statusToast.value = '已取消合成并无损回滚材料';
     return;
   }
-  if (p.mode === 'board' && p.originX !== undefined && p.originY !== undefined) {
-    board.value.placeFromTray(p.uid, p.originX, p.originY, p.originRot ?? 0);
-  }
+  statusToast.value = '已取消，布局未改变';
   picking.value = null;
   saveBoard();
 }
@@ -174,7 +174,13 @@ function rotateCurrent() {
 }
 
 function moveSelectedToTray() {
-  if (!selectedUid.value || picking.value) return;
+  if (!selectedUid.value || (picking.value && picking.value.mode !== 'board')) return;
+  const item = board.value.placed.find(p => p.uid === selectedUid.value);
+  if (item && board.value.getDef(item.id)?.weaponId && board.value.getPlacedWeapons().length === 1) {
+    statusToast.value = '至少保留一把枪在箱内';
+    return;
+  }
+  picking.value = null;
   const res = board.value.moveToTray(selectedUid.value);
   if (res.ok) {
     saveBoard();
@@ -202,20 +208,23 @@ function startCraft(recipeId: string) {
 function useMedicalInst(inst: CaseInstance) {
   const def = board.value.getDef(inst.id);
   if (!def?.healAmount) return;
-  const curHp = store.getFlagNumber('status.hp') || 100;
-  if (curHp >= 100) {
+  if (picking.value) return;
+  const curHp = store.getFlagNumber('status.hp');
+  const maxHp = store.bundle.combat?.runDefaults.maxHp ?? 100;
+  if (curHp >= maxHp) {
     statusToast.value = '当前体力已满，无需使用医疗补给';
     return;
   }
   if (def.exploreItemId) {
     store.removeItemDirect(def.exploreItemId, 1);
   }
-  board.value.removeItemById(inst.id, 1);
-  const nextHp = Math.min(100, curHp + def.healAmount);
+  if (def.exploreItemId) board.value.syncFromExploreInventory(store.inventory);
+  else board.value.removeItemById(inst.id, 1);
+  const nextHp = Math.min(maxHp, curHp + def.healAmount);
   store.setFlagValue('status.hp', nextHp);
   store.triggerFlash('amber');
   saveBoard();
-  statusToast.value = `使用了【${def.name}】，体力恢复至 ${nextHp}/100`;
+  statusToast.value = `使用了【${def.name}】，体力恢复至 ${nextHp}/${maxHp}`;
 }
 
 function undoLayout() {
@@ -243,8 +252,11 @@ function closeModal() {
 }
 
 function onKeyDown(e: KeyboardEvent) {
-  if (!isOpen.value) return;
-  if (e.code === 'KeyR') {
+  if (!isOpen.value || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'KeyB') {
+    e.preventDefault();
+    closeModal();
+  } else if (e.code === 'KeyR') {
     e.preventDefault();
     rotateCurrent();
   } else if (e.code === 'Escape') {
@@ -334,11 +346,12 @@ onUnmounted(() => {
             />
             <div class="grid-case-status-bar">
               <span>
+                拖动或点选移位 · 右键旋转 · Esc 取消<br />
                 已用 {{ board.getOccupiedCount() }} 格 · 已解锁 {{ board.getUnlockedCount() }} /
                 {{ board.cols * board.rows }} 格（拾取腰包等道具可继续扩容）
               </span>
               <span v-if="hoveredInst" class="grid-case-hover-name">
-                悬停物品：{{ board.getDef(hoveredInst.id)?.name }}
+                {{ board.getDef(hoveredInst.id)?.name }} · {{ board.getDef(hoveredInst.id)?.description }}
               </span>
               <span v-if="statusToast" class="grid-case-toast">{{ statusToast }}</span>
             </div>
@@ -365,6 +378,7 @@ onUnmounted(() => {
                     v-if="board.getDef(inst.id)?.healAmount"
                     type="button"
                     class="btn-mini primary"
+                    :disabled="Boolean(picking)"
                     @click="useMedicalInst(inst)"
                   >
                     服用
@@ -386,8 +400,10 @@ onUnmounted(() => {
             <div class="grid-case-panel">
               <h4>邻接改装增益（★ 接线生效）</h4>
               <div class="grid-case-mods">
+                <div class="grid-case-hover-name">{{ [...weaponMods.pistol.activeLabels, ...weaponMods.shotgun.activeLabels].join(' · ') || '旋转配件，让 ★ 落在对应枪械上' }}</div>
                 <div>
                   <strong>手枪：</strong>
+                  <span>弹容 +{{ weaponMods.pistol.magBonus }} · 散布 ×{{ weaponMods.pistol.spreadMult.toFixed(2) }} · </span>
                   <span>缩圈 ×{{ weaponMods.pistol.focusTimeMult.toFixed(2) }}</span> ·
                   <span>换弹 ×{{ weaponMods.pistol.reloadTimeMult.toFixed(2) }}</span> ·
                   <span>伤害 ×{{ weaponMods.pistol.dmgMult.toFixed(2) }}</span>
@@ -479,14 +495,14 @@ onUnmounted(() => {
 }
 
 .grid-case-eyebrow {
-  font-size: 10px;
+  font-size: calc(10px * var(--ui-scale, 1));
   letter-spacing: 0.14em;
   color: var(--accent-cyan);
 }
 
 .grid-case-header h3 {
   margin: 2px 0 0;
-  font-size: 17px;
+  font-size: calc(17px * var(--ui-scale, 1));
 }
 
 .grid-case-header-actions {
@@ -523,7 +539,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-scale, 1));
   color: var(--text-muted);
 }
 
@@ -558,7 +574,7 @@ onUnmounted(() => {
 
 .grid-case-panel h4 {
   margin: 0 0 6px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-scale, 1));
   color: var(--accent-amber);
 }
 
@@ -577,7 +593,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-scale, 1));
 }
 
 .grid-case-recipes {
@@ -591,12 +607,16 @@ onUnmounted(() => {
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-scale, 1));
 }
 
 .grid-case-muted {
   margin: 2px 0 0;
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-scale, 1));
   color: var(--text-muted);
 }
+.grid-case-left { position: sticky; top: 0; }
+.grid-case-status-bar { max-width: 420px; }
+.grid-case-right { min-width: 0; }
+@media(max-width:820px) { .grid-case-left { position: static; } }
 </style>

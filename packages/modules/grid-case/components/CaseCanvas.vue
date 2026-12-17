@@ -80,6 +80,34 @@ function cellFromPointer(e: MouseEvent): { x: number; y: number } | null {
   return { x: gx, y: gy };
 }
 
+let drag: { x: number; y: number; dx: number; dy: number } | null = null;
+
+function dropCell(cell: { x: number; y: number }) {
+  const pick = props.picking;
+  if (!pick || pick.mode !== 'board' || !drag) return cell;
+  const {width, height} = props.board.getPreviewSize(pick.itemId, pick.rotation);
+  return {
+    x: Math.max(0, Math.min(props.board.cols - width, cell.x - Math.min(width - 1, drag.dx))),
+    y: Math.max(0, Math.min(props.board.rows - height, cell.y - Math.min(height - 1, drag.dy))),
+  };
+}
+
+function release(e: MouseEvent) {
+  if (!drag || e.button !== 0) return;
+  const moved = Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 5;
+  const cell = cellFromPointer(e);
+  const pos = cell && dropCell(cell);
+  drag = null;
+  if (!moved || props.picking?.mode !== 'board') return;
+  if (!pos || !props.board.canPlaceDefAt(props.picking.itemId, pos.x, pos.y, props.picking.rotation, props.picking.uid).ok) {
+    emit('cancelPick');
+  } else emit('placeAt', pos.x, pos.y);
+}
+function abortDrag() {
+  if (drag) emit('cancelPick');
+  drag = null;
+}
+
 function onMouseMove(e: MouseEvent) {
   const cell = cellFromPointer(e);
   hoverCell.value = cell;
@@ -122,6 +150,8 @@ function onMouseDown(e: MouseEvent) {
   const inst = props.board.placed.find((p) => p.uid === owner);
   if (!inst) return;
   emit('selectItem', inst.uid);
+  drag = { x: e.clientX, y: e.clientY, dx: cell.x - inst.x, dy: cell.y - inst.y };
+  hoverCell.value = cell;
   emit('pickBoardItem', inst);
 }
 
@@ -253,6 +283,7 @@ function draw() {
 
   // Placed items
   for (const inst of props.board.placed) {
+    if (props.picking?.uid === inst.uid) continue;
     const def = props.board.getDef(inst.id);
     if (!def) continue;
     const geom = shapeGeometry(def.shapePattern, inst.rotation, inst.x, inst.y);
@@ -355,13 +386,14 @@ function draw() {
   if (props.picking && hoverCell.value) {
     const def = props.board.getDef(props.picking.itemId);
     if (def) {
+      const pos = dropCell(hoverCell.value);
       const geom = shapeGeometry(
         def.shapePattern,
         props.picking.rotation,
-        hoverCell.value.x,
-        hoverCell.value.y,
+        pos.x,
+        pos.y,
       );
-      const valid = props.board.canFitGeometry(geom).ok;
+      const valid = props.board.canFitGeometry(geom, props.picking.uid).ok;
       for (const c of geom.cells) {
         if (c.x < 0 || c.y < 0 || c.x >= cols || c.y >= rows) continue;
         const px = PAD + c.x * CELL;
@@ -395,10 +427,14 @@ watch(
 );
 
 onMounted(() => {
+  window.addEventListener('mouseup', release);
+  window.addEventListener('blur', abortDrag);
   draw();
 });
 
 onUnmounted(() => {
+  window.removeEventListener('mouseup', release);
+  window.removeEventListener('blur', abortDrag);
   imageCache.clear();
 });
 </script>

@@ -272,6 +272,7 @@ export class AttacheCaseBoard {
   addItemToTray(itemId: string, count = 1): CaseInstance[] {
     const def = this.itemsById[itemId];
     if (!def || count <= 0) return [];
+    this.history.clear();
     const added: CaseInstance[] = [];
     for (let i = 0; i < count; i++) {
       const inst: CaseInstance = {
@@ -308,6 +309,7 @@ export class AttacheCaseBoard {
       break;
     }
     if (count - remaining > 0) {
+      this.history.clear();
       this.rebuildOccupancy();
     }
     return count - remaining;
@@ -328,6 +330,7 @@ export class AttacheCaseBoard {
   }
 
   undo(): boolean {
+    if (this.craftTx.pending) return false;
     const prev = this.history.undo(this.snapshotLayout());
     if (!prev) return false;
     this.restoreLayout(prev);
@@ -335,6 +338,7 @@ export class AttacheCaseBoard {
   }
 
   redo(): boolean {
+    if (this.craftTx.pending) return false;
     const next = this.history.redo(this.snapshotLayout());
     if (!next) return false;
     this.restoreLayout(next);
@@ -348,10 +352,8 @@ export class AttacheCaseBoard {
   beginCraft(recipeId: string): { ok: boolean; reason?: string; recipe?: CaseRecipeDef } {
     const recipe = this.recipes.find((r) => r.id === recipeId);
     if (!recipe) return { ok: false, reason: `未知配方 ${recipeId}` };
-    const snapBefore = this.snapshotLayout();
     const res = this.craftTx.begin(recipe, { tray: this.tray, placed: this.placed });
     if (!res.ok) return { ok: false, reason: res.reason };
-    this.history.push(snapBefore);
     this.tray = (res.containers.tray ?? []) as CaseInstance[];
     this.placed = (res.containers.placed ?? []) as CaseInstance[];
     this.rebuildOccupancy();
@@ -363,6 +365,7 @@ export class AttacheCaseBoard {
     if (!tx) return { ok: false, reason: '无进行中的合成事务' };
     const check = this.canPlaceDefAt(tx.recipe.resultId, x, y, rotation);
     if (!check.ok) return check;
+    this.history.clear();
     this.craftTx.commit();
     const inst: CaseInstance = {
       uid: this.nextUid('case'),
@@ -379,6 +382,7 @@ export class AttacheCaseBoard {
   commitCraftToTray(): BoardOpResult {
     const tx = this.craftTx.pending;
     if (!tx) return { ok: false, reason: '无进行中的合成事务' };
+    this.history.clear();
     this.craftTx.commit();
     const inst: CaseInstance = {
       uid: this.nextUid('case'),
@@ -484,6 +488,14 @@ export class AttacheCaseBoard {
       this.removeItemById(caseDef.id, -diff);
     }
     this.syncedExploreCounts[exploreItemId] = Math.max(0, newTotal);
+  }
+
+  // Crafting already changed these instances. Acknowledge the matching exploration
+  // quantities without applying a second delta on the next open.
+  acknowledgeInventory(exploreInv: Record<string, number>) {
+    for (const def of Object.values(this.itemsById)) {
+      if (def.exploreItemId) this.syncedExploreCounts[def.exploreItemId] = exploreInv[def.exploreItemId] ?? 0;
+    }
   }
 
   syncFromExploreInventory(exploreInv: Record<string, number>): void {

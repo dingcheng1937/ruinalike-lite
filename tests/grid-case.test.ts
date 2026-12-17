@@ -176,3 +176,20 @@ test('AttacheCaseBoard computes weapon adjacency mods, syncs explore inventory, 
   assert.equal(restored.getUnlockedCount(), 28);
   assert.ok(Math.abs(restored.computeWeaponMods().pistol.focusTimeMult - 0.72) < 1e-6);
 });
+
+test('committed supplies survive reopen once, cannot be undone or duplicated', () => {
+  const board = new AttacheCaseBoard(TEST_CATALOG);
+  assert.equal(board.listRecipes(true)[0].canCraft,true);
+  assert.equal(board.beginCraft('mix_herb').ok,true);
+  assert.equal(board.commitCraftToBoard(0,0).ok,false);
+  assert.equal(board.commitCraftToTray().ok,true);
+  board.acknowledgeInventory({mixed_herb:1});
+  assert.equal(board.undo(),false);
+  assert.equal(board.listRecipes(true)[0].canCraft,false);
+  const restored = AttacheCaseBoard.deserialize(board.serialize(),TEST_CATALOG);
+  restored.syncFromExploreInventory({mixed_herb:1});
+  assert.equal(restored.tray.filter(t=>t.id==='mixed_herb').length,1);
+  restored.syncFromExploreInventory({});
+  assert.equal(restored.tray.length,0);
+  assert.equal(restored.undo(),false);
+});
