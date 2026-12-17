@@ -24,3 +24,39 @@
 .ending-shade .title-card-panel { background: #0d131beb; border-top: 2px solid #d9ae62; padding: 40px; }
 .ending-shade .title-heading { font-size: clamp(24px, 3vw, 36px); }
 @media(max-width:680px) { .title-screen .title-card-panel { width: 90vw; background: #070d15df; } }
+
+.iso-map-viewport {
+  background: #070b12;
+}
+
+.iso-scene-pins-layer .scene-map-exit {
+  padding: 8px 16px;
+  color: #cff7fc;
+  background: rgba(8, 26, 36, .94);
+  border: 1px solid #6fbecb;
+  border-radius: 4px;
+  box-shadow: 0 3px 16px #000b;
+  letter-spacing: .08em;
+}
+.iso-scene-pins-layer .scene-map-exit:is(:hover, :focus-visible) {
+  color: #fff;
+  background: #205062;
+  border-color: #bffaff;
+}
+
+.iso-pin-footprint {
+  border: 2px solid #34556b;
+  border-radius: 6px;
+  box-shadow: inset 0 0 32px #35577555;
+}
+.iso-pin.is-frontier .iso-pin-footprint {
+  border-style: dashed;
+  border-color: #417787;
+}
+.iso-pin.is-current .iso-pin-footprint {
+  border-color: #b89254;
+  box-shadow: inset 0 0 30px #bd954322;
+}
+.iso-pin:is(:hover, :focus-visible) .iso-pin-footprint {
+  border-color: #9de2ec;
+}

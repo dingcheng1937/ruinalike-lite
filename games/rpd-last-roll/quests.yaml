@@ -5,7 +5,7 @@ quests:
     succeededDescription: 已将关键证物带回中央大厅前台完成交接。
     objectives:
       obj_reach_office:
-        description: 穿过作战室高窗，取回办公室记录并拉开黑桃门
+        description: 穿过作战室高窗，取回办公室记录并找到归路
         succeededDescription: 已取得《封锁记录》并打通黑桃门捷径
       obj_store_film:
         description: 回大厅交接，或取 106 柜胶卷去暗房显影

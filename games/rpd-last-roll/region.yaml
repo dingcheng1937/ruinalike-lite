@@ -8,9 +8,8 @@ map:
   maxZoom: 1.45
   fog:
     color: "#070b12"
-    opacity: 0.85
-    blueprintFlag: unlock.blueprint_known
-    blueprintOpacity: 0.35
+    opacity: 1
+    revealAdjacentOnly: true
     exploredOpacity: 0.28
     corridorWidth: 44
     defaultRadius: [130, 100]
@@ -41,15 +40,8 @@ hud:
       trueLabel: 显影铁证 1/1
       falseLabel: 显影铁证 0/1
       trueTone: lit
-    - id: p_shortcut
-      type: boolean
-      path: unlock.spade_shortcut
-      trueLabel: 黑桃门 已通
-      falseLabel: 黑桃门 封锁
-      trueTone: lit
 flags:
   status.hp: 100
-  unlock.blueprint_known: true
   unlock.window_open: false
   unlock.spade_shortcut: false
   visited.hall: true
@@ -87,6 +79,8 @@ locations:
     vignette: 0.35
     atmosphere: rain
     pos: [760, 670]
+    mapRoomSize: [220, 140]
+    mapExitPin: [50, 86]
     critical: true
     pinStyle: safe
     visitedFlag: visited.hall
@@ -117,6 +111,7 @@ locations:
         action: lr_act_typewriter
         pin: [54, 48]
       - id: lr_spot_hall_spade
+        when: { flag: unlock.spade_shortcut }
         text: 西墙黑桃门
         hint: 观察通往西侧办公室的单向捷径门
         kind: ambient
@@ -131,6 +126,8 @@ locations:
     vignette: 0.4
     atmosphere: dark
     pos: [425, 670]
+    mapRoomSize: [190, 120]
+    mapExitPin: [50, 86]
     pinStyle: safe
     visitedFlag: visited.reception
     resolvedWhen:
@@ -155,6 +152,8 @@ locations:
     vignette: 0.45
     atmosphere: rain
     pos: [200, 620]
+    mapRoomSize: [140, 170]
+    mapExitPin: [50, 86]
     visitedFlag: visited.south
     digest: 档案室正门从内侧反锁，只能经旁边的作战室高窗翻入北廊。
     hotspots:
@@ -174,6 +173,8 @@ locations:
     vignette: 0.4
     atmosphere: dark
     pos: [390, 510]
+    mapRoomSize: [180, 120]
+    mapExitPin: [50, 86]
     critical: true
     visitedFlag: visited.ops
     resolvedWhen:
@@ -198,6 +199,8 @@ locations:
     vignette: 0.45
     atmosphere: flicker
     pos: [415, 365]
+    mapRoomSize: [150, 90]
+    mapExitPin: [50, 86]
     critical: true
     pinStyle: enemy
     visitedFlag: visited.entry
@@ -225,6 +228,8 @@ locations:
     vignette: 0.5
     atmosphere: dark
     pos: [285, 258]
+    mapRoomSize: [130, 75]
+    mapExitPin: [50, 86]
     visitedFlag: visited.short_glass
     onEnter: lr_enter_short_glass
     resolvedWhen:
@@ -247,6 +252,8 @@ locations:
     vignette: 0.42
     atmosphere: dark
     pos: [535, 258]
+    mapRoomSize: [150, 75]
+    mapExitPin: [50, 86]
     visitedFlag: visited.service_corridor
     digest: 安全但绕远的后勤通道，东侧死路里是一间未被洗劫的补给间。
     hotspots:
@@ -266,6 +273,8 @@ locations:
     vignette: 0.35
     atmosphere: safe
     pos: [735, 252]
+    mapRoomSize: [150, 85]
+    mapExitPin: [50, 86]
     pinStyle: treasure
     visitedFlag: visited.supply_cache
     resolvedWhen:
@@ -290,6 +299,8 @@ locations:
     vignette: 0.45
     atmosphere: flicker
     pos: [430, 150]
+    mapRoomSize: [160, 80]
+    mapExitPin: [50, 86]
     critical: true
     visitedFlag: visited.gate
     digest:
@@ -297,7 +308,7 @@ locations:
       when:
         - condition:
             flag: event.record_taken
-          text: 保管室两条路线代价已在地图标明：正门强攻重甲守卫，或走左侧维修通道（-20 HP）避战潜入。
+          text: 前往保管室可选两条路：正门强攻重甲守卫，或走左侧维修通道（-20 HP）避战潜入。
     hotspots:
       - id: lr_spot_gate_office_combat
         text: 突入西侧办公室（迎击门口守卫）
@@ -337,6 +348,8 @@ locations:
     vignette: 0.55
     atmosphere: dark
     pos: [230, 150]
+    mapRoomSize: [140, 75]
+    mapExitPin: [50, 86]
     visitedFlag: visited.maint_duct
     onEnter: lr_enter_maint_duct
     digest: 狭窄且布满锈刺的管道，虽可避开保管室正门重甲守卫，但强行挤过会损失 -20 HP。
@@ -356,6 +369,8 @@ locations:
     vignette: 0.38
     atmosphere: safe
     pos: [650, 138]
+    mapRoomSize: [180, 95]
+    mapExitPin: [50, 86]
     critical: true
     pinStyle: treasure
     visitedFlag: visited.office
@@ -394,6 +409,8 @@ locations:
     vignette: 0.42
     atmosphere: dark
     pos: [865, 140]
+    mapRoomSize: [170, 90]
+    mapExitPin: [50, 86]
     critical: true
     pinStyle: boss
     visitedFlag: visited.store
@@ -418,6 +435,8 @@ locations:
     vignette: 0.3
     atmosphere: safe
     pos: [1052, 140]
+    mapRoomSize: [145, 90]
+    mapExitPin: [50, 86]
     pinStyle: safe
     visitedFlag: visited.dark
     resolvedWhen:
@@ -527,10 +546,8 @@ roads:
     lockBadge:
       kind: guard
       label: 需先在外廊击退办公室门口守卫
-    hazardTag:
-      label: "门口守卫 !"
-      tone: danger
   - id: r_gate_store
+    waypoints: [[430, 65], [865, 65]]
     from: gate
     to: store
     kind: door
@@ -542,9 +559,6 @@ roads:
     lockBadge:
       kind: guard
       label: 需先拿记录并击退保管室正门重甲守卫（或走维修道）
-    hazardTag:
-      label: "正门守卫 !"
-      tone: danger
   - id: r_gate_maint
     from: gate
     to: maint_duct
@@ -563,6 +577,7 @@ roads:
       label: "维修道 -20 HP"
       tone: warn
   - id: r_maint_store
+    waypoints: [[230, 46], [865, 46]]
     from: maint_duct
     to: store
     kind: ladder
@@ -584,6 +599,7 @@ roads:
     kind: door
     bidirectional: false
     shortcut: true
+    waypoints: [[860, 255], [860, 670]]
     default: locked
     when:
       flag: unlock.spade_shortcut
