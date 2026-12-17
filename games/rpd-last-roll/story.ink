@@ -14,6 +14,7 @@ EXTERNAL get_hp()
 EXTERNAL damage_hp(amount)
 EXTERNAL heal_hp(amount)
 EXTERNAL combat_is_cleared(encounter_id)
+EXTERNAL combat_get_ammo(weapon_id)
 EXTERNAL combat_add_ammo(weapon_id, amount)
 EXTERNAL combat_repair_knife(amount)
 
@@ -21,9 +22,9 @@ EXTERNAL combat_repair_knife(amount)
 ~ start_quest("lr_mission")
 # titleCard: R.P.D.：最后一卷胶卷 ;; 西翼 1F 短局行动 ;; 搜刮整备 · 纵深搏杀 · 权衡撤离
 # speaker: claire
-暴雨夜潜入西翼 1F：先经作战室高窗进入北廊，前往西侧办公室取回《封锁记录》并拉开黑桃门捷径；再根据剩余弹药与体力决定是保底撤离，还是深入保管室与暗房取证。
+记录上说，昨夜十一点十分封锁北廊后，再没人进出。可我看见有人被拖过那扇窗。我要把原件从西侧办公室带回来。
 # speaker: claire
-（提示：随时按 B 整理战术手提箱并把激光瞄具/快速装弹器与枪械邻接；遇敌后右键/Shift 举枪缩圈，E 体术，F 精防，Q/Space 转身后按住 W 3 秒撤离。）
+按 M 打开地图，点西侧接待处。经南廊去作战室，找北墙高窗。按 H 可标出调查点，按 B 整理装备。
 -> DONE
 
 === lr_use_first_aid ===
@@ -118,9 +119,9 @@ EXTERNAL combat_repair_knife(amount)
         ~ complete_objective("lr_mission", "obj_extract")
         ~ complete_quest("lr_mission")
         # flash: white
-        # titleCard: 完美撤离 · 完整铁证 ;; R.P.D. 西翼 1F ;; 《封锁记录》+《显影照片》双证交接
+        # ending: 完整铁证 · 完美撤离 ;; 记录写着「23:10 封锁北廊，无人进出」。一小时后，两个人拖着一名警员穿过北廊。照片里的挂钟指向 00:10。你把它们一起装进了证物袋。
         # speaker: claire
-        两条证据相互印证，彻底揭开了 00:10 东窗拖人的真相——本次出击完美达成！
+        两条证据相互印证，彻底揭开了 00:10 北廊拖人的真相——本次出击完美达成！
         -> DONE
     + [稍后再交接]
         -> DONE
@@ -133,7 +134,7 @@ EXTERNAL combat_repair_knife(amount)
     ~ complete_objective("lr_mission", "obj_extract")
     ~ complete_quest("lr_mission")
     # flash: amber
-    # titleCard: 保底撤离 · 封锁记录 ;; R.P.D. 西翼 1F ;; 安全带回关键值班记录
+    # ending: 封锁记录 · 安全撤离 ;; 值班记录已经移交。106 号柜的胶卷留在了西翼，北廊那一分钟，仍然只有纸上的说法。
     # speaker: claire
     安全第一！先把这份《封锁记录》稳稳带回大厅交差，虽然没拿到 106 胶卷，但也保住了全身而退。
     -> DONE
@@ -196,15 +197,20 @@ EXTERNAL combat_repair_knife(amount)
 
 === lr_entry_combat_win ===
 ~ set_flag("event.entry_cleared", true)
-~ combat_add_ammo("pistol", 6)
+~ combat_add_ammo("pistol", 3)
 # speaker: claire
-成功肃清翻窗平台上的感染者（额外回收 9mm 弹药 +6）！前面出现两条路：左侧是扣血但极短的碎玻璃近路，右侧是安全且连接补给间的后勤通道。
+成功肃清翻窗平台上的感染者（额外回收 9mm 弹药 +3）！碎窗边有快装器和两发霰弹，穿过要损失 15 体力。另一边是后勤药箱。
 -> DONE
 
 === lr_entry_combat_flee ===
+{ combat_get_ammo("pistol") == 0 && combat_get_ammo("shotgun") == 0:
+    ~ combat_add_ammo("pistol", 4)
+    # speaker: claire
+    从退路搜出应急手枪弹 4 发。重新交战时先按 R 装填。
+}
 # speaker: claire
 # mood: alert
-转身拉开距离后退回作战室（敌方伤势已保留）。整理好手提箱或补给后可再次突围！
+退到高窗边，作战室方向已标出（敌方伤势已保留）。整理好手提箱或补给后可再次突围！
 # returnToMap: ops
 -> DONE
 
@@ -212,11 +218,13 @@ EXTERNAL combat_repair_knife(amount)
 { not has_flag("event.glass_crossed"):
     ~ set_flag("event.glass_crossed", true)
     ~ damage_hp(15)
+    ~ combat_add_ammo("shotgun", 2)
+    ~ add_item("speed_loader", 1)
     # shake: light
     # flash: red
     # speaker: claire
     # mood: injured
-    踩过满地碎玻璃强行提速穿过近路（腿部割伤 -15 HP）！前方就是西侧办公室外廊。
+    玻璃划破了小腿（-15 HP）。从弹带上取下快速装弹器和两发霰弹。按 B 旋转配件，让星标落在手枪上。
     -> DONE
 }
 # speaker: claire
@@ -240,18 +248,15 @@ EXTERNAL combat_repair_knife(amount)
     -> DONE
 }
 ~ set_flag("event.cache_looted", true)
-~ combat_add_ammo("pistol", 10)
-~ combat_add_ammo("shotgun", 4)
+~ combat_add_ammo("pistol", 5)
 ~ combat_repair_knife(35)
 ~ add_item("laser_sight", 1)
-~ add_item("speed_loader", 1)
-~ add_item("shotgun_choke", 1)
 ~ add_item("hip_pouch", 1)
 ~ add_item("green_herb", 1)
 ~ add_item("red_herb", 1)
 # flash: amber
 # speaker: claire
-撬开红色补给箱大获丰收！回收 9mm +10、霰弹 +4、磨刀石恢复小刀耐久 +35%，并获得【激光瞄具】【快速装弹器】【霰弹收束器】【警用扩展腰包】与红绿草药（快按 B 摆进手提箱接线改装吧）！
+找到 5 发手枪弹、激光瞄具、腰包和红绿草药，修复小刀 35%。按 B 调配草药，或旋转瞄具让星标接触手枪。
 -> DONE
 
 === lr_act_gate_scout ===
@@ -279,13 +284,18 @@ EXTERNAL combat_repair_knife(amount)
 
 === lr_office_combat_win ===
 ~ set_flag("event.office_cleared", true)
-~ combat_add_ammo("pistol", 6)
+~ combat_add_ammo("pistol", 3)
 # speaker: claire
-肃清西侧办公室门前守卫（回收 9mm 弹药 +6）！木门已无阻拦，现在可以进入西侧办公室取《封锁记录》。
+肃清西侧办公室门前守卫（回收 9mm 弹药 +3）！木门已无阻拦，现在可以进入西侧办公室取《封锁记录》。
 # returnToMap: office
 -> DONE
 
 === lr_office_combat_flee ===
+{ combat_get_ammo("pistol") == 0 && combat_get_ammo("shotgun") == 0:
+    ~ combat_add_ammo("pistol", 4)
+    # speaker: claire
+    从退路搜出应急手枪弹 4 发。重新交战时先按 R 装填。
+}
 # speaker: claire
 # mood: alert
 退回办公室外廊安全掩体后方，敌人的伤势与击杀进度均已保留！可先去补给间调整状态再来收尾。
@@ -300,10 +310,11 @@ EXTERNAL combat_repair_knife(amount)
 }
 ~ set_flag("event.record_taken", true)
 ~ add_item("lockdown_record", 1)
+~ add_item("shotgun_choke", 1)
 ~ unlock_file("file_lockdown_record")
 # flash: amber
 # speaker: claire
-拿到关键的【封锁记录】（已收录档案 F）！上面批注着 106 证物柜藏有现场胶卷——现在记得先拉开东墙的黑桃门应急闩！
+《封锁记录》下压着一枚霰弹收束器。拉开东墙黑桃门就能回大厅交接。要查清 00:10 的事，得带着记录去 106 号柜找胶卷，再到暗房显影。
 -> DONE
 
 === lr_act_office_spade ===
@@ -365,6 +376,11 @@ EXTERNAL combat_repair_knife(amount)
 -> DONE
 
 === lr_store_combat_flee ===
+{ combat_get_ammo("pistol") == 0 && combat_get_ammo("shotgun") == 0:
+    ~ combat_add_ammo("pistol", 4)
+    # speaker: claire
+    从退路搜出应急手枪弹 4 发。重新交战时先按 R 装填。
+}
 # speaker: claire
 # mood: alert
 顶着重甲压力成功退回外廊掩体（狂徒剩余血量已保留）。若弹药不足但体力尚可，可以从地图上选择左侧「维修道 -20 HP」绕开守卫潜入保管室！
@@ -411,9 +427,9 @@ EXTERNAL combat_repair_knife(amount)
 ~ heal_hp(25)
 # shake: heavy
 # flash: red
-# titleCard: 出击失败 · 未能带回情报 ;; R.P.D. 西翼 1F ;; 重伤晕厥被拖出交战区
+# ending: 出击失败 ;; 救援队把你拖出了封锁区。读取交战前的存档，试试先稳瞄头部，或转身撤退，保留已造成的伤势。
 # speaker: claire
 # mood: injured
-防线崩溃重伤倒地，随身出击任务宣告失败（体力残存 25 HP）。请重开出击或读档再战！
+防线崩溃重伤倒地，随身出击任务宣告失败（体力剩余 25 HP）。请重开出击或读档再战！
 # returnToMap: hall
 -> DONE

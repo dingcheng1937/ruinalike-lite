@@ -38,15 +38,13 @@ steps:
     travel: supply_cache
     assert:
       location: supply_cache
-  - label: 搜刮红色战术补给箱（取得激光瞄具/装弹器/收束器/腰包/红绿草药）
+  - label: 搜刮红色战术补给箱（取得激光瞄具/腰包/红绿草药）
     hotspot: lr_spot_cache_box
     assert:
       flags:
         event.cache_looted: true
       items:
         laser_sight: 1
-        speed_loader: 1
-        shotgun_choke: 1
         hip_pouch: 1
         green_herb: 1
         red_herb: 1
@@ -267,3 +265,41 @@ segments:
             event.run_failed: true
             event.extract_tier: lost
             status.hp: 25
+
+  - id: seg_glass
+    title: 碎窗战利品只领取一次
+    initialState:
+      location: entry
+      visited: [entry]
+      flags:
+        status.hp: 16
+        event.entry_cleared: true
+    steps:
+      - travel: short_glass
+        assert:
+          flags:
+            status.hp: 1
+          items:
+            speed_loader: 1
+      - travel: gate
+      - travel: short_glass
+        assert:
+          flags:
+            status.hp: 1
+          items:
+            speed_loader: 1
+  - id: seg_low_hp
+    title: 重伤时不能进入致命通路
+    initialState:
+      location: gate
+      visited: [gate, office]
+      flags:
+        event.record_taken: true
+        event.office_cleared: true
+        status.hp: 20
+    steps:
+      - travel: maint_duct
+        expectBlocked: true
+      - travel: office
+        assert:
+          location: office

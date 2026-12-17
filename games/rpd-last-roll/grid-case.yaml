@@ -1,7 +1,7 @@
 config:
   cols: 7
   rows: 5
-  initialUnlockedRect: [0, 0, 6, 4]
+  initialUnlockedRect: [0, 0, 6, 3]
 items:
   sls_pistol:
     id: sls_pistol

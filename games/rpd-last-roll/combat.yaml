@@ -1,10 +1,10 @@
 tuning:
-  enemySpeedScale: 0.95
-  pistolBaseSpreadPx: 22
+  enemySpeedScale: 1.06
+  pistolBaseSpreadPx: 19
   parryWindowSec: 0.3
   evacDurationSec: 3.0
   retreatPullSpeed: 18.0
-  focusTimeSec: 0.55
+  focusTimeSec: 0.48
   inputBufferSec: 0.15
   attackTokenCooldownSec: 0.85
 runDefaults:
@@ -12,16 +12,16 @@ runDefaults:
   knifeDurability: 100
   startAmmo:
     pistol:
-      mag: 10
-      reserve: 20
+      mag: 8
+      reserve: 10
     shotgun:
-      mag: 6
-      reserve: 6
+      mag: 3
+      reserve: 0
 encounters:
   enc_entry_guard:
     id: enc_entry_guard
     name: 高窗外沿伏击
-    subtitle: 翻过作战室高窗，两只晃动的感染者正封堵北廊起点
+    subtitle: 翻过作战室高窗，按住右键，准星收紧后左键点射头部。R 换弹
     backdrop: img/lr_scene_north.jpg
     seed: lr-entry-guard
     canEvacuate: true
@@ -38,7 +38,7 @@ encounters:
   enc_office_guard:
     id: enc_office_guard
     name: 西侧办公室外廊守卫
-    subtitle: 两名感染者与一名投掷手死死卡住办公室木门
+    subtitle: 优先击落飞斧或打断投掷手。青闪按 F，近距硬直按 E
     backdrop: img/lr_scene_office.jpg
     seed: lr-office-guard
     canEvacuate: true
@@ -51,14 +51,14 @@ encounters:
         depth: 66
       - archetypeId: thrower
         slot: 4
-        depth: 86
+        depth: 75
     winKnot: lr_office_combat_win
     fleeKnot: lr_office_combat_flee
     loseKnot: lr_combat_defeat
   enc_store_guard:
     id: enc_store_guard
     name: 保管室正门重装守卫
-    subtitle: 强敌重甲狂徒与感染者守在 106 证物保管室门前（也可撤回走维修通道绕行）
+    subtitle: 近身按 2 换霰弹。打不赢就按 Q 转身，再按住 W 撤离
     backdrop: img/lr_scene_store.jpg
     seed: lr-store-guard
     canEvacuate: true
@@ -68,7 +68,7 @@ encounters:
         depth: 60
       - archetypeId: brute
         slot: 2
-        depth: 76
+        depth: 60
     winKnot: lr_store_combat_win
     fleeKnot: lr_store_combat_flee
     loseKnot: lr_combat_defeat

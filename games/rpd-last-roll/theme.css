@@ -7,3 +7,20 @@
   --accent-cyan: #6fe3f2;
   --accent-danger: #f06e6e;
 }
+
+.title-screen { justify-items: end; padding-right: 7vw; }
+.title-bg-img { filter: brightness(.86) saturate(.82); }
+.title-scrim { background: linear-gradient(90deg, #06090e18 10%, #06090e44 33%, #06090ee8 65%, #06090e 100%); }
+.title-card-panel { background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 24px; text-align: left; }
+.title-screen .title-card-panel { width: min(550px, 50vw); }
+.title-eyebrow { font-family: monospace; font-size: 12px; letter-spacing: .18em; }
+.title-heading { font-family: "Songti SC", SimSun, serif; font-size: clamp(29px, 3.5vw, 53px); margin: 14px 0 20px; color: #faf3df; }
+.title-subtitle { color: #c0c9cd; line-height: 1.9; max-width: 24em; }
+.title-actions { justify-content: flex-start; }
+.title-screen .title-actions { display: grid; width: min(300px, 100%); gap: 8px; margin-top: 30px; }
+.title-btn { padding: 12px 18px; text-align: left; border-radius: 2px; }
+.title-btn.btn-secondary { background: #10161d99; border: 1px solid #c5d7e32b; }
+.title-btn:hover, .title-btn:focus-visible { transform: translateX(5px); border-color: #f4cb72; }
+.ending-shade .title-card-panel { background: #0d131beb; border-top: 2px solid #d9ae62; padding: 40px; }
+.ending-shade .title-heading { font-size: clamp(24px, 3vw, 36px); }
+@media(max-width:680px) { .title-screen .title-card-panel { width: 90vw; background: #070d15df; } }

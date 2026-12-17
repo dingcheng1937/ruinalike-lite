@@ -93,7 +93,7 @@ locations:
     resolvedWhen:
       flag: event.run_completed
     digest:
-      default: 雨夜中的西翼出发点。前台等待《封锁记录》交接，按 B 可随时整理手提箱与查看配件接线。
+      default: 雨夜中的西翼出发点。前台等待《封锁记录》交接，按 M 打开地图，点西侧接待处出发。
       when:
         - condition:
             flag: event.run_completed
@@ -204,11 +204,11 @@ locations:
     onEnter: lr_enter_entry
     resolvedWhen:
       flag: event.entry_cleared
-    digest: 高窗下伏着游荡的感染者。前方分岔：左侧碎玻璃近路（扣血快穿），右侧后勤通道（连着补给间）。
+    digest: 高窗下伏着游荡的感染者。前方分岔：碎窗损失 15 HP 换快装器与霰弹，后勤通道可找药草与瞄具。
     hotspots:
       - id: lr_spot_entry_guard
         text: 走廊前方的感染者群
-        hint: 进入 RE4 纵深交战肃清平台威胁（可 Q+W 撤退）
+        hint: 肃清平台威胁（可 Q+W 撤退）
         kind: inspect
         repeatable: true
         action: lr_act_entry_combat
@@ -227,11 +227,13 @@ locations:
     pos: [285, 258]
     visitedFlag: visited.short_glass
     onEnter: lr_enter_short_glass
-    digest: 满地碎玻璃与翻倒铁架。虽然直线通向办公室外廊，但穿过时不可避免地会割伤腿部（-15 HP）。
+    resolvedWhen:
+      flag: event.glass_crossed
+    digest: 警员的弹带挂在碎窗边。首次穿行损失 15 HP，可取快速装弹器和两发霰弹。
     hotspots:
       - id: lr_spot_short_glass_check
         text: 碎玻璃通道地面
-        hint: 检查玻璃散落范围
+        hint: 检查穿行痕迹
         kind: ambient
         repeatable: true
         action: lr_act_short_glass_check
@@ -272,7 +274,7 @@ locations:
     hotspots:
       - id: lr_spot_cache_box
         text: 红色战术补给箱
-        hint: 搜刮弹药、激光瞄具、快速装弹器、霰弹收束器、扩展腰包与草药
+        hint: 取手枪弹、瞄具、腰包和调配药草
         kind: inspect
         action: lr_act_cache_box
         when:
@@ -309,7 +311,7 @@ locations:
         pin: [58, 44]
       - id: lr_spot_gate_store_combat
         text: 强攻保管室正门（迎击重甲狂徒）
-        hint: 正面击败重甲守卫打通保管室正门（亦可选择左侧维修道 -20 HP 绕行）
+        hint: 正面击败重甲守卫打通保管室正门（亦可选择左侧维修道 · 首次 -20 HP 绕行）
         kind: inspect
         repeatable: true
         action: lr_act_store_combat
@@ -474,18 +476,24 @@ roads:
     kind: door
     default: locked
     when:
-      flag: event.entry_cleared
+      all:
+        - flag: event.entry_cleared
+        - any:
+            - flag: event.glass_crossed
+            - gte: [status.hp, 16]
     lockBadge:
       kind: guard
-      label: 需先肃清翻窗平台感染者
+      label: 先清平台 · 需 16 HP
     hazardTag:
-      label: "碎玻璃 -15 HP"
+      label: "快装器 · 首次 -15 HP"
       tone: warn
   - id: r_short_gate
     from: short_glass
     to: gate
     kind: door
-    default: open
+    default: locked
+    when:
+      flag: event.glass_crossed
   - id: r_entry_service
     from: entry
     to: service_corridor
@@ -497,7 +505,7 @@ roads:
       kind: guard
       label: 需先肃清翻窗平台感染者
     hazardTag:
-      label: "安全绕行 · 连补给间"
+      label: "后勤 · 瞄具与草药"
       tone: info
   - id: r_service_cache
     from: service_corridor
@@ -543,10 +551,14 @@ roads:
     kind: ladder
     default: locked
     when:
-      flag: event.record_taken
+      all:
+        - flag: event.record_taken
+        - any:
+            - flag: event.maint_crossed
+            - gte: [status.hp, 21]
     lockBadge:
       kind: lock
-      label: 先取《封锁记录》
+      label: 需记录及 21 HP
     hazardTag:
       label: "维修道 -20 HP"
       tone: warn

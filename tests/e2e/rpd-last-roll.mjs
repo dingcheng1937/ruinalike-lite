@@ -10,8 +10,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const production = process.argv.includes('--production');
 const captureReport = process.argv.includes('--capture-report');
 const mode = production ? 'production' : 'development';
-const artifactShotsDir =
-  'C:\\Users\\Administrator\\.gemini\\antigravity\\brain\\21b75273-58a6-4e3c-9e2e-7335d65d59a2\\scratch\\shots';
+const artifactShotsDir = process.env.RUINALIKE_SHOTS ?? path.join(root, 'dist', 'shots');
 
 async function findFreePort() {
   return new Promise((resolve, reject) => {
@@ -217,7 +216,7 @@ async function resolveCombatVictory(p) {
         if (needParry && engine.player.knifeDurability > 5) {
           engine.pressGuard();
           hook.step(0.05);
-          engine.setGuardHeld(false);
+          engine.releaseGuard();
           return;
         }
         hook.step(0.05);
@@ -335,6 +334,17 @@ try {
 
   console.log(`[rpd-last-roll ${mode}] running full RE4 grid-case + depth-combat + RPD extraction E2E`);
   await p.goto(baseUrl);
+  await p.getByTestId('btn-open-settings-title').click();
+  for (const scale of ['compact','large','xlarge','normal']) {
+    await p.getByTestId('settings-font-'+scale).click();
+    assert.equal(await p.locator('html').getAttribute('data-font-scale'),scale);
+  }
+  await p.getByTestId('settings-combat-input-trackpad').click();
+  await p.reload();
+  await p.getByTestId('btn-open-settings-title').click();
+  assert.match(await p.getByTestId('settings-combat-input-trackpad').getAttribute('class'),/active/);
+  await p.getByTestId('settings-combat-input-mouse').click();
+  await p.getByTestId('settings-done-btn').click();
   await p.getByTestId('btn-start-game').click();
   await p.getByTestId('iso-world-stage').waitFor({ state: 'visible' });
   await drainBeatsIfAny(p);
@@ -437,6 +447,12 @@ try {
   await travelTo(p, 'supply_cache');
   await clickHotspot(p, 'lr_spot_cache_box');
   assert.equal(getFlag(await readState(p), 'event.cache_looted'), true);
+  await p.keyboard.press('t');
+  assert.equal(await p.getByTestId('ruina-toast-summary').getAttribute('data-expanded'),'true');
+  await p.keyboard.press('x');
+  assert.equal(await p.getByTestId('ruina-toast-summary').getAttribute('data-expanded'),'false');
+  await p.keyboard.press('x');
+  assert.ok(await p.getByTestId('toast-stack').isHidden());
 
   await p.keyboard.press('KeyB');
   await p.getByTestId('grid-case-modal').waitFor({ state: 'visible', timeout: 5000 });
@@ -448,15 +464,22 @@ try {
   await p.keyboard.press('KeyR');
   await clickCaseCell(p, 0, 2);
 
-  // Craft mixed_herb and place at (3, 3)
+  // Craft mixed_herb and place at (1, 3) in the first expansion strip
   await p.getByTestId('grid-case-craft-craft_mixed_herb').click();
-  await clickCaseCell(p, 3, 3);
+  await clickCaseCell(p, 1, 3);
 
   const modsText = await p.locator('.grid-case-mods').innerText();
   assert.match(modsText, /缩圈 ×0\.70/, `expected laser_sight adjacency bonus, got: ${modsText}`);
   const afterCraftState = await readState(p);
   assert.equal(afterCraftState.inventory.mixed_herb, 1);
   assert.equal(afterCraftState.inventory.green_herb ?? 0, 0);
+  assert.equal(afterCraftState.moduleState['grid-case'].placed.filter(x => x.id === 'mixed_herb').length, 1);
+  await p.keyboard.press('b');
+  await p.getByTestId('grid-case-modal').waitFor({state:'hidden'});
+  await p.keyboard.press('b');
+  await p.getByTestId('grid-case-modal').waitFor();
+  assert.equal(await p.getByTestId('grid-case-tray-mixed_herb').count(), 0);
+  assert.ok(await p.getByTestId('grid-case-craft-craft_mixed_herb').isDisabled());
   await saveShot(p, 'lr_04_case_mods.png');
   await p.getByTestId('grid-case-close').click();
   await p.getByTestId('grid-case-modal').waitFor({ state: 'hidden', timeout: 5000 });
@@ -516,6 +539,7 @@ try {
   await settle(p, 200);
   await drainBeatsIfAny(p);
 
+  await p.getByTestId('run-ending').waitFor();
   const finalState = await readState(p);
   assert.equal(getFlag(finalState, 'event.run_completed'), true);
   assert.equal(getFlag(finalState, 'event.extract_tier'), 'photo');
