@@ -109,6 +109,7 @@ export const useGameStore = defineStore('game', () => {
   const screenFlash = ref<{ tone: 'white' | 'red' | 'blue' | 'amber'; key: number } | null>(null);
   const screenShake = ref<{ intensity: 'light' | 'heavy'; key: number } | null>(null);
   const pendingBeat = ref<{ label: string; resolve: () => void } | null>(null);
+  const ending = ref<{ title: string; detail: string; time: number } | null>(null);
   const titleCard = ref<{ eyebrow: string; title: string; subtitle: string; key: number } | null>(null);
   const highlightedMapTarget = ref<string | null>(null);
   const autoWalkHint = ref('');
@@ -401,6 +402,8 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function resetPendingSessionEffects() {
+    ending.value = null;
+    titleCard.value = null;
     sessionEpoch += 1;
     pendingBeat.value = null;
     screenShake.value = null;
@@ -744,6 +747,11 @@ export const useGameStore = defineStore('game', () => {
           if (hostEpoch !== sessionEpoch) return;
           pendingBeat.value = { label: label?.trim() || '继续', resolve };
         }),
+      onEnding: (title, detail) => {
+        if (hostEpoch !== sessionEpoch) return;
+        ending.value = { title, detail, time: currentPlayTimeSec() };
+        toastQueue.value = [];
+      },
       onTitleCard: (eyebrow, title, subtitle) => {
         if (hostEpoch !== sessionEpoch) return;
         triggerTitleCard(eyebrow, title, subtitle);
@@ -814,7 +822,7 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function saveToSlot(slotId: string) {
-    if (!inkHost) return;
+    if (!inkHost || ending.value) return;
     const snap: SaveSnapshot = {
       schemaVersion: 2,
       gameId,
@@ -1272,6 +1280,7 @@ export const useGameStore = defineStore('game', () => {
     screenFlash,
     screenShake,
     pendingBeat,
+    ending,
     titleCard,
     highlightedMapTarget,
     autoWalkHint,

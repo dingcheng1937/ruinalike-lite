@@ -68,6 +68,8 @@ const moduleContext: ModuleContext = {
 
 function onKeyDown(e: KeyboardEvent) {
   if (store.screen !== 'playing') return;
+  if (store.ending && !store.saveModalMode) return;
+  if (e.isComposing || e.repeat || e.defaultPrevented) return;
   const tag = (e.target as HTMLElement | null)?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   if (
@@ -99,7 +101,7 @@ function onKeyDown(e: KeyboardEvent) {
     return;
   }
 
-  if (e.defaultPrevented || e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (toasts.value?.handleShortcut(e.code)) {
     e.preventDefault();
     return;
@@ -200,21 +202,36 @@ onUnmounted(() => {
   >
     <TitleScreen v-if="store.screen === 'title'" />
 
-    <main v-else class="dual-column-shell" data-testid="dual-column-shell">
+    <main v-else :inert="!!store.ending" class="dual-column-shell" data-testid="dual-column-shell">
       <div class="stage-column">
         <MapCanvas />
         <SceneOverlay />
       </div>
-      <NarrativeSidebar />
+      <NarrativeSidebar>
+        <ToastStack ref="toasts" />
+      </NarrativeSidebar>
     </main>
 
+    <section v-if="store.ending && !store.saveModalMode" class="ending-shade" role="dialog"
+      aria-modal="true" aria-labelledby="end-heading" data-testid="run-ending">
+      <div class="title-card-panel">
+        <span class="title-eyebrow">{{ store.bundle.manifest.title }}</span>
+        <h1 id="end-heading" class="title-heading">{{ store.ending.title }}</h1>
+        <p class="title-subtitle">{{ store.ending.detail }}</p>
+        <p>{{ Math.floor(store.ending.time / 60) }} 分 {{ store.ending.time % 60 }} 秒 · 走访 {{ Object.values(store.visited).filter(Boolean).length }} 处</p>
+        <div class="title-actions">
+          <button class="btn-primary" data-testid="ending-restart" @click="store.startNewGame()">重新出发</button>
+          <button v-if="store.hasAnySave" class="btn-secondary" data-testid="ending-load"
+            @click="store.saveModalMode = 'load'">读取存档</button>
+        </div>
+      </div>
+    </section>
     <SaveLoadModal />
     <FilesModal />
     <QuestLogModal />
     <BacklogModal />
     <SettingsModal />
     <AcquireModal />
-    <ToastStack ref="toasts" />
     <component
       :is="mod.modalComponent"
       v-for="mod in activeModules"

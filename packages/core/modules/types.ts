@@ -29,6 +29,7 @@ export interface ExplorerModule extends HeadlessModuleHooks {
   label: string;
   description?: string;
   modalComponent?: Component;
+  settingsComponent?: Component;
   hudSlotComponent?: Component;
   sidebarSlotComponent?: Component;
   shortcuts?: ModuleShortcut[];

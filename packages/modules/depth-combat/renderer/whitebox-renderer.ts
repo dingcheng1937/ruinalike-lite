@@ -203,9 +203,9 @@ export class WhiteboxRenderer {
       ctx.fillText(label, vx - halfW + 8, y - 5);
     };
 
-    drawDepthLine(65, 'FAR / MID (65)', this.highContrast ? 'rgba(147, 197, 253, 0.65)' : 'rgba(96, 165, 250, 0.5)');
+    drawDepthLine(65, '中距 · 65', this.highContrast ? 'rgba(147, 197, 253, 0.65)' : 'rgba(96, 165, 250, 0.5)');
     drawDepthLine(55, '体术锁敌线 (55)', this.highContrast ? 'rgba(253, 224, 71, 0.7)' : 'rgba(251, 191, 36, 0.5)');
-    drawDepthLine(25, 'CLOSE 危险线 (25)', this.highContrast ? 'rgba(255, 158, 61, 0.85)' : 'rgba(248, 113, 113, 0.72)');
+    drawDepthLine(25, '近身危险 · 25', this.highContrast ? 'rgba(255, 158, 61, 0.85)' : 'rgba(248, 113, 113, 0.72)');
   }
 
   private drawBackExitCorridor(

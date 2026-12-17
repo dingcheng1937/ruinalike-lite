@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from 'vue';
+import { getActiveModules } from '@core/modules/registry';
 import { useGameStore } from '@core/stores/game';
 import {
   useSettingsStore,
-  type CombatInputScheme,
   type FontScale,
   type ToastDurationMs,
   type TypewriterSpeed,
@@ -11,6 +11,7 @@ import {
 
 const store = useGameStore();
 const settings = useSettingsStore();
+const settingsModules = getActiveModules().filter(mod => mod.settingsComponent);
 
 const open = computed(() => store.settingsOpen);
 
@@ -32,11 +33,6 @@ const fontOptions: Array<{ value: FontScale; label: string }> = [
   { value: 'normal', label: '标准' },
   { value: 'large', label: '大号' },
   { value: 'xlarge', label: '特大' },
-];
-
-const inputSchemeOptions: Array<{ value: CombatInputScheme; label: string }> = [
-  { value: 'mouse', label: '键鼠标准' },
-  { value: 'trackpad', label: '触控板常驻举枪' },
 ];
 
 function close() {
@@ -186,25 +182,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
           </button>
         </div>
 
-        <div class="settings-row">
-          <div class="settings-label">
-            <strong>战斗输入方案</strong>
-            <small>触控板方案会在战斗中常驻举枪缩圈，按当前设备选择即可</small>
-          </div>
-          <div class="settings-segmented" role="group" aria-label="战斗输入方案">
-            <button
-              v-for="opt in inputSchemeOptions"
-              :key="opt.value"
-              type="button"
-              class="btn-mini"
-              :class="{ active: settings.combatInputScheme === opt.value }"
-              :data-testid="`settings-combat-input-${opt.value}`"
-              @click="settings.combatInputScheme = opt.value"
-            >
-              {{ opt.label }}
-            </button>
-          </div>
-        </div>
+        <component v-for="mod in settingsModules" :key="mod.id" :is="mod.settingsComponent" />
       </div>
 
       <footer class="modal-actions">

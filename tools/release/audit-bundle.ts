@@ -35,7 +35,7 @@ const MODULE_MARKERS: Record<string, string[]> = {
   'item-combine': ['field-inventory-drawer', 'EVIDENCE CASE'],
   'status-resource': ['status-resource-hud', 'BIOMETRIC STATUS'],
   'grid-case': ['grid-case-modal', 'TACTICAL ATTACHE CASE'],
-  'depth-combat': ['depth-combat-modal', 'DEPTH COMBAT'],
+  'depth-combat': ['depth-combat-modal', 'DEPTH COMBAT', 'settings-combat-input-', 'depth-combat-hud-slot'],
 };
 
 function listRelFiles(dir: string, relBase = ''): string[] {

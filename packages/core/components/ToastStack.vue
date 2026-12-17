@@ -13,6 +13,7 @@ interface TimerMeta {
 
 const metas = new Map<number, TimerMeta>();
 const hoveredKey = ref<number | null>(null);
+const focusedKey = ref<number | null>(null);
 const summaryExpanded = ref(false);
 
 const primaryToast = computed<ToastEntry | null>(() => {
@@ -85,13 +86,13 @@ function pauseToast(key: number) {
 
 function resumeToast(toast: ToastEntry) {
   if (hoveredKey.value === toast.key) hoveredKey.value = null;
-  resumeKey(toast);
+  if (focusedKey.value !== toast.key) resumeKey(toast);
 }
 
 const summaryHover = ref(false);
 const summaryFocus = ref(false);
 function handleShortcut(code: string) {
-  if (!store.toastQueue.length) return false;
+  if (!store.toastQueue.length || store.activeChoices.length) return false;
   if (code === 'KeyT' && groupedToasts.value.length) summaryExpanded.value = !summaryExpanded.value;
   else if ((code === 'Escape' || code === 'KeyX') && summaryExpanded.value) summaryExpanded.value = false;
   else if (code === 'KeyX') store.toastQueue = [];
@@ -159,9 +160,9 @@ watch(
   { deep: true, immediate: true },
 );
 
-watch([groupedToasts, summaryExpanded, summaryHover, summaryFocus], () => {
+watch([groupedToasts, summaryExpanded, summaryHover, summaryFocus, focusedKey], () => {
   for (const t of store.toastQueue) {
-    const pause = primaryToast.value?.key === t.key ? hoveredKey.value === t.key
+    const pause = primaryToast.value?.key === t.key ? hoveredKey.value === t.key || focusedKey.value === t.key
       : summaryExpanded.value || summaryHover.value || summaryFocus.value;
     if (pause) pauseKey(t.key);
     else if (metas.get(t.key)?.paused) resumeKey(t);
@@ -178,7 +179,7 @@ onUnmounted(() => {
 
 <template>
   <section
-    v-if="store.screen === 'playing' && store.toastQueue.length > 0"
+    v-if="store.screen === 'playing' && store.toastQueue.length > 0 && !store.activeChoices.length"
     class="toast-stack"
     data-testid="toast-stack"
     aria-live="polite"
@@ -240,8 +241,8 @@ onUnmounted(() => {
       tabindex="0"
       @mouseenter="pauseToast(primaryToast.key)"
       @mouseleave="resumeToast(primaryToast)"
-      @focusin="pauseToast(primaryToast.key)"
-      @focusout="resumeToast(primaryToast)"
+      @focusin="focusedKey = primaryToast.key"
+      @focusout="focusedKey = null"
       @click="onCardClick(primaryToast)"
     >
       <img v-if="primaryToast.icon" :src="primaryToast.icon" :alt="primaryToast.title" class="toast-icon" />

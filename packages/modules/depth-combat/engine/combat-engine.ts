@@ -1030,6 +1030,7 @@ export class DepthCombatEngine {
     }
 
     this.updatePlayer(dt);
+    if (this.matchStatus !== 'PLAYING') return;
     this.updateEnemies(dt);
     this.updateProjectiles(dt);
     this.updateEffects(dt);

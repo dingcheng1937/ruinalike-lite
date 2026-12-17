@@ -23,6 +23,7 @@ export interface InkCallbacks {
   unlockFile?: (id: string) => void;
   onLine: (speakerId: string, text: string, mood?: string) => void;
   onFlash: (tone: 'white' | 'red' | 'blue' | 'amber') => void;
+  onEnding?: (title: string, detail: string) => void;
   onTitleCard: (eyebrow: string, title: string, subtitle: string) => void;
   onCloseup?: (closeup: CloseupPayload | null) => void;
   onShake?: (intensity: 'light' | 'heavy') => void;
@@ -247,6 +248,9 @@ export function createInkHost(
         } else if (key === 'shake') {
           const intensity = value === 'heavy' ? 'heavy' : 'light';
           cb.onShake?.(intensity);
+        } else if (key === 'ending') {
+          const [title, detail = ''] = value.split(';;').map(s => s.trim());
+          cb.onEnding?.(title, detail);
         } else if (key === 'titleCard') {
           const [title = '', eyebrow = '', subtitle = ''] = value.split(';;').map((s) => s.trim());
           cb.onTitleCard(eyebrow, title, subtitle);

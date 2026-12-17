@@ -2488,3 +2488,31 @@ html[data-font-scale="xlarge"] { --ui-scale: 1.24; }
 .toast-dismiss { align-self: flex-end; pointer-events: auto; }
 .iso-map-world[data-zoom-tier="compact"] .iso-pin:not(.is-current,.is-highlighted,:hover,:focus) .iso-pin-tag { display: none; }
 .iso-map-world :is(.iso-lock-badge,.iso-hazard-badge,.iso-pin,.iso-cross-floor-btn):hover { z-index: 10; }
+
+.ending-shade { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center;
+  background: rgba(3,7,12,.72); backdrop-filter: blur(6px); }
+.ending-shade .title-actions { margin-top: 24px; }
+
+/* Reserve a bounded row so evidence never blocks choices or map controls. */
+.ruina-hud { overflow-y: auto; }
+.ruina-hud .toast-stack {
+  position: static;
+  width: auto;
+  flex: 0 0 auto;
+  margin: 0 10px 6px;
+  max-height: 34vh;
+  overflow: auto;
+  pointer-events: auto;
+}
+.ruina-hud .toast-stack > * { flex-shrink: 0; }
+.hud-inv-strip { max-height: 23vh; overflow: auto; }
+.hud-log-slot { min-height: 112px; }
+@media (max-height: 680px), (max-width: 1024px) {
+  .hud-header, .hud-speaker-card, .hud-inv-strip, .hud-quest-strip { padding: 5px 8px; }
+  .hud-header, .hud-pills-row, .hud-pills, .hud-sys-btns { gap: 4px; }
+  .hud-sys-btns .btn-mini, .hud-pill { padding: 3px 5px; }
+  .hud-speaker-portrait-wrap { width: 32px; height: 32px; }
+  .hud-speaker-eyebrow { display: none; }
+  .hud-inv-strip { max-height: 16vh; }
+  .ruina-hud .toast-stack { max-height: 22vh; }
+}

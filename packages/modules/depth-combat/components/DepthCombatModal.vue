@@ -224,8 +224,9 @@ function onWindowMouseUp(e: MouseEvent) {
 function onWindowKeyDown(e: KeyboardEvent) {
   if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented) return;
   const target = e.target as HTMLElement | null;
-  if (target?.matches('input,textarea,select,[contenteditable=true]')) return;
-  if (e.code === 'Space' && target?.matches('button')) return;
+  if (target?.matches('input:not([type=checkbox]),textarea,select,[contenteditable=true]')) return;
+  if (e.code === 'Space' && target?.matches('button,input')) return;
+  if (e.code === 'Space' && isOpen.value) e.preventDefault();
   if (!e.repeat && controls.key(e.code, true)) e.preventDefault();
 }
 

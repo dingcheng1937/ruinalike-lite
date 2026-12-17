@@ -365,6 +365,8 @@ function openLoad() {
       </div>
     </section>
 
+    <slot />
+
     <!-- Quest Objective Strip -->
     <button
       v-if="store.activeQuestSummary"
