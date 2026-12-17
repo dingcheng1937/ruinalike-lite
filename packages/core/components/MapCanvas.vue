@@ -11,6 +11,10 @@ import {
 import type { FloorMapDef, LocationDef, RoadDef } from '@core/engine/types';
 import { resolveAsset, useGameStore } from '@core/stores/game';
 
+import { placeLabel } from '@core/engine/map-layout';
+import { useSettingsStore } from '@core/stores/settings';
+
+const settings = useSettingsStore();
 const store = useGameStore();
 const viewportEl = ref<HTMLElement | null>(null);
 const fogCanvasEl = ref<HTMLCanvasElement | null>(null);
@@ -413,13 +417,34 @@ watch(
   { deep: true },
 );
 
+function arrangeLabels() {
+  const world = viewportEl.value?.querySelector('.iso-map-world');
+  if (!world) return;
+  const measure = (el: HTMLElement) => ({
+    x: parseFloat(el.style.left), y: parseFloat(el.style.top), w: el.offsetWidth, h: el.offsetHeight,
+  });
+  const occupied = Array.from(world.querySelectorAll<HTMLElement>('.iso-pin'), measure);
+  for (const el of world.querySelectorAll<HTMLElement>('.iso-lock-badge,.iso-hazard-badge,.iso-cross-floor-btn')) {
+    if (!el.offsetWidth) continue;
+    const origin = measure(el);
+    const pos = placeLabel(origin, occupied, mapW.value, mapH.value);
+    el.style.translate = (pos.x - origin.x) + 'px ' + (pos.y - origin.y) + 'px';
+    occupied.push(pos);
+  }
+}
+
+watch([renderedRoads, crossFloorPortals, zoom, () => settings.fontScale, () => store.viewMode],
+  arrangeLabels, { flush: 'post' });
+
 onMounted(() => {
+  arrangeLabels();
   centerOnMap();
   drawFog();
   if (viewportEl.value) {
     resizeObs = new ResizeObserver(() => {
       centerOnMap();
       drawFog();
+      arrangeLabels();
     });
     resizeObs.observe(viewportEl.value);
   }
@@ -489,6 +514,7 @@ onUnmounted(() => {
     >
       <div
         class="iso-map-world"
+        :data-zoom-tier="zoom < 0.62 ? 'compact' : zoom >= 0.9 ? 'detail' : 'normal'"
         :style="{
           width: `${mapW}px`,
           height: `${mapH}px`,

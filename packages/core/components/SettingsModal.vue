@@ -28,8 +28,10 @@ const toastOptions: Array<{ value: ToastDurationMs; label: string }> = [
 ];
 
 const fontOptions: Array<{ value: FontScale; label: string }> = [
+  { value: 'compact', label: '紧凑' },
   { value: 'normal', label: '标准' },
   { value: 'large', label: '大号' },
+  { value: 'xlarge', label: '特大' },
 ];
 
 const inputSchemeOptions: Array<{ value: CombatInputScheme; label: string }> = [

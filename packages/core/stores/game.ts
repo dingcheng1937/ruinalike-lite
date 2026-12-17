@@ -126,9 +126,9 @@ export const useGameStore = defineStore('game', () => {
   }
 
   function buildStatusSummary(): string | undefined {
-    const hp = getFlagNumber('status.hp');
-    if (!Number.isFinite(hp) || hp <= 0) return undefined;
-    return `体力 ${Math.round(hp)}/100`;
+    const hp = readFlag(flags.value, 'status.hp');
+    if (typeof hp !== 'number' || !Number.isFinite(hp)) return undefined;
+    return `体力 ${Math.round(hp)}/${bundle.combat?.runDefaults.maxHp ?? 100}`;
   }
 
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, watchEffect } from 'vue';
+import { ref, onMounted, onUnmounted, watchEffect } from 'vue';
 import devTools from 'virtual:dev-tools';
 import { getActiveModules } from '@core/modules/registry';
 import type { ModuleContext } from '@core/modules/types';
@@ -19,6 +19,7 @@ import TitleScreen from './components/TitleScreen.vue';
 import ToastStack from './components/ToastStack.vue';
 
 const store = useGameStore();
+const toasts = ref<InstanceType<typeof ToastStack> | null>(null);
 const settings = useSettingsStore();
 const activeModules = getActiveModules();
 const devToolsEnabled = __RUINALIKE_DEV_TOOLS__;
@@ -28,6 +29,7 @@ watchEffect(() => {
   const root = document.documentElement;
   root.classList.toggle('high-contrast', settings.highContrast);
   root.classList.toggle('colorblind-safe', settings.colorBlindSafe);
+  root.dataset.fontScale = settings.fontScale;
   root.classList.toggle('font-large', settings.fontScale === 'large');
 });
 
@@ -97,6 +99,11 @@ function onKeyDown(e: KeyboardEvent) {
     return;
   }
 
+  if (e.defaultPrevented || e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (toasts.value?.handleShortcut(e.code)) {
+    e.preventDefault();
+    return;
+  }
   const key = e.key.toLowerCase();
   if (key === ',') {
     e.preventDefault();
@@ -150,6 +157,11 @@ onMounted(() => {
   document.title = store.bundle.manifest.title;
   if (__RUINALIKE_TEST_HOOK__) {
     Object.assign(window, {
+      render_game_to_text: () => JSON.stringify({
+        screen: store.screen, mode: store.viewMode, room: store.curLocation?.name,
+        inventory: store.inventory, flags: store.flags, modal: moduleContext.isModalOpen(),
+        coordinates: 'screen pixels from top left, x right, y down',
+      }),
       __ruinalikeLite: {
         getState: () => ({
           screen: store.screen,
@@ -202,7 +214,7 @@ onUnmounted(() => {
     <BacklogModal />
     <SettingsModal />
     <AcquireModal />
-    <ToastStack />
+    <ToastStack ref="toasts" />
     <component
       :is="mod.modalComponent"
       v-for="mod in activeModules"

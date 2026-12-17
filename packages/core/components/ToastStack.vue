@@ -88,13 +88,17 @@ function resumeToast(toast: ToastEntry) {
   resumeKey(toast);
 }
 
-function pauseSummary() {
-  for (const t of groupedToasts.value) pauseKey(t.key);
+const summaryHover = ref(false);
+const summaryFocus = ref(false);
+function handleShortcut(code: string) {
+  if (!store.toastQueue.length) return false;
+  if (code === 'KeyT' && groupedToasts.value.length) summaryExpanded.value = !summaryExpanded.value;
+  else if ((code === 'Escape' || code === 'KeyX') && summaryExpanded.value) summaryExpanded.value = false;
+  else if (code === 'KeyX') store.toastQueue = [];
+  else return false;
+  return true;
 }
-
-function resumeSummary() {
-  for (const t of groupedToasts.value) resumeKey(t);
-}
+defineExpose({ handleShortcut });
 
 function onCardClick(toast: ToastEntry) {
   clearTimer(toast.key);
@@ -148,10 +152,21 @@ watch(
         scheduleToast(t);
       }
     }
-    if (groupedToasts.value.length === 0) summaryExpanded.value = false;
+    if (!groupedToasts.value.length) {
+      summaryExpanded.value = summaryHover.value = summaryFocus.value = false;
+    }
   },
   { deep: true, immediate: true },
 );
+
+watch([groupedToasts, summaryExpanded, summaryHover, summaryFocus], () => {
+  for (const t of store.toastQueue) {
+    const pause = primaryToast.value?.key === t.key ? hoveredKey.value === t.key
+      : summaryExpanded.value || summaryHover.value || summaryFocus.value;
+    if (pause) pauseKey(t.key);
+    else if (metas.get(t.key)?.paused) resumeKey(t);
+  }
+});
 
 onUnmounted(() => {
   for (const [k] of metas) {
@@ -174,8 +189,10 @@ onUnmounted(() => {
       class="toast-summary-card"
       data-testid="ruina-toast-summary"
       :data-expanded="summaryExpanded ? 'true' : 'false'"
-      @mouseenter="pauseSummary"
-      @mouseleave="resumeSummary"
+      @mouseenter="summaryHover = true"
+      @mouseleave="summaryHover = false"
+      @focusin="summaryFocus = true"
+      @focusout="summaryFocus = false"
     >
       <button
         type="button"
@@ -188,7 +205,7 @@ onUnmounted(() => {
           <strong class="toast-title">另有 {{ groupedToasts.length }} 条获得 / 收录提示</strong>
           <small class="toast-detail">{{ summaryDetail }}</small>
         </span>
-        <span class="toast-summary-toggle">{{ summaryExpanded ? '收起' : '展开' }}</span>
+        <span class="toast-summary-toggle">T · {{ summaryExpanded ? '收起' : '展开' }}</span>
       </button>
       <div v-if="summaryExpanded" class="toast-summary-list">
         <button
@@ -248,5 +265,7 @@ onUnmounted(() => {
         ×
       </button>
     </article>
+    <button type="button" class="btn-mini toast-dismiss" data-testid="ruina-toast-dismiss-all"
+      @click="store.toastQueue = []">清空提示 · X</button>
   </section>
 </template>

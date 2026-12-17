@@ -231,6 +231,17 @@ test('save storage writes, lists, and restores JSON snapshots cleanly', () => {
   assert.deepEqual(restored?.data.inventory, { re2_lion_medallion: 1 });
   assert.equal(restored?.data.inkStateJson, '{"inkVersion":21}');
 
+  for (const schemaVersion of [1, 2] as const) {
+    writeSave('rpd_demo', 'slot-1', { ...snap, schemaVersion }, storage);
+    assert.equal(readSave('rpd_demo', 'slot-1', storage)?.statusSummary, undefined);
+    const meta = { progressSummary: '2/3', statusSummary: '体力 0/150', playTimeSec: 0 };
+    writeSave('rpd_demo', 'slot-1', { ...snap, schemaVersion, ...meta }, storage);
+    const slot = listSaves('rpd_demo', storage)['slot-1'];
+    assert.equal(slot?.statusSummary, meta.statusSummary);
+    assert.equal(slot?.playTimeSec, 0);
+    assert.equal(readSave('rpd_demo', 'slot-1', storage)?.progressSummary, '2/3');
+  }
+
   // Corrupted / unsupported schemaVersion snapshot must safely return null
   storage.setItem('ruinalike-lite:rpd_demo:saves:v1:slot-2', JSON.stringify({ ...snap, schemaVersion: 99 }));
   assert.equal(readSave('rpd_demo', 'slot-2', storage), null);
@@ -1135,4 +1146,23 @@ test('ink-runtime pauses on # beat when onBeat is provided, fires # shake, and s
   });
   await headlessHost.runKnot('k_beats');
   assert.deepEqual(headlessLines, ['第一拍台词。', '第二拍台词。']);
+});
+
+test('player preferences preserve legacy values and reject invalid fields independently', async () => {
+  const {normalizePlayerSettings, DEFAULT_SETTINGS} = await import('../packages/core/engine/settings-model.ts');
+  assert.deepEqual(normalizePlayerSettings(null), DEFAULT_SETTINGS);
+  for (const fontScale of ['compact', 'normal', 'large', 'xlarge']) {
+    const data = { ...DEFAULT_SETTINGS, fontScale, highContrast: true };
+    assert.deepEqual(normalizePlayerSettings(JSON.parse(JSON.stringify(data))), data);
+  }
+  assert.deepEqual(normalizePlayerSettings({ fontScale: 1, toastDurationMs: 1, colorBlindSafe: true }),
+    {...DEFAULT_SETTINGS, colorBlindSafe: true});
+});
+
+test('map labels avoid fixed pins without changing their anchors', async () => {
+  const {placeLabel} = await import('../packages/core/engine/map-layout.ts');
+  const pin = Object.freeze({ x: 110, y: 90, w: 130, h: 30 });
+  const result = placeLabel(pin, [pin], 300, 240);
+  assert.ok(Math.abs(result.y-pin.y) >= 35);
+  assert.deepEqual(placeLabel(pin,[pin],300,240), result);
 });

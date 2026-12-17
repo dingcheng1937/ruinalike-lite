@@ -7,7 +7,7 @@ const store = useGameStore();
 
 const hp = computed(() => {
   const raw = readFlag(store.flags, 'status.hp');
-  return typeof raw === 'number' ? Math.max(0, Math.min(100, Math.round(raw))) : 100;
+  return typeof raw === 'number' ? Math.max(0, Math.min(100, Math.round(raw * 100 / (store.bundle.combat?.runDefaults.maxHp ?? 100)))) : 100;
 });
 
 const conditionInfo = computed(() => {

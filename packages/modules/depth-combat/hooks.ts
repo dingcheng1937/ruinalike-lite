@@ -207,7 +207,12 @@ export const depthCombatHooks: HeadlessModuleHooks = {
 
       const persistent = getCombatPersistentState(ctx);
       const maxHp = bundle.combat?.runDefaults?.maxHp ?? 100;
-      const curHp = ctx.getFlagNumber('status.hp') || maxHp;
+      const curHp = Object.hasOwn(bundle.region.flags ?? {}, 'status.hp')
+        ? ctx.getFlagNumber('status.hp') : maxHp;
+      if (curHp <= 0) {
+        ctx.jumpToKnot(enc.loseKnot);
+        return;
+      }
 
       let weaponMods: Partial<WeaponModMap> | undefined;
       let availableWeapons: DepthWeaponId[] = ['pistol', 'shotgun'];
