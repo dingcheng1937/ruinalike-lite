@@ -1,0 +1,15 @@
+quests:
+  lr_mission:
+    title: 最后一卷胶卷：取证与撤离
+    description: 潜入 R.P.D. 西翼 1F 取得《封锁记录》；权衡弹药与体力，决定保底撤离还是深入保管室与暗房取回显影铁证。
+    succeededDescription: 已将关键证物带回中央大厅前台完成交接。
+    objectives:
+      obj_reach_office:
+        description: 经作战室高窗穿过北廊，进入西侧办公室取回《封锁记录》并拉开黑桃门捷径
+        succeededDescription: 已取得《封锁记录》并打通黑桃门捷径
+      obj_store_film:
+        description: （进阶）经正门守卫战或维修通道进入保管室 106 号柜取回胶卷并在暗房显影
+        succeededDescription: 已完成现场胶卷取证与暗房显影
+      obj_extract:
+        description: 返回 1F 中央大厅前台完成任务交接
+        succeededDescription: 交接完成，成功带回情报

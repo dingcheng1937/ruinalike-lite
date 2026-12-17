@@ -1,0 +1,581 @@
+startLocation: hall
+onStart: lr_init
+map:
+  size: [1180, 826]
+  image: img/lr_map_west_1f.svg
+  initialZoom: 0.72
+  minZoom: 0.56
+  maxZoom: 1.45
+  fog:
+    color: "#070b12"
+    opacity: 0.85
+    blueprintFlag: unlock.blueprint_known
+    blueprintOpacity: 0.35
+    exploredOpacity: 0.28
+    corridorWidth: 44
+    defaultRadius: [130, 100]
+speakers:
+  claire:
+    name: 克莱尔 · 雷德菲尔德
+    portrait: img/portraits/lr_claire_normal.webp
+    portraits:
+      normal: img/portraits/lr_claire_normal.webp
+      alert: img/portraits/lr_claire_alert.webp
+      injured: img/portraits/lr_claire_injured.webp
+hud:
+  areaLabel: R.P.D. 西翼 1F · 短局行动
+  badge:
+    default: 搜寻封锁记录
+    alertFlag: event.record_taken
+    alertLabel: 决断撤离或深挖 106
+  pills:
+    - id: p_record
+      type: boolean
+      path: event.record_taken
+      trueLabel: 封锁记录 1/1
+      falseLabel: 封锁记录 0/1
+      trueTone: lit
+    - id: p_photo
+      type: boolean
+      path: event.photo_developed
+      trueLabel: 显影铁证 1/1
+      falseLabel: 显影铁证 0/1
+      trueTone: lit
+    - id: p_shortcut
+      type: boolean
+      path: unlock.spade_shortcut
+      trueLabel: 黑桃门 已通
+      falseLabel: 黑桃门 封锁
+      trueTone: lit
+flags:
+  status.hp: 100
+  unlock.blueprint_known: true
+  unlock.window_open: false
+  unlock.spade_shortcut: false
+  visited.hall: true
+  visited.reception: false
+  visited.south: false
+  visited.ops: false
+  visited.entry: false
+  visited.short_glass: false
+  visited.service_corridor: false
+  visited.supply_cache: false
+  visited.gate: false
+  visited.maint_duct: false
+  visited.office: false
+  visited.store: false
+  visited.dark: false
+  event.spray_taken: false
+  event.cache_looted: false
+  event.glass_crossed: false
+  event.maint_crossed: false
+  event.entry_cleared: false
+  event.office_cleared: false
+  event.store_cleared: false
+  event.store_bypassed: false
+  event.record_taken: false
+  event.film_taken: false
+  event.photo_developed: false
+  event.run_completed: false
+  event.run_failed: false
+  event.extract_tier: ""
+locations:
+  - id: hall
+    name: 1F 中央大厅
+    sceneImage: img/lr_scene_hall.jpg
+    motion: zoom
+    vignette: 0.35
+    atmosphere: rain
+    pos: [760, 670]
+    critical: true
+    pinStyle: safe
+    visitedFlag: visited.hall
+    resolvedWhen:
+      flag: event.run_completed
+    digest:
+      default: 雨夜中的西翼出发点。前台等待《封锁记录》交接，按 B 可随时整理手提箱与查看配件接线。
+      when:
+        - condition:
+            flag: event.run_completed
+          text: 行动交接完成。本次短局情报已安全送回大厅。
+        - condition:
+            flag: event.record_taken
+          text: 已携《封锁记录》回到大厅——现在可以在前台完成任务交接！
+    hotspots:
+      - id: lr_spot_hall_desk
+        text: 前台交接点
+        hint: 交接《封锁记录》与显影证物结束本次出击
+        kind: inspect
+        repeatable: true
+        action: lr_act_hall_extract
+        pin: [66, 54]
+      - id: lr_spot_hall_typewriter
+        text: 服务台打字机
+        hint: 记录当前位置、体力、手提箱与弹药进度
+        kind: ambient
+        repeatable: true
+        action: lr_act_typewriter
+        pin: [54, 48]
+      - id: lr_spot_hall_spade
+        text: 西墙黑桃门
+        hint: 观察通往西侧办公室的单向捷径门
+        kind: ambient
+        repeatable: true
+        action: lr_act_hall_spade
+        pin: [24, 46]
+
+  - id: reception
+    name: 西侧接待处
+    sceneImage: img/lr_scene_reception.jpg
+    motion: still
+    vignette: 0.4
+    atmosphere: dark
+    pos: [425, 670]
+    pinStyle: safe
+    visitedFlag: visited.reception
+    resolvedWhen:
+      flag: event.spray_taken
+    digest: 办公灯忽明忽暗。服务台后还留着一支警用急救物资。
+    hotspots:
+      - id: lr_spot_rec_spray
+        text: 急救喷雾箱
+        hint: 拾取一支警用急救喷雾（同步进手提箱）
+        kind: inspect
+        action: lr_act_rec_spray
+        when:
+          not:
+            flag: event.spray_taken
+        pin: [60, 52]
+
+  - id: south
+    name: 西侧长廊南段
+    sceneImage: img/lr_scene_south.jpg
+    allowReuseImage: true
+    motion: pan
+    vignette: 0.45
+    atmosphere: rain
+    pos: [200, 620]
+    visitedFlag: visited.south
+    digest: 档案室正门从内侧反锁，只能经旁边的作战室高窗翻入北廊。
+    hotspots:
+      - id: lr_spot_south_door
+        text: 反锁的档案室木门
+        hint: 确认通道封锁状况
+        kind: ambient
+        repeatable: true
+        action: lr_act_south_door
+        pin: [48, 50]
+
+  - id: ops
+    name: 1F 作战室
+    sceneImage: img/lr_scene_ops.jpg
+    allowReuseImage: true
+    motion: still
+    vignette: 0.4
+    atmosphere: dark
+    pos: [390, 510]
+    critical: true
+    visitedFlag: visited.ops
+    resolvedWhen:
+      flag: unlock.window_open
+    digest: 黑板红线标记着北墙高窗外通往西侧办公室的两条路径。
+    hotspots:
+      - id: lr_spot_ops_window
+        text: 北墙高窗插销
+        hint: 拨开高窗窗栓，打通前往翻窗平台的通道
+        kind: inspect
+        action: lr_act_ops_window
+        when:
+          not:
+            flag: unlock.window_open
+        pin: [66, 36]
+
+  - id: entry
+    name: 翻窗平台
+    sceneImage: img/lr_scene_north.jpg
+    allowReuseImage: true
+    motion: zoom
+    vignette: 0.45
+    atmosphere: flicker
+    pos: [415, 365]
+    critical: true
+    pinStyle: enemy
+    visitedFlag: visited.entry
+    onEnter: lr_enter_entry
+    resolvedWhen:
+      flag: event.entry_cleared
+    digest: 高窗下伏着游荡的感染者。前方分岔：左侧碎玻璃近路（扣血快穿），右侧后勤通道（连着补给间）。
+    hotspots:
+      - id: lr_spot_entry_guard
+        text: 走廊前方的感染者群
+        hint: 进入 RE4 纵深交战肃清平台威胁（可 Q+W 撤退）
+        kind: inspect
+        repeatable: true
+        action: lr_act_entry_combat
+        when:
+          not:
+            flag: event.entry_cleared
+        pin: [50, 52]
+
+  - id: short_glass
+    name: 碎玻璃近路
+    sceneImage: img/lr_scene_north.jpg
+    allowReuseImage: true
+    motion: still
+    vignette: 0.5
+    atmosphere: dark
+    pos: [285, 258]
+    visitedFlag: visited.short_glass
+    onEnter: lr_enter_short_glass
+    digest: 满地碎玻璃与翻倒铁架。虽然直线通向办公室外廊，但穿过时不可避免地会割伤腿部（-15 HP）。
+    hotspots:
+      - id: lr_spot_short_glass_check
+        text: 碎玻璃通道地面
+        hint: 检查玻璃散落范围
+        kind: ambient
+        repeatable: true
+        action: lr_act_short_glass_check
+        pin: [52, 62]
+
+  - id: service_corridor
+    name: 后勤通道
+    sceneImage: img/lr_scene_south.jpg
+    allowReuseImage: true
+    motion: still
+    vignette: 0.42
+    atmosphere: dark
+    pos: [535, 258]
+    visitedFlag: visited.service_corridor
+    digest: 安全但绕远的后勤通道，东侧死路里是一间未被洗劫的补给间。
+    hotspots:
+      - id: lr_spot_service_sign
+        text: 后勤墙面指示牌
+        hint: 确认补给间与办公室外廊方位
+        kind: ambient
+        repeatable: true
+        action: lr_act_service_sign
+        pin: [48, 44]
+
+  - id: supply_cache
+    name: 后勤补给间
+    sceneImage: img/lr_scene_store.jpg
+    allowReuseImage: true
+    motion: still
+    vignette: 0.35
+    atmosphere: safe
+    pos: [735, 252]
+    pinStyle: treasure
+    visitedFlag: visited.supply_cache
+    resolvedWhen:
+      flag: event.cache_looted
+    digest: 死路角落的红色战术补给箱，里面封存着弹药、手提箱改装配件与红绿草药。
+    hotspots:
+      - id: lr_spot_cache_box
+        text: 红色战术补给箱
+        hint: 搜刮弹药、激光瞄具、快速装弹器、霰弹收束器、扩展腰包与草药
+        kind: inspect
+        action: lr_act_cache_box
+        when:
+          not:
+            flag: event.cache_looted
+        pin: [55, 58]
+
+  - id: gate
+    name: 办公室外廊
+    sceneImage: img/lr_scene_north.jpg
+    allowReuseImage: true
+    motion: still
+    vignette: 0.45
+    atmosphere: flicker
+    pos: [430, 150]
+    critical: true
+    visitedFlag: visited.gate
+    digest:
+      default: 东面是西侧办公室，门口有守卫徘徊；击退守卫方可推门进入办公室取《封锁记录》。
+      when:
+        - condition:
+            flag: event.record_taken
+          text: 保管室两条路线代价已在地图标明：正门强攻重甲守卫，或走左侧维修通道（-20 HP）避战潜入。
+    hotspots:
+      - id: lr_spot_gate_office_combat
+        text: 突入西侧办公室（迎击门口守卫）
+        hint: 肃清办公室门前 2 名感染者与 1 名飞斧手，打通办公室木门
+        kind: inspect
+        repeatable: true
+        action: lr_act_office_combat
+        when:
+          not:
+            flag: event.office_cleared
+        pin: [58, 44]
+      - id: lr_spot_gate_store_combat
+        text: 强攻保管室正门（迎击重甲狂徒）
+        hint: 正面击败重甲守卫打通保管室正门（亦可选择左侧维修道 -20 HP 绕行）
+        kind: inspect
+        repeatable: true
+        action: lr_act_store_combat
+        when:
+          all:
+            - flag: event.record_taken
+            - not:
+                flag: event.store_cleared
+        pin: [72, 56]
+      - id: lr_spot_gate_scout
+        text: 侦察各出口动静
+        hint: 评估办公室门口与保管室双路线风险
+        kind: ambient
+        repeatable: true
+        action: lr_act_gate_scout
+        pin: [36, 48]
+
+  - id: maint_duct
+    name: 维修通道
+    sceneImage: img/lr_scene_ops.jpg
+    allowReuseImage: true
+    motion: still
+    vignette: 0.55
+    atmosphere: dark
+    pos: [230, 150]
+    visitedFlag: visited.maint_duct
+    onEnter: lr_enter_maint_duct
+    digest: 狭窄且布满锈刺的管道，虽可避开保管室正门重甲守卫，但强行挤过会损失 -20 HP。
+    hotspots:
+      - id: lr_spot_maint_pipe
+        text: 管道内侧铁栅
+        hint: 确认可从后方潜入证物保管室
+        kind: ambient
+        repeatable: true
+        action: lr_act_maint_pipe
+        pin: [50, 50]
+
+  - id: office
+    name: 西侧办公室
+    sceneImage: img/lr_scene_office.jpg
+    motion: still
+    vignette: 0.38
+    atmosphere: safe
+    pos: [650, 138]
+    critical: true
+    pinStyle: treasure
+    visitedFlag: visited.office
+    resolvedWhen:
+      all:
+        - flag: event.record_taken
+        - flag: unlock.spade_shortcut
+    digest: 绿灯照亮的办公桌，桌上躺着关键的《封锁记录》，东墙则是黑桃门应急闩。
+    hotspots:
+      - id: lr_spot_office_record
+        text: 桌面《封锁记录》
+        hint: 取走关键证物《封锁记录》
+        kind: inspect
+        action: lr_act_office_record
+        when:
+          not:
+            flag: event.record_taken
+        pin: [42, 56]
+      - id: lr_spot_office_spade
+        text: 黑桃门应急闩
+        hint: 从内侧拉闩，打通直回中央大厅的单向捷径
+        kind: inspect
+        action: lr_act_office_spade
+        when:
+          all:
+            - flag: event.record_taken
+            - not:
+                flag: unlock.spade_shortcut
+        pin: [78, 36]
+
+  - id: store
+    name: 证物保管室
+    sceneImage: img/lr_scene_store.jpg
+    allowReuseImage: true
+    motion: still
+    vignette: 0.42
+    atmosphere: dark
+    pos: [865, 140]
+    critical: true
+    pinStyle: boss
+    visitedFlag: visited.store
+    resolvedWhen:
+      flag: event.film_taken
+    digest: 保管室铁皮柜林立，106 号证物柜藏着能让整起封锁谎言水落石出的现场胶卷。
+    hotspots:
+      - id: lr_spot_store_106
+        text: 106 号证物柜
+        hint: 开启 106 号柜取回《未冲洗的现场胶卷》
+        kind: inspect
+        action: lr_act_store_106
+        when:
+          not:
+            flag: event.film_taken
+        pin: [58, 44]
+
+  - id: dark
+    name: 1F 暗房安全屋
+    sceneImage: img/lr_scene_dark.jpg
+    motion: still
+    vignette: 0.3
+    atmosphere: safe
+    pos: [1052, 140]
+    pinStyle: safe
+    visitedFlag: visited.dark
+    resolvedWhen:
+      flag: event.photo_developed
+    digest: 暗红安全灯照着显影槽与老式打字机，可将 106 号胶卷冲洗为铁证照片。
+    hotspots:
+      - id: lr_spot_dark_sink
+        text: 暗房显影水槽
+        hint: 冲洗 106 号胶卷获得《显影现场照片》
+        kind: inspect
+        action: lr_act_dark_sink
+        when:
+          all:
+            - item: roll_film
+            - not:
+                flag: event.photo_developed
+        pin: [56, 53]
+      - id: lr_spot_dark_typewriter
+        text: 安全屋打字机
+        hint: 记录进度并随时整理手提箱
+        kind: ambient
+        repeatable: true
+        action: lr_act_typewriter
+        pin: [34, 62]
+
+roads:
+  - id: r_hall_rec
+    from: hall
+    to: reception
+    kind: door
+    default: open
+  - id: r_rec_south
+    from: reception
+    to: south
+    kind: door
+    default: open
+  - id: r_south_ops
+    from: south
+    to: ops
+    kind: door
+    default: open
+  - id: r_ops_entry
+    from: ops
+    to: entry
+    kind: drop
+    default: locked
+    when:
+      flag: unlock.window_open
+    lockBadge:
+      kind: latch
+      label: 需先拨开作战室高窗窗栓
+    message: 翻过北墙高窗落至翻窗平台。
+  - id: r_entry_short
+    from: entry
+    to: short_glass
+    kind: door
+    default: locked
+    when:
+      flag: event.entry_cleared
+    lockBadge:
+      kind: guard
+      label: 需先肃清翻窗平台感染者
+    hazardTag:
+      label: "碎玻璃 -15 HP"
+      tone: warn
+  - id: r_short_gate
+    from: short_glass
+    to: gate
+    kind: door
+    default: open
+  - id: r_entry_service
+    from: entry
+    to: service_corridor
+    kind: door
+    default: locked
+    when:
+      flag: event.entry_cleared
+    lockBadge:
+      kind: guard
+      label: 需先肃清翻窗平台感染者
+    hazardTag:
+      label: "安全绕行 · 连补给间"
+      tone: info
+  - id: r_service_cache
+    from: service_corridor
+    to: supply_cache
+    kind: door
+    default: open
+  - id: r_service_gate
+    from: service_corridor
+    to: gate
+    kind: door
+    default: open
+  - id: r_gate_office
+    from: gate
+    to: office
+    kind: door
+    default: locked
+    when:
+      flag: event.office_cleared
+    lockBadge:
+      kind: guard
+      label: 需先在外廊击退办公室门口守卫
+    hazardTag:
+      label: "门口守卫 !"
+      tone: danger
+  - id: r_gate_store
+    from: gate
+    to: store
+    kind: door
+    default: locked
+    when:
+      all:
+        - flag: event.record_taken
+        - flag: event.store_cleared
+    lockBadge:
+      kind: guard
+      label: 需先拿记录并击退保管室正门重甲守卫（或走维修道）
+    hazardTag:
+      label: "正门守卫 !"
+      tone: danger
+  - id: r_gate_maint
+    from: gate
+    to: maint_duct
+    kind: ladder
+    default: locked
+    when:
+      flag: event.record_taken
+    lockBadge:
+      kind: lock
+      label: 先取《封锁记录》
+    hazardTag:
+      label: "维修道 -20 HP"
+      tone: warn
+  - id: r_maint_store
+    from: maint_duct
+    to: store
+    kind: ladder
+    default: locked
+    when:
+      flag: event.maint_crossed
+    lockBadge:
+      kind: lock
+      label: 需先爬过维修通道并承担损耗
+    message: 沿着狭长管道钻出维修口，直接落入证物保管室一角。
+  - id: r_store_dark
+    from: store
+    to: dark
+    kind: door
+    default: open
+  - id: r_office_hall_spade
+    from: office
+    to: hall
+    kind: door
+    bidirectional: false
+    shortcut: true
+    default: locked
+    when:
+      flag: unlock.spade_shortcut
+    lockBadge:
+      kind: key
+      label: 需从办公室内侧拉开黑桃门应急闩
+    travelMessage: 穿过拉开的黑桃门单向捷径，直接回到 1F 中央大厅！

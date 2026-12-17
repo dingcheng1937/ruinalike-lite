@@ -1,0 +1,153 @@
+config:
+  cols: 7
+  rows: 5
+  initialUnlockedRect: [0, 0, 6, 4]
+items:
+  sls_pistol:
+    id: sls_pistol
+    name: 银鹰手枪 (9mm)
+    type: weapon
+    weaponId: pistol
+    description: 克莱尔随身制式 9mm 手枪，稳瞄精度极高，适合精准点射弱点。
+    shapePattern: |-
+      ▣▣
+      ▣▣
+    icon: img/icons/lr_combat_knife.webp
+    glyph: "🔫"
+  m870_shotgun:
+    id: m870_shotgun
+    name: M870 泵动霰弹枪
+    type: weapon
+    weaponId: shotgun
+    description: 近距离拥有惊人掀翻力与邻槽溅射，弹药珍贵。
+    shapePattern: |-
+      ▣▣▣
+      ▣▣▣
+    icon: img/icons/lr_speed_loader.webp
+    glyph: "💥"
+  combat_knife:
+    id: combat_knife
+    name: 制式战术小刀
+    type: key
+    description: 格挡与精防弹反的核心防身武器。
+    shapePattern: |-
+      ▣
+      ▣
+    icon: img/icons/lr_combat_knife.webp
+    glyph: "🗡"
+  laser_sight:
+    id: laser_sight
+    name: 激光瞄具
+    type: attachment
+    exploreItemId: laser_sight
+    description: 邻接手枪（★ 接线）可令稳瞄缩圈速度 +30%、散布 -25%。
+    shapePattern: "▣☆"
+    icon: img/icons/lr_combat_knife.webp
+    glyph: "◎"
+    adjacencyMod:
+      targetTypes: [weapon]
+      targetIds: [sls_pistol]
+      focusTimeMult: 0.7
+      spreadMult: 0.75
+      description: 银鹰手枪缩圈 -30% · 散布 -25%
+  speed_loader:
+    id: speed_loader
+    name: 快速装弹器
+    type: attachment
+    exploreItemId: speed_loader
+    description: 邻接手枪（★ 接线）可令换弹耗时 -35%、弹匣容量 +4。
+    shapePattern: "▣☆"
+    icon: img/icons/lr_speed_loader.webp
+    glyph: "↺"
+    adjacencyMod:
+      targetTypes: [weapon]
+      targetIds: [sls_pistol]
+      reloadTimeMult: 0.65
+      magBonus: 4
+      description: 银鹰手枪换弹 -35% · 弹容 +4
+  shotgun_choke:
+    id: shotgun_choke
+    name: 霰弹收束器
+    type: attachment
+    exploreItemId: shotgun_choke
+    description: 邻接霰弹枪（★ 接线）可收紧散布 30% 并提升 15% 伤害。
+    shapePattern: "▣☆"
+    icon: img/icons/lr_hip_pouch.webp
+    glyph: "⊕"
+    adjacencyMod:
+      targetTypes: [weapon]
+      targetIds: [m870_shotgun]
+      spreadMult: 0.7
+      dmgMult: 1.15
+      description: M870 散布 -30% · 伤害 +15%
+  hip_pouch:
+    id: hip_pouch
+    name: 警用扩展腰包
+    type: key
+    exploreItemId: hip_pouch
+    unlockCellsOnAcquire: 4
+    description: 获取后自动为手提箱额外解锁 4 个格位。
+    shapePattern: "▣▣"
+    icon: img/icons/lr_hip_pouch.webp
+    glyph: "👜"
+  first_aid_spray:
+    id: first_aid_spray
+    name: 急救喷雾
+    type: medical
+    exploreItemId: first_aid_spray
+    healAmount: 60
+    description: 迅速恢复 +60 HP，可在探索与战斗中即时使用。
+    shapePattern: "▣"
+    icon: img/icons/lr_first_aid_spray.webp
+    glyph: "✚"
+  green_herb:
+    id: green_herb
+    name: 绿色草药
+    type: medical
+    exploreItemId: green_herb
+    healAmount: 30
+    description: 恢复 +30 HP，也可与红色草药调配为强效混合草药。
+    shapePattern: "▣"
+    icon: img/icons/lr_green_herb.webp
+    glyph: "🌿"
+  red_herb:
+    id: red_herb
+    name: 红色草药
+    type: component
+    exploreItemId: red_herb
+    description: 药草调配原料，与绿色草药合成红绿混合草药。
+    shapePattern: "▣"
+    icon: img/icons/lr_red_herb.webp
+    glyph: "🌺"
+  mixed_herb:
+    id: mixed_herb
+    name: 红绿混合草药
+    type: medical
+    exploreItemId: mixed_herb
+    healAmount: 100
+    description: 完全恢复体力（+100 HP）。
+    shapePattern: "▣"
+    icon: img/icons/lr_mixed_herb.webp
+    glyph: "🧪"
+recipes:
+  - id: craft_mixed_herb
+    resultId: mixed_herb
+    ingredients: [green_herb, red_herb]
+    label: 调配红绿混合草药
+    description: 将绿色草药与红色草药合成为可完全回复体力的强效混合药剂。
+    syncExplore: true
+initialLoadout:
+  placed:
+    - id: sls_pistol
+      x: 0
+      y: 0
+      rotation: 0
+    - id: m870_shotgun
+      x: 2
+      y: 0
+      rotation: 0
+    - id: combat_knife
+      x: 5
+      y: 0
+      rotation: 0
+  tray: []

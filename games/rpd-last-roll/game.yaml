@@ -1,0 +1,10 @@
+id: rpd_last_roll
+title: RPD：最后一卷胶卷
+subtitle: 西翼短局循环 · 手提箱整备 · RE4 纵深搏杀与三档撤离
+theme: horror
+strictAssets: true
+modules:
+  - status-resource
+  - item-combine
+  - grid-case
+  - depth-combat

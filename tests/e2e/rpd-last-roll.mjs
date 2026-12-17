@@ -1,0 +1,537 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const production = process.argv.includes('--production');
+const captureReport = process.argv.includes('--capture-report');
+const mode = production ? 'production' : 'development';
+const artifactShotsDir =
+  'C:\\Users\\Administrator\\.gemini\\antigravity\\brain\\21b75273-58a6-4e3c-9e2e-7335d65d59a2\\scratch\\shots';
+
+async function findFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      srv.close(() => resolve(addr.port));
+    });
+  });
+}
+
+async function waitForServer(url, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return;
+    } catch {
+      /* waiting */
+    }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error(`Timed out waiting for server at ${url}`);
+}
+
+function startViteServer(port) {
+  const viteBin = path.join(root, 'node_modules', 'vite', 'bin', 'vite.js');
+  const args = production
+    ? [viteBin, 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort']
+    : [viteBin, '--host', '127.0.0.1', '--port', String(port), '--strictPort'];
+  return spawn(process.execPath, args, {
+    cwd: root,
+    stdio: 'pipe',
+    env: { ...process.env, GAME: 'rpd-last-roll' },
+  });
+}
+
+async function settle(p, ms = 140) {
+  await p.waitForTimeout(ms);
+}
+
+async function saveShot(p, filename) {
+  if (!captureReport) return;
+  fs.mkdirSync(artifactShotsDir, { recursive: true });
+  await p.screenshot({ path: path.join(artifactShotsDir, filename) });
+}
+
+async function readState(p) {
+  return p.evaluate(() => window.__ruinalikeLite?.getState?.() ?? null);
+}
+
+function getFlag(st, dottedPath) {
+  return dottedPath.split('.').reduce((acc, k) => (acc && typeof acc === 'object' ? acc[k] : undefined), st?.flags);
+}
+
+async function drainBeatsIfAny(p) {
+  for (let i = 0; i < 16; i += 1) {
+    const beatBtn = p.getByTestId('narrative-beat-continue');
+    if (await beatBtn.isVisible().catch(() => false)) {
+      await beatBtn.click();
+      await settle(p, 80);
+      continue;
+    }
+    const acqBtn = p.getByTestId('acquire-confirm-btn');
+    if (await acqBtn.isVisible().catch(() => false)) {
+      await acqBtn.click();
+      await settle(p, 80);
+      continue;
+    }
+    break;
+  }
+}
+
+async function ensureMapView(p) {
+  const sceneStage = p.getByTestId('iso-scene-stage');
+  if (await sceneStage.isVisible().catch(() => false)) {
+    await p.getByTestId('iso-scene-open-map').click();
+    await settle(p);
+  }
+  await p.getByTestId('iso-world-stage').waitFor({ state: 'visible', timeout: 5000 });
+}
+
+async function ensureSceneView(p) {
+  const sceneStage = p.getByTestId('iso-scene-stage');
+  if (await sceneStage.isVisible().catch(() => false)) return;
+  const enterBtn = p.getByTestId('map-enter-scene-btn');
+  if (await enterBtn.isVisible().catch(() => false)) {
+    await enterBtn.click();
+    await settle(p);
+  }
+  await sceneStage.waitFor({ state: 'visible', timeout: 5000 });
+}
+
+async function travelTo(p, locId) {
+  await drainBeatsIfAny(p);
+  await ensureMapView(p);
+  const pin = p.getByTestId(`iso-pin-${locId}`);
+  await pin.waitFor({ state: 'visible', timeout: 5000 });
+  await pin.click({ force: true });
+  await settle(p, 160);
+  assert.equal((await readState(p)).currentLocation, locId, `expected location ${locId}`);
+}
+
+async function clickHotspot(p, spotId) {
+  await drainBeatsIfAny(p);
+  await ensureSceneView(p);
+  const pin = p.getByTestId(`iso-scene-pin-${spotId}`);
+  await pin.waitFor({ state: 'visible', timeout: 5000 });
+  await pin.click();
+  await settle(p, 160);
+  await drainBeatsIfAny(p);
+}
+
+async function clickCaseCell(p, gx, gy, cols = 7, rows = 5) {
+  const rect = await p.getByTestId('grid-case-canvas').boundingBox();
+  assert.ok(rect && rect.width > 100 && rect.height > 100, 'grid-case-canvas boundingBox invalid');
+  const pad = 14;
+  const cell = 56;
+  const logicalW = pad * 2 + cols * cell;
+  const logicalH = pad * 2 + rows * cell;
+  const px = rect.x + ((pad + (gx + 0.5) * cell) / logicalW) * rect.width;
+  const py = rect.y + ((pad + (gy + 0.5) * cell) / logicalH) * rect.height;
+  await p.mouse.click(px, py);
+  await settle(p, 100);
+}
+
+async function getCombatCanvasTarget(p, enemyIdx = 0, preferredPart = 'TORSO') {
+  return p.evaluate(
+    ({ idx, part }) => {
+      const hook = window.__depthCombatActive;
+      const canvas = document.querySelector('[data-testid="depth-combat-canvas"]');
+      if (!hook || !canvas) return null;
+      const engine = hook.getEngine();
+      if (!engine) return null;
+      const alive = engine.enemies.filter((e) => e.state !== 'DEAD');
+      const target = alive[idx] ?? alive[0];
+      if (!target) return null;
+      const arch = engine.archetypes[target.archetypeId] ?? Object.values(engine.archetypes)[0];
+      const clamped = Math.max(0, Math.min(100, target.depth));
+      const scale = 0.38 + 0.62 * Math.pow(1 - clamped / 100, 1.45);
+      const w = arch.widthBase * scale;
+      const h = arch.heightBase * scale;
+      const slotNorm = (target.slot - 2) / 2;
+      const spreadHalfW = 140 + (1 - target.depth / 100) * 235;
+      const centerX = 480 + slotNorm * spreadHalfW;
+      const t = Math.pow(1 - clamped / 100, 1.28);
+      const footY = 290 + t * 255;
+      let heightMult = 1.0;
+      let yShift = 0;
+      if (target.state === 'STAGGER_KNEE') {
+        heightMult = 0.8;
+        yShift = h * 0.2;
+      } else if (target.state === 'KNOCKED_DOWN') {
+        heightMult = 0.34;
+        yShift = h * 0.66;
+      }
+      const ex = centerX - w * 0.5;
+      const ey = footY - h + yShift;
+      const eh = h * heightMult;
+      const norm = arch.hitboxes?.[part] ?? arch.hitboxes?.TORSO ?? { x: 0.25, y: 0.2, w: 0.5, h: 0.4 };
+      const logicalX = ex + (norm.x + norm.w * 0.5) * w;
+      const logicalY = ey + (norm.y + norm.h * 0.5) * eh;
+      const rect = canvas.getBoundingClientRect();
+      return {
+        enemyId: target.id,
+        hp: target.hp,
+        maxHp: target.maxHp,
+        x: rect.left + (logicalX / 960) * rect.width,
+        y: rect.top + (logicalY / 580) * rect.height,
+        logicalX,
+        logicalY,
+      };
+    },
+    { idx: enemyIdx, part: preferredPart },
+  );
+}
+
+async function resolveCombatVictory(p) {
+  await p.getByTestId('depth-combat-modal').waitFor({ state: 'visible', timeout: 5000 });
+  const canvasBox = await p.getByTestId('depth-combat-canvas').boundingBox();
+  assert.ok(canvasBox && canvasBox.width > 300 && canvasBox.height > 200, 'combat canvas rendered');
+
+  for (let round = 0; round < 160; round += 1) {
+    const status = await p.evaluate(() => window.__depthCombatActive?.getEngine()?.matchStatus ?? 'DONE');
+    if (status === 'VICTORY') break;
+    assert.notEqual(status, 'DEFEAT', 'unexpected DEFEAT in victory combat flow');
+
+    const didStep = await p.evaluate(() => {
+      const hook = window.__depthCombatActive;
+      if (!hook) return false;
+      const engine = hook.getEngine();
+      if (!engine || engine.matchStatus !== 'PLAYING') return false;
+
+      const reactStep = () => {
+        if (engine.getMeleeCandidate()) {
+          engine.pressMelee();
+        }
+        const needParry =
+          engine.enemies.some((e) => e.state === 'PARRY_WINDOW') ||
+          engine.projectiles.some((pr) => pr.alive && pr.depth <= 26);
+        if (needParry && engine.player.knifeDurability > 5) {
+          engine.pressGuard();
+          hook.step(0.05);
+          engine.setGuardHeld(false);
+          return;
+        }
+        hook.step(0.05);
+      };
+
+      if (engine.player.hp < 70 && engine.medicalItems.length > 0) {
+        engine.useMedicalItem(engine.medicalItems[0].id);
+      }
+
+      if (engine.getMeleeCandidate()) {
+        engine.pressMelee();
+        for (let i = 0; i < 16 && engine.player.state === 'MELEE_EXECUTION'; i += 1) hook.step(0.05);
+        return true;
+      }
+
+      const alive = engine.enemies.filter((e) => e.state !== 'DEAD');
+      if (alive.length === 0) return false;
+      alive.sort((a, b) => a.depth - b.depth);
+      const target = alive[0];
+
+      // Use shotgun against close/brute threats if available with ammo, else pistol
+      const preferShotgun = target.archetypeId === 'brute' || target.depth <= 38;
+      const shotgunAmmo =
+        (engine.player.weapons.shotgun?.mag ?? 0) + (engine.player.weapons.shotgun?.reserve ?? 0);
+      const pistolAmmo =
+        (engine.player.weapons.pistol?.mag ?? 0) + (engine.player.weapons.pistol?.reserve ?? 0);
+      if (preferShotgun && shotgunAmmo > 0 && engine.player.weaponId !== 'shotgun') {
+        engine.switchWeapon('shotgun');
+      } else if ((!preferShotgun || shotgunAmmo <= 0) && pistolAmmo > 0 && engine.player.weaponId !== 'pistol') {
+        engine.switchWeapon('pistol');
+      }
+
+      const curWeaponId = engine.player.weaponId;
+      const ammoState = engine.player.weapons[curWeaponId];
+      if (ammoState && ammoState.mag <= 0) {
+        if (ammoState.reserve > 0) {
+          engine.pressReload();
+          for (let i = 0; i < 45 && engine.player.state === 'RELOADING'; i += 1) reactStep();
+          return true;
+        }
+        const alt = engine.player.availableWeapons.find(
+          (w) => (engine.player.weapons[w]?.mag ?? 0) > 0 || (engine.player.weapons[w]?.reserve ?? 0) > 0,
+        );
+        if (alt) engine.switchWeapon(alt);
+      }
+
+      const arch = engine.archetypes[target.archetypeId] ?? Object.values(engine.archetypes)[0];
+      const clamped = Math.max(0, Math.min(100, target.depth));
+      const scale = 0.38 + 0.62 * Math.pow(1 - clamped / 100, 1.45);
+      const w = arch.widthBase * scale;
+      const h = arch.heightBase * scale;
+      const slotNorm = (target.slot - 2) / 2;
+      const spreadHalfW = 140 + (1 - target.depth / 100) * 235;
+      const centerX = 480 + slotNorm * spreadHalfW;
+      const t = Math.pow(1 - clamped / 100, 1.28);
+      const footY = 290 + t * 255;
+      let heightMult = 1.0;
+      let yShift = 0;
+      if (target.state === 'STAGGER_KNEE') {
+        heightMult = 0.8;
+        yShift = h * 0.2;
+      } else if (target.state === 'KNOCKED_DOWN') {
+        heightMult = 0.34;
+        yShift = h * 0.66;
+      }
+      const ex = centerX - w * 0.5;
+      const ey = footY - h + yShift;
+      const eh = h * heightMult;
+      const norm = arch.hitboxes?.HEAD ?? arch.hitboxes?.TORSO ?? { x: 0.25, y: 0.2, w: 0.5, h: 0.4 };
+      const lx = ex + (norm.x + norm.w * 0.5) * w;
+      const ly = ey + (norm.y + norm.h * 0.5) * eh;
+
+      engine.setAimHeld(true);
+      engine.setMousePos(lx, ly);
+      for (let i = 0; i < 14 && engine.player.focus < 0.96; i += 1) reactStep();
+      engine.pressFire();
+      for (let i = 0; i < 8 && engine.player.state === 'FIRE_RECOVERY'; i += 1) reactStep();
+      return true;
+    });
+    if (!didStep) break;
+    await settle(p, 15);
+  }
+
+  await p.getByTestId('depth-combat-result-overlay').waitFor({ state: 'visible', timeout: 5000 });
+  const text = await p.getByTestId('depth-combat-result-overlay').innerText();
+  assert.match(text, /CLEAR|肃清/, `expected victory overlay, got: ${text}`);
+}
+
+const port = await findFreePort();
+const baseUrl = `http://127.0.0.1:${port}`;
+const serverProc = startViteServer(port);
+const serverErrors = [];
+serverProc.stderr.on('data', (chunk) => serverErrors.push(chunk.toString()));
+
+const browsers = [];
+const pageErrors = [];
+
+const attachListeners = (page) => {
+  page.on('pageerror', (err) => pageErrors.push(`pageerror: ${err.message}`));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') pageErrors.push(`console.error: ${msg.text()}`);
+  });
+  page.on('response', (res) => {
+    if (res.status() >= 400) pageErrors.push(`http ${res.status()}: ${res.url()}`);
+  });
+};
+
+try {
+  await waitForServer(baseUrl);
+  const browser = await chromium.launch({ headless: true });
+  browsers.push(browser);
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
+  const p = await context.newPage();
+  attachListeners(p);
+
+  console.log(`[rpd-last-roll ${mode}] running full RE4 grid-case + depth-combat + RPD extraction E2E`);
+  await p.goto(baseUrl);
+  await p.getByTestId('btn-start-game').click();
+  await p.getByTestId('iso-world-stage').waitFor({ state: 'visible' });
+  await drainBeatsIfAny(p);
+  await ensureSceneView(p);
+
+  // 1. Verify initial scene & GridCase modal (KeyB + button)
+  const initialDom = await p.evaluate(() => {
+    const img = document.querySelector('[data-testid="iso-scene-bg-img"]');
+    const frame = document.querySelector('[data-testid="iso-scene-canvas-frame"]');
+    const rect = frame?.getBoundingClientRect();
+    return {
+      loc: window.__ruinalikeLite?.getState()?.currentLocation ?? '',
+      imgLoaded: Boolean(img && img.complete && img.naturalWidth > 0),
+      aspect: rect && rect.height > 0 ? rect.width / rect.height : 0,
+    };
+  });
+  assert.equal(initialDom.loc, 'hall');
+  assert.equal(initialDom.imgLoaded, true);
+  assert.ok(Math.abs(initialDom.aspect - 16 / 9) < 0.08, `16:9 expected, got ${initialDom.aspect}`);
+
+  await p.keyboard.press('KeyB');
+  await p.getByTestId('grid-case-modal').waitFor({ state: 'visible', timeout: 5000 });
+  const caseCanvasBox = await p.getByTestId('grid-case-canvas').boundingBox();
+  assert.ok(caseCanvasBox && caseCanvasBox.width > 200 && caseCanvasBox.height > 150, 'grid-case-canvas visible');
+  await saveShot(p, 'lr_01_grid_case.png');
+  await p.getByTestId('grid-case-close').click();
+  await p.getByTestId('grid-case-modal').waitFor({ state: 'hidden', timeout: 5000 });
+
+  // 2. Hall -> Reception (pick spray) -> South -> Ops (open window) -> Entry (auto combat enc_entry_guard)
+  await travelTo(p, 'reception');
+  await clickHotspot(p, 'lr_spot_rec_spray');
+  assert.equal((await readState(p)).inventory.first_aid_spray, 1);
+
+  await travelTo(p, 'south');
+  await travelTo(p, 'ops');
+  await clickHotspot(p, 'lr_spot_ops_window');
+  assert.equal(getFlag(await readState(p), 'unlock.window_open'), true);
+
+  await travelTo(p, 'entry');
+  await p.getByTestId('depth-combat-modal').waitFor({ state: 'visible', timeout: 5000 });
+
+  // 3. Fire real DOM pointer aim+shot at enemy, then evacuate via Q+W (persisting partial HP)
+  const tgt = await getCombatCanvasTarget(p, 0, 'TORSO');
+  assert.ok(tgt, 'expected target in enc_entry_guard');
+  await p.mouse.move(tgt.x, tgt.y);
+  await p.mouse.down({ button: 'right' });
+  await p.evaluate(() => {
+    const hook = window.__depthCombatActive;
+    for (let i = 0; i < 14; i += 1) hook.step(0.05);
+  });
+  await p.mouse.click(tgt.x, tgt.y, { button: 'left' });
+  await p.mouse.up({ button: 'right' });
+
+  const afterHitHp = await p.evaluate(() => window.__depthCombatActive.getEngine().enemies[0].hp);
+  assert.ok(afterHitHp < tgt.maxHp, `expected enemy 0 HP < ${tgt.maxHp}, got ${afterHitHp}`);
+
+  await p.evaluate(() => {
+    const hook = window.__depthCombatActive;
+    for (let i = 0; i < 10; i += 1) hook.step(0.05);
+  });
+  await p.keyboard.press('KeyQ');
+  await p.keyboard.down('KeyW');
+  await p.evaluate(() => {
+    const hook = window.__depthCombatActive;
+    for (let i = 0; i < 95; i += 1) hook.step(0.05);
+  });
+  await p.keyboard.up('KeyW');
+
+  await p.getByTestId('depth-combat-result-overlay').waitFor({ state: 'visible', timeout: 5000 });
+  const evacOverlay = await p.getByTestId('depth-combat-result-overlay').innerText();
+  assert.match(evacOverlay, /EVACUATED|撤离/, `expected evacuated overlay, got ${evacOverlay}`);
+  await saveShot(p, 'lr_02_combat_evac.png');
+  await p.getByTestId('depth-combat-confirm-btn').click();
+  await p.getByTestId('depth-combat-modal').waitFor({ state: 'hidden', timeout: 5000 });
+  await drainBeatsIfAny(p);
+
+  const evacState = await readState(p);
+  const persistedSnap = evacState.moduleState?.['depth-combat']?.encounters?.enc_entry_guard?.remainingEnemies;
+  assert.ok(Array.isArray(persistedSnap) && persistedSnap[0].hp === afterHitHp, 'evacuate snapshot HP persisted');
+
+  // 4. Re-engage entry guard, verify persisted partial HP carried over, win & check hazard badges
+  await clickHotspot(p, 'lr_spot_entry_guard');
+  await p.getByTestId('depth-combat-modal').waitFor({ state: 'visible', timeout: 5000 });
+  const resumedHp = await p.evaluate(() => window.__depthCombatActive.getEngine().enemies[0].hp);
+  assert.equal(resumedHp, afterHitHp, 'resumed combat must load persisted partial HP');
+
+  await resolveCombatVictory(p);
+  await saveShot(p, 'lr_03_combat_win.png');
+  await p.getByTestId('depth-combat-confirm-btn').click();
+  await p.getByTestId('depth-combat-modal').waitFor({ state: 'hidden', timeout: 5000 });
+  await drainBeatsIfAny(p);
+  assert.equal(getFlag(await readState(p), 'event.entry_cleared'), true);
+
+  await ensureMapView(p);
+  await p.getByTestId('iso-hazard-badge-r_entry_short').waitFor({ state: 'visible', timeout: 5000 });
+  await p.getByTestId('iso-hazard-badge-r_entry_service').waitFor({ state: 'visible', timeout: 5000 });
+
+  // 5. Service corridor -> supply_cache -> loot -> Case synergy + crafting
+  await travelTo(p, 'service_corridor');
+  await travelTo(p, 'supply_cache');
+  await clickHotspot(p, 'lr_spot_cache_box');
+  assert.equal(getFlag(await readState(p), 'event.cache_looted'), true);
+
+  await p.keyboard.press('KeyB');
+  await p.getByTestId('grid-case-modal').waitFor({ state: 'visible', timeout: 5000 });
+
+  // Pick laser_sight, rotate 270 deg (KeyR x3) so ☆ points UP into sls_pistol at (0,1), then place at (0, 2)
+  await p.getByTestId('grid-case-tray-laser_sight').locator('button').first().click();
+  await p.keyboard.press('KeyR');
+  await p.keyboard.press('KeyR');
+  await p.keyboard.press('KeyR');
+  await clickCaseCell(p, 0, 2);
+
+  // Craft mixed_herb and place at (3, 3)
+  await p.getByTestId('grid-case-craft-craft_mixed_herb').click();
+  await clickCaseCell(p, 3, 3);
+
+  const modsText = await p.locator('.grid-case-mods').innerText();
+  assert.match(modsText, /缩圈 ×0\.70/, `expected laser_sight adjacency bonus, got: ${modsText}`);
+  const afterCraftState = await readState(p);
+  assert.equal(afterCraftState.inventory.mixed_herb, 1);
+  assert.equal(afterCraftState.inventory.green_herb ?? 0, 0);
+  await saveShot(p, 'lr_04_case_mods.png');
+  await p.getByTestId('grid-case-close').click();
+  await p.getByTestId('grid-case-modal').waitFor({ state: 'hidden', timeout: 5000 });
+
+  // 6. Gate -> defeat office guard -> Office (take record + unlock spade shortcut) -> Gate hazard fork screenshot
+  await travelTo(p, 'gate');
+  await clickHotspot(p, 'lr_spot_gate_office_combat');
+  await resolveCombatVictory(p);
+  await p.getByTestId('depth-combat-confirm-btn').click();
+  await p.getByTestId('depth-combat-modal').waitFor({ state: 'hidden', timeout: 5000 });
+  await drainBeatsIfAny(p);
+
+  await travelTo(p, 'office');
+  await clickHotspot(p, 'lr_spot_office_record');
+  await clickHotspot(p, 'lr_spot_office_spade');
+
+  await travelTo(p, 'gate');
+  await ensureMapView(p);
+  await p.getByTestId('iso-lock-badge-r_gate_store').waitFor({ state: 'visible', timeout: 5000 });
+  await p.getByTestId('iso-hazard-badge-r_gate_maint').waitFor({ state: 'visible', timeout: 5000 });
+  await saveShot(p, 'lr_05_map_fork.png');
+
+  // 7. Defeat store brute -> Store (106 locker) -> Darkroom (develop film) -> Hall -> Save/Reload -> Extract
+  await clickHotspot(p, 'lr_spot_gate_store_combat');
+  await resolveCombatVictory(p);
+  await p.getByTestId('depth-combat-confirm-btn').click();
+  await p.getByTestId('depth-combat-modal').waitFor({ state: 'hidden', timeout: 5000 });
+  await drainBeatsIfAny(p);
+
+  await travelTo(p, 'store');
+  await clickHotspot(p, 'lr_spot_store_106');
+  await travelTo(p, 'dark');
+  await clickHotspot(p, 'lr_spot_dark_sink');
+  assert.equal(getFlag(await readState(p), 'event.photo_developed'), true);
+
+  await travelTo(p, 'hall');
+
+  // Save & Load roundtrip preserving moduleState & flags
+  await p.getByTestId('btn-open-save').click();
+  await p.getByTestId('save-slot-slot-1').click();
+  await p.getByTestId('save-modal-close').click();
+  await p.getByTestId('btn-open-load-hud').click();
+  await p.getByTestId('load-slot-slot-1').click();
+  await p.getByTestId('save-load-modal').waitFor({ state: 'hidden', timeout: 5000 });
+  await drainBeatsIfAny(p);
+
+  const reloadedState = await readState(p);
+  assert.equal(getFlag(reloadedState, 'event.photo_developed'), true);
+  assert.equal(reloadedState.inventory.mixed_herb, 1);
+  assert.ok(reloadedState.moduleState?.['grid-case'], 'grid-case moduleState persisted across reload');
+  assert.ok(reloadedState.moduleState?.['depth-combat'], 'depth-combat moduleState persisted across reload');
+
+  // Final extraction at Hall front desk
+  await clickHotspot(p, 'lr_spot_hall_desk');
+  await p.getByTestId('narrative-choice-0').waitFor({ state: 'visible', timeout: 5000 });
+  await p.getByTestId('narrative-choice-0').click();
+  await settle(p, 200);
+  await drainBeatsIfAny(p);
+
+  const finalState = await readState(p);
+  assert.equal(getFlag(finalState, 'event.run_completed'), true);
+  assert.equal(getFlag(finalState, 'event.extract_tier'), 'photo');
+  assert.equal(finalState.quests?.lr_mission?.completed, true);
+  await saveShot(p, 'lr_06_extract.png');
+
+  assert.deepEqual(pageErrors, [], `browser errors observed: ${pageErrors.join('\n')}`);
+  console.log(`[rpd-last-roll ${mode}] PASS: full loop, evacuate snapshot, grid-case mods & craft, save/load, and photo extract verified (0 errors)`);
+} finally {
+  for (const b of browsers) {
+    await b.close().catch(() => {});
+  }
+  if (!serverProc.killed) {
+    serverProc.kill();
+  }
+  if (serverErrors.length > 0 && pageErrors.length > 0) {
+    console.error(serverErrors.join(''));
+  }
+}

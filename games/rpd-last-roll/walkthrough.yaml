@@ -1,0 +1,269 @@
+title: RPD 最后一卷胶卷：全流程与 HANDOFF 双路线博弈验证
+steps:
+  - label: 从中央大厅出发经接待处拾取急救喷雾
+    travel: reception
+    assert:
+      location: reception
+  - label: 拾取接待处急救喷雾（同步进手提箱）
+    hotspot: lr_spot_rec_spray
+    assert:
+      items:
+        first_aid_spray: 1
+      flags:
+        event.spray_taken: true
+  - label: 前往西侧长廊南段
+    travel: south
+  - label: 进入 1F 作战室并拨开北墙高窗
+    travel: ops
+  - label: 负向检查：未拨高窗前不能去翻窗平台
+    travel: entry
+    expectBlocked: true
+    assert:
+      routeBlocked: [ops, entry]
+  - label: 拨开北墙高窗窗栓
+    hotspot: lr_spot_ops_window
+    assert:
+      flags:
+        unlock.window_open: true
+  - label: 翻入翻窗平台并迎战高窗伏击（真实战斗结算）
+    travel: entry
+    combatOutcome: victory
+    combatDamage: 12
+    assert:
+      location: entry
+      flags:
+        event.entry_cleared: true
+      hpRange: [80, 95]
+  - label: 走安全后勤通道进入后勤补给间（避开碎玻璃 -15 HP）
+    travel: supply_cache
+    assert:
+      location: supply_cache
+  - label: 搜刮红色战术补给箱（取得激光瞄具/装弹器/收束器/腰包/红绿草药）
+    hotspot: lr_spot_cache_box
+    assert:
+      flags:
+        event.cache_looted: true
+      items:
+        laser_sight: 1
+        speed_loader: 1
+        shotgun_choke: 1
+        hip_pouch: 1
+        green_herb: 1
+        red_herb: 1
+  - label: 穿过后勤通道到达办公室外廊
+    travel: gate
+    assert:
+      location: gate
+  - label: 负向检查：未击败门口守卫前无法直接进入西侧办公室
+    travel: office
+    expectBlocked: true
+    assert:
+      routeBlocked: [gate, office]
+  - label: 在办公室外廊击退门口守卫
+    hotspot: lr_spot_gate_office_combat
+    combatOutcome: victory
+    combatDamage: 10
+    assert:
+      location: gate
+      flags:
+        event.office_cleared: true
+  - label: 进入西侧办公室
+    travel: office
+    assert:
+      location: office
+  - label: 取走桌面《封锁记录》
+    hotspot: lr_spot_office_record
+    assert:
+      items:
+        lockdown_record: 1
+      flags:
+        event.record_taken: true
+      files: [file_lockdown_record]
+  - label: 拉开黑桃门应急闩打通捷径
+    hotspot: lr_spot_office_spade
+    assert:
+      flags:
+        unlock.spade_shortcut: true
+      objectiveCompleted: [lr_mission, obj_reach_office]
+  - label: 返回办公室外廊决策保管室路线
+    travel: gate
+  - label: 负向检查：未击败正门重甲狂徒前正门直通保管室仍封锁
+    travel: store
+    expectBlocked: true
+    assert:
+      routeBlocked: [gate, store]
+  - label: 在外廊正面击败保管室重甲狂徒
+    hotspot: lr_spot_gate_store_combat
+    combatOutcome: victory
+    combatDamage: 18
+    assert:
+      flags:
+        event.store_cleared: true
+  - label: 经正门进入证物保管室
+    travel: store
+    assert:
+      location: store
+  - label: 打开 106 号柜取走《未冲洗的现场胶卷》
+    hotspot: lr_spot_store_106
+    assert:
+      items:
+        roll_film: 1
+      flags:
+        event.film_taken: true
+  - label: 进入 1F 暗房安全屋冲洗胶卷获得铁证照片
+    travel: dark
+  - label: 在暗房显影水槽冲洗 106 号胶卷
+    hotspot: lr_spot_dark_sink
+    assert:
+      items:
+        roll_film: 0
+        developed_photo: 1
+      flags:
+        event.photo_developed: true
+      files: [file_lockdown_record, file_developed_photo]
+      objectiveCompleted: [lr_mission, obj_store_film]
+  - label: 经黑桃门单向捷径返回 1F 中央大厅完成完整铁证撤离
+    travel: hall
+    assert:
+      location: hall
+  - label: 在前台提交《封锁记录》与《显影现场照片》
+    hotspot: lr_spot_hall_desk
+    choices: [0]
+    assert:
+      flags:
+        event.run_completed: true
+        event.extract_tier: photo
+      questCompleted: lr_mission
+
+segments:
+  - id: seg_maint_bypass
+    title: 分段 1（HANDOFF 验收）：弹药紧张时走维修通道（-20 HP）避开保管室重甲守卫
+    initialState:
+      location: gate
+      visited: [hall, reception, south, ops, entry, service_corridor, gate, office]
+      items:
+        lockdown_record: 1
+      files: [file_lockdown_record]
+      flags:
+        status.hp: 90
+        unlock.window_open: true
+        unlock.spade_shortcut: true
+        event.entry_cleared: true
+        event.office_cleared: true
+        event.record_taken: true
+    steps:
+      - label: 选择左侧维修通道绕过正门守卫（必扣 -20 HP）
+        travel: maint_duct
+        assert:
+          location: maint_duct
+          flags:
+            event.maint_crossed: true
+            event.store_bypassed: true
+            status.hp: 70
+      - label: 从维修通道潜入保管室后侧（零战斗直接开启 106 号柜）
+        travel: store
+        assert:
+          location: store
+          flags:
+            event.store_cleared: false
+            event.store_bypassed: true
+      - label: 取出 106 号胶卷并在暗房冲洗后经黑桃捷径交接
+        hotspot: lr_spot_store_106
+        assert:
+          items:
+            roll_film: 1
+      - label: 进入暗房冲洗胶卷
+        travel: dark
+      - label: 显影获得照片
+        hotspot: lr_spot_dark_sink
+        assert:
+          items:
+            developed_photo: 1
+      - label: 经办公室黑桃捷径回到中央大厅
+        travel: hall
+        assert:
+          location: hall
+      - label: 完成完整铁证交接
+        hotspot: lr_spot_hall_desk
+        choices: [0]
+        assert:
+          flags:
+            event.extract_tier: photo
+            event.run_completed: true
+
+  - id: seg_evacuate_persist
+    title: 分段 2：Q+W 转身撤离保留敌人残血，再战完成清剿
+    initialState:
+      location: gate
+      visited: [hall, reception, south, ops, entry, service_corridor, gate]
+      flags:
+        status.hp: 100
+        unlock.window_open: true
+        event.entry_cleared: true
+    steps:
+      - label: 挑战办公室门前守卫并主动撤离（保留敌人残血 40 HP）
+        hotspot: lr_spot_gate_office_combat
+        combatOutcome: evacuated
+        combatDamage: 10
+        combatEnemyHpLeft: 40
+        assert:
+          location: gate
+          flags:
+            event.office_cleared: false
+            status.hp: 90
+      - label: 再度切入办公室迎战击败残血守卫
+        hotspot: lr_spot_gate_office_combat
+        combatOutcome: victory
+        combatDamage: 5
+        assert:
+          location: gate
+          flags:
+            event.office_cleared: true
+            status.hp: 85
+
+  - id: seg_quick_extract
+    title: 分段 3：保底只交接《封锁记录》稳妥撤离
+    initialState:
+      location: office
+      visited: [hall, reception, south, ops, entry, short_glass, gate, office]
+      items:
+        lockdown_record: 1
+      files: [file_lockdown_record]
+      flags:
+        status.hp: 35
+        unlock.window_open: true
+        unlock.spade_shortcut: true
+        event.entry_cleared: true
+        event.office_cleared: true
+        event.record_taken: true
+    steps:
+      - label: 通过黑桃门捷径直接退回中央大厅
+        travel: hall
+        assert:
+          location: hall
+      - label: 前台提交封锁记录（保底撤离）
+        hotspot: lr_spot_hall_desk
+        choices: [0]
+        assert:
+          flags:
+            event.extract_tier: record
+            event.run_completed: true
+
+  - id: seg_defeat_loss
+    title: 分段 4：战败倒地宣告出击失败
+    initialState:
+      location: gate
+      visited: [hall, reception, south, ops, entry, service_corridor, gate]
+      flags:
+        status.hp: 20
+        unlock.window_open: true
+        event.entry_cleared: true
+    steps:
+      - label: 强闯办公室门口守卫战败
+        hotspot: lr_spot_gate_office_combat
+        combatOutcome: defeated
+        assert:
+          flags:
+            event.run_failed: true
+            event.extract_tier: lost
+            status.hp: 25

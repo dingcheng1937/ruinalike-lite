@@ -1,0 +1,9 @@
+.app-shell[data-theme='horror'] {
+  --bg-deep: #06090e;
+  --bg-panel: #0c121b;
+  --bg-card: #121a28;
+  --bg-elevated: #1a2436;
+  --accent-amber: #f4cb72;
+  --accent-cyan: #6fe3f2;
+  --accent-danger: #f06e6e;
+}

@@ -1,0 +1,74 @@
+tuning:
+  enemySpeedScale: 0.95
+  pistolBaseSpreadPx: 22
+  parryWindowSec: 0.3
+  evacDurationSec: 3.0
+  retreatPullSpeed: 18.0
+  focusTimeSec: 0.55
+  inputBufferSec: 0.15
+  attackTokenCooldownSec: 0.85
+runDefaults:
+  maxHp: 100
+  knifeDurability: 100
+  startAmmo:
+    pistol:
+      mag: 10
+      reserve: 20
+    shotgun:
+      mag: 6
+      reserve: 6
+encounters:
+  enc_entry_guard:
+    id: enc_entry_guard
+    name: 高窗外沿伏击
+    subtitle: 翻过作战室高窗，两只晃动的感染者正封堵北廊起点
+    backdrop: img/lr_scene_north.jpg
+    seed: lr-entry-guard
+    canEvacuate: true
+    wave:
+      - archetypeId: infected
+        slot: 1
+        depth: 58
+      - archetypeId: infected
+        slot: 3
+        depth: 74
+    winKnot: lr_entry_combat_win
+    fleeKnot: lr_entry_combat_flee
+    loseKnot: lr_combat_defeat
+  enc_office_guard:
+    id: enc_office_guard
+    name: 西侧办公室外廊守卫
+    subtitle: 两名感染者与一名远程投掷者死死卡住办公室木门
+    backdrop: img/lr_scene_office.jpg
+    seed: lr-office-guard
+    canEvacuate: true
+    wave:
+      - archetypeId: infected
+        slot: 1
+        depth: 54
+      - archetypeId: infected
+        slot: 3
+        depth: 66
+      - archetypeId: thrower
+        slot: 4
+        depth: 86
+    winKnot: lr_office_combat_win
+    fleeKnot: lr_office_combat_flee
+    loseKnot: lr_combat_defeat
+  enc_store_guard:
+    id: enc_store_guard
+    name: 保管室正门重装守卫
+    subtitle: 强敌重甲狂徒与感染者守在 106 证物保管室门前（也可撤回走维修通道绕行）
+    backdrop: img/lr_scene_store.jpg
+    seed: lr-store-guard
+    canEvacuate: true
+    wave:
+      - archetypeId: infected
+        slot: 1
+        depth: 60
+      - archetypeId: brute
+        slot: 2
+        depth: 76
+    winKnot: lr_store_combat_win
+    fleeKnot: lr_store_combat_flee
+    loseKnot: lr_combat_defeat
