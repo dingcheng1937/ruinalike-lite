@@ -1,0 +1,333 @@
+<script setup lang="ts">
+import { onMounted, onUnmounted, ref, watch } from 'vue';
+import { resolveAsset } from '@core/stores/game';
+import type { AttacheCaseBoard, CaseInstance } from '../engine/case-board';
+import { shapeGeometry } from '../engine/shape';
+
+const props = defineProps<{
+  board: AttacheCaseBoard;
+  revision: number;
+  picking: {
+    mode: 'board' | 'tray' | 'craft';
+    uid: string;
+    itemId: string;
+    rotation: number;
+    originX?: number;
+    originY?: number;
+    originRot?: number;
+  } | null;
+  selectedUid: string | null;
+}>();
+
+const emit = defineEmits<{
+  pickBoardItem: [inst: CaseInstance];
+  selectItem: [uid: string | null];
+  placeAt: [x: number, y: number];
+  rotateRequest: [];
+  cancelPick: [];
+  hoverItem: [inst: CaseInstance | null];
+}>();
+
+const canvasEl = ref<HTMLCanvasElement | null>(null);
+const hoverCell = ref<{ x: number; y: number } | null>(null);
+const imageCache = new Map<string, { img: HTMLImageElement; loaded: boolean; failed: boolean }>();
+
+const PAD = 14;
+const CELL = 56;
+
+const TYPE_COLORS: Record<string, string> = {
+  weapon: 'rgba(180, 90, 35, 0.55)',
+  ammo: 'rgba(165, 130, 38, 0.52)',
+  medical: 'rgba(42, 138, 88, 0.55)',
+  attachment: 'rgba(45, 135, 175, 0.58)',
+  key: 'rgba(155, 115, 42, 0.55)',
+  component: 'rgba(120, 82, 165, 0.52)',
+};
+
+function getItemImage(itemId: string): HTMLImageElement | null {
+  const def = props.board.getDef(itemId);
+  if (!def?.icon) return null;
+  const src = resolveAsset(def.icon);
+  if (!src) return null;
+  let rec = imageCache.get(itemId);
+  if (!rec) {
+    const img = new Image();
+    rec = { img, loaded: false, failed: false };
+    img.onload = () => {
+      rec!.loaded = true;
+      draw();
+    };
+    img.onerror = () => {
+      rec!.failed = true;
+    };
+    img.src = src;
+    imageCache.set(itemId, rec);
+  }
+  return rec.loaded && !rec.failed ? rec.img : null;
+}
+
+function cellFromPointer(e: MouseEvent): { x: number; y: number } | null {
+  const canvas = canvasEl.value;
+  if (!canvas) return null;
+  const rect = canvas.getBoundingClientRect();
+  const logicalW = PAD * 2 + props.board.cols * CELL;
+  const logicalH = PAD * 2 + props.board.rows * CELL;
+  const lx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * logicalW;
+  const ly = ((e.clientY - rect.top) / Math.max(1, rect.height)) * logicalH;
+  const gx = Math.floor((lx - PAD) / CELL);
+  const gy = Math.floor((ly - PAD) / CELL);
+  if (gx < 0 || gy < 0 || gx >= props.board.cols || gy >= props.board.rows) return null;
+  return { x: gx, y: gy };
+}
+
+function onMouseMove(e: MouseEvent) {
+  const cell = cellFromPointer(e);
+  hoverCell.value = cell;
+  if (!cell) {
+    emit('hoverItem', null);
+  } else {
+    const owner = props.board.occupancy.ownerOf(cell.x, cell.y);
+    const inst = owner ? props.board.placed.find((p) => p.uid === owner) ?? null : null;
+    emit('hoverItem', inst);
+  }
+  draw();
+}
+
+function onMouseLeave() {
+  hoverCell.value = null;
+  emit('hoverItem', null);
+  draw();
+}
+
+function onMouseDown(e: MouseEvent) {
+  if (e.button === 2) {
+    e.preventDefault();
+    emit('rotateRequest');
+    return;
+  }
+  if (e.button !== 0) return;
+  const cell = cellFromPointer(e);
+  if (!cell) return;
+
+  if (props.picking) {
+    emit('placeAt', cell.x, cell.y);
+    return;
+  }
+
+  const owner = props.board.occupancy.ownerOf(cell.x, cell.y);
+  if (!owner) {
+    emit('selectItem', null);
+    return;
+  }
+  const inst = props.board.placed.find((p) => p.uid === owner);
+  if (!inst) return;
+  emit('selectItem', inst.uid);
+  emit('pickBoardItem', inst);
+}
+
+function draw() {
+  const canvas = canvasEl.value;
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const cols = props.board.cols;
+  const rows = props.board.rows;
+  const logicalW = PAD * 2 + cols * CELL;
+  const logicalH = PAD * 2 + rows * CELL;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (canvas.width !== Math.round(logicalW * dpr) || canvas.height !== Math.round(logicalH * dpr)) {
+    canvas.width = Math.round(logicalW * dpr);
+    canvas.height = Math.round(logicalH * dpr);
+    canvas.style.width = `${logicalW}px`;
+    canvas.style.height = `${logicalH}px`;
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  // Outer case frame
+  ctx.fillStyle = '#0c1017';
+  ctx.fillRect(0, 0, logicalW, logicalH);
+  ctx.strokeStyle = 'rgba(244, 203, 114, 0.25)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(2, 2, logicalW - 4, logicalH - 4);
+
+  // Grid cells
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const unlocked = props.board.unlockedCells.has(`${x},${y}`);
+      const px = PAD + x * CELL;
+      const py = PAD + y * CELL;
+      ctx.fillStyle = unlocked ? '#141c29' : '#090c11';
+      ctx.fillRect(px + 1, py + 1, CELL - 2, CELL - 2);
+      ctx.strokeStyle = unlocked ? 'rgba(148, 173, 214, 0.22)' : 'rgba(71, 85, 105, 0.16)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px + 1, py + 1, CELL - 2, CELL - 2);
+      if (!unlocked) {
+        ctx.strokeStyle = 'rgba(100, 116, 139, 0.22)';
+        ctx.beginPath();
+        ctx.moveTo(px + 8, py + 8);
+        ctx.lineTo(px + CELL - 8, py + CELL - 8);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Placed items
+  for (const inst of props.board.placed) {
+    const def = props.board.getDef(inst.id);
+    if (!def) continue;
+    const geom = shapeGeometry(def.shapePattern, inst.rotation, inst.x, inst.y);
+    const fill = def.color ?? TYPE_COLORS[def.type] ?? 'rgba(71, 85, 105, 0.55)';
+    const isSelected = props.selectedUid === inst.uid;
+
+    for (const c of geom.cells) {
+      const px = PAD + c.x * CELL;
+      const py = PAD + c.y * CELL;
+      ctx.fillStyle = fill;
+      ctx.fillRect(px + 2, py + 2, CELL - 4, CELL - 4);
+      ctx.strokeStyle = isSelected ? '#f4cb72' : 'rgba(226, 232, 240, 0.45)';
+      ctx.lineWidth = isSelected ? 2 : 1;
+      ctx.strokeRect(px + 2, py + 2, CELL - 4, CELL - 4);
+    }
+
+    // Buff points indicator (☆/◇/○)
+    for (const bp of geom.buffPoints) {
+      if (bp.x < 0 || bp.y < 0 || bp.x >= cols || bp.y >= rows) continue;
+      const cx = PAD + (bp.x + 0.5) * CELL;
+      const cy = PAD + (bp.y + 0.5) * CELL;
+      ctx.fillStyle = 'rgba(111, 227, 242, 0.22)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#6fe3f2';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('★', cx, cy);
+    }
+
+    // Bounding box label / icon
+    if (geom.cells.length > 0) {
+      const minX = Math.min(...geom.cells.map((c) => c.x));
+      const minY = Math.min(...geom.cells.map((c) => c.y));
+      const maxX = Math.max(...geom.cells.map((c) => c.x));
+      const maxY = Math.max(...geom.cells.map((c) => c.y));
+      const bx = PAD + minX * CELL;
+      const by = PAD + minY * CELL;
+      const bw = (maxX - minX + 1) * CELL;
+      const bh = (maxY - minY + 1) * CELL;
+
+      const img = getItemImage(inst.id);
+      if (img) {
+        ctx.save();
+        ctx.globalAlpha = 0.92;
+        const padImg = 6;
+        const size = Math.min(bw - padImg * 2, bh - padImg * 2);
+        ctx.drawImage(img, bx + (bw - size) / 2, by + (bh - size) / 2, size, size);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = 'bold 15px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(def.glyph ?? def.name.slice(0, 2), bx + bw / 2, by + bh / 2 - 6);
+      }
+
+      ctx.fillStyle = 'rgba(241, 245, 249, 0.92)';
+      ctx.font = '10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(def.name.slice(0, 6), bx + bw / 2, by + bh - 4);
+    }
+  }
+
+  // Adjacency synergy lines
+  for (const link of props.board.getAdjacencyLinks()) {
+    const src = props.board.placed.find((p) => p.uid === link.sourceUid);
+    const dst = props.board.placed.find((p) => p.uid === link.targetUid);
+    if (!src || !dst) continue;
+    const srcDef = props.board.getDef(src.id);
+    const dstDef = props.board.getDef(dst.id);
+    if (!srcDef || !dstDef) continue;
+    const sg = shapeGeometry(srcDef.shapePattern, src.rotation, src.x, src.y);
+    const dg = shapeGeometry(dstDef.shapePattern, dst.rotation, dst.x, dst.y);
+    if (!sg.cells.length || !dg.cells.length) continue;
+    const sx = PAD + (sg.cells.reduce((a, c) => a + c.x, 0) / sg.cells.length + 0.5) * CELL;
+    const sy = PAD + (sg.cells.reduce((a, c) => a + c.y, 0) / sg.cells.length + 0.5) * CELL;
+    const dx = PAD + (dg.cells.reduce((a, c) => a + c.x, 0) / dg.cells.length + 0.5) * CELL;
+    const dy = PAD + (dg.cells.reduce((a, c) => a + c.y, 0) / dg.cells.length + 0.5) * CELL;
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(111, 227, 242, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(dx, dy);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Picking ghost preview
+  if (props.picking && hoverCell.value) {
+    const def = props.board.getDef(props.picking.itemId);
+    if (def) {
+      const geom = shapeGeometry(
+        def.shapePattern,
+        props.picking.rotation,
+        hoverCell.value.x,
+        hoverCell.value.y,
+      );
+      const valid = props.board.canFitGeometry(geom).ok;
+      for (const c of geom.cells) {
+        if (c.x < 0 || c.y < 0 || c.x >= cols || c.y >= rows) continue;
+        const px = PAD + c.x * CELL;
+        const py = PAD + c.y * CELL;
+        ctx.fillStyle = valid ? 'rgba(74, 222, 128, 0.34)' : 'rgba(248, 113, 113, 0.36)';
+        ctx.fillRect(px + 2, py + 2, CELL - 4, CELL - 4);
+        ctx.strokeStyle = valid ? '#4ade80' : '#f87171';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(px + 2, py + 2, CELL - 4, CELL - 4);
+      }
+      for (const bp of geom.buffPoints) {
+        if (bp.x < 0 || bp.y < 0 || bp.x >= cols || bp.y >= rows) continue;
+        const cx = PAD + (bp.x + 0.5) * CELL;
+        const cy = PAD + (bp.y + 0.5) * CELL;
+        ctx.fillStyle = '#6fe3f2';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('★', cx, cy);
+      }
+    }
+  }
+}
+
+watch(
+  () => [props.revision, props.picking, props.selectedUid],
+  () => {
+    draw();
+  },
+  { deep: true },
+);
+
+onMounted(() => {
+  draw();
+});
+
+onUnmounted(() => {
+  imageCache.clear();
+});
+</script>
+
+<template>
+  <canvas
+    ref="canvasEl"
+    class="grid-case-canvas"
+    data-testid="grid-case-canvas"
+    @mousemove="onMouseMove"
+    @mouseleave="onMouseLeave"
+    @mousedown="onMouseDown"
+    @contextmenu.prevent
+  />
+</template>
