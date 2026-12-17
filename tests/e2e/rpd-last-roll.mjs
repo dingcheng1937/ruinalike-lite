@@ -89,7 +89,7 @@ async function drainBeatsIfAny(p) {
 async function ensureMapView(p) {
   const sceneStage = p.getByTestId('iso-scene-stage');
   if (await sceneStage.isVisible().catch(() => false)) {
-    await p.getByTestId('iso-scene-open-map').click();
+    await p.getByTestId('iso-scene-map-exit').click();
     await settle(p);
   }
   await p.getByTestId('iso-world-stage').waitFor({ state: 'visible', timeout: 5000 });
@@ -111,7 +111,7 @@ async function travelTo(p, locId) {
   await ensureMapView(p);
   const pin = p.getByTestId(`iso-pin-${locId}`);
   await pin.waitFor({ state: 'visible', timeout: 5000 });
-  await pin.click({ force: true });
+  await pin.click();
   await settle(p, 160);
   assert.equal((await readState(p)).currentLocation, locId, `expected location ${locId}`);
 }
@@ -498,7 +498,7 @@ try {
 
   await travelTo(p, 'gate');
   await ensureMapView(p);
-  await p.getByTestId('iso-lock-badge-r_gate_store').waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await p.getByTestId('iso-road-r_gate_store').count(), 0);
   await p.getByTestId('iso-hazard-badge-r_gate_maint').waitFor({ state: 'visible', timeout: 5000 });
   await saveShot(p, 'lr_05_map_fork.png');
 

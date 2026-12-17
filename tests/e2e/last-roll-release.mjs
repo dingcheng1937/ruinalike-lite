@@ -29,7 +29,28 @@ async function settle() {
 }
 async function travel(room) {
   console.log('travel',room);
-  if (await id('iso-scene-stage').isVisible()) await key('m');
+  if (await id('iso-scene-stage').isVisible()) await click('iso-scene-map-exit');
+  await id('iso-scene-stage').waitFor({state:'hidden'});
+  assert.equal(await p.locator('.iso-road-locked').count(), 0);
+  if (room === 'reception') {
+    assert.equal(await p.locator('.iso-pin').count(), 2);
+    assert.equal(await p.locator('.iso-roads-svg g').count(), 1);
+    await id('cinematic-title-card').waitFor({state:'hidden'});
+    await shot('fog');
+    const reception = id('iso-pin-reception');
+    const before = await reception.boundingBox();
+    await p.mouse.move(65,100);
+    await p.mouse.down();
+    await p.mouse.move(105,105);
+    await p.mouse.up();
+    await wait(90);
+    assert.ok((await reception.boundingBox()).x > before.x + 30);
+    if (route === 'quick') {
+      await reception.locator('.iso-pin-footprint').click({position:{x:20,y:20}});
+      await settle();
+      return;
+    }
+  }
   await click('iso-pin-'+room);
   await settle();
 }
@@ -112,7 +133,10 @@ try {
   assert.ok(await p.evaluate(()=> !window.__ruinalikeLite && !window.__depthCombatActive && !window.render_game_to_text));
   await click('btn-start-game');
   await settle();
+  await id('cinematic-title-card').waitFor({state:'hidden'});
+  await shot('exit');
   await travel('reception');
+  await id('iso-scene-pin-lr_spot_rec_spray').waitFor();
   if (route!=='loss' && route!=='empty') await spot('rec_spray');
   await travel('south');
   await travel('ops');
@@ -174,6 +198,8 @@ try {
       await spot('entry_guard');
     }
     await fight('entry');
+    if (!await id('iso-scene-stage').isVisible()) await click('map-enter-scene-btn');
+    await click('iso-scene-map-exit');
     if (route==='direct') {
       await travel('service_corridor');
       await travel('supply_cache');
@@ -204,7 +230,12 @@ try {
     await fight('office');
     await travel('office');
     await spot('office_record');
+    await click('iso-scene-map-exit');
+    assert.equal(await id('iso-road-r_office_hall_spade').count(), 0);
     await spot('office_spade');
+    await click('iso-scene-map-exit');
+    await id('iso-road-r_office_hall_spade').waitFor();
+    assert.equal(await id('iso-road-r_gate_store').count(), 0);
     if(route!=='quick') {
       await travel('gate');
       await key('m');
@@ -231,6 +262,9 @@ try {
         await fight('store');
       } else await travel('maint_duct');
       await travel('store');
+      await click('iso-scene-map-exit');
+      assert.equal(await id('iso-road-r_gate_store').count(), route==='direct' ? 1 : 0);
+      await shot('opened');
       await spot('store_106');
       await travel('dark');
       await spot('dark_sink');
