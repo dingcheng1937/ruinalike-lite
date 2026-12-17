@@ -113,6 +113,16 @@ function onPinClick(spot: HotspotDef) {
         </Transition>
         <div v-if="!store.busy && !store.activeCloseup" class="iso-scene-pins-layer">
           <button
+            v-if="store.curLocation.mapExitPin"
+            type="button"
+            class="btn-mini scene-map-exit"
+            data-testid="iso-scene-map-exit"
+            :style="{ left: store.curLocation.mapExitPin[0] + '%', top: store.curLocation.mapExitPin[1] + '%' }"
+            @click="store.viewMode = 'map'"
+          >
+            ↪ 离开房间 · 大地图
+          </button>
+          <button
             v-for="spot in store.curHotspots"
             :key="spot.id"
             type="button"

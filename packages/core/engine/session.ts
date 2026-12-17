@@ -1,7 +1,7 @@
 import { addFlagNumber, buildFlagTree, evaluateCondition, readFlag, writeFlag } from './conditions.ts';
 import { createInkHost, type CloseupPayload, type InkHost } from './ink-runtime.ts';
 import type { HeadlessModuleHooks } from './module-hooks.ts';
-import { findRoutePath, getRoomCompletionStatus, isLocationVisible } from './routes.ts';
+import { findRoutePath, getRoomCompletionStatus, getVisibleLocations as resolveVisibleLocations } from './routes.ts';
 import type {
   ChoiceOption,
   EvalContext,
@@ -260,7 +260,7 @@ export function createGameSession(
 
   function getVisibleLocations(): LocationDef[] {
     const ctx = getEvalContext();
-    return bundle.region.locations.filter((loc) => isLocationVisible(loc, ctx, visited));
+    return resolveVisibleLocations(bundle.region, ctx, visited);
   }
 
   function enterLocation(locId: string) {

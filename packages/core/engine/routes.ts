@@ -79,6 +79,24 @@ export function isRoadOpen(road: RoadDef, ctx: EvalContext): boolean {
   return road.default === 'open';
 }
 
+export function isRoadDiscovered(road: RoadDef, ctx: EvalContext, visited: Record<string, boolean>): boolean {
+  return isRoadOpen(road, ctx) && Boolean(visited[road.from] || (road.bidirectional !== false && visited[road.to]));
+}
+
+export function getVisibleLocations(region: RegionDef, ctx: EvalContext, visited: Record<string, boolean>): LocationDef[] {
+  const limited = new Set(getRegionFloors(region).filter(f => f.fog?.revealAdjacentOnly).map(f => f.id));
+  const adjacent = new Set<string>();
+  if (limited.size) {
+    for (const road of region.roads) {
+      if (!isRoadDiscovered(road, ctx, visited)) continue;
+      adjacent.add(road.from);
+      adjacent.add(road.to);
+    }
+  }
+  return region.locations.filter(loc => isLocationVisible(loc, ctx, visited) &&
+    (visited[loc.id] || adjacent.has(loc.id) || !limited.has(getLocationFloorId(region, loc))));
+}
+
 export function getDirectRoad(region: RegionDef, fromId: string, toId: string): { road: RoadDef; reverse: boolean } | null {
   for (const road of region.roads) {
     if (road.from === fromId && road.to === toId) return { road, reverse: false };

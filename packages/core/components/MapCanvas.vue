@@ -7,6 +7,7 @@ import {
   getRoomCompletionStatus,
   isCrossFloorRoad,
   isRoadOpen,
+  isRoadDiscovered,
 } from '@core/engine/routes';
 import type { FloorMapDef, LocationDef, RoadDef } from '@core/engine/types';
 import { resolveAsset, useGameStore } from '@core/stores/game';
@@ -36,7 +37,7 @@ const zoom = ref(activeFloor.value?.initialZoom ?? 0.72);
 const panX = ref(0);
 const panY = ref(0);
 let dragging = false;
-let dragMoved = false;
+const limited = computed(() => activeFloor.value?.fog?.revealAdjacentOnly);
 let dragStartX = 0;
 let dragStartY = 0;
 let panStartX = 0;
@@ -68,13 +69,23 @@ function centerOnMap() {
   if (!el) return;
   const rect = el.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return;
-  const fitZoom = Math.min(rect.width / mapW.value, rect.height / mapH.value) * 0.94;
+  const points = limited.value ? floorLocations.value.map(loc => loc.pos) : [];
+  if (points.length) {
+    for (const { road } of renderedRoads.value) points.push(...(road.waypoints ?? []));
+  }
+  const xs = points.map(p => p[0]);
+  const ys = points.map(p => p[1]);
+  const left = points.length ? Math.min(...xs) - 130 : 0;
+  const right = points.length ? Math.max(...xs) + 130 : mapW.value;
+  const top = points.length ? Math.min(...ys) - 105 : 0;
+  const bottom = points.length ? Math.max(...ys) + 105 : mapH.value;
+  const fitZoom = Math.min(rect.width / (right - left), rect.height / (bottom - top)) * 0.94;
   const minZ = activeFloor.value?.minZoom ?? 0.5;
   const maxZ = activeFloor.value?.maxZoom ?? 1.5;
   const nextZoom = Math.max(minZ, Math.min(maxZ, fitZoom));
   zoom.value = Number(nextZoom.toFixed(3));
-  panX.value = Math.round((rect.width - mapW.value * nextZoom) / 2);
-  panY.value = Math.round((rect.height - mapH.value * nextZoom) / 2);
+  panX.value = Math.round((rect.width - (left + right) * nextZoom) / 2);
+  panY.value = Math.round((rect.height - (top + bottom) * nextZoom) / 2);
 }
 
 function adjustZoom(delta: number) {
@@ -104,8 +115,9 @@ function onWheel(e: WheelEvent) {
 
 function onPointerDown(e: PointerEvent) {
   if ((e.target as HTMLElement)?.closest('button')) return;
+  if (e.button !== 0 || !e.isPrimary) return;
+  viewportEl.value?.setPointerCapture(e.pointerId);
   dragging = true;
-  dragMoved = false;
   dragStartX = e.clientX;
   dragStartY = e.clientY;
   panStartX = panX.value;
@@ -116,7 +128,6 @@ function onPointerMove(e: PointerEvent) {
   if (!dragging) return;
   const dx = e.clientX - dragStartX;
   const dy = e.clientY - dragStartY;
-  if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragMoved = true;
   panX.value = panStartX + dx;
   panY.value = panStartY + dy;
 }
@@ -159,6 +170,7 @@ const renderedRoads = computed<RenderedRoad[]>(() => {
     if (!fromVis && !toVis) continue;
 
     const open = isRoadOpen(road, store.evalCtx);
+    if (limited.value && (!fromVis || !toVis || !isRoadDiscovered(road, store.evalCtx, store.visited))) continue;
     const fromVisited = Boolean(store.visited[from.id]);
     const toVisited = Boolean(store.visited[to.id]);
     const frontier = open && ((fromVis && !fromVisited) || (toVis && !toVisited));
@@ -252,6 +264,7 @@ const crossFloorPortals = computed<CrossFloorPortal[]>(() => {
 
     if (!visibleMap.has(anchor.id)) continue;
     const open = isRoadOpen(road, store.evalCtx);
+    if (limited.value && (!visibleMap.has(target.id) || oneWayLockedReverse || !isRoadDiscovered(road, store.evalCtx, store.visited))) continue;
     const anchorVisited = Boolean(store.visited[anchor.id]);
     const targetVisited = Boolean(store.visited[target.id]);
     if (!open && !anchorVisited && !targetVisited) continue;
@@ -360,9 +373,8 @@ function drawFog() {
     ctx.restore();
   };
 
-  for (const road of store.bundle.region.roads) {
-    if (isCrossFloorRoad(store.bundle.region, road)) continue;
-    if (!isRoadOpen(road, store.evalCtx)) continue;
+  for (const { road, open } of renderedRoads.value) {
+    if (!open) continue;
     const from = locById(road.from);
     const to = locById(road.to);
     if (!from || !to) continue;
@@ -384,15 +396,14 @@ function drawFog() {
   for (const loc of floorLocations.value) {
     const isCur = loc.id === store.currentLocation;
     const isVisited = Boolean(store.visited[loc.id]);
-    if (!isCur && !isVisited) continue;
+    if (!limited.value && !isCur && !isVisited) continue;
     const [rx, ry] = loc.fogRadius ?? defaultRad;
-    const clearStrength = isCur ? 1 : Math.max(0.45, 1 - exploredOpacity);
+    const clearStrength = isCur ? 1 : !isVisited ? 0.56 : Math.max(0.45, 1 - exploredOpacity);
     punchEllipse(loc.pos[0], loc.pos[1], rx, ry, clearStrength);
   }
 }
 
 function handlePinClick(locId: string) {
-  if (dragMoved) return;
   void store.travelTo(locId);
 }
 
@@ -459,7 +470,7 @@ onUnmounted(() => {
   <section class="iso-world-stage" data-testid="iso-world-stage" aria-label="区域平面图">
     <header class="map-toolbar">
       <div class="map-toolbar-title">
-        <span class="map-toolbar-badge">平面图模式</span>
+        <span class="map-toolbar-badge">{{ limited ? "点击房间移动" : "平面图模式" }}</span>
         <div v-if="floors.length > 1" class="map-floor-tabs" role="tablist" aria-label="楼层切换">
           <button
             v-for="fl in floors"
@@ -511,6 +522,7 @@ onUnmounted(() => {
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"
       @pointercancel="onPointerUp"
+      @lostpointercapture="onPointerUp"
     >
       <div
         class="iso-map-world"
@@ -526,7 +538,7 @@ onUnmounted(() => {
         <canvas ref="fogCanvasEl" :width="mapW" :height="mapH" class="iso-fog-canvas" />
 
         <svg class="iso-roads-svg" :viewBox="`0 0 ${mapW} ${mapH}`">
-          <g v-for="item in renderedRoads" :key="item.road.id">
+          <g v-for="item in renderedRoads" :key="item.road.id" :data-testid="`iso-road-${item.road.id}`">
             <polyline
               v-if="item.frontier"
               :points="item.pointsAttr"
@@ -607,6 +619,12 @@ onUnmounted(() => {
           :style="{ left: `${loc.pos[0]}px`, top: `${loc.pos[1]}px` }"
           @click="handlePinClick(loc.id)"
         >
+          <span
+            v-if="loc.mapRoomSize"
+            class="iso-pin-footprint"
+            aria-hidden="true"
+            :style="{ width: loc.mapRoomSize[0] + 'px', height: loc.mapRoomSize[1] + 'px' }"
+          />
           <span class="iso-pin-dot" aria-hidden="true" />
           <span class="iso-pin-label">{{ loc.name }}</span>
           <span v-if="pinMeta(loc).isCurrent" class="iso-pin-tag cur">当前</span>

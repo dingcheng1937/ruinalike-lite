@@ -407,6 +407,14 @@ button:disabled {
   transform: translate(-50%, -52%) scale(1.04);
 }
 
+.iso-pin-footprint {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: -1;
+}
+
 .iso-pin-dot {
   width: 9px;
   height: 9px;
@@ -644,6 +652,12 @@ button:disabled {
   pointer-events: none;
   background: radial-gradient(circle at 50% 35%, rgba(255, 245, 220, 0.14), rgba(0, 0, 0, 0.32));
   opacity: 0;
+}
+
+.scene-map-exit {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
 }
 
 .iso-scene-pins-layer {

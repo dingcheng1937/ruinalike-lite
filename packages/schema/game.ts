@@ -17,6 +17,7 @@ export const GameManifestSchema = z.object({
 });
 
 export const FogDefSchema = z.object({
+  revealAdjacentOnly: z.boolean().optional(),
   color: z.string().optional(),
   opacity: z.number().min(0).max(1).optional(),
   blueprintFlag: z.string().min(1).optional(),
@@ -114,6 +115,8 @@ export const LocationDefSchema = z.object({
   vignette: z.number().min(0).max(1).optional(),
   atmosphere: z.enum(['rain', 'dark', 'flicker', 'safe']).optional(),
   pos: CoordTupleSchema,
+  mapRoomSize: z.tuple([z.number().positive(), z.number().positive()]).optional(),
+  mapExitPin: PinTupleSchema.optional(),
   fogRadius: CoordTupleSchema.optional(),
   critical: z.boolean().optional(),
   pinStyle: z.enum(['safe', 'enemy', 'treasure', 'boss', 'exit']).optional(),

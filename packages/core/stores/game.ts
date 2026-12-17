@@ -10,7 +10,7 @@ import {
   findRoutePath,
   getLocationFloorId,
   getRegionFloors,
-  isLocationVisible,
+  getVisibleLocations,
 } from '@core/engine/routes';
 import { deleteSave, hydrateSaveData, listSaves, readSave, writeSave } from '@core/engine/save';
 import { useSettingsStore } from './settings';
@@ -185,7 +185,7 @@ export const useGameStore = defineStore('game', () => {
   });
 
   const visibleLocations = computed<LocationDef[]>(() =>
-    bundle.region.locations.filter((loc) => isLocationVisible(loc, evalCtx.value, visited.value)),
+    getVisibleLocations(bundle.region, evalCtx.value, visited.value),
   );
 
   const ownedItems = computed(() =>
