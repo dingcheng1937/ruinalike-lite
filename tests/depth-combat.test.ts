@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { DepthCombatEngine } from '../packages/modules/depth-combat/engine/combat-engine.ts';
+import {
+  DEFAULT_ENEMY_ARCHETYPES,
+  getDepthTier,
+  getEnemyScreenRect,
+  getPartScreenRect,
+  getPerspectiveScale,
+} from '../packages/modules/depth-combat/engine/config.ts';
+
+test('DepthCombat geometry computes monotonic perspective scale and depth tiers', () => {
+  assert.equal(getDepthTier(20), 'CLOSE');
+  assert.equal(getDepthTier(45), 'MID');
+  assert.equal(getDepthTier(80), 'FAR');
+  assert.ok(getPerspectiveScale(10) > getPerspectiveScale(50));
+  assert.ok(getPerspectiveScale(50) > getPerspectiveScale(95));
+});
+
+test('DepthCombat headshot poise break enables [E] melee AoE execution with invulnerability', () => {
+  const engine = new DepthCombatEngine({
+    wave: [
+      { archetypeId: 'infected', slot: 2, depth: 36 },
+      { archetypeId: 'infected', slot: 1, depth: 20 },
+    ],
+    seed: 'test-melee-seed',
+  });
+
+  const target = engine.enemies[0];
+  const arch = DEFAULT_ENEMY_ARCHETYPES.infected;
+  const eRect = getEnemyScreenRect(target, arch);
+  const headRect = getPartScreenRect(eRect, arch.hitboxes!.HEAD, target.depth, 'HEAD');
+
+  engine.setMousePos(headRect.x + headRect.w * 0.5, headRect.y + headRect.h * 0.5);
+  engine.setAimHeld(true);
+  // Hold aim for >0.55s so focus reaches 1.0 (tight 2.5px spread hits dead center)
+  for (let i = 0; i < 12; i++) engine.update(0.05);
+  assert.ok(engine.player.focus >= 0.99);
+
+  engine.pressFire();
+  for (let i = 0; i < 6; i++) engine.update(0.05);
+  assert.ok(
+    target.state === 'STAGGER_HEAD' || target.state === 'DEAD',
+    `expected headshot stagger/kill, got ${target.state}`,
+  );
+  assert.ok(engine.getMeleeCandidate());
+
+  engine.pressMelee();
+  assert.equal(engine.player.state, 'MELEE_EXECUTION');
+  assert.ok(engine.player.invulnTimer > 0);
+  for (let i = 0; i < 15; i++) engine.update(0.05);
+  assert.equal(engine.stats.meleeExecutions, 1);
+  assert.ok(engine.enemies[1].depth >= 40, 'CLOSE neighbor should be knocked back by melee AoE');
+});
+
+test('DepthCombat perfect parry staggers enemy for 5 knife durability vs 18 for held block', () => {
+  const engine = new DepthCombatEngine({
+    wave: [{ archetypeId: 'infected', slot: 2, depth: 18 }],
+    seed: 'test-parry-seed',
+  });
+
+  // Advance until enemy enters PARRY_WINDOW
+  for (let i = 0; i < 40; i++) {
+    engine.update(0.05);
+    if (engine.enemies[0].state === 'PARRY_WINDOW') break;
+  }
+  assert.equal(engine.enemies[0].state, 'PARRY_WINDOW');
+
+  engine.pressGuard();
+  assert.equal(engine.enemies[0].state, 'STAGGER_PARRIED');
+  assert.equal(engine.player.knifeDurability, 95);
+  assert.equal(engine.stats.parries, 1);
+});
+
+test('Attack Token prevents two CLOSE melee enemies from winding up simultaneously', () => {
+  const engine = new DepthCombatEngine({
+    wave: [
+      { archetypeId: 'infected', slot: 1, depth: 18 },
+      { archetypeId: 'infected', slot: 3, depth: 18 },
+    ],
+    seed: 'test-token-seed',
+  });
+
+  for (let i = 0; i < 30; i++) {
+    engine.update(0.05);
+    const activeAttackers = engine.enemies.filter((e) =>
+      ['WINDUP', 'PARRY_WINDOW', 'ATTACK_ACTIVE'].includes(e.state),
+    );
+    assert.ok(
+      activeAttackers.length <= 1,
+      `Attack Token violated: ${activeAttackers.length} simultaneous melee attackers`,
+    );
+  }
+});
+
+test('Q+W 180 turn evacuates safely and preserves partial enemy damage on re-entry', () => {
+  const engine = new DepthCombatEngine({
+    wave: [
+      { archetypeId: 'brute', slot: 2, depth: 82 },
+      { archetypeId: 'infected', slot: 1, depth: 75 },
+    ],
+    seed: 'test-evac-seed',
+  });
+
+  // Damage brute before turning
+  const brute = engine.enemies[0];
+  const rect = getEnemyScreenRect(brute, DEFAULT_ENEMY_ARCHETYPES.brute);
+  const head = getPartScreenRect(rect, DEFAULT_ENEMY_ARCHETYPES.brute.hitboxes!.HEAD, brute.depth, 'HEAD');
+  engine.setMousePos(head.x + head.w * 0.5, head.y + head.h * 0.5);
+  engine.setAimHeld(true);
+  for (let i = 0; i < 12; i++) engine.update(0.05);
+  engine.pressFire();
+  engine.setAimHeld(false);
+  for (let i = 0; i < 6; i++) engine.update(0.05);
+  assert.ok(brute.hp < brute.maxHp);
+  const damagedHp = brute.hp;
+
+  // Turn 180 and hold W for 3.0s
+  engine.pressTurn180();
+  for (let i = 0; i < 8; i++) engine.update(0.05);
+  assert.equal(engine.player.facing, 'BACK');
+
+  engine.setRetreatHeld(true);
+  for (let i = 0; i < 65; i++) engine.update(0.05);
+  assert.equal(engine.matchStatus, 'EVACUATED');
+
+  const res = engine.exportResult();
+  assert.equal(res.outcome, 'evacuated');
+  assert.equal(res.remainingEnemies[0].hp, damagedHp);
+
+  // Re-engage using remainingEnemies snapshot
+  const reenter = new DepthCombatEngine({
+    enemiesSnapshot: res.remainingEnemies,
+    runState: { hp: res.nextHp, maxHp: 100, knifeDurability: res.nextKnifeDurability, ammo: res.nextAmmo },
+  });
+  assert.equal(reenter.enemies[0].hp, damagedHp);
+});
+
+test('Case weaponMods shorten reload/focus time and in-combat heal updates inventoryDelta', () => {
+  const modded = new DepthCombatEngine({
+    wave: [{ archetypeId: 'infected', slot: 2, depth: 70 }],
+    weaponMods: {
+      pistol: {
+        focusTimeMult: 0.5,
+        spreadMult: 0.6,
+        reloadTimeMult: 0.5,
+        magBonus: 4,
+        dmgMult: 1.25,
+        activeLabels: ['激光瞄具'],
+      },
+    },
+    medicalItems: [{ id: 'first_aid_spray', name: '急救喷雾', healAmount: 60, count: 1 }],
+    runState: {
+      hp: 40,
+      maxHp: 100,
+      knifeDurability: 100,
+      ammo: { pistol: { mag: 10, reserve: 20 }, shotgun: { mag: 6, reserve: 6 } },
+    },
+  });
+
+  assert.equal(modded.getWeaponSpec('pistol').magSize, 14);
+  assert.ok(modded.getEffectiveFocusTimeSec() < 0.3);
+  assert.equal(modded.useMedicalItem('first_aid_spray'), true);
+  assert.equal(modded.player.hp, 100);
+  assert.equal(modded.exportResult().inventoryDelta.first_aid_spray, -1);
+});

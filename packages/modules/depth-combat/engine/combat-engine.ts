@@ -1,0 +1,1486 @@
+import type {
+  DepthEnemyArchetypeDef,
+  DepthWaveUnit,
+  DepthWeaponDef,
+  DepthWeaponId,
+} from '../../../schema/combat.ts';
+import type { WeaponModMap } from '../../grid-case/engine/case-board.ts';
+import {
+  DEFAULT_ENEMY_ARCHETYPES,
+  DEFAULT_HITBOXES,
+  DEFAULT_INITIAL_WAVE,
+  DEFAULT_WEAPONS,
+  DEPTH_TIERS,
+  getDepthTier,
+  getEnemyScreenRect,
+  getPartScreenRect,
+  HITBOX_PRIORITY,
+  KNIFE_SPEC,
+  MELEE_SPEC,
+  PART_MULTIPLIERS,
+  resolveTuning,
+  VIEWPORT,
+  type BodyPartName,
+  type ResolvedDepthTuning,
+} from './config.ts';
+
+export type PlayerFacing = 'FRONT' | 'BACK';
+export type PlayerCombatState =
+  | 'IDLE_READY'
+  | 'AIMING'
+  | 'FIRE_RECOVERY'
+  | 'RELOADING'
+  | 'TURNING_180'
+  | 'GUARDING'
+  | 'MELEE_EXECUTION'
+  | 'HITSTUN';
+
+export type EnemyCombatState =
+  | 'APPROACH'
+  | 'WINDUP'
+  | 'PARRY_WINDOW'
+  | 'ATTACK_ACTIVE'
+  | 'ATTACK_RECOVERY'
+  | 'FLINCH'
+  | 'STAGGER_HEAD'
+  | 'STAGGER_KNEE'
+  | 'STAGGER_PARRIED'
+  | 'KNOCKED_DOWN'
+  | 'GET_UP'
+  | 'DEAD';
+
+export type MatchStatus = 'PLAYING' | 'VICTORY' | 'EVACUATED' | 'DEFEATED';
+
+export interface WeaponAmmoState {
+  mag: number;
+  reserve: number;
+}
+
+export interface PersistedEnemySnapshot {
+  uid: string;
+  archetypeId: string;
+  slot: number;
+  depth: number;
+  hp: number;
+  maxHp: number;
+}
+
+export interface CombatMedicalItem {
+  id: string;
+  name: string;
+  healAmount: number;
+  count: number;
+}
+
+export interface CombatEffect {
+  type: 'spark' | 'ring' | 'flash' | 'text';
+  age: number;
+  duration: number;
+  x?: number;
+  y?: number;
+  maxR?: number;
+  text?: string;
+  color: string;
+}
+
+export interface CombatProjectile {
+  id: string;
+  alive: boolean;
+  slot: number;
+  depth: number;
+  speed: number;
+  damage: number;
+  spin: number;
+  screenX: number;
+  screenY: number;
+  radius: number;
+}
+
+export interface CombatEnemy {
+  uid: string;
+  archetypeId: string;
+  slot: number;
+  depth: number;
+  hp: number;
+  maxHp: number;
+  poiseAccum: { HEAD: number; LEGS: number; WEAPON_ARM: number };
+  lastHitTime: { HEAD: number; LEGS: number; WEAPON_ARM: number };
+  state: EnemyCombatState;
+  stateTimer: number;
+  staggerImmuneTimer: number;
+  hitFlash: number;
+  walkPhase: number;
+  attackDealt: boolean;
+  parryCueShown: boolean;
+}
+
+export interface CombatLogItem {
+  time: string;
+  tag: string;
+  text: string;
+  tone: string;
+}
+
+export interface DepthCombatStats {
+  shotsFired: number;
+  shotsHit: number;
+  weakpointHits: number;
+  staggers: number;
+  parries: number;
+  blocks: number;
+  meleeExecutions: number;
+  axesShotDown: number;
+  kills: number;
+  damageTaken: number;
+  healsUsed: number;
+}
+
+export interface DepthCombatRunInput {
+  hp: number;
+  maxHp: number;
+  knifeDurability: number;
+  ammo: Record<DepthWeaponId, WeaponAmmoState>;
+  availableWeapons?: DepthWeaponId[];
+}
+
+export interface DepthCombatResult {
+  outcome: 'victory' | 'evacuated' | 'defeated';
+  nextHp: number;
+  nextKnifeDurability: number;
+  nextAmmo: Record<DepthWeaponId, WeaponAmmoState>;
+  remainingEnemies: PersistedEnemySnapshot[];
+  inventoryDelta: Record<string, number>;
+  stats: DepthCombatStats;
+}
+
+export interface DepthCombatInitOptions {
+  wave?: DepthWaveUnit[];
+  enemiesSnapshot?: PersistedEnemySnapshot[] | null;
+  weapons?: Record<string, DepthWeaponDef>;
+  archetypes?: Record<string, DepthEnemyArchetypeDef>;
+  tuning?: Partial<ResolvedDepthTuning>;
+  seed?: string;
+  canEvacuate?: boolean;
+  runState?: Partial<DepthCombatRunInput>;
+  weaponMods?: Partial<WeaponModMap>;
+  medicalItems?: CombatMedicalItem[];
+}
+
+function hashSeed(str: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function createMulberry32(seedStr: string): () => number {
+  let a = hashSeed(seedStr) || 1;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export class DepthCombatEngine {
+  tuning: ResolvedDepthTuning;
+  weaponsCatalog: Record<DepthWeaponId, DepthWeaponDef>;
+  archetypes: Record<string, DepthEnemyArchetypeDef>;
+  weaponMods: Partial<WeaponModMap>;
+  canEvacuate: boolean;
+  medicalItems: CombatMedicalItem[];
+  inventoryDelta: Record<string, number>;
+  logs: CombatLogItem[];
+
+  time: number;
+  hitstop: number;
+  screenShake: number;
+  matchStatus: MatchStatus;
+
+  activeAttackTokenUid: string | null;
+  attackTokenCooldown: number;
+
+  player: {
+    hp: number;
+    maxHp: number;
+    facing: PlayerFacing;
+    state: PlayerCombatState;
+    stateTimer: number;
+    turnSwapped: boolean;
+    weaponId: DepthWeaponId;
+    availableWeapons: DepthWeaponId[];
+    weapons: Record<DepthWeaponId, WeaponAmmoState>;
+    focus: number;
+    recoilOffsetY: number;
+    knifeDurability: number;
+    guardPressTime: number;
+    invulnTimer: number;
+    meleeTargetUid: string | null;
+    meleeImpacted: boolean;
+    evacProgress: number;
+    isRetreating: boolean;
+  };
+
+  input: {
+    aimHeld: boolean;
+    guardHeld: boolean;
+    retreatHeld: boolean;
+    mouseX: number;
+    mouseY: number;
+    lastMouseX: number;
+    lastMouseY: number;
+    bufferedAction: { type: 'FIRE' | 'MELEE' | 'RELOAD' | 'TURN' | 'GUARD'; expireAt: number } | null;
+  };
+
+  enemies: CombatEnemy[];
+  projectiles: CombatProjectile[];
+  effects: CombatEffect[];
+  stats: DepthCombatStats;
+  private uidCounter: number;
+  private nextRand: () => number;
+  private initialOptions: DepthCombatInitOptions;
+
+  constructor(opts: DepthCombatInitOptions = {}) {
+    this.initialOptions = opts;
+    this.tuning = resolveTuning(opts.tuning);
+    this.weaponsCatalog = {
+      pistol: opts.weapons?.pistol ?? DEFAULT_WEAPONS.pistol,
+      shotgun: opts.weapons?.shotgun ?? DEFAULT_WEAPONS.shotgun,
+    };
+    this.archetypes = {
+      ...DEFAULT_ENEMY_ARCHETYPES,
+      ...opts.archetypes,
+    };
+    this.weaponMods = opts.weaponMods ?? {};
+    this.canEvacuate = opts.canEvacuate ?? true;
+    this.medicalItems = (opts.medicalItems ?? []).map((m) => ({ ...m }));
+    this.inventoryDelta = {};
+    this.logs = [];
+    this.uidCounter = 1;
+    this.nextRand = createMulberry32(opts.seed ?? 'depth-combat-v3');
+    this.time = 0;
+    this.hitstop = 0;
+    this.screenShake = 0;
+    this.matchStatus = 'PLAYING';
+    this.activeAttackTokenUid = null;
+    this.attackTokenCooldown = 0;
+
+    const rs = opts.runState;
+    const maxHp = rs?.maxHp ?? 100;
+    const pistolMod = this.weaponMods.pistol;
+    const shotgunMod = this.weaponMods.shotgun;
+    const pistolSpec = this.weaponsCatalog.pistol;
+    const shotgunSpec = this.weaponsCatalog.shotgun;
+    const avail: DepthWeaponId[] =
+      rs?.availableWeapons && rs.availableWeapons.length > 0
+        ? [...rs.availableWeapons]
+        : ['pistol', 'shotgun'];
+
+    this.player = {
+      hp: Math.max(1, Math.min(maxHp, rs?.hp ?? maxHp)),
+      maxHp,
+      facing: 'FRONT',
+      state: 'IDLE_READY',
+      stateTimer: 0,
+      turnSwapped: false,
+      weaponId: avail[0],
+      availableWeapons: avail,
+      weapons: {
+        pistol: {
+          mag: rs?.ammo?.pistol?.mag ?? pistolSpec.magSize + (pistolMod?.magBonus ?? 0),
+          reserve: rs?.ammo?.pistol?.reserve ?? pistolSpec.startReserve,
+        },
+        shotgun: {
+          mag: rs?.ammo?.shotgun?.mag ?? shotgunSpec.magSize + (shotgunMod?.magBonus ?? 0),
+          reserve: rs?.ammo?.shotgun?.reserve ?? shotgunSpec.startReserve,
+        },
+      },
+      focus: 0,
+      recoilOffsetY: 0,
+      knifeDurability: rs?.knifeDurability ?? KNIFE_SPEC.maxDurability,
+      guardPressTime: -99,
+      invulnTimer: 0,
+      meleeTargetUid: null,
+      meleeImpacted: false,
+      evacProgress: 0,
+      isRetreating: false,
+    };
+
+    this.input = {
+      aimHeld: false,
+      guardHeld: false,
+      retreatHeld: false,
+      mouseX: VIEWPORT.width * 0.5,
+      mouseY: VIEWPORT.height * 0.45,
+      lastMouseX: VIEWPORT.width * 0.5,
+      lastMouseY: VIEWPORT.height * 0.45,
+      bufferedAction: null,
+    };
+
+    this.enemies = [];
+    this.projectiles = [];
+    this.effects = [];
+    this.stats = {
+      shotsFired: 0,
+      shotsHit: 0,
+      weakpointHits: 0,
+      staggers: 0,
+      parries: 0,
+      blocks: 0,
+      meleeExecutions: 0,
+      axesShotDown: 0,
+      kills: 0,
+      damageTaken: 0,
+      healsUsed: 0,
+    };
+
+    this.deployEncounterWave();
+  }
+
+  reset(newOpts?: DepthCombatInitOptions): void {
+    const merged = newOpts ?? this.initialOptions;
+    const fresh = new DepthCombatEngine(merged);
+    Object.assign(this, fresh);
+  }
+
+  private deployEncounterWave(): void {
+    const snap = this.initialOptions.enemiesSnapshot;
+    if (snap && snap.length > 0) {
+      for (const s of snap) {
+        if (s.hp <= 0) continue;
+        // Prevent instant spawn-kill overlap on re-entry after evacuation.
+        const safeDepth = Math.max(s.depth, 52);
+        this.spawnEnemy(s.archetypeId, s.slot, safeDepth, s.hp, s.uid);
+      }
+      this.log('接敌', `残余敌群再度逼近（保留先前损伤）`, 'warn');
+      return;
+    }
+
+    const wave = this.initialOptions.wave ?? DEFAULT_INITIAL_WAVE;
+    for (const unit of wave) {
+      this.spawnEnemy(unit.archetypeId, unit.slot, unit.depth);
+    }
+    this.log('接敌', `遭遇 ${this.enemies.length} 名敌对目标`, 'info');
+  }
+
+  log(tag: string, text: string, tone = 'info'): void {
+    this.logs.unshift({
+      time: this.time.toFixed(1),
+      tag,
+      text,
+      tone,
+    });
+    if (this.logs.length > 16) this.logs.pop();
+  }
+
+  getArchetype(id: string): DepthEnemyArchetypeDef {
+    return this.archetypes[id] ?? DEFAULT_ENEMY_ARCHETYPES.infected;
+  }
+
+  getHitboxes(arch: DepthEnemyArchetypeDef): Record<BodyPartName, { x: number; y: number; w: number; h: number }> {
+    return arch.hitboxes ?? DEFAULT_HITBOXES;
+  }
+
+  spawnEnemy(
+    archetypeId: string,
+    preferredSlot: number,
+    depth: number,
+    initialHp?: number,
+    fixedUid?: string,
+  ): void {
+    const arch = this.getArchetype(archetypeId);
+    const slot = this.reserveSlot(preferredSlot, depth, null);
+    const hp = initialHp !== undefined ? Math.min(arch.maxHp, initialHp) : arch.maxHp;
+    this.enemies.push({
+      uid: fixedUid ?? `E${this.uidCounter++}`,
+      archetypeId: arch.id,
+      slot,
+      depth,
+      hp,
+      maxHp: arch.maxHp,
+      poiseAccum: { HEAD: 0, LEGS: 0, WEAPON_ARM: 0 },
+      lastHitTime: { HEAD: -99, LEGS: -99, WEAPON_ARM: -99 },
+      state: 'APPROACH',
+      stateTimer: 0,
+      staggerImmuneTimer: 0,
+      hitFlash: 0,
+      walkPhase: this.nextRand() * Math.PI * 2,
+      attackDealt: false,
+      parryCueShown: false,
+    });
+  }
+
+  reserveSlot(preferredSlot: number, depth: number, ignoreUid: string | null): number {
+    const isOccupied = (s: number) =>
+      this.enemies.some(
+        (e) =>
+          e.uid !== ignoreUid &&
+          e.state !== 'DEAD' &&
+          e.state !== 'KNOCKED_DOWN' &&
+          e.slot === s &&
+          Math.abs(e.depth - depth) < 11,
+      );
+
+    if (!isOccupied(preferredSlot)) return preferredSlot;
+    for (let offset = 1; offset <= 4; offset++) {
+      const left = preferredSlot - offset;
+      const right = preferredSlot + offset;
+      if (left >= 0 && !isOccupied(left)) return left;
+      if (right <= 4 && !isOccupied(right)) return right;
+    }
+    return preferredSlot;
+  }
+
+  refillSupplies(): void {
+    this.player.hp = this.player.maxHp;
+    this.player.knifeDurability = KNIFE_SPEC.maxDurability;
+    const pSpec = this.getWeaponSpec('pistol');
+    const sSpec = this.getWeaponSpec('shotgun');
+    this.player.weapons.pistol.mag = pSpec.magSize;
+    this.player.weapons.pistol.reserve = pSpec.startReserve;
+    this.player.weapons.shotgun.mag = sSpec.magSize;
+    this.player.weapons.shotgun.reserve = sSpec.startReserve;
+    this.log('补给', '已回满体力、弹药与小刀耐久', 'good');
+  }
+
+  getWeaponSpec(weaponId: DepthWeaponId): DepthWeaponDef {
+    const base = this.weaponsCatalog[weaponId] ?? DEFAULT_WEAPONS[weaponId];
+    const mod = this.weaponMods[weaponId];
+    const baseSpread =
+      weaponId === 'pistol' ? this.tuning.pistolBaseSpreadPx : base.baseSpreadPx;
+    const spreadMult = mod?.spreadMult ?? 1;
+    const reloadMult = mod?.reloadTimeMult ?? 1;
+    const dmgMult = mod?.dmgMult ?? 1;
+    const magBonus = mod?.magBonus ?? 0;
+
+    return {
+      ...base,
+      dmg: Math.round(base.dmg * dmgMult),
+      magSize: base.magSize + magBonus,
+      reloadTime: Math.max(0.4, Number((base.reloadTime * reloadMult).toFixed(2))),
+      baseSpreadPx: Math.max(2, Number((baseSpread * spreadMult).toFixed(2))),
+      focusedSpreadPx: Math.max(1.5, Number((base.focusedSpreadPx * spreadMult).toFixed(2))),
+    };
+  }
+
+  getActiveWeaponSpec(): DepthWeaponDef {
+    return this.getWeaponSpec(this.player.weaponId);
+  }
+
+  getEffectiveFocusTimeSec(): number {
+    const mod = this.weaponMods[this.player.weaponId];
+    return Math.max(0.15, this.tuning.focusTimeSec * (mod?.focusTimeMult ?? 1));
+  }
+
+  getCurrentSpreadRadiusPx(): number {
+    const spec = this.getActiveWeaponSpec();
+    const f = this.player.focus;
+    return spec.baseSpreadPx + (spec.focusedSpreadPx - spec.baseSpreadPx) * f;
+  }
+
+  getMeleeCandidate(): CombatEnemy | null {
+    if (this.player.facing !== 'FRONT') return null;
+    const candidates = this.enemies.filter(
+      (e) =>
+        e.state !== 'DEAD' &&
+        e.depth <= DEPTH_TIERS.MELEE_TRIGGER_MAX_DEPTH &&
+        (e.state === 'STAGGER_HEAD' ||
+          e.state === 'STAGGER_KNEE' ||
+          e.state === 'STAGGER_PARRIED'),
+    );
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => a.depth - b.depth);
+    return candidates[0];
+  }
+
+  getClosestEnemyDepth(): number {
+    let minD = 999;
+    for (const e of this.enemies) {
+      if (e.state !== 'DEAD' && e.depth < minD) minD = e.depth;
+    }
+    return minD;
+  }
+
+  setMousePos(x: number, y: number): void {
+    this.input.mouseX = Math.max(0, Math.min(VIEWPORT.width, x));
+    this.input.mouseY = Math.max(0, Math.min(VIEWPORT.height, y));
+  }
+
+  setAimHeld(held: boolean): void {
+    this.input.aimHeld = held;
+  }
+
+  setRetreatHeld(held: boolean): void {
+    this.input.retreatHeld = held;
+  }
+
+  useMedicalItem(itemId?: string): boolean {
+    if (this.matchStatus !== 'PLAYING') return false;
+    if (this.player.hp >= this.player.maxHp) {
+      this.log('医疗', '体力已满，暂无需用药', 'warn');
+      return false;
+    }
+    const target = itemId
+      ? this.medicalItems.find((m) => m.id === itemId && m.count > 0)
+      : this.medicalItems.find((m) => m.count > 0);
+    if (!target) {
+      this.log('医疗', '随身无可用医疗补给', 'warn');
+      return false;
+    }
+    target.count -= 1;
+    this.inventoryDelta[target.id] = (this.inventoryDelta[target.id] ?? 0) - 1;
+    this.player.hp = Math.min(this.player.maxHp, this.player.hp + target.healAmount);
+    this.stats.healsUsed += 1;
+    this.addEffect('flash', { color: 'rgba(74, 222, 128, 0.28)', duration: 0.22 });
+    this.addFloatText(VIEWPORT.width * 0.5, VIEWPORT.height - 90, `+${target.healAmount} HP`, '#4ade80');
+    this.log('医疗', `使用【${target.name}】恢复 +${target.healAmount} HP`, 'good');
+    return true;
+  }
+
+  pressGuard(): void {
+    if (this.matchStatus !== 'PLAYING') return;
+    this.input.guardHeld = true;
+
+    if (this.player.facing !== 'FRONT') return;
+    if (this.player.knifeDurability <= 0) {
+      this.log('防御', '小刀已损坏，无法格挡！', 'warn');
+      this.addFloatText(VIEWPORT.width * 0.5, VIEWPORT.height - 110, '小刀已损毁!', '#f87171');
+      return;
+    }
+
+    const canInterrupt = ['IDLE_READY', 'AIMING', 'RELOADING', 'GUARDING'].includes(
+      this.player.state,
+    );
+    if (!canInterrupt) {
+      this.bufferAction('GUARD');
+      return;
+    }
+
+    this.player.state = 'GUARDING';
+    this.player.focus = 0;
+    this.player.guardPressTime = this.time;
+
+    for (const e of this.enemies) {
+      if (e.state === 'PARRY_WINDOW' && e.depth <= DEPTH_TIERS.CLOSE_MAX + 6) {
+        this.triggerPerfectParry(e);
+      }
+    }
+
+    for (const proj of this.projectiles) {
+      if (proj.alive && proj.depth <= 26) {
+        proj.alive = false;
+        this.consumeKnife(KNIFE_SPEC.parryCost);
+        this.stats.parries++;
+        this.hitstop = 0.05;
+        this.addEffect('flash', { color: 'rgba(64, 240, 255, 0.35)', duration: 0.22 });
+        this.addFloatText(proj.screenX, proj.screenY, '精防弹飞!', '#40f0ff');
+        this.log('精防', '挥刀弹开了迎面飞斧！', 'parry');
+      }
+    }
+  }
+
+  releaseGuard(): void {
+    this.input.guardHeld = false;
+    if (this.player.state === 'GUARDING') {
+      this.player.state = this.isAimActive() ? 'AIMING' : 'IDLE_READY';
+    }
+  }
+
+  pressReload(): void {
+    if (this.matchStatus !== 'PLAYING') return;
+    const wState = this.player.weapons[this.player.weaponId];
+    const spec = this.getActiveWeaponSpec();
+    if (wState.mag >= spec.magSize) return;
+    if (wState.reserve <= 0) {
+      this.log('弹药', `${spec.shortName}无备用弹药`, 'warn');
+      this.addFloatText(this.input.mouseX, this.input.mouseY - 18, '备弹耗尽', '#f87171');
+      return;
+    }
+
+    const canStart = ['IDLE_READY', 'AIMING', 'GUARDING'].includes(this.player.state);
+    if (!canStart) {
+      this.bufferAction('RELOAD');
+      return;
+    }
+
+    this.player.state = 'RELOADING';
+    this.player.stateTimer = spec.reloadTime;
+    this.player.focus = 0;
+    this.log('换弹', `正在为${spec.shortName}装填...`);
+  }
+
+  switchWeapon(weaponId: DepthWeaponId): void {
+    if (this.matchStatus !== 'PLAYING') return;
+    if (!this.player.availableWeapons.includes(weaponId)) return;
+    if (!this.weaponsCatalog[weaponId] || this.player.weaponId === weaponId) return;
+    if (['MELEE_EXECUTION', 'TURNING_180', 'HITSTUN'].includes(this.player.state)) return;
+
+    this.player.weaponId = weaponId;
+    this.player.focus = 0;
+    if (this.player.state === 'RELOADING') {
+      this.player.state = 'IDLE_READY';
+    }
+    this.log('武器', `切换至 ${this.getWeaponSpec(weaponId).name}`);
+  }
+
+  pressTurn180(): void {
+    if (this.matchStatus !== 'PLAYING') return;
+    if (!this.canEvacuate && this.player.facing === 'FRONT') {
+      this.log('战术', '当前通道后方被封锁，无法撤离！', 'warn');
+      return;
+    }
+    const canTurn = ['IDLE_READY', 'AIMING', 'GUARDING', 'RELOADING'].includes(this.player.state);
+    if (!canTurn) {
+      this.bufferAction('TURN');
+      return;
+    }
+    this.player.state = 'TURNING_180';
+    this.player.stateTimer = 0.32;
+    this.player.turnSwapped = false;
+    this.player.focus = 0;
+    this.player.evacProgress = 0;
+  }
+
+  pressMelee(): void {
+    if (this.matchStatus !== 'PLAYING') return;
+    const target = this.getMeleeCandidate();
+    if (!target) {
+      if (this.player.facing === 'FRONT') {
+        this.log('体术', '暂无可处决目标（需先打头/打腿或精防制造硬直，且纵深≤55）', 'warn');
+      }
+      return;
+    }
+
+    const canMelee = ['IDLE_READY', 'AIMING', 'GUARDING', 'RELOADING'].includes(this.player.state);
+    if (!canMelee) {
+      this.bufferAction('MELEE');
+      return;
+    }
+
+    this.player.state = 'MELEE_EXECUTION';
+    this.player.stateTimer = MELEE_SPEC.duration;
+    this.player.meleeTargetUid = target.uid;
+    this.player.meleeImpacted = false;
+    this.player.invulnTimer = MELEE_SPEC.duration + 0.1;
+    this.player.focus = 0;
+    this.stats.meleeExecutions++;
+  }
+
+  pressFire(): void {
+    if (this.matchStatus !== 'PLAYING') return;
+    if (this.player.facing !== 'FRONT') return;
+
+    const canFire = ['IDLE_READY', 'AIMING'].includes(this.player.state);
+    if (!canFire) {
+      if (this.player.state === 'FIRE_RECOVERY') {
+        this.bufferAction('FIRE');
+      }
+      return;
+    }
+
+    const spec = this.getActiveWeaponSpec();
+    const wState = this.player.weapons[this.player.weaponId];
+
+    if (wState.mag <= 0) {
+      this.addFloatText(this.input.mouseX, this.input.mouseY - 16, '空仓!', '#f87171');
+      this.pressReload();
+      return;
+    }
+
+    wState.mag--;
+    this.stats.shotsFired++;
+
+    const focusAtShot = this.player.focus;
+    const spreadRadius = this.getCurrentSpreadRadiusPx();
+
+    this.screenShake = Math.max(this.screenShake, this.player.weaponId === 'shotgun' ? 9 : 3.5);
+    this.player.state = 'FIRE_RECOVERY';
+    this.player.stateTimer = spec.fireRecovery;
+    this.player.focus = 0;
+    this.player.recoilOffsetY = spec.recoilY;
+
+    const samplePoint = () => {
+      const r = spreadRadius * Math.sqrt(this.nextRand());
+      const theta = this.nextRand() * Math.PI * 2;
+      return {
+        x: this.input.mouseX + Math.cos(theta) * r,
+        y: this.input.mouseY + Math.sin(theta) * r,
+      };
+    };
+
+    const primaryPt = samplePoint();
+    this.addEffect('spark', { x: primaryPt.x, y: primaryPt.y, duration: 0.28, color: '#ffe082' });
+
+    if (spec.pellets > 1) {
+      for (let i = 1; i < spec.pellets; i++) {
+        const pt = samplePoint();
+        this.addEffect('spark', { x: pt.x, y: pt.y, duration: 0.25, color: '#ffab40' });
+      }
+    }
+
+    this.resolveShotAt(primaryPt.x, primaryPt.y, spec, focusAtShot);
+  }
+
+  private bufferAction(type: 'FIRE' | 'MELEE' | 'RELOAD' | 'TURN' | 'GUARD'): void {
+    this.input.bufferedAction = {
+      type,
+      expireAt: this.time + this.tuning.inputBufferSec,
+    };
+  }
+
+  private consumeBufferedAction(): void {
+    const buf = this.input.bufferedAction;
+    if (!buf) return;
+    if (this.time > buf.expireAt) {
+      this.input.bufferedAction = null;
+      return;
+    }
+    this.input.bufferedAction = null;
+    if (buf.type === 'FIRE') this.pressFire();
+    else if (buf.type === 'MELEE') this.pressMelee();
+    else if (buf.type === 'RELOAD') this.pressReload();
+    else if (buf.type === 'TURN') this.pressTurn180();
+    else if (buf.type === 'GUARD') this.pressGuard();
+  }
+
+  private resolveShotAt(bx: number, by: number, spec: DepthWeaponDef, focusVal: number): void {
+    for (const proj of this.projectiles) {
+      if (!proj.alive) continue;
+      const dx = bx - proj.screenX;
+      const dy = by - proj.screenY;
+      const hitRad = Math.max(22, proj.radius * 1.45);
+      if (dx * dx + dy * dy <= hitRad * hitRad) {
+        proj.alive = false;
+        this.stats.shotsHit++;
+        this.stats.axesShotDown++;
+        this.hitstop = 0.04;
+        this.addFloatText(proj.screenX, proj.screenY, '凌空击落!', '#40c4ff');
+        this.log('拦截', '精准一枪击落空中飞斧！', 'good');
+        return;
+      }
+    }
+
+    const sorted = [...this.enemies]
+      .filter((e) => e.state !== 'DEAD')
+      .sort((a, b) => a.depth - b.depth);
+
+    for (const enemy of sorted) {
+      const arch = this.getArchetype(enemy.archetypeId);
+      const eRect = getEnemyScreenRect(enemy, arch);
+      const hitboxes = this.getHitboxes(arch);
+
+      let hitPart: BodyPartName | null = null;
+      for (const part of HITBOX_PRIORITY) {
+        const pRect = getPartScreenRect(eRect, hitboxes[part], enemy.depth, part);
+        if (
+          bx >= pRect.x &&
+          bx <= pRect.x + pRect.w &&
+          by >= pRect.y &&
+          by <= pRect.y + pRect.h
+        ) {
+          hitPart = part;
+          break;
+        }
+      }
+
+      if (hitPart) {
+        this.stats.shotsHit++;
+        this.applyBulletHit(enemy, arch, hitPart, spec, focusVal, bx, by);
+
+        if (spec.splashAdjDmg > 0 && enemy.depth <= DEPTH_TIERS.MID_MAX) {
+          for (const other of this.enemies) {
+            if (
+              other.uid !== enemy.uid &&
+              other.state !== 'DEAD' &&
+              Math.abs(other.slot - enemy.slot) <= 1 &&
+              Math.abs(other.depth - enemy.depth) <= 22
+            ) {
+              other.hp -= spec.splashAdjDmg;
+              other.hitFlash = 0.14;
+              if (other.depth <= DEPTH_TIERS.CLOSE_MAX) {
+                this.knockDownEnemy(other, 24);
+              }
+              this.checkEnemyDeath(other, this.getArchetype(other.archetypeId));
+            }
+          }
+        }
+        return;
+      }
+    }
+  }
+
+  private applyBulletHit(
+    enemy: CombatEnemy,
+    arch: DepthEnemyArchetypeDef,
+    part: BodyPartName,
+    spec: DepthWeaponDef,
+    focusVal: number,
+    bx: number,
+    by: number,
+  ): void {
+    const tier = getDepthTier(enemy.depth);
+    const partMult = PART_MULTIPLIERS[part];
+    const distMult = spec.distMult[tier];
+    const focusDmgMult = 1.0 + 0.25 * focusVal;
+    const focusStagMult = 0.75 + 0.85 * focusVal;
+    const isCounter = enemy.state === 'WINDUP' || enemy.state === 'PARRY_WINDOW';
+    const counterMult = isCounter ? 1.5 : 1.0;
+
+    const finalDmg = Math.round(spec.dmg * partMult.dmg * distMult * focusDmgMult);
+    const stagBuild = spec.stag * partMult.stag * distMult * focusStagMult * counterMult;
+
+    enemy.hp -= finalDmg;
+    enemy.hitFlash = 0.15;
+
+    if (part !== 'TORSO') this.stats.weakpointHits++;
+
+    if (spec.guaranteedCloseKnockdown && tier === 'CLOSE') {
+      this.releaseAttackTokenIfOwned(enemy.uid);
+      this.hitstop = 0.05;
+      this.addFloatText(bx, by - 12, `-${finalDmg} 近距掀翻!`, '#ff9100');
+      if (!this.checkEnemyDeath(enemy, arch)) {
+        this.knockDownEnemy(enemy, 32);
+      }
+      return;
+    }
+
+    if (this.checkEnemyDeath(enemy, arch)) {
+      this.hitstop = 0.04;
+      this.addFloatText(bx, by - 12, `-${finalDmg} 击杀`, '#ff5252');
+      return;
+    }
+
+    let triggeredStagger = false;
+    if (
+      part !== 'TORSO' &&
+      enemy.staggerImmuneTimer <= 0 &&
+      enemy.state !== 'KNOCKED_DOWN' &&
+      enemy.state !== 'GET_UP'
+    ) {
+      enemy.poiseAccum[part] += stagBuild;
+      enemy.lastHitTime[part] = this.time;
+
+      if (enemy.poiseAccum[part] >= arch.poiseMax[part]) {
+        enemy.poiseAccum[part] = 0;
+        triggeredStagger = true;
+        this.releaseAttackTokenIfOwned(enemy.uid);
+        this.stats.staggers++;
+        this.hitstop = 0.045;
+
+        if (part === 'HEAD') {
+          enemy.state = 'STAGGER_HEAD';
+          enemy.stateTimer = 2.5;
+          this.addFloatText(bx, by - 14, `-${finalDmg} 爆头硬直! [E]`, '#ff5252');
+          this.log('破韧', `${arch.name} 头部破韧！纵深≤55 按 [E] 处决`, 'good');
+        } else if (part === 'LEGS') {
+          enemy.state = 'STAGGER_KNEE';
+          enemy.stateTimer = 2.7;
+          this.addFloatText(bx, by - 14, `-${finalDmg} 跪地硬直! [E]`, '#ffca28');
+          this.log('破韧', `${arch.name} 膝盖破韧跪地！按 [E] 体术`, 'good');
+        } else {
+          enemy.state = 'STAGGER_HEAD';
+          enemy.stateTimer = 2.2;
+          this.addFloatText(bx, by - 14, `-${finalDmg} 破招打断! [E]`, '#40c4ff');
+          this.log('破招', `击中 ${arch.name} 持械手，打断攻击！`, 'good');
+        }
+      }
+    }
+
+    if (!triggeredStagger) {
+      const tag = isCounter ? '破招 ' : '';
+      this.addFloatText(
+        bx,
+        by - 10,
+        `${tag}-${finalDmg}`,
+        part === 'TORSO' ? '#cfd8dc' : partMult.color,
+      );
+
+      if (enemy.state === 'APPROACH') {
+        enemy.state = 'FLINCH';
+        enemy.stateTimer = 0.24;
+      }
+    }
+  }
+
+  private releaseAttackTokenIfOwned(uid: string): void {
+    if (this.activeAttackTokenUid === uid) {
+      this.activeAttackTokenUid = null;
+      this.attackTokenCooldown = this.tuning.attackTokenCooldownSec;
+    }
+  }
+
+  private triggerPerfectParry(enemy: CombatEnemy): void {
+    const arch = this.getArchetype(enemy.archetypeId);
+    this.releaseAttackTokenIfOwned(enemy.uid);
+    this.consumeKnife(KNIFE_SPEC.parryCost);
+    this.stats.parries++;
+    this.stats.staggers++;
+    this.hitstop = 0.075;
+    this.screenShake = Math.max(this.screenShake, 7);
+
+    enemy.state = 'STAGGER_PARRIED';
+    enemy.stateTimer = KNIFE_SPEC.parryStaggerSec;
+    enemy.hitFlash = 0.25;
+    enemy.poiseAccum = { HEAD: 0, LEGS: 0, WEAPON_ARM: 0 };
+
+    const rect = getEnemyScreenRect(enemy, arch);
+    this.addEffect('flash', { color: 'rgba(64, 240, 255, 0.35)', duration: 0.24 });
+    this.addEffect('ring', {
+      x: rect.centerX,
+      y: rect.y + rect.h * 0.4,
+      maxR: 130,
+      color: '#40f0ff',
+      duration: 0.32,
+    });
+    this.addFloatText(rect.centerX, rect.y + 10, '精防弹反! 按 [E] 体术', '#40f0ff');
+    this.log('精防', `完美弹反 ${arch.name}！立刻按 [E] 发动体术清场`, 'parry');
+  }
+
+  private consumeKnife(cost: number): void {
+    this.player.knifeDurability = Math.max(0, this.player.knifeDurability - cost);
+    if (this.player.knifeDurability === 0) {
+      this.log('警告', '战术小刀耐久耗尽，已损坏！', 'danger');
+    }
+  }
+
+  private knockDownEnemy(enemy: CombatEnemy, knockbackDist: number): void {
+    this.releaseAttackTokenIfOwned(enemy.uid);
+    enemy.depth = Math.min(100, enemy.depth + knockbackDist);
+    enemy.state = 'KNOCKED_DOWN';
+    enemy.stateTimer = 2.2;
+    enemy.poiseAccum = { HEAD: 0, LEGS: 0, WEAPON_ARM: 0 };
+  }
+
+  private checkEnemyDeath(enemy: CombatEnemy, arch: DepthEnemyArchetypeDef): boolean {
+    if (enemy.hp <= 0 && enemy.state !== 'DEAD') {
+      enemy.hp = 0;
+      enemy.state = 'DEAD';
+      this.releaseAttackTokenIfOwned(enemy.uid);
+      this.stats.kills++;
+      this.log('击杀', `消灭了 ${arch.name}`, 'good');
+      this.checkVictory();
+      return true;
+    }
+    return false;
+  }
+
+  private checkVictory(): void {
+    const alive = this.enemies.some((e) => e.state !== 'DEAD');
+    if (!alive && this.matchStatus === 'PLAYING') {
+      this.matchStatus = 'VICTORY';
+      this.log('清场', '区域内所有威胁已肃清！', 'good');
+    }
+  }
+
+  isAimActive(): boolean {
+    return this.input.aimHeld || this.tuning.alwaysAimTrackpad;
+  }
+
+  update(dt: number): void {
+    if (this.matchStatus !== 'PLAYING') {
+      this.updateEffects(dt);
+      return;
+    }
+
+    if (this.hitstop > 0) {
+      this.hitstop = Math.max(0, this.hitstop - dt);
+      this.updateEffects(dt * 0.25);
+      return;
+    }
+
+    this.time += dt;
+    this.screenShake = Math.max(0, this.screenShake - dt * 28);
+    this.player.recoilOffsetY = Math.max(0, this.player.recoilOffsetY - dt * 65);
+    if (this.player.invulnTimer > 0) {
+      this.player.invulnTimer = Math.max(0, this.player.invulnTimer - dt);
+    }
+    if (this.attackTokenCooldown > 0) {
+      this.attackTokenCooldown = Math.max(0, this.attackTokenCooldown - dt);
+    }
+
+    this.updatePlayer(dt);
+    this.updateEnemies(dt);
+    this.updateProjectiles(dt);
+    this.updateEffects(dt);
+
+    this.input.lastMouseX = this.input.mouseX;
+    this.input.lastMouseY = this.input.mouseY;
+  }
+
+  private updatePlayer(dt: number): void {
+    const p = this.player;
+
+    p.isRetreating = false;
+    if (p.facing === 'BACK' && p.state === 'IDLE_READY' && this.input.retreatHeld) {
+      p.isRetreating = true;
+      p.evacProgress += dt;
+
+      for (const e of this.enemies) {
+        if (e.state !== 'DEAD') {
+          e.depth = Math.min(100, e.depth + this.tuning.retreatPullSpeed * dt);
+        }
+      }
+      for (const proj of this.projectiles) {
+        if (proj.alive) {
+          proj.depth = Math.min(100, proj.depth + this.tuning.retreatPullSpeed * 0.7 * dt);
+        }
+      }
+
+      if (p.evacProgress >= this.tuning.evacDurationSec) {
+        p.evacProgress = this.tuning.evacDurationSec;
+        this.matchStatus = 'EVACUATED';
+        this.log('撤离', '已成功脱离接触并撤离战斗！', 'good');
+        return;
+      }
+    } else if (p.facing === 'BACK') {
+      p.evacProgress = Math.max(0, p.evacProgress - dt * 1.4);
+    } else {
+      p.evacProgress = 0;
+    }
+
+    switch (p.state) {
+      case 'IDLE_READY': {
+        if (p.facing === 'FRONT' && this.isAimActive()) {
+          p.state = 'AIMING';
+        } else {
+          p.focus = Math.max(0, p.focus - dt * 2.5);
+        }
+        break;
+      }
+
+      case 'AIMING': {
+        if (p.facing !== 'FRONT' || !this.isAimActive()) {
+          p.state = 'IDLE_READY';
+          break;
+        }
+        const moveDist = Math.hypot(
+          this.input.mouseX - this.input.lastMouseX,
+          this.input.mouseY - this.input.lastMouseY,
+        );
+        const speedPxPerSec = moveDist / Math.max(0.001, dt);
+        if (speedPxPerSec > 480) {
+          p.focus = Math.max(0, p.focus - dt * 1.1);
+        } else {
+          p.focus = Math.min(1, p.focus + dt / this.getEffectiveFocusTimeSec());
+        }
+        break;
+      }
+
+      case 'FIRE_RECOVERY': {
+        p.stateTimer -= dt;
+        if (p.stateTimer <= 0) {
+          p.state = p.facing === 'FRONT' && this.isAimActive() ? 'AIMING' : 'IDLE_READY';
+          this.consumeBufferedAction();
+        }
+        break;
+      }
+
+      case 'RELOADING': {
+        p.stateTimer -= dt;
+        if (p.stateTimer <= 0) {
+          const spec = this.getActiveWeaponSpec();
+          const wState = p.weapons[p.weaponId];
+          const needed = spec.magSize - wState.mag;
+          const loaded = Math.min(needed, wState.reserve);
+          wState.mag += loaded;
+          wState.reserve -= loaded;
+          p.state = p.facing === 'FRONT' && this.isAimActive() ? 'AIMING' : 'IDLE_READY';
+          this.log('换弹', `${spec.shortName}装填完毕 (${wState.mag}/${wState.reserve})`);
+          this.consumeBufferedAction();
+        }
+        break;
+      }
+
+      case 'TURNING_180': {
+        p.stateTimer -= dt;
+        if (!p.turnSwapped && p.stateTimer <= 0.16) {
+          p.facing = p.facing === 'FRONT' ? 'BACK' : 'FRONT';
+          p.turnSwapped = true;
+        }
+        if (p.stateTimer <= 0) {
+          p.state = p.facing === 'FRONT' && this.isAimActive() ? 'AIMING' : 'IDLE_READY';
+          this.consumeBufferedAction();
+        }
+        break;
+      }
+
+      case 'GUARDING': {
+        if (!this.input.guardHeld || p.facing !== 'FRONT' || p.knifeDurability <= 0) {
+          p.state = p.facing === 'FRONT' && this.isAimActive() ? 'AIMING' : 'IDLE_READY';
+        }
+        break;
+      }
+
+      case 'MELEE_EXECUTION': {
+        p.stateTimer -= dt;
+        const elapsed = MELEE_SPEC.duration - p.stateTimer;
+        if (!p.meleeImpacted && elapsed >= MELEE_SPEC.impactTime) {
+          p.meleeImpacted = true;
+          this.executeMeleeImpact();
+        }
+        if (p.stateTimer <= 0) {
+          p.meleeTargetUid = null;
+          p.state = p.facing === 'FRONT' && this.isAimActive() ? 'AIMING' : 'IDLE_READY';
+          this.consumeBufferedAction();
+        }
+        break;
+      }
+
+      case 'HITSTUN': {
+        p.stateTimer -= dt;
+        if (p.stateTimer <= 0) {
+          p.state = p.facing === 'FRONT' && this.isAimActive() ? 'AIMING' : 'IDLE_READY';
+        }
+        break;
+      }
+    }
+  }
+
+  private executeMeleeImpact(): void {
+    this.hitstop = 0.08;
+    this.screenShake = 14;
+
+    const target = this.enemies.find(
+      (e) => e.uid === this.player.meleeTargetUid && e.state !== 'DEAD',
+    );
+    let hitCount = 0;
+
+    if (target) {
+      const arch = this.getArchetype(target.archetypeId);
+      const rect = getEnemyScreenRect(target, arch);
+      target.hp -= MELEE_SPEC.primaryDmg;
+      target.hitFlash = 0.25;
+      hitCount++;
+
+      this.addEffect('ring', {
+        x: rect.centerX,
+        y: rect.y + rect.h * 0.45,
+        maxR: 220,
+        color: '#ffca28',
+        duration: 0.35,
+      });
+      this.addFloatText(rect.centerX, rect.y, `回旋踢 -${MELEE_SPEC.primaryDmg}!`, '#ffca28');
+
+      if (!this.checkEnemyDeath(target, arch)) {
+        this.knockDownEnemy(target, MELEE_SPEC.primaryKnockback);
+      }
+    }
+
+    for (const other of this.enemies) {
+      if (other.uid === this.player.meleeTargetUid || other.state === 'DEAD') continue;
+      if (other.depth <= DEPTH_TIERS.CLOSE_MAX + 5) {
+        const arch = this.getArchetype(other.archetypeId);
+        const rect = getEnemyScreenRect(other, arch);
+        other.hp -= MELEE_SPEC.aoeCloseDmg;
+        other.hitFlash = 0.2;
+        hitCount++;
+        this.addFloatText(rect.centerX, rect.y + 18, `波及 -${MELEE_SPEC.aoeCloseDmg}`, '#ffab40');
+        if (!this.checkEnemyDeath(other, arch)) {
+          this.knockDownEnemy(other, MELEE_SPEC.aoeCloseKnockback);
+        }
+      }
+    }
+
+    this.log('体术', `回旋踢命中并扫倒 ${hitCount} 名敌人，清空近距阵线！`, 'good');
+  }
+
+  private updateEnemies(dt: number): void {
+    const parts: Array<'HEAD' | 'LEGS' | 'WEAPON_ARM'> = ['HEAD', 'LEGS', 'WEAPON_ARM'];
+
+    for (const e of this.enemies) {
+      if (e.state === 'DEAD') continue;
+
+      const arch = this.getArchetype(e.archetypeId);
+      if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
+      if (e.staggerImmuneTimer > 0) e.staggerImmuneTimer = Math.max(0, e.staggerImmuneTimer - dt);
+
+      for (const part of parts) {
+        if (e.poiseAccum[part] > 0 && this.time - e.lastHitTime[part] > 2.5) {
+          e.poiseAccum[part] = Math.max(0, e.poiseAccum[part] - 8 * dt);
+        }
+      }
+
+      switch (e.state) {
+        case 'APPROACH': {
+          const speed = arch.moveSpeed * this.tuning.enemySpeedScale;
+          if (e.depth > arch.attackRangeDepth) {
+            e.depth = Math.max(arch.attackRangeDepth, e.depth - speed * dt);
+            e.walkPhase += dt * (4.2 * Math.max(0.5, this.tuning.enemySpeedScale));
+          } else if (arch.isRanged) {
+            e.state = 'WINDUP';
+            e.stateTimer = arch.windupDuration;
+            e.attackDealt = false;
+            e.parryCueShown = false;
+          } else if (!this.activeAttackTokenUid && this.attackTokenCooldown <= 0) {
+            // Attack Token: only 1 melee attacker enters windup/parry at a time.
+            this.activeAttackTokenUid = e.uid;
+            e.state = 'WINDUP';
+            e.stateTimer = arch.windupDuration;
+            e.attackDealt = false;
+            e.parryCueShown = false;
+          }
+          break;
+        }
+
+        case 'WINDUP': {
+          if (!arch.isRanged && e.depth > arch.attackRangeDepth + 12) {
+            this.releaseAttackTokenIfOwned(e.uid);
+            e.state = 'APPROACH';
+            break;
+          }
+          e.stateTimer -= dt;
+          if (e.stateTimer <= 0) {
+            if (arch.isRanged) {
+              e.state = 'ATTACK_ACTIVE';
+              e.stateTimer = arch.activeDuration;
+              this.spawnThrownAxe(e, arch);
+            } else {
+              e.state = 'PARRY_WINDOW';
+              e.stateTimer = this.tuning.parryWindowSec;
+              if (!e.parryCueShown) {
+                e.parryCueShown = true;
+                const rect = getEnemyScreenRect(e, arch);
+                this.addEffect('ring', {
+                  x: rect.centerX,
+                  y: rect.y + rect.h * 0.3,
+                  maxR: 68,
+                  color: '#40f0ff',
+                  duration: this.tuning.parryWindowSec,
+                });
+              }
+            }
+          }
+          break;
+        }
+
+        case 'PARRY_WINDOW': {
+          if (e.depth > arch.attackRangeDepth + 14) {
+            this.releaseAttackTokenIfOwned(e.uid);
+            e.state = 'APPROACH';
+            break;
+          }
+          e.stateTimer -= dt;
+          if (e.stateTimer <= 0) {
+            e.state = 'ATTACK_ACTIVE';
+            e.stateTimer = arch.activeDuration;
+          }
+          break;
+        }
+
+        case 'ATTACK_ACTIVE': {
+          if (!e.attackDealt && !arch.isRanged) {
+            e.attackDealt = true;
+            this.resolveEnemyMeleeHit(e, arch);
+          }
+          e.stateTimer -= dt;
+          if (e.stateTimer <= 0) {
+            this.releaseAttackTokenIfOwned(e.uid);
+            e.state = 'ATTACK_RECOVERY';
+            e.stateTimer = arch.recoveryDuration;
+          }
+          break;
+        }
+
+        case 'ATTACK_RECOVERY':
+        case 'FLINCH': {
+          e.stateTimer -= dt;
+          if (e.stateTimer <= 0) {
+            e.state = 'APPROACH';
+          }
+          break;
+        }
+
+        case 'STAGGER_HEAD':
+        case 'STAGGER_KNEE':
+        case 'STAGGER_PARRIED': {
+          e.stateTimer -= dt;
+          if (e.stateTimer <= 0) {
+            e.state = 'APPROACH';
+            e.staggerImmuneTimer = 1.5;
+          }
+          break;
+        }
+
+        case 'KNOCKED_DOWN': {
+          e.stateTimer -= dt;
+          if (e.stateTimer <= 0) {
+            e.state = 'GET_UP';
+            e.stateTimer = 0.8;
+            e.slot = this.reserveSlot(e.slot, e.depth, e.uid);
+          }
+          break;
+        }
+
+        case 'GET_UP': {
+          e.stateTimer -= dt;
+          if (e.stateTimer <= 0) {
+            e.state = 'APPROACH';
+            e.staggerImmuneTimer = 1.5;
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  private resolveEnemyMeleeHit(enemy: CombatEnemy, arch: DepthEnemyArchetypeDef): void {
+    if (enemy.depth > DEPTH_TIERS.CLOSE_MAX + 8) return;
+    if (this.player.invulnTimer > 0) return;
+
+    if (
+      this.player.facing === 'FRONT' &&
+      this.player.state === 'GUARDING' &&
+      this.player.knifeDurability > 0
+    ) {
+      const heldFor = this.time - this.player.guardPressTime;
+      if (heldFor <= KNIFE_SPEC.lateParryGraceSec) {
+        this.triggerPerfectParry(enemy);
+        return;
+      }
+      this.consumeKnife(KNIFE_SPEC.blockMeleeCost);
+      this.stats.blocks++;
+      this.screenShake = Math.max(this.screenShake, 6);
+      this.addEffect('flash', { color: 'rgba(255, 202, 40, 0.25)', duration: 0.18 });
+      this.log(
+        '格挡',
+        `举刀挡下 ${arch.name} 攻击（小刀耐久 -${KNIFE_SPEC.blockMeleeCost}）`,
+        'warn',
+      );
+      return;
+    }
+
+    const fromBack = this.player.facing === 'BACK';
+    this.damagePlayer(
+      arch.attackDamage,
+      fromBack ? `${arch.name} 从背后偷袭打断了撤离！` : `${arch.name} 击中了你！`,
+    );
+  }
+
+  private spawnThrownAxe(enemy: CombatEnemy, arch: DepthEnemyArchetypeDef): void {
+    const rect = getEnemyScreenRect(enemy, arch);
+    this.projectiles.push({
+      id: `P${this.uidCounter++}`,
+      alive: true,
+      slot: enemy.slot,
+      depth: enemy.depth,
+      speed: 29 * Math.max(0.55, this.tuning.enemySpeedScale),
+      damage: arch.attackDamage,
+      spin: 0,
+      screenX: rect.centerX,
+      screenY: rect.y + rect.h * 0.35,
+      radius: 18,
+    });
+  }
+
+  private updateProjectiles(dt: number): void {
+    for (const proj of this.projectiles) {
+      if (!proj.alive) continue;
+      proj.depth -= proj.speed * dt;
+      proj.spin += dt * 15;
+
+      const progress = Math.max(0, Math.min(1, 1 - proj.depth / 85));
+      const startX = VIEWPORT.width * 0.5 + ((proj.slot - 2) / 2) * 180;
+      proj.screenX = startX + (VIEWPORT.width * 0.5 - startX) * progress;
+      proj.screenY = 265 + progress * 90 - Math.sin(progress * Math.PI) * 55;
+      proj.radius = 12 + progress * 24;
+
+      if (proj.depth <= 2) {
+        proj.alive = false;
+        if (this.player.invulnTimer > 0) continue;
+
+        if (
+          this.player.facing === 'FRONT' &&
+          this.player.state === 'GUARDING' &&
+          this.player.knifeDurability > 0
+        ) {
+          this.consumeKnife(KNIFE_SPEC.blockAxeCost);
+          this.stats.blocks++;
+          this.addEffect('flash', { color: 'rgba(255, 202, 40, 0.2)', duration: 0.14 });
+          this.log('格挡', `用小刀磕飞了飞斧（耐久 -${KNIFE_SPEC.blockAxeCost}）`, 'warn');
+        } else {
+          this.damagePlayer(proj.damage, '被远程飞斧击中！');
+        }
+      }
+    }
+    this.projectiles = this.projectiles.filter((p) => p.alive);
+  }
+
+  private damagePlayer(dmg: number, reasonText: string): void {
+    const p = this.player;
+    p.hp = Math.max(0, p.hp - dmg);
+    p.invulnTimer = 0.5;
+    p.evacProgress = 0;
+    p.focus = 0;
+    this.stats.damageTaken += dmg;
+    this.screenShake = 13;
+
+    this.addEffect('flash', { color: 'rgba(239, 68, 68, 0.42)', duration: 0.28 });
+    this.log('受击', `${reasonText} (-${dmg} HP)`, 'danger');
+
+    if (p.hp <= 0) {
+      this.matchStatus = 'DEFEATED';
+      this.log('阵亡', '生命值归零，防线崩溃。', 'danger');
+    } else if (p.state !== 'MELEE_EXECUTION') {
+      p.state = 'HITSTUN';
+      p.stateTimer = 0.35;
+    }
+  }
+
+  addEffect(
+    type: CombatEffect['type'],
+    payload: Omit<CombatEffect, 'type' | 'age'>,
+  ): void {
+    this.effects.push({
+      type,
+      age: 0,
+      ...payload,
+    });
+  }
+
+  addFloatText(x: number, y: number, text: string, color: string): void {
+    this.addEffect('text', { x, y, text, color, duration: 0.85 });
+  }
+
+  private updateEffects(dt: number): void {
+    for (const fx of this.effects) {
+      fx.age += dt;
+    }
+    this.effects = this.effects.filter((fx) => fx.age < fx.duration);
+  }
+
+  exportResult(): DepthCombatResult {
+    const outcome =
+      this.matchStatus === 'VICTORY'
+        ? 'victory'
+        : this.matchStatus === 'EVACUATED'
+          ? 'evacuated'
+          : 'defeated';
+
+    const remainingEnemies: PersistedEnemySnapshot[] = this.enemies
+      .filter((e) => e.state !== 'DEAD' && e.hp > 0)
+      .map((e) => ({
+        uid: e.uid,
+        archetypeId: e.archetypeId,
+        slot: e.slot,
+        depth: e.depth,
+        hp: e.hp,
+        maxHp: e.maxHp,
+      }));
+
+    return {
+      outcome,
+      nextHp: this.player.hp,
+      nextKnifeDurability: this.player.knifeDurability,
+      nextAmmo: {
+        pistol: { ...this.player.weapons.pistol },
+        shotgun: { ...this.player.weapons.shotgun },
+      },
+      remainingEnemies,
+      inventoryDelta: { ...this.inventoryDelta },
+      stats: { ...this.stats },
+    };
+  }
+}
