@@ -34,6 +34,8 @@ const MODULE_MARKERS: Record<string, string[]> = {
   'puzzle-lock': ['puzzle-lock-modal', 'MECHANICAL LOCK'],
   'item-combine': ['field-inventory-drawer', 'EVIDENCE CASE'],
   'status-resource': ['status-resource-hud', 'BIOMETRIC STATUS'],
+  'grid-case': ['grid-case-modal', 'TACTICAL ATTACHE CASE'],
+  'depth-combat': ['depth-combat-modal', 'DEPTH COMBAT'],
 };
 
 function listRelFiles(dir: string, relBase = ''): string[] {

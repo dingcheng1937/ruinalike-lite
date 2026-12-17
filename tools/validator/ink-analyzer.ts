@@ -80,6 +80,16 @@ const TRACKED_FUNCTIONS = new Set([
   'get_hp',
   'damage_hp',
   'heal_hp',
+  'has_case_item',
+  'grant_case_item',
+  'unlock_case_cells',
+  'combat_is_cleared',
+  'combat_remaining_enemies',
+  'combat_get_ammo',
+  'combat_get_knife',
+  'combat_add_ammo',
+  'combat_repair_knife',
+  'combat_reset_run',
 ]);
 
 function buildLineStarts(source: string): number[] {

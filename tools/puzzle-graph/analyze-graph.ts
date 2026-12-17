@@ -3,10 +3,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
 import {
+  DepthCombatCatalogSchema,
   ItemsCatalogSchema,
   QuestsCatalogSchema,
   RegionDefSchema,
   type ConditionExpr,
+  type DepthCombatCatalog,
   type FlagTree,
   type ItemsCatalog,
   type QuestsCatalog,
@@ -120,6 +122,7 @@ function extractPositiveConditionDeps(
 function parseKnotFlows(
   inkSources: string[],
   puzzles?: RegionDef['puzzles'],
+  combat?: DepthCombatCatalog,
 ): Map<string, KnotFlowInfo> {
   const result = new Map<string, KnotFlowInfo>();
 
@@ -234,6 +237,22 @@ function parseKnotFlows(
           }
         }
       }
+      const combatMatch = line.match(/^#\s*combat:\s*(.+)$/);
+      if (combatMatch) {
+        const val = combatMatch[1].trim();
+        if (val.startsWith('preset:')) {
+          const encId = val.slice('preset:'.length).trim();
+          const enc = encId ? combat?.encounters?.[encId] : undefined;
+          if (enc) {
+            if (!flow.puzzleOkKnots.includes(enc.winKnot)) {
+              flow.puzzleOkKnots.push(enc.winKnot);
+            }
+            if (enc.fleeKnot && !flow.puzzleOkKnots.includes(enc.fleeKnot)) {
+              flow.puzzleOkKnots.push(enc.fleeKnot);
+            }
+          }
+        }
+      }
     }
 
     const divMatch = line.match(/->\s*([a-zA-Z_][a-zA-Z0-9_]*)/);
@@ -289,8 +308,12 @@ export function analyzePuzzleGraph(gamesRoot: string, gameDirName: string): Puzz
   const quests: QuestsCatalog = QuestsCatalogSchema.parse(
     yaml.load(fs.readFileSync(path.join(gameDir, 'quests.yaml'), 'utf8')),
   );
+  const combatPath = path.join(gameDir, 'combat.yaml');
+  const combat: DepthCombatCatalog | undefined = fs.existsSync(combatPath)
+    ? DepthCombatCatalogSchema.parse(yaml.load(fs.readFileSync(combatPath, 'utf8')))
+    : undefined;
   const { files: inkFiles } = collectInkSources(path.join(gameDir, 'story.ink'));
-  const knotFlows = parseKnotFlows(inkFiles.map((f) => f.source), region.puzzles);
+  const knotFlows = parseKnotFlows(inkFiles.map((f) => f.source), region.puzzles, combat);
   const floors = getRegionFloors(region);
 
   const nodeMap = new Map<string, PuzzleGraphNode>();

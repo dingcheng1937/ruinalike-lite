@@ -1,0 +1,33 @@
+:root {
+  color-scheme: dark;
+  --bg: #070a10;
+  --panel: #0e1420;
+  --card: #141d2e;
+  --border: rgba(148, 173, 214, 0.2);
+  --text: #e8eef8;
+  --muted: #93a3bd;
+  --amber: #f4cb72;
+  --cyan: #6fe3f2;
+  --danger: #f06e6e;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#combat-lab-app {
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}

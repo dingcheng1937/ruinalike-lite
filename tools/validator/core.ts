@@ -3,13 +3,17 @@ import path from 'node:path';
 import yaml from 'js-yaml';
 import type { z } from 'zod';
 import {
+  DepthCombatCatalogSchema,
   FilesCatalogSchema,
   GameManifestSchema,
+  GridCaseCatalogSchema,
   ItemsCatalogSchema,
   QuestsCatalogSchema,
   RegionDefSchema,
   type ConditionExpr,
+  type DepthCombatCatalog,
   type FilesCatalog,
+  type GridCaseCatalog,
   type RegionDef,
 } from '../../packages/schema/index.ts';
 import { getRegionFloors } from '../../packages/core/engine/routes.ts';
@@ -147,6 +151,10 @@ export function validateSingleGame(
   const questsDoc = loadYamlDoc(path.join(gameDir, 'quests.yaml'));
   const filesYamlPath = path.join(gameDir, 'files.yaml');
   const filesDoc = fs.existsSync(filesYamlPath) ? loadYamlDoc(filesYamlPath) : null;
+  const combatYamlPath = path.join(gameDir, 'combat.yaml');
+  const combatDoc = fs.existsSync(combatYamlPath) ? loadYamlDoc(combatYamlPath) : null;
+  const gridCaseYamlPath = path.join(gameDir, 'grid-case.yaml');
+  const gridCaseDoc = fs.existsSync(gridCaseYamlPath) ? loadYamlDoc(gridCaseYamlPath) : null;
   const regionDoc =
     options?.regionOverride !== undefined
       ? parseYamlWithLocations(yaml.dump(options.regionOverride, { lineWidth: -1 }))
@@ -160,6 +168,12 @@ export function validateSingleGame(
   ];
   if (filesDoc) {
     yamlPairs.push(['files.yaml', filesDoc]);
+  }
+  if (combatDoc) {
+    yamlPairs.push(['combat.yaml', combatDoc]);
+  }
+  if (gridCaseDoc) {
+    yamlPairs.push(['grid-case.yaml', gridCaseDoc]);
   }
 
   for (const [fileName, doc] of yamlPairs) {
@@ -197,6 +211,26 @@ export function validateSingleGame(
       pushZodDiagnostics(diagnostics, 'files.yaml', filesRes.error, filesDoc);
     } else {
       filesData = filesRes.data;
+    }
+  }
+
+  let combatData: DepthCombatCatalog | null = null;
+  if (combatDoc) {
+    const combatRes = DepthCombatCatalogSchema.safeParse(combatDoc.data);
+    if (!combatRes.success) {
+      pushZodDiagnostics(diagnostics, 'combat.yaml', combatRes.error, combatDoc);
+    } else {
+      combatData = combatRes.data;
+    }
+  }
+
+  let gridCaseData: GridCaseCatalog | null = null;
+  if (gridCaseDoc) {
+    const gcRes = GridCaseCatalogSchema.safeParse(gridCaseDoc.data);
+    if (!gcRes.success) {
+      pushZodDiagnostics(diagnostics, 'grid-case.yaml', gcRes.error, gridCaseDoc);
+    } else {
+      gridCaseData = gcRes.data;
     }
   }
 
@@ -393,6 +427,34 @@ export function validateSingleGame(
           line: call.line,
           column: call.column,
           message: `${call.fn}() 需要在 region.yaml -> flags 中声明 "status.hp" 初值`,
+          context: ctx,
+        });
+      }
+    } else if (
+      call.fn === 'has_case_item' ||
+      call.fn === 'grant_case_item' ||
+      call.fn === 'unlock_case_cells'
+    ) {
+      if (!enabledModules.has('grid-case')) {
+        addDiag({
+          severity: 'error',
+          code: 'MODULE_REQUIRED',
+          file: callFile,
+          line: call.line,
+          column: call.column,
+          message: `Ink 调用了 ${call.fn}()，但 game.yaml -> modules 未启用 "grid-case"`,
+          context: ctx,
+        });
+      }
+    } else if (call.fn.startsWith('combat_')) {
+      if (!enabledModules.has('depth-combat')) {
+        addDiag({
+          severity: 'error',
+          code: 'MODULE_REQUIRED',
+          file: callFile,
+          line: call.line,
+          column: call.column,
+          message: `Ink 调用了 ${call.fn}()，但 game.yaml -> modules 未启用 "depth-combat"`,
           context: ctx,
         });
       }
@@ -796,6 +858,72 @@ export function validateSingleGame(
           context: ctx,
         });
       }
+    } else if (tag.key === 'combat') {
+      if (!enabledModules.has('depth-combat')) {
+        addDiag({
+          severity: 'error',
+          code: 'MODULE_REQUIRED',
+          file: tagFile,
+          line: tag.line,
+          column: tag.column,
+          message: 'story.ink 使用了 # combat 指令，但 game.yaml -> modules 未启用 "depth-combat"',
+          context: ctx,
+        });
+      }
+      if (!declaredFlags.has('status.hp')) {
+        addDiag({
+          severity: 'error',
+          code: 'INK_UNKNOWN_FLAG',
+          file: tagFile,
+          line: tag.line,
+          column: tag.column,
+          message: '# combat 指令需要在 region.yaml -> flags 中声明 "status.hp"',
+          context: ctx,
+        });
+      }
+      const val = tag.value.trim();
+      if (!val.startsWith('preset:')) {
+        addDiag({
+          severity: 'error',
+          code: 'INK_COMBAT_INVALID',
+          file: tagFile,
+          line: tag.line,
+          column: tag.column,
+          message: `# combat 标签格式应为 # combat: preset:<encounterId>（当前: ${tag.value}）`,
+          context: ctx,
+        });
+        continue;
+      }
+      const encId = val.slice('preset:'.length).trim();
+      const enc = encId ? combatData?.encounters?.[encId] : undefined;
+      if (!enc) {
+        addDiag({
+          severity: 'error',
+          code: 'INK_COMBAT_UNKNOWN_PRESET',
+          file: tagFile,
+          line: tag.line,
+          column: tag.column,
+          message: `# combat preset 引用了未定义遭遇 "${encId}"（未在 combat.yaml -> encounters 中声明）`,
+          context: ctx,
+        });
+        continue;
+      }
+      referencedKnots.add(enc.winKnot);
+      referencedKnots.add(enc.loseKnot);
+      if (enc.fleeKnot) referencedKnots.add(enc.fleeKnot);
+      for (const k of [enc.winKnot, enc.fleeKnot, enc.loseKnot].filter((x): x is string => Boolean(x))) {
+        if (!hasKnot(k)) {
+          addDiag({
+            severity: 'error',
+            code: 'INK_COMBAT_UNKNOWN_KNOT',
+            file: tagFile,
+            line: tag.line,
+            column: tag.column,
+            message: `# combat preset:${encId} 引用的结局节点不存在: "${k}"`,
+            context: ctx,
+          });
+        }
+      }
     }
   }
   }
@@ -808,7 +936,7 @@ export function validateSingleGame(
   const checkAsset = (
     relPath: string | undefined,
     label: string,
-    yamlFile: 'region.yaml' | 'items.yaml' | 'files.yaml',
+    yamlFile: 'region.yaml' | 'items.yaml' | 'files.yaml' | 'combat.yaml' | 'grid-case.yaml',
     doc: ParsedYamlDoc,
     yamlPath: ReadonlyArray<string | number>,
     ctx?: DiagnosticContext,
@@ -1145,6 +1273,79 @@ export function validateSingleGame(
       });
     }
   }
+
+  if (combatData && combatDoc) {
+    if (!enabledModules.has('depth-combat')) {
+      addDiag({
+        severity: 'error',
+        code: 'MODULE_REQUIRED',
+        file: 'combat.yaml',
+        message: '存在 combat.yaml，但 game.yaml -> modules 未启用 "depth-combat"',
+      });
+    }
+    for (const [encId, enc] of Object.entries(combatData.encounters)) {
+      if (enc.backdrop) {
+        checkAsset(
+          enc.backdrop,
+          `combat.encounters.${encId}.backdrop`,
+          'combat.yaml',
+          combatDoc,
+          ['encounters', encId, 'backdrop'],
+          undefined,
+          'scene',
+        );
+      }
+      referencedKnots.add(enc.winKnot);
+      referencedKnots.add(enc.loseKnot);
+      if (enc.fleeKnot) referencedKnots.add(enc.fleeKnot);
+      for (const k of [enc.winKnot, enc.fleeKnot, enc.loseKnot].filter((x): x is string => Boolean(x))) {
+        if (!hasKnot(k)) {
+          addDiag({
+            severity: 'error',
+            code: 'UNKNOWN_KNOT',
+            file: 'combat.yaml',
+            message: `combat.encounters.${encId} 引用的 Ink 节点不存在: "${k}"`,
+          });
+        }
+      }
+    }
+  }
+
+  if (gridCaseData && gridCaseDoc) {
+    if (!enabledModules.has('grid-case')) {
+      addDiag({
+        severity: 'error',
+        code: 'MODULE_REQUIRED',
+        file: 'grid-case.yaml',
+        message: '存在 grid-case.yaml，但 game.yaml -> modules 未启用 "grid-case"',
+      });
+    }
+    for (const [cId, cDef] of Object.entries(gridCaseData.items)) {
+      if (cDef.icon) {
+        checkAsset(
+          cDef.icon,
+          `gridCase.items.${cId}.icon`,
+          'grid-case.yaml',
+          gridCaseDoc,
+          ['items', cId, 'icon'],
+          undefined,
+          'icon',
+        );
+      }
+      if (cDef.exploreItemId && !declaredItems.has(cDef.exploreItemId)) {
+        const pos = gridCaseDoc.locate(['items', cId, 'exploreItemId']);
+        addDiag({
+          severity: 'error',
+          code: 'YAML_UNKNOWN_ITEM',
+          file: 'grid-case.yaml',
+          line: pos?.line,
+          column: pos?.column,
+          message: `gridCase.items.${cId}.exploreItemId 引用了未定义物品 "${cDef.exploreItemId}"`,
+        });
+      }
+    }
+  }
+
   if ((items.combines?.length ?? 0) > 0 && !enabledModules.has('item-combine')) {
     const pos = itemsDoc.locate(['combines']);
     addDiag({

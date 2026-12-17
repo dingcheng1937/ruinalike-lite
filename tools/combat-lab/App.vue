@@ -1,0 +1,520 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
+import type { DepthWaveUnit } from '@schema/combat';
+import { DepthCombatEngine, type MatchStatus } from '@modules/depth-combat/engine/combat-engine';
+import { DEFAULT_INITIAL_WAVE, VIEWPORT } from '@modules/depth-combat/engine/config';
+import { WhiteboxRenderer } from '@modules/depth-combat/renderer/whitebox-renderer';
+import type { WeaponModMap } from '@modules/grid-case/engine/case-board';
+
+const WAVE_PRESETS: Record<string, { label: string; wave: DepthWaveUnit[] }> = {
+  stress_v3: {
+    label: 'v3 压力波次 (3杂兵+飞斧+重甲)',
+    wave: DEFAULT_INITIAL_WAVE,
+  },
+  entry_guard: {
+    label: '高窗守卫 (2 感染者)',
+    wave: [
+      { archetypeId: 'infected', slot: 1, depth: 56 },
+      { archetypeId: 'infected', slot: 3, depth: 74 },
+    ],
+  },
+  office_guard: {
+    label: '办公室门口 (2 感染者+1 飞斧手)',
+    wave: [
+      { archetypeId: 'infected', slot: 1, depth: 52 },
+      { archetypeId: 'infected', slot: 3, depth: 66 },
+      { archetypeId: 'thrower', slot: 4, depth: 86 },
+    ],
+  },
+  store_guard: {
+    label: '保管室重甲守卫 (感染者+重甲狂徒)',
+    wave: [
+      { archetypeId: 'infected', slot: 1, depth: 58 },
+      { archetypeId: 'brute', slot: 2, depth: 76 },
+    ],
+  },
+};
+
+const canvasEl = ref<HTMLCanvasElement | null>(null);
+const engineRef = shallowRef<DepthCombatEngine | null>(null);
+const rendererRef = shallowRef<WhiteboxRenderer | null>(null);
+
+const selectedPreset = ref<string>('stress_v3');
+const enemySpeedScale = ref(1.0);
+const pistolBaseSpreadPx = ref(22);
+const parryWindowSec = ref(0.28);
+const attackTokenCooldownSec = ref(0.85);
+const trackpadAim = ref(false);
+const showHitboxes = ref(false);
+
+const modLaser = ref(false);
+const modSpeedLoader = ref(false);
+const modChoke = ref(false);
+
+const matchStatus = ref<MatchStatus>('PLAYING');
+const tickCounter = ref(0);
+let rafId: number | null = null;
+let lastMs = 0;
+
+function buildWeaponMods(): WeaponModMap {
+  return {
+    pistol: {
+      focusTimeMult: modLaser.value ? 0.68 : 1,
+      spreadMult: modLaser.value ? 0.72 : 1,
+      reloadTimeMult: modSpeedLoader.value ? 0.65 : 1,
+      magBonus: modSpeedLoader.value ? 4 : 0,
+      dmgMult: 1,
+      activeLabels: [],
+    },
+    shotgun: {
+      focusTimeMult: 1,
+      spreadMult: modChoke.value ? 0.65 : 1,
+      reloadTimeMult: 1,
+      magBonus: 0,
+      dmgMult: modChoke.value ? 1.15 : 1,
+      activeLabels: [],
+    },
+  };
+}
+
+function initEngine() {
+  const preset = WAVE_PRESETS[selectedPreset.value] ?? WAVE_PRESETS.stress_v3;
+  engineRef.value = new DepthCombatEngine({
+    wave: preset.wave,
+    tuning: {
+      enemySpeedScale: enemySpeedScale.value,
+      pistolBaseSpreadPx: pistolBaseSpreadPx.value,
+      parryWindowSec: parryWindowSec.value,
+      attackTokenCooldownSec: attackTokenCooldownSec.value,
+      alwaysAimTrackpad: trackpadAim.value,
+      showHitboxes: showHitboxes.value,
+    },
+    weaponMods: buildWeaponMods(),
+    seed: `combat-lab:${selectedPreset.value}`,
+    medicalItems: [
+      { id: 'first_aid_spray', name: '急救喷雾', healAmount: 60, count: 2 },
+    ],
+  });
+  matchStatus.value = 'PLAYING';
+}
+
+function syncTuning() {
+  const e = engineRef.value;
+  if (!e) return;
+  e.tuning.enemySpeedScale = enemySpeedScale.value;
+  e.tuning.pistolBaseSpreadPx = pistolBaseSpreadPx.value;
+  e.tuning.parryWindowSec = parryWindowSec.value;
+  e.tuning.attackTokenCooldownSec = attackTokenCooldownSec.value;
+  e.tuning.alwaysAimTrackpad = trackpadAim.value;
+  e.tuning.showHitboxes = showHitboxes.value;
+  e.weaponMods = buildWeaponMods();
+}
+
+watch(
+  [
+    enemySpeedScale,
+    pistolBaseSpreadPx,
+    parryWindowSec,
+    attackTokenCooldownSec,
+    trackpadAim,
+    showHitboxes,
+    modLaser,
+    modSpeedLoader,
+    modChoke,
+  ],
+  syncTuning,
+);
+
+watch(selectedPreset, () => {
+  initEngine();
+});
+
+function tick(now: number) {
+  const e = engineRef.value;
+  const r = rendererRef.value;
+  if (e && r) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastMs) / 1000));
+    lastMs = now;
+    e.update(dt);
+    r.render(e);
+    matchStatus.value = e.matchStatus;
+    tickCounter.value = (tickCounter.value + 1) % 100000;
+  }
+  rafId = window.requestAnimationFrame(tick);
+}
+
+function updateMouse(ev: MouseEvent) {
+  const canvas = canvasEl.value;
+  const e = engineRef.value;
+  if (!canvas || !e) return;
+  const rect = canvas.getBoundingClientRect();
+  e.setMousePos(
+    ((ev.clientX - rect.left) / Math.max(1, rect.width)) * VIEWPORT.width,
+    ((ev.clientY - rect.top) / Math.max(1, rect.height)) * VIEWPORT.height,
+  );
+}
+
+function onMouseDown(ev: MouseEvent) {
+  const e = engineRef.value;
+  if (!e) return;
+  updateMouse(ev);
+  if (ev.button === 0) e.pressFire();
+  else if (ev.button === 2) e.setAimHeld(true);
+}
+
+function onMouseUp(ev: MouseEvent) {
+  if (ev.button === 2) engineRef.value?.setAimHeld(false);
+}
+
+function onKeyDown(ev: KeyboardEvent) {
+  const e = engineRef.value;
+  if (!e) return;
+  if (
+    ev.repeat &&
+    ['KeyR', 'KeyE', 'KeyQ', 'Space', 'KeyF', 'Digit1', 'Digit2', 'KeyH'].includes(ev.code)
+  ) {
+    return;
+  }
+  switch (ev.code) {
+    case 'KeyR':
+      ev.preventDefault();
+      e.pressReload();
+      break;
+    case 'KeyE':
+      ev.preventDefault();
+      e.pressMelee();
+      break;
+    case 'KeyF':
+      ev.preventDefault();
+      e.pressGuard();
+      break;
+    case 'KeyQ':
+    case 'Space':
+      ev.preventDefault();
+      e.pressTurn180();
+      break;
+    case 'KeyW':
+      e.setRetreatHeld(true);
+      break;
+    case 'ShiftLeft':
+    case 'ShiftRight':
+      e.setAimHeld(true);
+      break;
+    case 'Digit1':
+      e.switchWeapon('pistol');
+      break;
+    case 'Digit2':
+      e.switchWeapon('shotgun');
+      break;
+    case 'KeyH':
+      e.useMedicalItem();
+      break;
+  }
+}
+
+function onKeyUp(ev: KeyboardEvent) {
+  const e = engineRef.value;
+  if (!e) return;
+  switch (ev.code) {
+    case 'KeyF':
+      e.releaseGuard();
+      break;
+    case 'KeyW':
+      e.setRetreatHeld(false);
+      break;
+    case 'ShiftLeft':
+    case 'ShiftRight':
+      e.setAimHeld(false);
+      break;
+  }
+}
+
+function blurEl(ev: Event) {
+  (ev.target as HTMLElement | null)?.blur();
+}
+
+const tokenOwner = computed(() => {
+  void tickCounter.value;
+  return engineRef.value?.activeAttackTokenUid ?? '空闲';
+});
+
+const logs = computed(() => {
+  void tickCounter.value;
+  return engineRef.value?.logs.slice(0, 10) ?? [];
+});
+
+onMounted(() => {
+  initEngine();
+  if (canvasEl.value) {
+    rendererRef.value = new WhiteboxRenderer(canvasEl.value);
+  }
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('mouseup', onMouseUp);
+  lastMs = performance.now();
+  rafId = window.requestAnimationFrame(tick);
+});
+
+onUnmounted(() => {
+  if (rafId !== null) window.cancelAnimationFrame(rafId);
+  window.removeEventListener('keydown', onKeyDown);
+  window.removeEventListener('keyup', onKeyUp);
+  window.removeEventListener('mouseup', onMouseUp);
+});
+</script>
+
+<template>
+  <div class="lab-shell" data-testid="combat-lab-root">
+    <header class="lab-header">
+      <div>
+        <span class="lab-tag">STANDALONE SANDBOX · ZERO AUDIO</span>
+        <h1>Ruinalike Combat Lab · 纵深战斗独立实验沙盒</h1>
+      </div>
+      <div class="lab-actions">
+        <button type="button" class="lab-btn" @click="engineRef?.refillSupplies()">
+          补满血弹刀
+        </button>
+        <button type="button" class="lab-btn primary" @click="initEngine">
+          重置当前波次
+        </button>
+      </div>
+    </header>
+
+    <main class="lab-main">
+      <div class="lab-canvas-wrap">
+        <canvas
+          ref="canvasEl"
+          :width="VIEWPORT.width"
+          :height="VIEWPORT.height"
+          class="lab-canvas"
+          data-testid="combat-lab-canvas"
+          @mousemove="updateMouse"
+          @mousedown="onMouseDown"
+          @contextmenu.prevent
+        />
+        <div v-if="matchStatus !== 'PLAYING'" class="lab-end-banner">
+          <strong>当前结果：{{ matchStatus }}</strong>
+          <button type="button" class="lab-btn primary" @click="initEngine">再来一局</button>
+        </div>
+      </div>
+
+      <aside class="lab-sidebar">
+        <section class="lab-card">
+          <h3>波次预设与攻击令牌</h3>
+          <select v-model="selectedPreset" class="lab-select" @change="blurEl">
+            <option v-for="(p, id) in WAVE_PRESETS" :key="id" :value="id">
+              {{ p.label }}
+            </option>
+          </select>
+          <div class="lab-stat">Attack Token 持有者：<strong>{{ tokenOwner }}</strong></div>
+        </section>
+
+        <section class="lab-card">
+          <h3>手提箱配件模拟（实时生效）</h3>
+          <label class="lab-chk">
+            <input v-model="modLaser" type="checkbox" @change="blurEl" />
+            <span>激光瞄具（手枪缩圈 ×0.68 / 散布 ×0.72）</span>
+          </label>
+          <label class="lab-chk">
+            <input v-model="modSpeedLoader" type="checkbox" @change="blurEl" />
+            <span>快速装弹器（手枪换弹 ×0.65 / +4 弹容）</span>
+          </label>
+          <label class="lab-chk">
+            <input v-model="modChoke" type="checkbox" @change="blurEl" />
+            <span>霰弹收束器（霰弹散布 ×0.65 / 伤害 ×1.15）</span>
+          </label>
+        </section>
+
+        <section class="lab-card">
+          <h3>实时手感调参</h3>
+          <label class="lab-slider">
+            <span>敌人移速倍率：{{ enemySpeedScale.toFixed(2) }}x</span>
+            <input v-model.number="enemySpeedScale" type="range" min="0.4" max="2.2" step="0.05" @change="blurEl" />
+          </label>
+          <label class="lab-slider">
+            <span>手枪初始散布：{{ pistolBaseSpreadPx }}px</span>
+            <input v-model.number="pistolBaseSpreadPx" type="range" min="8" max="36" step="1" @change="blurEl" />
+          </label>
+          <label class="lab-slider">
+            <span>精防窗口：{{ parryWindowSec.toFixed(2) }}s</span>
+            <input v-model.number="parryWindowSec" type="range" min="0.15" max="0.45" step="0.01" @change="blurEl" />
+          </label>
+          <label class="lab-slider">
+            <span>Attack Token 错峰间隔：{{ attackTokenCooldownSec.toFixed(2) }}s</span>
+            <input v-model.number="attackTokenCooldownSec" type="range" min="0" max="1.5" step="0.05" @change="blurEl" />
+          </label>
+          <label class="lab-chk">
+            <input v-model="trackpadAim" type="checkbox" @change="blurEl" />
+            <span>触控板模式（常驻举枪）</span>
+          </label>
+          <label class="lab-chk">
+            <input v-model="showHitboxes" type="checkbox" @change="blurEl" />
+            <span>显示部位判定框</span>
+          </label>
+        </section>
+
+        <section class="lab-card">
+          <h3>战斗日志</h3>
+          <ul class="lab-logs">
+            <li v-for="(l, i) in logs" :key="i">
+              <span>[{{ l.time }}s]</span> <strong>{{ l.tag }}</strong>：{{ l.text }}
+            </li>
+          </ul>
+        </section>
+      </aside>
+    </main>
+  </div>
+</template>
+
+<style scoped>
+.lab-shell {
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lab-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+
+.lab-tag {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--cyan);
+}
+
+.lab-header h1 {
+  margin: 2px 0 0;
+  font-size: 18px;
+}
+
+.lab-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.lab-btn {
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card);
+}
+
+.lab-btn.primary {
+  background: linear-gradient(135deg, #c99438, #9b6c22);
+  color: #100c05;
+  font-weight: 700;
+  border-color: rgba(244, 203, 114, 0.7);
+}
+
+.lab-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 310px;
+  gap: 14px;
+  align-items: start;
+}
+
+@media (max-width: 1050px) {
+  .lab-main {
+    grid-template-columns: 1fr;
+  }
+}
+
+.lab-canvas-wrap {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #05080d;
+}
+
+.lab-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: crosshair;
+}
+
+.lab-end-banner {
+  position: absolute;
+  inset: auto 16px 74px 16px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: rgba(11, 16, 25, 0.92);
+  border: 1px solid var(--amber);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.lab-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lab-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lab-card h3 {
+  margin: 0 0 2px;
+  font-size: 13px;
+  color: var(--amber);
+}
+
+.lab-select {
+  padding: 5px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.lab-stat {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.lab-stat strong {
+  color: var(--cyan);
+}
+
+.lab-slider,
+.lab-chk {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+
+.lab-chk {
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.lab-logs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 11px;
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+</style>

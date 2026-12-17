@@ -4,9 +4,11 @@ import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
 import yaml from 'js-yaml';
 import {
+  DepthCombatCatalogSchema,
   FilesCatalogSchema,
   formatZodIssues,
   GameManifestSchema,
+  GridCaseCatalogSchema,
   ItemsCatalogSchema,
   QuestsCatalogSchema,
   RegionDefSchema,
@@ -43,6 +45,14 @@ export function loadGameBundleFromDisk(gameDir: string): {
   const files = fs.existsSync(filesPath)
     ? FilesCatalogSchema.parse(yaml.load(fs.readFileSync(filesPath, 'utf8')))
     : { files: {} };
+  const combatPath = path.join(gameDir, 'combat.yaml');
+  const combat = fs.existsSync(combatPath)
+    ? DepthCombatCatalogSchema.parse(yaml.load(fs.readFileSync(combatPath, 'utf8')))
+    : undefined;
+  const gridCasePath = path.join(gameDir, 'grid-case.yaml');
+  const gridCase = fs.existsSync(gridCasePath)
+    ? GridCaseCatalogSchema.parse(yaml.load(fs.readFileSync(gridCasePath, 'utf8')))
+    : undefined;
 
   const compiled = compileInkEntry(path.join(gameDir, 'story.ink'));
   if (compiled.errors.length > 0 || !compiled.storyJsonText) {
@@ -62,7 +72,7 @@ export function loadGameBundleFromDisk(gameDir: string): {
   }
 
   return {
-    bundle: { manifest, region, items, quests, files, story },
+    bundle: { manifest, region, items, quests, files, combat, gridCase, story },
     walkthrough: wtRes.data,
   };
 }

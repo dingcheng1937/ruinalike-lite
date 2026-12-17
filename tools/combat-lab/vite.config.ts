@@ -1,0 +1,23 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { defineConfig } from 'vite';
+import vue from '@vitejs/plugin-vue';
+
+const labRoot = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(labRoot, '../..');
+
+export default defineConfig({
+  root: labRoot,
+  plugins: [vue()],
+  resolve: {
+    alias: {
+      '@schema': path.resolve(repoRoot, 'packages/schema'),
+      '@core': path.resolve(repoRoot, 'packages/core'),
+      '@modules': path.resolve(repoRoot, 'packages/modules'),
+    },
+  },
+  server: {
+    port: 5175,
+    strictPort: false,
+  },
+});

@@ -27,6 +27,8 @@
     "games/**/*.ts",
     "tools/workbench/**/*.ts",
     "tools/workbench/**/*.vue",
+    "tools/combat-lab/**/*.ts",
+    "tools/combat-lab/**/*.vue",
     "vite.config.ts"
   ]
 }
