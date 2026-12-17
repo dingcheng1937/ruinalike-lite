@@ -125,6 +125,85 @@ function onMouseDown(e: MouseEvent) {
   emit('pickBoardItem', inst);
 }
 
+type Ctx2D = CanvasRenderingContext2D;
+
+function fitTextLines(
+  ctx: Ctx2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number,
+  font: string,
+): string[] {
+  ctx.font = font;
+  if (ctx.measureText(text).width <= maxWidth) return [text];
+  const lines: string[] = [];
+  let current = '';
+  const chars = Array.from(text);
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    const candidate = current + ch;
+    if (ctx.measureText(candidate).width > maxWidth && current.length > 0) {
+      lines.push(current);
+      current = ch;
+      if (lines.length === maxLines) break;
+    } else {
+      current = candidate;
+    }
+  }
+  if (lines.length < maxLines && current.length > 0) {
+    lines.push(current);
+  }
+  const consumed = lines.join('').length;
+  if (consumed < chars.length && lines.length > 0) {
+    let last = lines[lines.length - 1];
+    while (last.length > 0 && ctx.measureText(`${last}…`).width > maxWidth) {
+      last = last.slice(0, -1);
+    }
+    lines[lines.length - 1] = `${last}…`;
+  }
+  return lines.slice(0, maxLines);
+}
+
+function drawItemLabel(
+  ctx: Ctx2D,
+  name: string,
+  bx: number,
+  by: number,
+  bw: number,
+  bh: number,
+): number {
+  const maxWidth = Math.max(30, bw - 8);
+  let font = '600 10px "Segoe UI", "Microsoft YaHei", sans-serif';
+  let lines = fitTextLines(ctx, name, maxWidth, 1, font);
+  if (lines.length > 1 || lines[0].endsWith('…')) {
+    lines = fitTextLines(ctx, name, maxWidth, 2, font);
+    if (lines.some((line) => line.endsWith('…'))) {
+      font = '600 9px "Segoe UI", "Microsoft YaHei", sans-serif';
+      lines = fitTextLines(ctx, name, maxWidth, 2, font);
+    }
+  }
+  const lineH = 12;
+  const totalH = lines.length * lineH;
+  const padX = 5;
+  const pillW = Math.min(bw - 2, Math.max(...lines.map((line) => ctx.measureText(line).width)) + padX * 2);
+  const pillX = bx + (bw - pillW) / 2;
+  const pillY = by + bh - totalH - 5;
+  ctx.save();
+  ctx.fillStyle = 'rgba(6, 10, 16, 0.72)';
+  ctx.beginPath();
+  ctx.roundRect(pillX, pillY, pillW, totalH + 2, 4);
+  ctx.fill();
+  ctx.fillStyle = '#f1f5f9';
+  ctx.font = font;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  for (let i = 0; i < lines.length; i++) {
+    ctx.fillText(lines[i], bx + bw / 2, pillY + 1 + i * lineH);
+  }
+  ctx.restore();
+  return totalH + 4;
+}
+
 function draw() {
   const canvas = canvasEl.value;
   if (!canvas) return;
@@ -206,39 +285,43 @@ function draw() {
       ctx.fillText('★', cx, cy);
     }
 
-    // Bounding box label / icon
-    if (geom.cells.length > 0) {
-      const minX = Math.min(...geom.cells.map((c) => c.x));
-      const minY = Math.min(...geom.cells.map((c) => c.y));
-      const maxX = Math.max(...geom.cells.map((c) => c.x));
-      const maxY = Math.max(...geom.cells.map((c) => c.y));
-      const bx = PAD + minX * CELL;
-      const by = PAD + minY * CELL;
-      const bw = (maxX - minX + 1) * CELL;
-      const bh = (maxY - minY + 1) * CELL;
+      // Bounding box label / icon
+      if (geom.cells.length > 0) {
+        const minX = Math.min(...geom.cells.map((c) => c.x));
+        const minY = Math.min(...geom.cells.map((c) => c.y));
+        const maxX = Math.max(...geom.cells.map((c) => c.x));
+        const maxY = Math.max(...geom.cells.map((c) => c.y));
+        const bx = PAD + minX * CELL;
+        const by = PAD + minY * CELL;
+        const bw = (maxX - minX + 1) * CELL;
+        const bh = (maxY - minY + 1) * CELL;
 
-      const img = getItemImage(inst.id);
-      if (img) {
-        ctx.save();
-        ctx.globalAlpha = 0.92;
-        const padImg = 6;
-        const size = Math.min(bw - padImg * 2, bh - padImg * 2);
-        ctx.drawImage(img, bx + (bw - size) / 2, by + (bh - size) / 2, size, size);
-        ctx.restore();
-      } else {
-        ctx.fillStyle = '#f8fafc';
-        ctx.font = 'bold 15px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(def.glyph ?? def.name.slice(0, 2), bx + bw / 2, by + bh / 2 - 6);
+        ctx.font = '600 10px "Segoe UI", "Microsoft YaHei", sans-serif';
+        const probeLines = fitTextLines(ctx, def.name, Math.max(30, bw - 8), 2, ctx.font);
+        const labelReserve = probeLines.length > 1 ? 26 : 15;
+
+        const img = getItemImage(inst.id);
+        if (img) {
+          ctx.save();
+          ctx.globalAlpha = 0.95;
+          const padImg = 6;
+          const size = Math.max(14, Math.min(bw - padImg * 2, bh - padImg - labelReserve));
+          ctx.drawImage(img, bx + (bw - size) / 2, by + (bh - labelReserve - size) / 2 + 2, size, size);
+          ctx.restore();
+        } else {
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = 'bold 15px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(
+            def.glyph ?? def.name.slice(0, 2),
+            bx + bw / 2,
+            by + (bh - labelReserve) / 2,
+          );
+        }
+
+        drawItemLabel(ctx, def.name, bx, by, bw, bh);
       }
-
-      ctx.fillStyle = 'rgba(241, 245, 249, 0.92)';
-      ctx.font = '10px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      ctx.fillText(def.name.slice(0, 6), bx + bw / 2, by + bh - 4);
-    }
   }
 
   // Adjacency synergy lines

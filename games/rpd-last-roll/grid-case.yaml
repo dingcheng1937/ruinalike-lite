@@ -12,7 +12,7 @@ items:
     shapePattern: |-
       ▣▣
       ▣▣
-    icon: img/icons/lr_combat_knife.webp
+    icon: img/icons/lr_sls_pistol.png
     glyph: "🔫"
   m870_shotgun:
     id: m870_shotgun
@@ -23,7 +23,7 @@ items:
     shapePattern: |-
       ▣▣▣
       ▣▣▣
-    icon: img/icons/lr_speed_loader.webp
+    icon: img/icons/lr_m870_shotgun.png
     glyph: "💥"
   combat_knife:
     id: combat_knife
@@ -42,7 +42,7 @@ items:
     exploreItemId: laser_sight
     description: 邻接手枪（★ 接线）可令稳瞄缩圈速度 +30%、散布 -25%。
     shapePattern: "▣☆"
-    icon: img/icons/lr_combat_knife.webp
+    icon: img/icons/lr_laser_sight.png
     glyph: "◎"
     adjacencyMod:
       targetTypes: [weapon]
@@ -72,7 +72,7 @@ items:
     exploreItemId: shotgun_choke
     description: 邻接霰弹枪（★ 接线）可收紧散布 30% 并提升 15% 伤害。
     shapePattern: "▣☆"
-    icon: img/icons/lr_hip_pouch.webp
+    icon: img/icons/lr_shotgun_choke.png
     glyph: "⊕"
     adjacencyMod:
       targetTypes: [weapon]

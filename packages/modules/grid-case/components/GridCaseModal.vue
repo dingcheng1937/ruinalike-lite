@@ -54,7 +54,7 @@ const weaponMods = computed(() => {
 
 const recipes = computed(() => {
   void revision.value;
-  return board.value.listRecipes();
+  return board.value.listRecipes(true);
 });
 
 const inspectedDef = computed(() => {
@@ -333,7 +333,13 @@ onUnmounted(() => {
               @hover-item="(inst) => (hoveredInst = inst)"
             />
             <div class="grid-case-status-bar">
-              <span>已占格：{{ board.getOccupiedCount() }} / {{ board.getUnlockedCount() }}（总容量 {{ board.cols * board.rows }}）</span>
+              <span>
+                已用 {{ board.getOccupiedCount() }} 格 · 已解锁 {{ board.getUnlockedCount() }} /
+                {{ board.cols * board.rows }} 格（拾取腰包等道具可继续扩容）
+              </span>
+              <span v-if="hoveredInst" class="grid-case-hover-name">
+                悬停物品：{{ board.getDef(hoveredInst.id)?.name }}
+              </span>
               <span v-if="statusToast" class="grid-case-toast">{{ statusToast }}</span>
             </div>
           </div>
@@ -407,6 +413,9 @@ onUnmounted(() => {
                     <strong>{{ r.label ?? board.getDef(r.resultId)?.name ?? r.resultId }}</strong>
                     <div class="grid-case-muted">
                       原料：{{ r.ingredients.map((id) => board.getDef(id)?.name ?? id).join(' + ') }}
+                      <span :class="r.canCraft ? 'grid-case-ready' : 'grid-case-short'">
+                        · {{ r.canCraft ? '材料齐全，可合成' : '材料不足' }}
+                      </span>
                     </div>
                   </div>
                   <button
@@ -420,7 +429,7 @@ onUnmounted(() => {
                     合成
                   </button>
                 </div>
-                <p v-if="recipes.length === 0" class="grid-case-muted">暂未发现可合成配方。</p>
+                <p v-if="recipes.length === 0" class="grid-case-muted">此关卡未配置合成配方。</p>
               </div>
             </div>
 
@@ -520,6 +529,18 @@ onUnmounted(() => {
 
 .grid-case-toast {
   color: var(--accent-amber);
+}
+
+.grid-case-hover-name {
+  color: var(--accent-cyan);
+}
+
+.grid-case-ready {
+  color: var(--accent-emerald);
+}
+
+.grid-case-short {
+  color: var(--text-muted);
 }
 
 .grid-case-right {

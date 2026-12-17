@@ -341,8 +341,8 @@ export class AttacheCaseBoard {
     return true;
   }
 
-  listRecipes(): AvailableCaseRecipe[] {
-    return listAvailableRecipes(this.recipes, [...this.tray, ...this.placed]);
+  listRecipes(showAll = false): AvailableCaseRecipe[] {
+    return listAvailableRecipes(this.recipes, [...this.tray, ...this.placed], { showAll });
   }
 
   beginCraft(recipeId: string): { ok: boolean; reason?: string; recipe?: CaseRecipeDef } {
