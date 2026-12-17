@@ -117,6 +117,20 @@ export const useGameStore = defineStore('game', () => {
   let hintTimer: number | undefined;
   let shakeTimer: number | undefined;
   let sessionEpoch = 0;
+  const runBasePlayTimeSec = ref(0);
+  let runClockStartedAt = performance.now();
+
+  function currentPlayTimeSec(): number {
+    const delta = Math.max(0, performance.now() - runClockStartedAt) / 1000;
+    return Math.max(0, Math.floor(runBasePlayTimeSec.value + delta));
+  }
+
+  function buildStatusSummary(): string | undefined {
+    const hp = getFlagNumber('status.hp');
+    if (!Number.isFinite(hp) || hp <= 0) return undefined;
+    return `体力 ${Math.round(hp)}/100`;
+  }
+
 
   watch(viewMode, (next) => {
     if (next === 'map') {
@@ -810,6 +824,9 @@ export const useGameStore = defineStore('game', () => {
       floorLabel: currentFloorLabel() || undefined,
       questSummary: activeQuestSummary.value?.objectiveText || undefined,
       summary: buildSummaryText(),
+      progressSummary: buildSummaryText(),
+      statusSummary: buildStatusSummary(),
+      playTimeSec: currentPlayTimeSec(),
       data: {
         currentLocation: currentLocation.value,
         visited: JSON.parse(JSON.stringify(visited.value)) as Record<string, boolean>,
@@ -835,6 +852,8 @@ export const useGameStore = defineStore('game', () => {
     const snap = readSave(gameId, slotId);
     if (!snap) return false;
     const hydrated = hydrateSaveData(snap.data, bundle);
+    runBasePlayTimeSec.value = snap.playTimeSec ?? 0;
+    runClockStartedAt = performance.now();
     resetPendingSessionEffects();
     inkHost = null;
     const host = ensureInkHost();
@@ -887,6 +906,8 @@ export const useGameStore = defineStore('game', () => {
   async function startNewGame() {
     resetPendingSessionEffects();
     inkHost = null;
+    runBasePlayTimeSec.value = 0;
+    runClockStartedAt = performance.now();
     currentLocation.value = bundle.region.startLocation;
     visited.value = { [bundle.region.startLocation]: true };
     visitCounts.value = { [bundle.region.startLocation]: 1 };

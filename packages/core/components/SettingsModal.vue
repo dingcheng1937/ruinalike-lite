@@ -3,6 +3,8 @@ import { computed, onMounted, onUnmounted } from 'vue';
 import { useGameStore } from '@core/stores/game';
 import {
   useSettingsStore,
+  type CombatInputScheme,
+  type FontScale,
   type ToastDurationMs,
   type TypewriterSpeed,
 } from '@core/stores/settings';
@@ -23,6 +25,16 @@ const toastOptions: Array<{ value: ToastDurationMs; label: string }> = [
   { value: 3000, label: '短（3 秒）' },
   { value: 4500, label: '标准（4.5 秒）' },
   { value: 7000, label: '长（7 秒）' },
+];
+
+const fontOptions: Array<{ value: FontScale; label: string }> = [
+  { value: 'normal', label: '标准' },
+  { value: 'large', label: '大号' },
+];
+
+const inputSchemeOptions: Array<{ value: CombatInputScheme; label: string }> = [
+  { value: 'mouse', label: '键鼠标准' },
+  { value: 'trackpad', label: '触控板常驻举枪' },
 ];
 
 function close() {
@@ -112,6 +124,80 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
               :class="{ active: settings.toastDurationMs === opt.value }"
               :data-testid="`settings-toast-${opt.value}`"
               @click="settings.toastDurationMs = opt.value"
+            >
+              {{ opt.label }}
+            </button>
+          </div>
+        </div>
+
+        <div class="settings-row">
+          <div class="settings-label">
+            <strong>界面字号</strong>
+            <small>放大右侧叙事、证物栏、战斗与弹窗的关键文字</small>
+          </div>
+          <div class="settings-segmented" role="group" aria-label="界面字号">
+            <button
+              v-for="opt in fontOptions"
+              :key="opt.value"
+              type="button"
+              class="btn-mini"
+              :class="{ active: settings.fontScale === opt.value }"
+              :data-testid="`settings-font-${opt.value}`"
+              @click="settings.fontScale = opt.value"
+            >
+              {{ opt.label }}
+            </button>
+          </div>
+        </div>
+
+        <div class="settings-row">
+          <div class="settings-label">
+            <strong>高对比模式</strong>
+            <small>增强面板描边、文字与纵深战斗画面的明暗对比</small>
+          </div>
+          <button
+            type="button"
+            class="btn-mini settings-toggle"
+            :class="{ active: settings.highContrast }"
+            :aria-pressed="settings.highContrast"
+            data-testid="settings-high-contrast-btn"
+            @click="settings.highContrast = !settings.highContrast"
+          >
+            {{ settings.highContrast ? '已开启（高对比）' : '已关闭（标准对比）' }}
+          </button>
+        </div>
+
+        <div class="settings-row">
+          <div class="settings-label">
+            <strong>色弱友好配色</strong>
+            <small>危险与生命值改用蓝/橙区分，并保留图标与文字提示</small>
+          </div>
+          <button
+            type="button"
+            class="btn-mini settings-toggle"
+            :class="{ active: settings.colorBlindSafe }"
+            :aria-pressed="settings.colorBlindSafe"
+            data-testid="settings-colorblind-btn"
+            @click="settings.colorBlindSafe = !settings.colorBlindSafe"
+          >
+            {{ settings.colorBlindSafe ? '已开启（蓝橙配色）' : '已关闭（标准配色）' }}
+          </button>
+        </div>
+
+        <div class="settings-row">
+          <div class="settings-label">
+            <strong>战斗输入方案</strong>
+            <small>触控板方案会在战斗中常驻举枪缩圈，按当前设备选择即可</small>
+          </div>
+          <div class="settings-segmented" role="group" aria-label="战斗输入方案">
+            <button
+              v-for="opt in inputSchemeOptions"
+              :key="opt.value"
+              type="button"
+              class="btn-mini"
+              :class="{ active: settings.combatInputScheme === opt.value }"
+              :data-testid="`settings-combat-input-${opt.value}`"
+              @click="settings.combatInputScheme = opt.value"
             >
               {{ opt.label }}
             </button>

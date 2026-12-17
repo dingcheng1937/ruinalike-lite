@@ -117,6 +117,9 @@ export function listSaves(
           questSummary: snap.questSummary,
           schemaVersion: snap.schemaVersion,
           summary: snap.summary,
+          ...(snap.progressSummary ? { progressSummary: snap.progressSummary } : {}),
+          ...(snap.statusSummary ? { statusSummary: snap.statusSummary } : {}),
+          ...(snap.playTimeSec !== undefined ? { playTimeSec: snap.playTimeSec } : {}),
         }
       : null;
   }

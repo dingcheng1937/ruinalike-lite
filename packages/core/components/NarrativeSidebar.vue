@@ -19,6 +19,14 @@ let typingTimer: number | undefined;
 
 const isTyping = computed(() => typingEntryId.value !== null);
 
+const INV_COLLAPSED_LIMIT = 6;
+const invCollapsed = ref(false);
+const displayedOwnedItems = computed(() => {
+  const items = store.ownedItems;
+  if (!invCollapsed.value || items.length <= INV_COLLAPSED_LIMIT) return items;
+  return items.slice(0, INV_COLLAPSED_LIMIT);
+});
+
 function prefersReducedMotion(): boolean {
   return settings.effectiveReducedMotion;
 }
@@ -384,6 +392,16 @@ function openLoad() {
           </span>
         </span>
         <button
+          v-if="store.ownedItems.length > INV_COLLAPSED_LIMIT"
+          type="button"
+          class="btn-mini"
+          data-testid="ruina-inv-toggle"
+          :aria-expanded="!invCollapsed"
+          @click="invCollapsed = !invCollapsed"
+        >
+          {{ invCollapsed ? `展开全部 (${store.ownedItems.length})` : '收起证物' }}
+        </button>
+        <button
           v-if="store.readyCombines.length > 0"
           type="button"
           class="hud-combine-ready-pill"
@@ -395,7 +413,7 @@ function openLoad() {
       </div>
       <div class="hud-inv-chips">
         <button
-          v-for="item in store.ownedItems"
+          v-for="item in displayedOwnedItems"
           :key="item.id"
           type="button"
           class="hud-inv-chip"

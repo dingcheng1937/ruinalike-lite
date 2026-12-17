@@ -125,8 +125,11 @@ interface RenderedRoad {
   road: RoadDef;
   pointsAttr: string;
   midpoint: [number, number];
+  lockPos: [number, number];
+  hazardPos: [number, number];
   open: boolean;
   frontier: boolean;
+  cleared: boolean;
   showBadge: boolean;
   showHazard: boolean;
 }
@@ -169,18 +172,34 @@ const renderedRoads = computed<RenderedRoad[]>(() => {
             Math.round((pts[midIdx - 1][1] + pts[midIdx][1]) / 2),
           ];
 
+    const showBadge = !open && Boolean(road.lockBadge) && (fromVisited || toVisited);
+    const showHazard = open && Boolean(road.hazardTag) && (fromVis || toVis);
+    const bothLabels = showBadge && showHazard;
+    const cleared =
+      fromVisited &&
+      toVisited &&
+      getRoomCompletionStatus(from, store.evalCtx, store.visited) === 'cleared' &&
+      getRoomCompletionStatus(to, store.evalCtx, store.visited) === 'cleared';
+
     out.push({
       road,
       pointsAttr,
       midpoint,
+      lockPos: [midpoint[0], midpoint[1] - (bothLabels ? 11 : 0)],
+      hazardPos: [midpoint[0], midpoint[1] + (bothLabels ? 12 : 6)],
       open,
       frontier,
-      showBadge: !open && Boolean(road.lockBadge) && (fromVisited || toVisited),
-      showHazard: open && Boolean(road.hazardTag) && (fromVis || toVis),
+      cleared,
+      showBadge,
+      showHazard,
     });
   }
   return out;
 });
+
+function hazardIcon(tone?: string): string {
+  return tone === 'info' ? '↪' : '⚠';
+}
 
 interface CrossFloorPortal {
   road: RoadDef;
@@ -492,7 +511,7 @@ onUnmounted(() => {
               v-else-if="item.open"
               :points="item.pointsAttr"
               class="iso-road-open"
-              :class="{ shortcut: item.road.shortcut }"
+              :class="{ shortcut: item.road.shortcut, 'is-cleared': item.cleared }"
             />
             <polyline
               v-else
@@ -509,7 +528,7 @@ onUnmounted(() => {
           class="iso-lock-badge"
           :data-lock-kind="item.road.lockBadge?.kind ?? 'default'"
           :data-testid="`iso-lock-badge-${item.road.id}`"
-          :style="{ left: `${item.midpoint[0]}px`, top: `${item.midpoint[1]}px` }"
+          :style="{ left: `${item.lockPos[0]}px`, top: `${item.lockPos[1]}px` }"
           :title="item.road.lockBadge?.label"
         >
           {{ lockBadgeIcon(item.road.lockBadge?.kind) }} {{ item.road.lockBadge?.label }}
@@ -522,9 +541,10 @@ onUnmounted(() => {
           class="iso-hazard-badge"
           :data-tone="item.road.hazardTag?.tone ?? 'warn'"
           :data-testid="`iso-hazard-badge-${item.road.id}`"
-          :style="{ left: `${item.midpoint[0]}px`, top: `${item.midpoint[1]}px` }"
+          :style="{ left: `${item.hazardPos[0]}px`, top: `${item.hazardPos[1]}px` }"
           :title="item.road.hazardTag?.label"
         >
+          <span class="iso-hazard-icon" aria-hidden="true">{{ hazardIcon(item.road.hazardTag?.tone) }}</span>
           {{ item.road.hazardTag?.label }}
         </div>
 

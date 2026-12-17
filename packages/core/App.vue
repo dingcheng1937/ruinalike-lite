@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue';
+import { onMounted, onUnmounted, watchEffect } from 'vue';
 import devTools from 'virtual:dev-tools';
 import { getActiveModules } from '@core/modules/registry';
 import type { ModuleContext } from '@core/modules/types';
@@ -23,6 +23,13 @@ const settings = useSettingsStore();
 const activeModules = getActiveModules();
 const devToolsEnabled = __RUINALIKE_DEV_TOOLS__;
 const moduleCleanups: Array<() => void> = [];
+
+watchEffect(() => {
+  const root = document.documentElement;
+  root.classList.toggle('high-contrast', settings.highContrast);
+  root.classList.toggle('colorblind-safe', settings.colorBlindSafe);
+  root.classList.toggle('font-large', settings.fontScale === 'large');
+});
 
 const moduleContext: ModuleContext = {
   get gameId() {
@@ -171,7 +178,12 @@ onUnmounted(() => {
 <template>
   <div
     class="app-shell"
-    :class="{ 'reduce-effects': settings.effectiveReducedMotion }"
+    :class="{
+      'reduce-effects': settings.effectiveReducedMotion,
+      'high-contrast': settings.highContrast,
+      'colorblind-safe': settings.colorBlindSafe,
+      'font-large': settings.fontScale === 'large',
+    }"
     :data-theme="store.bundle.manifest.theme ?? 'horror'"
   >
     <TitleScreen v-if="store.screen === 'title'" />

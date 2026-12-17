@@ -3,11 +3,17 @@ import { defineStore } from 'pinia';
 
 export type TypewriterSpeed = 'slow' | 'normal' | 'fast' | 'instant';
 export type ToastDurationMs = 3000 | 4500 | 7000;
+export type FontScale = 'normal' | 'large';
+export type CombatInputScheme = 'mouse' | 'trackpad';
 
 export interface PlayerSettings {
   typewriterSpeed: TypewriterSpeed;
   reduceEffects: boolean;
   toastDurationMs: ToastDurationMs;
+  fontScale: FontScale;
+  highContrast: boolean;
+  colorBlindSafe: boolean;
+  combatInputScheme: CombatInputScheme;
 }
 
 export const SETTINGS_STORAGE_KEY = 'ruinalike-lite:settings:v1';
@@ -16,6 +22,10 @@ const DEFAULT_SETTINGS: PlayerSettings = {
   typewriterSpeed: 'normal',
   reduceEffects: false,
   toastDurationMs: 4500,
+  fontScale: 'normal',
+  highContrast: false,
+  colorBlindSafe: false,
+  combatInputScheme: 'mouse',
 };
 
 function loadSavedSettings(): PlayerSettings {
@@ -43,7 +53,29 @@ function loadSavedSettings(): PlayerSettings {
       parsed.toastDurationMs === 7000
         ? parsed.toastDurationMs
         : DEFAULT_SETTINGS.toastDurationMs;
-    return { typewriterSpeed: speed, reduceEffects, toastDurationMs };
+    const fontScale: FontScale =
+      parsed.fontScale === 'large' || parsed.fontScale === 'normal'
+        ? parsed.fontScale
+        : DEFAULT_SETTINGS.fontScale;
+    const highContrast =
+      typeof parsed.highContrast === 'boolean' ? parsed.highContrast : DEFAULT_SETTINGS.highContrast;
+    const colorBlindSafe =
+      typeof parsed.colorBlindSafe === 'boolean'
+        ? parsed.colorBlindSafe
+        : DEFAULT_SETTINGS.colorBlindSafe;
+    const combatInputScheme: CombatInputScheme =
+      parsed.combatInputScheme === 'trackpad' || parsed.combatInputScheme === 'mouse'
+        ? parsed.combatInputScheme
+        : DEFAULT_SETTINGS.combatInputScheme;
+    return {
+      typewriterSpeed: speed,
+      reduceEffects,
+      toastDurationMs,
+      fontScale,
+      highContrast,
+      colorBlindSafe,
+      combatInputScheme,
+    };
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
@@ -54,6 +86,10 @@ export const useSettingsStore = defineStore('settings', () => {
   const typewriterSpeed = ref<TypewriterSpeed>(initial.typewriterSpeed);
   const reduceEffects = ref<boolean>(initial.reduceEffects);
   const toastDurationMs = ref<ToastDurationMs>(initial.toastDurationMs);
+  const fontScale = ref<FontScale>(initial.fontScale);
+  const highContrast = ref<boolean>(initial.highContrast);
+  const colorBlindSafe = ref<boolean>(initial.colorBlindSafe);
+  const combatInputScheme = ref<CombatInputScheme>(initial.combatInputScheme);
 
   const charIntervalMs = computed<number>(() => {
     switch (typewriterSpeed.value) {
@@ -81,6 +117,10 @@ export const useSettingsStore = defineStore('settings', () => {
         typewriterSpeed: typewriterSpeed.value,
         reduceEffects: reduceEffects.value,
         toastDurationMs: toastDurationMs.value,
+        fontScale: fontScale.value,
+        highContrast: highContrast.value,
+        colorBlindSafe: colorBlindSafe.value,
+        combatInputScheme: combatInputScheme.value,
       };
       window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -92,14 +132,25 @@ export const useSettingsStore = defineStore('settings', () => {
     typewriterSpeed.value = DEFAULT_SETTINGS.typewriterSpeed;
     reduceEffects.value = DEFAULT_SETTINGS.reduceEffects;
     toastDurationMs.value = DEFAULT_SETTINGS.toastDurationMs;
+    fontScale.value = DEFAULT_SETTINGS.fontScale;
+    highContrast.value = DEFAULT_SETTINGS.highContrast;
+    colorBlindSafe.value = DEFAULT_SETTINGS.colorBlindSafe;
+    combatInputScheme.value = DEFAULT_SETTINGS.combatInputScheme;
   }
 
-  watch([typewriterSpeed, reduceEffects, toastDurationMs], persist);
+  watch(
+    [typewriterSpeed, reduceEffects, toastDurationMs, fontScale, highContrast, colorBlindSafe, combatInputScheme],
+    persist,
+  );
 
   return {
     typewriterSpeed,
     reduceEffects,
     toastDurationMs,
+    fontScale,
+    highContrast,
+    colorBlindSafe,
+    combatInputScheme,
     charIntervalMs,
     effectiveReducedMotion,
     resetDefaults,

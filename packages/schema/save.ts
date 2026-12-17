@@ -49,6 +49,9 @@ export const SaveSnapshotSchema = z.object({
   floorLabel: z.string().optional(),
   questSummary: z.string().optional(),
   summary: z.string(),
+  progressSummary: z.string().optional(),
+  statusSummary: z.string().optional(),
+  playTimeSec: z.number().int().nonnegative().optional(),
   data: SaveStateDataSchema,
 });
 
@@ -60,6 +63,9 @@ export const SaveSlotSummarySchema = z.object({
   questSummary: z.string().optional(),
   schemaVersion: z.union([z.literal(1), z.literal(2)]).optional(),
   summary: z.string(),
+  progressSummary: z.string().optional(),
+  statusSummary: z.string().optional(),
+  playTimeSec: z.number().int().nonnegative().optional(),
 });
 
 export type QuestProgress = z.infer<typeof QuestProgressSchema>;

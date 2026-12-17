@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onUnmounted, ref, watch } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import { useGameStore, type ToastEntry } from '@core/stores/game';
 
 const store = useGameStore();
@@ -13,6 +13,29 @@ interface TimerMeta {
 
 const metas = new Map<number, TimerMeta>();
 const hoveredKey = ref<number | null>(null);
+const summaryExpanded = ref(false);
+
+const primaryToast = computed<ToastEntry | null>(() => {
+  const queue = store.toastQueue;
+  if (queue.length === 0) return null;
+  const items = queue.filter((t) => t.kind === 'item');
+  if (items.length > 0) return items[items.length - 1];
+  const files = queue.filter((t) => t.kind === 'file');
+  if (files.length > 0) return files[files.length - 1];
+  return queue[queue.length - 1];
+});
+
+const groupedToasts = computed<ToastEntry[]>(() => {
+  const primary = primaryToast.value;
+  if (!primary) return [];
+  return store.toastQueue.filter((t) => t.key !== primary.key);
+});
+
+const summaryDetail = computed(() =>
+  groupedToasts.value
+    .map((t) => `${t.kind === 'file' ? '《' : ''}${t.title}${t.kind === 'file' ? '》' : ''}${t.count && t.count > 1 ? ` ×${t.count}` : ''}`)
+    .join('、'),
+);
 
 function clearTimer(key: number) {
   const meta = metas.get(key);
@@ -37,8 +60,7 @@ function scheduleToast(toast: ToastEntry) {
   }, Math.max(80, meta.remainingMs));
 }
 
-function pauseToast(key: number) {
-  hoveredKey.value = key;
+function pauseKey(key: number) {
   const meta = metas.get(key);
   if (!meta || meta.paused) return;
   clearTimer(key);
@@ -49,12 +71,29 @@ function pauseToast(key: number) {
   meta.paused = true;
 }
 
-function resumeToast(toast: ToastEntry) {
-  if (hoveredKey.value === toast.key) hoveredKey.value = null;
+function resumeKey(toast: ToastEntry) {
   const meta = metas.get(toast.key);
   if (!meta) return;
   meta.paused = false;
   scheduleToast(toast);
+}
+
+function pauseToast(key: number) {
+  hoveredKey.value = key;
+  pauseKey(key);
+}
+
+function resumeToast(toast: ToastEntry) {
+  if (hoveredKey.value === toast.key) hoveredKey.value = null;
+  resumeKey(toast);
+}
+
+function pauseSummary() {
+  for (const t of groupedToasts.value) pauseKey(t.key);
+}
+
+function resumeSummary() {
+  for (const t of groupedToasts.value) resumeKey(t);
 }
 
 function onCardClick(toast: ToastEntry) {
@@ -109,6 +148,7 @@ watch(
         scheduleToast(t);
       }
     }
+    if (groupedToasts.value.length === 0) summaryExpanded.value = false;
   },
   { deep: true, immediate: true },
 );
@@ -128,39 +168,82 @@ onUnmounted(() => {
     data-testid="toast-stack"
     aria-live="polite"
   >
+
+    <div
+      v-if="groupedToasts.length > 0"
+      class="toast-summary-card"
+      data-testid="ruina-toast-summary"
+      :data-expanded="summaryExpanded ? 'true' : 'false'"
+      @mouseenter="pauseSummary"
+      @mouseleave="resumeSummary"
+    >
+      <button
+        type="button"
+        class="toast-summary-head"
+        :aria-expanded="summaryExpanded"
+        @click="summaryExpanded = !summaryExpanded"
+      >
+        <span class="toast-glyph" aria-hidden="true">📦</span>
+        <span class="toast-copy">
+          <strong class="toast-title">另有 {{ groupedToasts.length }} 条获得 / 收录提示</strong>
+          <small class="toast-detail">{{ summaryDetail }}</small>
+        </span>
+        <span class="toast-summary-toggle">{{ summaryExpanded ? '收起' : '展开' }}</span>
+      </button>
+      <div v-if="summaryExpanded" class="toast-summary-list">
+        <button
+          v-for="toast in groupedToasts"
+          :key="toast.key"
+          type="button"
+          class="toast-summary-row"
+          :data-testid="getTestId(toast)"
+          :data-toast-id="toast.id ?? ''"
+          @click="onCardClick(toast)"
+        >
+          <img v-if="toast.icon" :src="toast.icon" :alt="toast.title" class="toast-summary-icon" />
+          <span v-else class="toast-glyph" aria-hidden="true">{{ toast.kind === 'file' ? '📄' : '◆' }}</span>
+          <span>
+            {{ toast.kind === 'item' ? '获得：' : toast.kind === 'file' ? '收录：' : '' }}{{ toast.title }}
+            <template v-if="toast.count && toast.count > 1"> ×{{ toast.count }}</template>
+          </span>
+          <span class="toast-summary-open">打开</span>
+        </button>
+      </div>
+    </div>
+
     <article
-      v-for="toast in store.toastQueue"
-      :key="toast.key"
+      v-if="primaryToast"
+      :key="primaryToast.key"
       class="toast-card"
-      :class="[`kind-${toast.kind}`, { paused: hoveredKey === toast.key }]"
-      :data-testid="getTestId(toast)"
-      :data-toast-id="toast.id ?? ''"
-      :data-paused="hoveredKey === toast.key ? 'true' : 'false'"
+      :class="[`kind-${primaryToast.kind}`, { paused: hoveredKey === primaryToast.key }]"
+      :data-testid="getTestId(primaryToast)"
+      :data-toast-id="primaryToast.id ?? ''"
+      :data-paused="hoveredKey === primaryToast.key ? 'true' : 'false'"
       role="status"
       tabindex="0"
-      @mouseenter="pauseToast(toast.key)"
-      @mouseleave="resumeToast(toast)"
-      @focusin="pauseToast(toast.key)"
-      @focusout="resumeToast(toast)"
-      @click="onCardClick(toast)"
+      @mouseenter="pauseToast(primaryToast.key)"
+      @mouseleave="resumeToast(primaryToast)"
+      @focusin="pauseToast(primaryToast.key)"
+      @focusout="resumeToast(primaryToast)"
+      @click="onCardClick(primaryToast)"
     >
-      <img v-if="toast.icon" :src="toast.icon" :alt="toast.title" class="toast-icon" />
-      <span v-else-if="toast.kind === 'file'" class="toast-glyph" aria-hidden="true">📄</span>
+      <img v-if="primaryToast.icon" :src="primaryToast.icon" :alt="primaryToast.title" class="toast-icon" />
+      <span v-else-if="primaryToast.kind === 'file'" class="toast-glyph" aria-hidden="true">📄</span>
       <span v-else class="toast-glyph" aria-hidden="true">◆</span>
 
       <div class="toast-copy">
         <strong class="toast-title">
-          {{ toast.kind === 'item' ? '获得：' : toast.kind === 'file' ? '收录：' : '' }}{{ toast.title }}
-          <span v-if="toast.count && toast.count > 1">×{{ toast.count }}</span>
+          {{ primaryToast.kind === 'item' ? '获得：' : primaryToast.kind === 'file' ? '收录：' : '' }}{{ primaryToast.title }}
+          <span v-if="primaryToast.count && primaryToast.count > 1">×{{ primaryToast.count }}</span>
         </strong>
-        <small v-if="toast.detail" class="toast-detail">{{ toast.detail }}</small>
+        <small v-if="primaryToast.detail" class="toast-detail">{{ primaryToast.detail }}</small>
       </div>
 
       <button
         type="button"
         class="toast-close"
         aria-label="关闭提示"
-        @click.stop="dismiss(toast.key)"
+        @click.stop="dismiss(primaryToast.key)"
       >
         ×
       </button>

@@ -25,6 +25,13 @@ function formatTime(iso: string): string {
   }
 }
 
+function formatDuration(sec: number): string {
+  const total = Math.max(0, Math.floor(sec));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
 function onSave(slotId: string) {
   store.saveToSlot(slotId);
 }
@@ -56,8 +63,19 @@ function onLoad(slotId: string) {
             <strong>{{ slotLabels[slotId] }}</strong>
             <template v-if="store.saveSlots[slotId]">
               <span class="save-slot-meta">
-                <template v-if="store.saveSlots[slotId]?.floorLabel">[{{ store.saveSlots[slotId]?.floorLabel }}] </template>{{ store.saveSlots[slotId]?.locationName }} · {{ store.saveSlots[slotId]?.summary }}
+                <template v-if="store.saveSlots[slotId]?.floorLabel">[{{ store.saveSlots[slotId]?.floorLabel }}] </template>{{ store.saveSlots[slotId]?.locationName }}
               </span>
+              <div class="save-slot-chips">
+                <span v-if="store.saveSlots[slotId]?.playTimeSec !== undefined" class="save-slot-chip">
+                  用时 {{ formatDuration(store.saveSlots[slotId]!.playTimeSec!) }}
+                </span>
+                <span v-if="store.saveSlots[slotId]?.statusSummary" class="save-slot-chip">
+                  {{ store.saveSlots[slotId]?.statusSummary }}
+                </span>
+                <span class="save-slot-chip progress">
+                  进度：{{ store.saveSlots[slotId]?.progressSummary ?? store.saveSlots[slotId]?.summary }}
+                </span>
+              </div>
               <span v-if="store.saveSlots[slotId]?.questSummary" class="save-slot-quest">
                 目标：{{ store.saveSlots[slotId]?.questSummary }}
               </span>
