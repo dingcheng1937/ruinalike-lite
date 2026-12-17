@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const IS_WIN = process.platform === 'win32';
 const PRODUCTION_BUILD = process.argv.includes('--production');
 const CAPTURE_REPORT = process.argv.includes('--capture-report');
 const REPORT_DIR = path.join(ROOT, 'docs', 'verification-report-assets', 'prologue-mvp');
@@ -47,13 +46,12 @@ async function main() {
   const port = await findFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
   const server = spawn(
-    'pnpm',
+    process.execPath,
     PRODUCTION_BUILD
-      ? ['exec', 'vite', 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort']
-      : ['exec', 'vite', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+      ? [path.join(ROOT, 'node_modules/vite/bin/vite.js'), 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort']
+      : [path.join(ROOT, 'node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
     {
       cwd: ROOT,
-      shell: IS_WIN,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, GAME: 'rpd-prologue' },
     },
@@ -800,11 +798,7 @@ async function main() {
     );
   } finally {
     await browser.close().catch(() => {});
-    if (IS_WIN && server.pid) {
-      spawn('taskkill', ['/pid', String(server.pid), '/T', '/F'], { stdio: 'ignore' });
-    } else {
-      server.kill('SIGKILL');
-    }
+    server.kill();
     if (serverLogs.includes('ERR!')) {
       console.error(serverLogs);
     }

@@ -1,0 +1,259 @@
+// Black-box release playthrough: only visible controls, mouse, keyboard and canvas pixels.
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const [url, route = 'direct', width = '1280'] = process.argv.slice(2);
+const dir = process.env.RUINALIKE_SHOTS ?? 'dist/shots';
+fs.mkdirSync(dir, {recursive:true});
+const browser = await chromium.launch();
+const p = await browser.newPage({viewport: { width: +width, height: +width === 900 ? 600 : +width*9/16 }, reducedMotion: 'reduce'});
+p.setDefaultTimeout(4500);
+const errors = [];
+p.on('pageerror', e => errors.push(e.message));
+p.on('console', m => {if (m.type() === 'error') errors.push(m.text())});
+p.on('response', r => {if (r.status() >= 400) errors.push(r.url())});
+const id = name => p.getByTestId(name);
+const click = name => id(name).click();
+const key = name => p.keyboard.press(name);
+const wait = ms => p.waitForTimeout(ms);
+const shot = name => p.screenshot({path: dir+'/'+route+'-'+name+'.png'});
+async function settle() {
+  await wait(160);
+  for (let i=0; i<10; i++) {
+    const button = p.locator('[data-testid=acquire-confirm-btn]:visible, [data-testid=narrative-beat-continue]:visible').first();
+    if (!await button.isVisible()) break;
+    await button.click();
+    await wait(100);
+  }
+}
+async function travel(room) {
+  console.log('travel',room);
+  if (await id('iso-scene-stage').isVisible()) await key('m');
+  await click('iso-pin-'+room);
+  await settle();
+}
+async function spot(name) {
+  if (!await id('iso-scene-stage').isVisible()) await click('map-enter-scene-btn');
+  await click('iso-scene-pin-lr_spot_'+name);
+  await settle();
+}
+
+const canvas = id('depth-combat-canvas');
+const confirm = id('depth-combat-confirm-btn');
+// Locate health bars on screen. Their dark tracks stay visible as enemies take damage.
+async function target() {
+  return canvas.evaluate(el => {
+    const {data} = el.getContext('2d').getImageData(0,0,960,580);
+    const hits = [];
+    for (let y=84;y<475;y+=2) {
+      let start = 0, gap = false;
+      for (let x=175;x<800;x++) {
+        const i=(y*960+x)*4;
+        const r=data[i],g=data[i+1],b=data[i+2];
+        if ((r===34 && g===197 && b===94) || (r===239 && g===68 && b===68) || (start && Math.abs(r-30)<=3 && Math.abs(g-41)<=3 && Math.abs(b-59)<=4)) {
+          if (!start) start=x;
+          gap = false;
+        } else if (start && !gap) {
+          gap = true;
+        } else {
+          if (start && x-start>=58 && x-start<110) hits.push({x:(x+start)/2,y,w:x-start});
+          start=0;
+        }
+      }
+    }
+    const bar = hits.find(a => a.x>662) ?? hits[0];
+    if (!bar) return null;
+    const mid = Math.abs(bar.x-480)<35;
+    const far = bar.x>662;
+    const top = bar.y+(mid || far ? 34 : 16);
+    const height = mid ? Math.max(180,bar.w*2.46) : Math.max(132,bar.w*2.72);
+    return [bar.x, top+height*(top>290 ? .05 : .13)];
+  });
+}
+async function fire() {
+  const aim = await target();
+  if (!aim) return;
+  const box = await canvas.boundingBox();
+  const [x,y]=aim;
+  await p.mouse.click(box.x+x*box.width/960,box.y+y*box.height/580);
+}
+async function fight(stage) {
+  await canvas.waitFor();
+  await wait(420);
+  await shot(stage);
+  await p.mouse.down({button:'right'});
+  for (let i=0;i<40 && !await confirm.isVisible();i++) {
+    if (i===0 || i===10 || i===22) {
+      await key('r');
+      await wait(1640);
+    }
+    if (i===12 && stage==='store') await key('2');
+    if (i===15 && stage==='store') await key('1');
+    await wait(600);
+    if (await confirm.isVisible()) break;
+    await fire();
+    await wait(265);
+    await key('e');
+    if (i%5===4) await key('h');
+  }
+  await p.mouse.up({button:'right'});
+  await confirm.waitFor();
+  const result = await id('depth-combat-result-overlay').innerText();
+  console.log(stage,result);
+  assert.match(result,/肃清|胜利/);
+  await confirm.click();
+  await settle();
+}
+
+try {
+  await p.goto(url);
+  await id('btn-start-game').waitFor();
+  assert.ok(await p.evaluate(()=> !window.__ruinalikeLite && !window.__depthCombatActive && !window.render_game_to_text));
+  await click('btn-start-game');
+  await settle();
+  await travel('reception');
+  if (route!=='loss' && route!=='empty') await spot('rec_spray');
+  await travel('south');
+  await travel('ops');
+  await spot('ops_window');
+  await travel('entry');
+  await canvas.waitFor();
+  if (route==='empty') {
+    const box = await canvas.boundingBox();
+    const waste = async (count,interval) => {
+      for (let i=0;i<count;i++) {
+        await p.mouse.click(box.x+18,box.y+16);
+        await wait(interval);
+      }
+    };
+    await waste(8,310);
+    await key('r');
+    await wait(1700);
+    await waste(10,310);
+    await key('2');
+    await waste(3,850);
+    await key('q');
+    await p.keyboard.down('w');
+    await confirm.waitFor({timeout:8000});
+    await p.keyboard.up('w');
+    await shot('empty');
+    await confirm.click();
+    await settle();
+    await shot('reserve');
+    assert.match(await id('depth-combat-hud-slot').innerText(),/9mm\s*4.*霰弹\s*0/);
+  } else if (route==='loss') {
+    await confirm.waitFor({timeout:65000});
+    await confirm.click();
+    await id('run-ending').waitFor();
+    await shot('defeat');
+    await click('ending-load');
+    await click('load-slot-auto');
+    await settle();
+    await travel('entry');
+    await confirm.waitFor({timeout:65000});
+    await confirm.click();
+    await click('ending-restart');
+    await id('iso-scene-pin-lr_spot_hall_desk').waitFor();
+  } else {
+    if (route==='bypass') {
+      await wait(12400);
+      await fire();
+      await wait(530);
+      await key('q');
+      await p.keyboard.down('w');
+      await confirm.waitFor({timeout:8000});
+      await p.keyboard.up('w');
+      await shot('retreat');
+      assert.match(await id('depth-combat-result-overlay').innerText(),/撤离/);
+      await confirm.click();
+      await settle();
+      await key('b');
+      await id('grid-case-tray-first_aid_spray').getByText('服用').click();
+      await key('Escape');
+      await spot('entry_guard');
+    }
+    await fight('entry');
+    if (route==='direct') {
+      await travel('service_corridor');
+      await travel('supply_cache');
+      await spot('cache_box');
+      await key('t');
+      await shot('supplies');
+      await key('x');
+      await key('x');
+      await key('b');
+      await id('grid-case-tray-laser_sight').locator('button').first().click();
+      for (let n=0;n<3;n++) await key('r');
+      const box=await id('grid-case-canvas').boundingBox();
+      const point=(x,y)=>[box.x+(42+x*56)*box.width/420,box.y+(42+y*56)*box.height/308];
+      await p.mouse.click(...point(0,2));
+      await click('grid-case-craft-craft_mixed_herb');
+      await p.mouse.click(...point(1,3));
+      await p.mouse.move(...point(1,3));
+      await p.mouse.down();
+      await p.mouse.move(...point(1,4),{steps:6});
+      await p.mouse.up();
+      await wait(80);
+      await shot('case');
+      assert.match(await p.locator('.grid-case-mods').innerText(),/0.70/);
+      await key('Escape');
+    } else await travel('short_glass');
+    await travel('gate');
+    await spot('gate_office_combat');
+    await fight('office');
+    await travel('office');
+    await spot('office_record');
+    await spot('office_spade');
+    if(route!=='quick') {
+      await travel('gate');
+      await key('m');
+      await wait(250);
+      await shot('map');
+      for (let i=0;i<6;i++) await p.getByRole('button',{name:'-',exact:true}).click();
+      await wait(180);
+      await shot('compact');
+      assert.equal(await p.locator('.iso-map-world').getAttribute('data-zoom-tier'),'compact');
+      const collisions = await p.evaluate(() => {
+        const rects = selector => [...document.querySelectorAll(selector)].map(el=>el.getBoundingClientRect()).filter(r=>r.width);
+        const occupied = rects('.iso-pin');
+        return rects('.iso-lock-badge,.iso-hazard-badge').filter(b=>{
+          const overlap = occupied.some(a=> Math.min(a.right,b.right)>Math.max(a.left,b.left)+1 &&
+            Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top)+1);
+          occupied.push(b);
+          return overlap;
+        }).length;
+      });
+      assert.equal(collisions,0);
+      await p.getByRole('button',{name:'居中', exact:true}).click();
+      if(route==='direct') {
+        await spot('gate_store_combat');
+        await fight('store');
+      } else await travel('maint_duct');
+      await travel('store');
+      await spot('store_106');
+      await travel('dark');
+      await spot('dark_sink');
+    }
+    await travel('hall');
+    await click('btn-open-save');
+    await click('save-slot-slot-1');
+    await click('save-modal-close');
+    await click('btn-open-load-hud');
+    await click('load-slot-slot-1');
+    await settle();
+    await spot('hall_desk');
+    await click('narrative-choice-0');
+    await id('run-ending').waitFor();
+    assert.match(await id('run-ending').innerText(),route==='quick'?/安全撤离/:/完美撤离/);
+    await shot('ending');
+  }
+  assert.deepEqual(errors,[]);
+  console.log('PASS',route,width);
+} catch (e) {
+  await shot('error');
+  console.error(errors);
+  throw e;
+} finally {
+  await browser.close();
+}
