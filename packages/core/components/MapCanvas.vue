@@ -128,6 +128,7 @@ interface RenderedRoad {
   open: boolean;
   frontier: boolean;
   showBadge: boolean;
+  showHazard: boolean;
 }
 
 const floorLocations = computed<LocationDef[]>(() =>
@@ -175,6 +176,7 @@ const renderedRoads = computed<RenderedRoad[]>(() => {
       open,
       frontier,
       showBadge: !open && Boolean(road.lockBadge) && (fromVisited || toVisited),
+      showHazard: open && Boolean(road.hazardTag) && (fromVis || toVis),
     });
   }
   return out;
@@ -511,6 +513,19 @@ onUnmounted(() => {
           :title="item.road.lockBadge?.label"
         >
           {{ lockBadgeIcon(item.road.lockBadge?.kind) }} {{ item.road.lockBadge?.label }}
+        </div>
+
+        <div
+          v-for="item in renderedRoads"
+          :key="`hazard-${item.road.id}`"
+          v-show="item.showHazard"
+          class="iso-hazard-badge"
+          :data-tone="item.road.hazardTag?.tone ?? 'warn'"
+          :data-testid="`iso-hazard-badge-${item.road.id}`"
+          :style="{ left: `${item.midpoint[0]}px`, top: `${item.midpoint[1]}px` }"
+          :title="item.road.hazardTag?.label"
+        >
+          {{ item.road.hazardTag?.label }}
         </div>
 
         <button

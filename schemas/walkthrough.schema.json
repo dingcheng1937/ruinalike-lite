@@ -57,6 +57,35 @@
             "type": "string",
             "minLength": 1
           },
+          "combatOutcome": {
+            "type": "string",
+            "enum": [
+              "victory",
+              "evacuated",
+              "defeated"
+            ]
+          },
+          "combatDamage": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "combatAmmoUsed": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "combatEnemyHpLeft": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
           "assert": {
             "type": "object",
             "properties": {
@@ -167,6 +196,20 @@
                   "type": "string",
                   "minLength": 1
                 }
+              },
+              "hpRange": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
               }
             },
             "additionalProperties": false
@@ -336,6 +379,35 @@
                   "type": "string",
                   "minLength": 1
                 },
+                "combatOutcome": {
+                  "type": "string",
+                  "enum": [
+                    "victory",
+                    "evacuated",
+                    "defeated"
+                  ]
+                },
+                "combatDamage": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "combatAmmoUsed": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "combatEnemyHpLeft": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
                 "assert": {
                   "type": "object",
                   "properties": {
@@ -446,6 +518,20 @@
                         "type": "string",
                         "minLength": 1
                       }
+                    },
+                    "hpRange": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 2,
+                      "maxItems": 2
                     }
                   },
                   "additionalProperties": false

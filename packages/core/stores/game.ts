@@ -79,6 +79,7 @@ export const useGameStore = defineStore('game', () => {
   const unreadItemIds = ref<string[]>([]);
   const log = ref<LogEntry[]>([]);
   const nextLogId = ref(1);
+  const moduleState = ref<Record<string, unknown>>({});
 
   // Transient UI state
   const screen = ref<'title' | 'playing'>('title');
@@ -87,6 +88,11 @@ export const useGameStore = defineStore('game', () => {
   const busy = ref(false);
   const activeChoices = ref<ChoiceOption[]>([]);
   const activePuzzle = ref<PuzzleRequest | null>(null);
+  const activeInteraction = ref<{
+    channel: string;
+    payload: unknown;
+    resolve: (result: unknown) => void;
+  } | null>(null);
   const activeCloseup = ref<{ src: string; caption?: string; key: number } | null>(null);
   const inventoryOpen = ref(false);
   const inventorySelectedId = ref('');
@@ -384,7 +390,105 @@ export const useGameStore = defineStore('game', () => {
     sessionEpoch += 1;
     pendingBeat.value = null;
     screenShake.value = null;
+    if (activeInteraction.value) {
+      const pending = activeInteraction.value;
+      activeInteraction.value = null;
+      pending.resolve(undefined);
+    }
     busy.value = false;
+  }
+
+  function getModuleState(moduleId: string): unknown {
+    return moduleState.value[moduleId];
+  }
+
+  function setModuleState(moduleId: string, state: unknown): void {
+    moduleState.value = { ...moduleState.value, [moduleId]: state };
+  }
+
+  function getFlagNumber(path: string): number {
+    const val = readFlag(flags.value, path);
+    return typeof val === 'number' ? val : 0;
+  }
+
+  function setFlagValue(path: string, val: FlagPrimitive): void {
+    writeFlag(flags.value, path, val);
+  }
+
+  function buildStoreModuleContext() {
+    return {
+      hasFlag: (path: string) => Boolean(readFlag(flags.value, path)),
+      getFlagNumber,
+      setFlag: setFlagValue,
+      addFlag: (path: string, delta: number) => addFlagNumber(flags.value, path, delta),
+      hasItem: (id: string, count = 1) => (inventory.value[id] ?? 0) >= count,
+      addItem: (id: string, count = 1) => addItemDirect(id, count),
+      removeItem: (id: string, count = 1) => removeItemDirect(id, count),
+      openPuzzle: (req: Omit<PuzzleRequest, 'resolve'>) =>
+        new Promise<boolean>((resolve) => {
+          activePuzzle.value = { ...req, resolve };
+        }),
+      getPuzzlePreset: (id: string) => resolvePuzzlePreset(bundle.region, id),
+      flash: (tone: 'white' | 'red' | 'blue' | 'amber') => triggerFlash(tone),
+      shake: (intensity: 'light' | 'heavy') => triggerShake(intensity),
+      jumpToKnot: () => {},
+      getBundle: () => bundle,
+      getInventory: () => ({ ...inventory.value }),
+      openInteraction: openModuleInteraction,
+      getModuleState,
+      setModuleState,
+      appendSystemLog: (text: string) => appendLog('system', text),
+    };
+  }
+
+  function addItemDirect(id: string, count = 1): void {
+    if (count <= 0) return;
+    inventory.value[id] = (inventory.value[id] ?? 0) + count;
+    showItemGain(id, count);
+    const modCtx = buildStoreModuleContext();
+    for (const mod of getActiveModules()) {
+      mod.onItemAdded?.(id, count, modCtx);
+    }
+  }
+
+  function removeItemDirect(id: string, count = 1): void {
+    if (count <= 0) return;
+    const next = Math.max(0, (inventory.value[id] ?? 0) - count);
+    if (next === 0) {
+      delete inventory.value[id];
+      markItemRead(id);
+    } else {
+      inventory.value[id] = next;
+    }
+    const modCtx = buildStoreModuleContext();
+    for (const mod of getActiveModules()) {
+      mod.onItemRemoved?.(id, count, modCtx);
+    }
+  }
+
+  function openModuleInteraction<TResult = unknown>(
+    channel: string,
+    payload: unknown,
+  ): Promise<TResult> {
+    const reqEpoch = sessionEpoch;
+    return new Promise<TResult>((resolve) => {
+      if (reqEpoch !== sessionEpoch) {
+        resolve(undefined as TResult);
+        return;
+      }
+      activeInteraction.value = {
+        channel,
+        payload,
+        resolve: (val) => resolve(val as TResult),
+      };
+    });
+  }
+
+  function resolveModuleInteraction(result: unknown): void {
+    const cur = activeInteraction.value;
+    if (!cur) return;
+    activeInteraction.value = null;
+    cur.resolve(result);
   }
 
   function triggerTitleCard(eyebrow: string, title: string, subtitle: string) {
@@ -663,6 +767,12 @@ export const useGameStore = defineStore('game', () => {
           activePuzzle.value = { ...req, resolve };
         }),
       getPuzzlePreset: (id) => resolvePuzzlePreset(bundle.region, id),
+      getBundle: () => bundle,
+      getInventory: () => ({ ...inventory.value }),
+      getModuleState,
+      setModuleState,
+      onSystemLog: (text) => appendLog('system', text),
+      openInteraction: openModuleInteraction,
     }, { modules: getActiveModules() });
     return inkHost;
   }
@@ -710,6 +820,11 @@ export const useGameStore = defineStore('game', () => {
         log: JSON.parse(JSON.stringify(log.value)) as LogEntry[],
         nextLogId: nextLogId.value,
         inkStateJson: inkHost.exportStateJson(),
+        ...(Object.keys(moduleState.value).length > 0
+          ? {
+              moduleState: JSON.parse(JSON.stringify(moduleState.value)) as Record<string, unknown>,
+            }
+          : {}),
       },
     };
     writeSave(gameId, slotId, snap);
@@ -734,10 +849,20 @@ export const useGameStore = defineStore('game', () => {
     unreadItemIds.value = [];
     log.value = hydrated.log;
     nextLogId.value = hydrated.nextLogId;
+    const loadedModState = hydrated.moduleState
+      ? (JSON.parse(JSON.stringify(hydrated.moduleState)) as Record<string, unknown>)
+      : {};
+    for (const mod of getActiveModules()) {
+      if (loadedModState[mod.id] === undefined && mod.initModuleState) {
+        loadedModState[mod.id] = mod.initModuleState(bundle);
+      }
+    }
+    moduleState.value = loadedModState;
     host.importStateJson(hydrated.inkStateJson);
 
     activeChoices.value = [];
     activePuzzle.value = null;
+    activeInteraction.value = null;
     activeCloseup.value = null;
     acquireQueue.value = [];
     toastQueue.value = [];
@@ -773,8 +898,16 @@ export const useGameStore = defineStore('game', () => {
     unreadItemIds.value = [];
     log.value = [];
     nextLogId.value = 1;
+    const initialModState: Record<string, unknown> = {};
+    for (const mod of getActiveModules()) {
+      if (mod.initModuleState) {
+        initialModState[mod.id] = mod.initModuleState(bundle);
+      }
+    }
+    moduleState.value = initialModState;
     activeChoices.value = [];
     activePuzzle.value = null;
+    activeInteraction.value = null;
     activeCloseup.value = null;
     inventoryOpen.value = false;
     inspectedItemId.value = '';
@@ -1051,10 +1184,20 @@ export const useGameStore = defineStore('game', () => {
     unreadItemIds.value = [];
     log.value = hydrated.log;
     nextLogId.value = hydrated.nextLogId;
+    const loadedModState = hydrated.moduleState
+      ? (JSON.parse(JSON.stringify(hydrated.moduleState)) as Record<string, unknown>)
+      : {};
+    for (const mod of getActiveModules()) {
+      if (loadedModState[mod.id] === undefined && mod.initModuleState) {
+        loadedModState[mod.id] = mod.initModuleState(bundle);
+      }
+    }
+    moduleState.value = loadedModState;
     host.importStateJson(hydrated.inkStateJson);
 
     activeChoices.value = [];
     activePuzzle.value = null;
+    activeInteraction.value = null;
     activeCloseup.value = null;
     acquireQueue.value = [];
     toastQueue.value = [];
@@ -1082,12 +1225,14 @@ export const useGameStore = defineStore('game', () => {
     unreadFileIds,
     unreadItemIds,
     log,
+    moduleState,
     screen,
     viewMode,
     showHotspotLabels,
     busy,
     activeChoices,
     activePuzzle,
+    activeInteraction,
     activeCloseup,
     inventoryOpen,
     inventorySelectedId,
@@ -1134,6 +1279,17 @@ export const useGameStore = defineStore('game', () => {
     chooseNarrativeOption,
     travelTo,
     resolvePuzzle,
+    getModuleState,
+    setModuleState,
+    getFlagNumber,
+    setFlagValue,
+    addItemDirect,
+    removeItemDirect,
+    openModuleInteraction,
+    resolveModuleInteraction,
+    triggerFlash,
+    triggerShake,
+    appendLog,
     clearCloseup,
     advanceBeat,
     pushToast,

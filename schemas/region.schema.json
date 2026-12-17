@@ -709,6 +709,27 @@
             ],
             "additionalProperties": false
           },
+          "hazardTag": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "tone": {
+                "type": "string",
+                "enum": [
+                  "danger",
+                  "warn",
+                  "info"
+                ]
+              }
+            },
+            "required": [
+              "label"
+            ],
+            "additionalProperties": false
+          },
           "waypoints": {
             "type": "array",
             "items": {

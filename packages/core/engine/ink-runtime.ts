@@ -1,6 +1,6 @@
 import { Story } from 'inkjs';
 import type { HeadlessModuleContext, HeadlessModuleHooks } from './module-hooks.ts';
-import type { ChoiceOption, FlagPrimitive, PuzzleRequest } from './types.ts';
+import type { ChoiceOption, FlagPrimitive, GameBundle, PuzzleRequest } from './types.ts';
 
 export interface CloseupPayload {
   src: string;
@@ -32,6 +32,12 @@ export interface InkCallbacks {
   onOpenSave?: () => void;
   openPuzzle: (req: Omit<PuzzleRequest, 'resolve'>) => Promise<boolean>;
   getPuzzlePreset?: (id: string) => Omit<PuzzleRequest, 'resolve'> | undefined;
+  getBundle?: () => GameBundle;
+  getInventory?: () => Record<string, number>;
+  openInteraction?: <TResult = unknown>(channel: string, payload: unknown) => Promise<TResult>;
+  getModuleState?: (moduleId: string) => unknown;
+  setModuleState?: (moduleId: string, state: unknown) => void;
+  onSystemLog?: (text: string) => void;
 }
 
 export interface InkHostOptions {
@@ -75,9 +81,16 @@ export function createInkHost(
     openPuzzle: (req) => cb.openPuzzle(req),
     getPuzzlePreset: (id) => cb.getPuzzlePreset?.(id),
     flash: (tone) => cb.onFlash(tone),
+    shake: (intensity) => cb.onShake?.(intensity),
     jumpToKnot: (knotName) => {
       story.ChoosePathString(knotName, true);
     },
+    getBundle: cb.getBundle,
+    getInventory: cb.getInventory,
+    openInteraction: cb.openInteraction,
+    getModuleState: cb.getModuleState,
+    setModuleState: cb.setModuleState,
+    appendSystemLog: cb.onSystemLog,
   };
 
   const tagHandlers = new Map<
@@ -115,14 +128,24 @@ export function createInkHost(
   story.BindExternalFunction(
     'add_item',
     (id: string, count: number) => {
-      cb.addItem(String(id), Number(count ?? 1));
+      const itemId = String(id);
+      const qty = Number(count ?? 1);
+      cb.addItem(itemId, qty);
+      for (const mod of options?.modules ?? []) {
+        mod.onItemAdded?.(itemId, qty, moduleContext);
+      }
     },
     false,
   );
   story.BindExternalFunction(
     'remove_item',
     (id: string, count: number) => {
-      cb.removeItem(String(id), Number(count ?? 1));
+      const itemId = String(id);
+      const qty = Number(count ?? 1);
+      cb.removeItem(itemId, qty);
+      for (const mod of options?.modules ?? []) {
+        mod.onItemRemoved?.(itemId, qty, moduleContext);
+      }
     },
     false,
   );
@@ -254,7 +277,7 @@ export function createInkHost(
       }
 
       const trimmed = rawLine.trim();
-      if (trimmed && trimmed !== '[PUZZLE]' && trimmed !== '[CMD]') {
+      if (trimmed && trimmed !== '[PUZZLE]' && trimmed !== '[CMD]' && trimmed !== '[COMBAT]') {
         cb.onLine(speaker, trimmed, mood);
       }
 

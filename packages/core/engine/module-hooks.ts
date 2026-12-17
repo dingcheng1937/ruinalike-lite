@@ -1,4 +1,4 @@
-import type { FlagPrimitive, PuzzleRequest } from './types.ts';
+import type { FlagPrimitive, GameBundle, PuzzleRequest } from './types.ts';
 
 export interface HeadlessModuleContext {
   hasFlag: (path: string) => boolean;
@@ -11,7 +11,14 @@ export interface HeadlessModuleContext {
   openPuzzle: (req: Omit<PuzzleRequest, 'resolve'>) => Promise<boolean>;
   getPuzzlePreset?: (id: string) => Omit<PuzzleRequest, 'resolve'> | undefined;
   flash?: (tone: 'white' | 'red' | 'blue' | 'amber') => void;
+  shake?: (intensity: 'light' | 'heavy') => void;
   jumpToKnot: (knotName: string) => void;
+  getBundle?: () => GameBundle;
+  getInventory?: () => Record<string, number>;
+  openInteraction?: <TResult = unknown>(channel: string, payload: unknown) => Promise<TResult>;
+  getModuleState?: (moduleId: string) => unknown;
+  setModuleState?: (moduleId: string, state: unknown) => void;
+  appendSystemLog?: (text: string) => void;
 }
 
 export interface ModuleExternalFnDef {
@@ -25,4 +32,7 @@ export interface HeadlessModuleHooks {
   dependencies?: string[];
   inkTags?: Record<string, (value: string, ctx: HeadlessModuleContext) => Promise<void> | void>;
   externalFunctions?: Record<string, ModuleExternalFnDef>;
+  initModuleState?: (bundle: GameBundle) => unknown;
+  onItemAdded?: (id: string, count: number, ctx: HeadlessModuleContext) => void;
+  onItemRemoved?: (id: string, count: number, ctx: HeadlessModuleContext) => void;
 }

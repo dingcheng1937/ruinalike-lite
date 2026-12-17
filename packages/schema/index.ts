@@ -1,8 +1,10 @@
 import type { z } from 'zod';
 
+export * from './combat.ts';
 export * from './conditions.ts';
 export * from './files.ts';
 export * from './game.ts';
+export * from './grid-case.ts';
 export * from './save.ts';
 export * from './walkthrough.ts';
 

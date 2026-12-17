@@ -37,6 +37,7 @@ export const SaveStateDataSchema = z.object({
   log: z.array(LogEntrySchema),
   nextLogId: z.number().int().nonnegative(),
   inkStateJson: z.string(),
+  moduleState: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const SaveSnapshotSchema = z.object({

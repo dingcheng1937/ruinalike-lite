@@ -57,6 +57,9 @@ export function hydrateSaveData(data: SaveStateData, bundle: GameBundle): SaveSt
     log: JSON.parse(JSON.stringify(data.log ?? [])) as SaveStateData['log'],
     nextLogId: Number.isFinite(data.nextLogId) ? data.nextLogId : 1,
     inkStateJson: data.inkStateJson ?? '',
+    ...(data.moduleState
+      ? { moduleState: JSON.parse(JSON.stringify(data.moduleState)) as Record<string, unknown> }
+      : {}),
   };
 }
 

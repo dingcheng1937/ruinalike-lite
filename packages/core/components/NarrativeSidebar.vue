@@ -103,6 +103,7 @@ function onWindowKeyDown(e: KeyboardEvent) {
   if (e.code !== 'Space' && e.code !== 'Enter') return;
   if (
     store.activePuzzle ||
+    store.activeInteraction ||
     store.acquireQueue.length > 0 ||
     store.inventoryOpen ||
     store.inspectedItemId ||

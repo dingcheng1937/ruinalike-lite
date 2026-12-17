@@ -358,6 +358,32 @@ button:disabled {
   pointer-events: none;
 }
 
+.iso-hazard-badge {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(20, 14, 10, 0.92);
+  border: 1px solid rgba(244, 203, 114, 0.65);
+  color: #ffe2a1;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.iso-hazard-badge[data-tone='danger'] {
+  background: rgba(34, 11, 14, 0.92);
+  border-color: rgba(240, 110, 110, 0.78);
+  color: #ffd0d0;
+}
+
+.iso-hazard-badge[data-tone='info'] {
+  background: rgba(11, 24, 34, 0.92);
+  border-color: rgba(111, 227, 242, 0.65);
+  color: #bdf4fb;
+}
+
 .iso-pin {
   position: absolute;
   transform: translate(-50%, -50%);

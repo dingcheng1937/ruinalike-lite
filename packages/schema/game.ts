@@ -1,6 +1,8 @@
 import { z } from 'zod';
+import { DepthCombatCatalogSchema } from './combat.ts';
 import { ConditionExprSchema, FlagPrimitiveSchema } from './conditions.ts';
 import { FilesCatalogSchema } from './files.ts';
+import { GridCaseCatalogSchema } from './grid-case.ts';
 
 const CoordTupleSchema = z.tuple([z.number(), z.number()]);
 const PinTupleSchema = z.tuple([z.number().min(0).max(100), z.number().min(0).max(100)]);
@@ -139,6 +141,12 @@ export const RoadDefSchema = z.object({
       label: z.string().min(1),
     })
     .optional(),
+  hazardTag: z
+    .object({
+      label: z.string().min(1),
+      tone: z.enum(['danger', 'warn', 'info']).optional(),
+    })
+    .optional(),
   waypoints: z.array(CoordTupleSchema).optional(),
   message: z.string().optional(),
   reverseMessage: z.string().optional(),
@@ -231,6 +239,8 @@ export const GameBundleSchema = z.object({
   items: ItemsCatalogSchema,
   quests: QuestsCatalogSchema,
   files: FilesCatalogSchema.optional(),
+  combat: DepthCombatCatalogSchema.optional(),
+  gridCase: GridCaseCatalogSchema.optional(),
   story: z.record(z.string(), z.unknown()),
 });
 

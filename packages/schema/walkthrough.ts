@@ -14,6 +14,7 @@ export const WalkthroughAssertSchema = z.object({
   hiddenHotspots: z.array(z.string().min(1)).optional(),
   routeBlocked: z.tuple([z.string().min(1), z.string().min(1)]).optional(),
   routePath: z.array(z.string().min(1)).min(2).optional(),
+  hpRange: z.tuple([z.number(), z.number()]).optional(),
 });
 
 export const WalkthroughStepSchema = z.object({
@@ -28,6 +29,10 @@ export const WalkthroughStepSchema = z.object({
   combine: z.string().min(1).optional(),
   useItem: z.string().min(1).optional(),
   discardItem: z.string().min(1).optional(),
+  combatOutcome: z.enum(['victory', 'evacuated', 'defeated']).optional(),
+  combatDamage: z.number().int().nonnegative().optional(),
+  combatAmmoUsed: z.record(z.string(), z.number().int().nonnegative()).optional(),
+  combatEnemyHpLeft: z.number().int().nonnegative().optional(),
   assert: WalkthroughAssertSchema.optional(),
 });
 

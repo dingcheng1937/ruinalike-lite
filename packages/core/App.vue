@@ -32,11 +32,20 @@ const moduleContext: ModuleContext = {
     return store.bundle;
   },
   openInventoryModal: (itemId) => store.openInventoryModal(itemId),
+  openModuleInteraction: (channel, payload) => store.openModuleInteraction(channel, payload),
+  getModuleState: (moduleId) => store.getModuleState(moduleId),
+  setModuleState: (moduleId, state) => store.setModuleState(moduleId, state),
+  getFlagNumber: (path) => store.getFlagNumber(path),
+  setFlag: (path, val) => store.setFlagValue(path, val),
+  addItem: (id, count = 1) => store.addItemDirect(id, count),
+  removeItem: (id, count = 1) => store.removeItemDirect(id, count),
+  appendSystemLog: (text) => store.appendLog('system', text),
   triggerHotspot: (spot) => store.triggerHotspot(spot),
   travelTo: (targetId) => store.travelTo(targetId),
   isModalOpen: () =>
     Boolean(
       store.activePuzzle ||
+        store.activeInteraction ||
         store.acquireQueue.length > 0 ||
         store.inventoryOpen ||
         store.inspectedItemId ||
@@ -54,6 +63,7 @@ function onKeyDown(e: KeyboardEvent) {
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   if (
     store.activePuzzle ||
+    store.activeInteraction ||
     store.acquireQueue.length > 0 ||
     store.inventoryOpen ||
     store.inspectedItemId ||
@@ -143,6 +153,7 @@ onMounted(() => {
           quests: store.quests,
           unlockedFiles: store.unlockedFiles,
           logCount: store.log.length,
+          moduleState: store.moduleState,
         }),
       },
     });

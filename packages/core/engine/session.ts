@@ -25,6 +25,7 @@ export interface HotspotRunOptions {
   puzzleAnswer?: string;
   puzzleFail?: boolean;
   choices?: number[];
+  interactionOptions?: Record<string, unknown>;
 }
 
 export interface WalkthroughFailure {
@@ -57,7 +58,7 @@ export interface HeadlessGameSession {
   clickHotspot: (hotspotId: string, opts?: HotspotRunOptions) => Promise<void>;
   travelTo: (
     targetId: string,
-    opts?: { choices?: number[] },
+    opts?: { choices?: number[]; interactionOptions?: Record<string, unknown> },
   ) => Promise<{ allowed: boolean; path: string[]; message: string }>;
   combine: (recipeId: string) => Promise<void>;
   useItem: (itemId: string) => Promise<void>;
@@ -116,7 +117,9 @@ export function createGameSession(
   let activeChoices: ChoiceOption[] = [];
   let activeCloseup: CloseupPayload | null = null;
   let inkHost: InkHost | null = null;
+  let moduleState: Record<string, unknown> = {};
   let pendingPuzzleHandler: ((req: Omit<PuzzleRequest, 'resolve'>) => boolean) | null = null;
+  let pendingInteractionOpts: Record<string, unknown> | null = null;
 
   function appendLog(speakerId: string, text: string, mood?: string) {
     const loc = bundle.region.locations.find((l) => l.id === currentLocation);
@@ -203,6 +206,21 @@ export function createGameSession(
         return pendingPuzzleHandler(req);
       },
       getPuzzlePreset: (id) => resolvePuzzlePreset(bundle.region, id),
+      getBundle: () => bundle,
+      getInventory: () => ({ ...inventory }),
+      getModuleState: (moduleId) => moduleState[moduleId],
+      setModuleState: (moduleId, state) => {
+        moduleState[moduleId] = state;
+      },
+      onSystemLog: (text) => appendLog('system', text),
+      openInteraction: async <TResult = unknown>(channel: string, payload: unknown) => {
+        return {
+          headless: true,
+          channel,
+          payload,
+          stepOptions: pendingInteractionOpts ?? {},
+        } as TResult;
+      },
     }, { modules: options?.modules });
     return inkHost;
   }
@@ -282,6 +300,13 @@ export function createGameSession(
     activeChoices = [];
     activeCloseup = null;
     pendingPuzzleHandler = null;
+    pendingInteractionOpts = null;
+    moduleState = {};
+    for (const mod of options?.modules ?? []) {
+      if (mod.initModuleState) {
+        moduleState[mod.id] = mod.initModuleState(bundle);
+      }
+    }
 
     const host = ensureInkHost();
     if (bundle.region.onStart) {
@@ -324,18 +349,20 @@ export function createGameSession(
         }
       : null;
 
+    pendingInteractionOpts = opts?.interactionOptions ?? null;
     try {
       const host = ensureInkHost();
       await host.runKnot(spot.action);
       await drainChoices(opts?.choices);
     } finally {
       pendingPuzzleHandler = null;
+      pendingInteractionOpts = null;
     }
   }
 
   async function travelTo(
     targetId: string,
-    opts?: { choices?: number[] },
+    opts?: { choices?: number[]; interactionOptions?: Record<string, unknown> },
   ): Promise<{ allowed: boolean; path: string[]; message: string }> {
     if (targetId === currentLocation) {
       return { allowed: true, path: [currentLocation], message: '' };
@@ -360,9 +387,14 @@ export function createGameSession(
     }
     const reachedLoc = bundle.region.locations.find((l) => l.id === reachedId);
     if (reachedLoc?.onEnter) {
-      const host = ensureInkHost();
-      await host.runKnot(reachedLoc.onEnter);
-      await drainChoices(opts?.choices);
+      pendingInteractionOpts = opts?.interactionOptions ?? null;
+      try {
+        const host = ensureInkHost();
+        await host.runKnot(reachedLoc.onEnter);
+        await drainChoices(opts?.choices);
+      } finally {
+        pendingInteractionOpts = null;
+      }
     }
     return route;
   }
@@ -416,6 +448,9 @@ export function createGameSession(
       log: JSON.parse(JSON.stringify(log)) as LogEntry[],
       nextLogId,
       inkStateJson: host.exportStateJson(),
+      ...(Object.keys(moduleState).length > 0
+        ? { moduleState: JSON.parse(JSON.stringify(moduleState)) as Record<string, unknown> }
+        : {}),
     };
   }
 
@@ -430,10 +465,19 @@ export function createGameSession(
     unlockedFiles = Array.isArray(data.unlockedFiles) ? [...data.unlockedFiles] : [];
     log = JSON.parse(JSON.stringify(data.log)) as LogEntry[];
     nextLogId = data.nextLogId;
+    moduleState = data.moduleState
+      ? (JSON.parse(JSON.stringify(data.moduleState)) as Record<string, unknown>)
+      : {};
+    for (const mod of options?.modules ?? []) {
+      if (moduleState[mod.id] === undefined && mod.initModuleState) {
+        moduleState[mod.id] = mod.initModuleState(bundle);
+      }
+    }
     host.importStateJson(data.inkStateJson);
     activeChoices = [];
     activeCloseup = null;
     pendingPuzzleHandler = null;
+    pendingInteractionOpts = null;
   }
 
   return {
@@ -555,6 +599,14 @@ function checkAssertions(session: HeadlessGameSession, assertions: WalkthroughAs
       );
     }
   }
+  if (assertions.hpRange) {
+    const [minHp, maxHp] = assertions.hpRange;
+    const rawHp = session.getFlag('status.hp');
+    const actualHp = typeof rawHp === 'number' ? rawHp : Number.NaN;
+    if (!Number.isFinite(actualHp) || actualHp < minHp || actualHp > maxHp) {
+      throw new Error(`HP 区间断言失败: 期望 [${minHp}, ${maxHp}]，实际 ${JSON.stringify(rawHp)}`);
+    }
+  }
 }
 
 function applyWalkthroughInitialState(
@@ -610,14 +662,25 @@ async function runStepSequence(
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i];
     try {
+      const interactionOptions: Record<string, unknown> = {};
+      if (step.combatOutcome !== undefined) interactionOptions.combatOutcome = step.combatOutcome;
+      if (step.combatDamage !== undefined) interactionOptions.combatDamage = step.combatDamage;
+      if (step.combatAmmoUsed !== undefined) interactionOptions.combatAmmoUsed = step.combatAmmoUsed;
+      if (step.combatEnemyHpLeft !== undefined) interactionOptions.combatEnemyHpLeft = step.combatEnemyHpLeft;
+      const hasInteractionOpts = Object.keys(interactionOptions).length > 0;
+
       if (step.hotspot) {
         await session.clickHotspot(step.hotspot, {
           puzzleAnswer: step.puzzleAnswer,
           puzzleFail: step.puzzleFail,
           choices: step.choices,
+          ...(hasInteractionOpts ? { interactionOptions } : {}),
         });
       } else if (step.travel) {
-        const res = await session.travelTo(step.travel, { choices: step.choices });
+        const res = await session.travelTo(step.travel, {
+          choices: step.choices,
+          ...(hasInteractionOpts ? { interactionOptions } : {}),
+        });
         if (step.expectBlocked) {
           if (res.allowed) {
             throw new Error(`预期移动至 "${step.travel}" 被封锁，但实际可通行`);

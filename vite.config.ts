@@ -82,6 +82,16 @@ function activeGamePlugin(gameDirName: string, enableDevTools: boolean): Plugin 
         if (hasFiles) {
           this.addWatchFile(filesYamlPath);
         }
+        const combatYamlPath = path.join(gameDir, 'combat.yaml');
+        const hasCombat = fs.existsSync(combatYamlPath);
+        if (hasCombat) {
+          this.addWatchFile(combatYamlPath);
+        }
+        const gridCaseYamlPath = path.join(gameDir, 'grid-case.yaml');
+        const hasGridCase = fs.existsSync(gridCaseYamlPath);
+        if (hasGridCase) {
+          this.addWatchFile(gridCaseYamlPath);
+        }
         return [
           `import manifest from ${JSON.stringify(p('game.yaml'))};`,
           `import region from ${JSON.stringify(p('region.yaml'))};`,
@@ -90,8 +100,14 @@ function activeGamePlugin(gameDirName: string, enableDevTools: boolean): Plugin 
           hasFiles
             ? `import files from ${JSON.stringify(p('files.yaml'))};`
             : 'const files = { files: {} };',
+          hasCombat
+            ? `import combat from ${JSON.stringify(p('combat.yaml'))};`
+            : 'const combat = undefined;',
+          hasGridCase
+            ? `import gridCase from ${JSON.stringify(p('grid-case.yaml'))};`
+            : 'const gridCase = undefined;',
           `import story from ${JSON.stringify(p('story.ink'))};`,
-          `export default { manifest, region, items, quests, files, story };`,
+          `export default { manifest, region, items, quests, files, combat, gridCase, story };`,
         ].join('\n');
       }
 
