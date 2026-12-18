@@ -1,42 +1,69 @@
 import type { DepthCombatEngine } from '@modules/depth-combat/engine/combat-engine';
+import { MELEE_SPEC } from '@modules/depth-combat/engine/config';
+import rangerUrl from './ranger.png?url';
 
 type Context = CanvasRenderingContext2D;
+const ranger = new Image();
+ranger.src = rangerUrl;
 
-function pistol(ctx: Context, flash: boolean) {
-  function face(color: string, ...points: number[]) {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    for (let i = 0; i < points.length; i += 2) ctx.lineTo(points[i], points[i + 1]);
-    ctx.closePath();
-    ctx.fill();
-  }
-  if (flash) {
-    face('#ffa22f', -92,-65, -10,-29, 4,-95, 14,-24, 72,-42, 21,4, -47,46, -23,3);
-    face('#fff8cb', -52,-43, 0,-14, 5,-56, 21,5, -20,24);
-  }
-  // Wrist, glove and the overlapping plates of the slide.
-  face('#100f10', 44,79, 103,56, 270,170, 264,260, 55,240, 14,133);
-  face('#48372c', 23,69, 65,47, 136,87, 157,141, 111,166, 53,148);
-  face('#272321', 100,151, 151,101, 223,162, 177,218);
-  face('#090b0c', -13,-3, 19,-8, 129,46, 135,112, 103,122, 125,184, 60,175, 36,93, -16,33);
-  face('#333638', -13,0, 53,58, 55,95, -13,29);
-  face(flash ? '#efca92' : '#797b73', -13,-3, 18,-7, 124,44, 55,58);
-  face('#444848', -5,-2, 16,-4, 105,43, 62,50);
-  face('#16181a', 56,59, 125,46, 129,101, 62,110);
-  face('#535756', 67,68, 115,59, 115,94, 71,100);
-  face('#242728', 70,71, 111,63, 112,91, 74,96);
-  face('#111315', 51,56, 51,38, 67,35, 70,43, 86,40, 87,31, 105,29, 109,47);
-  for (const [x,y] of [[3,-10],[59,40],[94,34]]) {
-    ctx.fillStyle = '#131618';
-    ctx.fillRect(x-3,y-3,10,11);
-    ctx.fillStyle = '#e1c78b';
-    ctx.fillRect(x,y,4,4);
-  }
-  for (let i=0; i<6; i++) face('#16181a', 17+i*6,30+i*5, 20+i*6,32+i*5, 24+i*6,59+i*5, 21+i*6,57+i*5);
-  face('#604839', 13,85, 33,77, 74,117, 84,171, 44,163, 21,127);
-  face('#302622', 14,93, 37,114, 57,124, 73,169, 43,157);
+// Source pivots keep the shoulder stable while raising the pistol, and the
+// planted foot stable across the three kick poses.
+function pose(ctx: Context, frame: number, x: number, y: number, size: number, angle = 0) {
+  if (!ranger.naturalWidth) return;
+  const [px, py] = [[263,89],[230,89],[233,89],[204,480],[144,480],[180,480]][frame];
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(angle);
+  ctx.scale(size,size);
+  ctx.drawImage(ranger, (frame%3)*512, Math.floor(frame/3)*512, 512,512, -px,-py,512,512);
+  ctx.restore();
 }
 
+function drawRanger(ctx: Context, e: DepthCombatEngine, elapsed: number) {
+  const p = e.player;
+  const enemy = e.enemies[0];
+  if (p.state === 'MELEE_EXECUTION' && enemy) {
+    const t = MELEE_SPEC.duration - p.stateTimer;
+    const frame = !p.meleeImpacted ? 3 : t < MELEE_SPEC.impactTime + 0.14 ? 4 : 5;
+    const contact = e.effects.find(fx => fx.type === 'ring' && fx.maxR === 220);
+    const rect = e.screenRect(enemy);
+    const x = contact?.x ?? rect.centerX;
+    const y = contact?.y ?? rect.y + rect.h * 0.45;
+    // The extended boot is 300px right and 330px above the support foot.
+    const angle = Math.atan2(y - 514, 285) + Math.atan2(330, 300);
+    const size = Math.hypot(285, y-514) / Math.hypot(300,330);
+    pose(ctx, frame, x-285, 514, size, frame === 4 ? angle : 0);
+    return;
+  }
+  const lift = e.aimView?.raised ?? 0;
+  const guarding = p.state === 'GUARDING' || (enemy?.state === 'STAGGER_PARRIED' && enemy.hitFlash > 0);
+  const aiming = lift > 0.48 && !guarding;
+  const recoil = Math.max(0, 1 - elapsed / 0.23) ** 2;
+  const walk = e.leftHeld !== e.rightHeld ? Math.sin(e.stride) : 0;
+  const reload = p.state === 'RELOADING' ? Math.sin(Math.PI * p.stateTimer / e.getActiveWeaponSpec().reloadTime) : 0;
+  const x = 183 - lift*44 + walk*5 - recoil*12;
+  const y = 239 + lift*102 + 3*Math.sin(e.time*2) + 6*Math.abs(walk) + 35*reload;
+  const size = 1.02 + lift*0.61;
+  const angle = -0.18*recoil + reload*0.24;
+  pose(ctx, guarding ? 2 : aiming ? 1 : 0, x,y,size,angle);
+  if (aiming && elapsed < 0.06) {
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate(angle);
+    ctx.scale(size,size);
+    ctx.translate(160,-31);
+    ctx.fillStyle = '#ffae43';
+    ctx.beginPath();
+    for (let i=0; i<12; i++) {
+      const r = i%2 ? 9 : 30;
+      ctx.lineTo(r*Math.cos(i*Math.PI/6), r*Math.sin(i*Math.PI/6));
+    }
+    ctx.fill();
+    ctx.fillStyle = '#fffee1';
+    ctx.fillRect(-7,-7,18,14);
+    ctx.restore();
+  }
+}
 export function createForeground() {
   // Reuse a small grain tile so the texture costs one fill per frame.
   const tile = document.createElement('canvas');
@@ -80,7 +107,7 @@ export function createForeground() {
       ctx.fillRect(0, 0, 960, 580);
       ctx.restore();
     }
-    if (enemy?.state === 'PARRY_WINDOW') {
+    if (enemy && e.canParry(enemy) && e.player.knifeDurability > 0) {
       ctx.save();
       ctx.fillStyle = '#89f9f2';
       ctx.fillRect(403, 458, 154, 38);
@@ -91,13 +118,6 @@ export function createForeground() {
       ctx.fillRect(409, 489, 142 * enemy.stateTimer / e.tuning.parryWindowSec, 3);
       ctx.restore();
     }
-    if (['GUARDING', 'MELEE_EXECUTION'].includes(e.player.state)) return;
-    const kick = Math.max(0, 1 - elapsed / 0.24) ** 2;
-    ctx.save();
-    ctx.translate(668 + 3*Math.sin(e.time*2), 356 + 5*Math.cos(e.time*2) - kick*25 +
-      (e.player.state === 'RELOADING' ? 125 : 0));
-    ctx.rotate(-kick * 0.18);
-    pistol(ctx, elapsed < 0.06);
-    ctx.restore();
+    drawRanger(ctx, e, elapsed);
   };
 }

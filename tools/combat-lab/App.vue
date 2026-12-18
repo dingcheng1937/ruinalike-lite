@@ -7,7 +7,7 @@ import { DepthCombatEngine, type MatchStatus } from '@modules/depth-combat/engin
 import { CorridorScene } from '@modules/depth-combat/renderer/corridor-scene';
 import { computeViewTransform } from '@modules/depth-combat/renderer/view-transform';
 import { createForeground } from './foreground';
-import { DEFAULT_ENEMY_ARCHETYPES, getEnemyScreenRect, getPartScreenRect, DEFAULT_INITIAL_WAVE, VIEWPORT } from '@modules/depth-combat/engine/config';
+import { DEFAULT_ENEMY_ARCHETYPES, getPartScreenRect, DEFAULT_INITIAL_WAVE, VIEWPORT } from '@modules/depth-combat/engine/config';
 import { WhiteboxRenderer } from '@modules/depth-combat/renderer/whitebox-renderer';
 import type { WeaponModMap } from '@modules/grid-case/engine/case-board';
 
@@ -100,7 +100,7 @@ function buildWeaponMods(): Partial<WeaponModMap> {
 const controls = combatControls(() => engineRef.value);
 
 function initEngine() {
-  controls.reset();
+  resetInput();
   const preset = WAVE_PRESETS[selectedPreset.value] ?? WAVE_PRESETS.stress_v3;
   engineRef.value = new DepthCombatEngine({
     tactical: solo.value ? { terrain: 'open' } : {},
@@ -110,7 +110,9 @@ function initEngine() {
       runState: { availableWeapons: ['pistol'] },
       canEvacuate: false,
       primaryMeleeKnockback: 10,
-      archetypes: { infected: { ...DEFAULT_ENEMY_ARCHETYPES.infected, windupDuration: 0.5 } },
+      shoulderAim: true,
+      meleeReach: { depth: 15, lateral: 0.65 },
+      archetypes: { infected: { ...DEFAULT_ENEMY_ARCHETYPES.infected, attackRangeDepth: 9, windupDuration: 0.5 } },
     }),
     wave: preset.wave,
     tuning: {
@@ -119,7 +121,7 @@ function initEngine() {
       pistolBaseSpreadPx: pistolBaseSpreadPx.value,
       parryWindowSec: parryWindowSec.value,
       attackTokenCooldownSec: attackTokenCooldownSec.value,
-      alwaysAimTrackpad: trackpadAim.value,
+      alwaysAimTrackpad: !solo.value && trackpadAim.value,
       showHitboxes: showHitboxes.value,
     },
     weaponMods: buildWeaponMods(),
@@ -162,7 +164,7 @@ function syncTuning() {
   e.tuning.pistolBaseSpreadPx = pistolBaseSpreadPx.value;
   e.tuning.parryWindowSec = parryWindowSec.value;
   e.tuning.attackTokenCooldownSec = attackTokenCooldownSec.value;
-  e.tuning.alwaysAimTrackpad = trackpadAim.value;
+  e.tuning.alwaysAimTrackpad = !solo.value && trackpadAim.value;
   e.tuning.showHitboxes = showHitboxes.value;
   e.weaponMods = buildWeaponMods();
 }
@@ -193,6 +195,7 @@ function tick(now: number) {
     const dt = Math.min(0.05, Math.max(0.001, (now - lastMs) / 1000));
     lastMs = now;
     e.update(dt);
+    if (solo.value && e.matchStatus !== 'PLAYING' && e.input.aimHeld) resetInput();
     draw(e, dt);
     matchStatus.value = e.matchStatus;
     tickCounter.value = (tickCounter.value + 1) % 100000;
@@ -204,6 +207,10 @@ function updateMouse(ev: MouseEvent) {
   const canvas = canvasEl.value;
   const e = engineRef.value;
   if (!canvas || !e) return;
+  if (e.aimView) {
+    if (ev.type === 'mousemove' && e.sighted) e.aimView.turn(ev.movementX, ev.movementY);
+    return;
+  }
   const rect = canvas.getBoundingClientRect();
   const aim = pointerToAim(ev.clientX, ev.clientY, rect);
   e.setMousePos(aim.x, aim.y);
@@ -216,18 +223,43 @@ function onMouseDown(ev: MouseEvent) {
   if (ev.button === 0) {
     e.pressFire();
     if (solo.value) draw(e, 0);
-  } else if (ev.button === 2) controls.aim('mouse', true);
+  } else if (ev.button === 2 && e.matchStatus === 'PLAYING') {
+    controls.aim('mouse', true);
+    if (solo.value) {
+      // Dragging still works when the browser denies pointer lock.
+      try { void Promise.resolve(canvasEl.value?.requestPointerLock?.()).catch(() => {}); }
+      catch { /* Embedded browser without pointer lock support. */ }
+    }
+  }
+}
+
+function releasePointer() {
+  if (document.pointerLockElement === canvasEl.value && canvasEl.value) document.exitPointerLock();
+}
+
+function resetInput() {
+  controls.reset();
+  releasePointer();
+}
+
+function onLockChange() {
+  if (!solo.value) return;
+  if (!document.pointerLockElement) controls.aim('mouse', false);
+  else if (!engineRef.value?.input.aimHeld) releasePointer();
 }
 
 function onMouseUp(ev: MouseEvent) {
-  if (ev.button === 2) controls.aim('mouse', false);
+  if (ev.button === 2) {
+    controls.aim('mouse', false);
+    releasePointer();
+  }
 }
 
 function onKeyDown(e: KeyboardEvent) {
   if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented) return;
   const target = e.target instanceof HTMLElement ? e.target : null;
   if (target?.matches('input,textarea,select,[contenteditable=true]')) return;
-  if (solo.value && ['Digit2', 'KeyQ', 'KeyH', 'KeyC'].includes(e.code)) return;
+  if (solo.value && ['ShiftLeft', 'ShiftRight', 'Digit2', 'KeyQ', 'KeyH', 'KeyC'].includes(e.code)) return;
   if (solo.value && e.code === 'KeyT' && !e.repeat) {
     initEngine();
     return;
@@ -266,10 +298,10 @@ onMounted(() => {
       const target = e?.enemies[0];
       const arch = e && target && e.getArchetype(target.archetypeId);
       const zones = e && target && arch && Object.entries(e.getHitboxes(arch)).map(([name, box]) => {
-        const rect = getPartScreenRect(getEnemyScreenRect(target, arch), box, target.depth, name as keyof typeof target.poiseAccum | 'TORSO');
+        const rect = getPartScreenRect(e.screenRect(target), box, target.depth, name as keyof typeof target.poiseAccum | 'TORSO');
         return [name, rect.x + rect.w / 2, rect.y + rect.h / 2];
       });
-      return JSON.stringify(e && { zones, stats:e.stats, state:target?.state, depth:target?.depth,
+      return JSON.stringify(e && { zones, aim:e.aimView, sighted:e.sighted, stats:e.stats, state:target?.state, depth:target?.depth,
         time:e.time, player:e.player.state, kick:!!e.getMeleeCandidate(), scene:!!scene, status:e.matchStatus, x:e.x, hp:e.player.hp,
         axis:'metres from centre, positive right', covers:e.covers, hidden:e.hidden,
         dodge:e.dodgeTime, cooldown:e.cooldown, facing:e.player.facing, enemies:e.enemies.length });
@@ -285,8 +317,9 @@ onMounted(() => {
       lastMs = performance.now();
     },
   });
-  window.addEventListener('blur', controls.reset);
-  document.addEventListener('visibilitychange', controls.reset);
+  document.addEventListener('pointerlockchange', onLockChange);
+  window.addEventListener('blur', resetInput);
+  document.addEventListener('visibilitychange', resetInput);
   if (canvasEl.value) {
     rendererRef.value = new WhiteboxRenderer(canvasEl.value);
   }
@@ -294,22 +327,24 @@ onMounted(() => {
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('mouseup', onMouseUp, true);
-  window.addEventListener('pointercancel', controls.reset);
+  window.addEventListener('pointercancel', resetInput);
   lastMs = performance.now();
   rafId = window.requestAnimationFrame(tick);
 });
 
 onUnmounted(() => {
+  resetInput();
   scene?.dispose();
   Reflect.deleteProperty(window, 'advanceTime');
   Reflect.deleteProperty(window, 'render_game_to_text');
-  window.removeEventListener('blur', controls.reset);
-  document.removeEventListener('visibilitychange', controls.reset);
+  document.removeEventListener('pointerlockchange', onLockChange);
+  window.removeEventListener('blur', resetInput);
+  document.removeEventListener('visibilitychange', resetInput);
   if (rafId !== null) window.cancelAnimationFrame(rafId);
   window.removeEventListener('keydown', onKeyDown);
   window.removeEventListener('keyup', onKeyUp);
   window.removeEventListener('mouseup', onMouseUp, true);
-  window.removeEventListener('pointercancel', controls.reset);
+  window.removeEventListener('pointercancel', resetInput);
 });
 </script>
 
@@ -317,7 +352,7 @@ onUnmounted(() => {
   <div class="lab-shell" data-testid="combat-lab-root">
     <header class="lab-header">
       <div>
-        <span class="lab-tag">STANDALONE SANDBOX · ZERO AUDIO</span>
+        <span class="lab-tag">STANDALONE SANDBOX · DEPTH COMBAT</span>
         <h1>Ruinalike Combat Lab · 纵深战斗独立实验沙盒</h1>
       </div>
       <div class="lab-actions">
@@ -338,6 +373,7 @@ onUnmounted(() => {
           :width="VIEWPORT.width"
           :height="VIEWPORT.height"
           class="lab-canvas"
+          :style="solo ? { cursor: 'none' } : undefined"
           data-testid="combat-lab-canvas"
           @mousemove="updateMouse"
           @mousedown.prevent.stop="onMouseDown"
@@ -396,7 +432,7 @@ onUnmounted(() => {
             <span>敌人出手间隔：{{ attackTokenCooldownSec.toFixed(2) }}s</span>
             <input v-model.number="attackTokenCooldownSec" type="range" min="0" max="1.5" step="0.05" @change="blurEl" />
           </label>
-          <label class="lab-chk">
+          <label v-if="!solo" class="lab-chk">
             <input v-model="trackpadAim" type="checkbox" @change="blurEl" />
             <span>触控板模式（常驻举枪）</span>
           </label>
