@@ -1,10 +1,7 @@
 import * as THREE from 'three';
 import type { DepthEnemyAnchor } from '../../../schema/combat.ts';
 import type { CombatEnemy, DepthCombatEngine } from '../engine/combat-engine.ts';
-import {
-  getEnemyScreenRect,
-  VIEWPORT,
-} from '../engine/config.ts';
+import { VIEWPORT } from '../engine/config.ts';
 import {
   computeBillboardPlacement,
   CORRIDOR_CAMERA,
@@ -506,7 +503,7 @@ export class CorridorScene {
       const arch = engine.getArchetype(e.archetypeId);
       const pose = e.state === 'ATTACK_ACTIVE' && e.attackDealt ? 0 : resolveEnemyPose(e.state);
       const anchorPoint = headAnchors[sprite.spriteKey]?.[pose];
-      const hitRect = getEnemyScreenRect(e, arch);
+      const hitRect = engine.screenRect(e);
       let rect = hitRect;
       if (usesFullHeightPose(e)) {
         const scale = rect.scale;
@@ -525,6 +522,13 @@ export class CorridorScene {
       const anchor: DepthEnemyAnchor = e.anchor;
       const placement = computeBillboardPlacement(screenRect, e.depth, anchor);
 
+      // The projected rectangle already includes optical zoom.
+      const zoom = this.camera.zoom;
+      placement.localX /= zoom;
+      placement.localY /= zoom;
+      placement.floorLocalY /= zoom;
+      placement.width /= zoom;
+      placement.height /= zoom;
       sprite.group.visible = true;
       sprite.group.position.set(placement.localX, placement.localY, -placement.depth);
       sprite.mesh.scale.set(placement.width, placement.height, 1);
@@ -585,6 +589,7 @@ export class CorridorScene {
         color = 0xffffff;
         emissive = 0x1e2836;
       }
+      if (this.closeCombat && e.state === 'ATTACK_ACTIVE') emissive = 0x612b12;
       this.applySpriteTint(sprite, color, emissive);
       if (this.closeCombat) sprite.material.color.multiplyScalar(0.45);
 
@@ -635,7 +640,13 @@ export class CorridorScene {
 
     this.camera.position.set(clamp(engine.x + engine.shoulder * Math.cos(yaw), -2.3, 2.3), CORRIDOR_CAMERA.height + bob, this.railOffset);
     this.camera.rotation.order = 'YXZ';
-    this.camera.rotation.set(0, yaw, 0);
+    const aim = engine.aimView;
+    if (aim) {
+      this.camera.position.set(engine.cameraX, CORRIDOR_CAMERA.height, 0);
+      this.camera.zoom = aim.zoom;
+      this.camera.updateProjectionMatrix();
+    }
+    this.camera.rotation.set(-(aim?.pitch ?? 0), yaw - (aim?.yaw ?? 0), 0);
   }
 
   private updateLights(engine: DepthCombatEngine, dt: number): void {

@@ -23,7 +23,7 @@ export function computeViewTransform(engine: DepthCombatEngine): ViewTransform {
   }
 
   let zoom = 1.0;
-  if (p.state === 'MELEE_EXECUTION') {
+  if (p.state === 'MELEE_EXECUTION' && !engine.aimView) {
     const elapsed = MELEE_SPEC.duration - p.stateTimer;
     if (elapsed < MELEE_SPEC.impactTime) {
       zoom = 1.0 + (elapsed / MELEE_SPEC.impactTime) * 0.26;

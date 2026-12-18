@@ -4,7 +4,6 @@ import { computeViewTransform, type ViewTransform } from './view-transform.ts';
 import {
   DEPTH_TIERS,
   getEnemyCoverRect,
-  getEnemyScreenRect,
   getPartScreenRect,
   PART_MULTIPLIERS,
   VIEWPORT,
@@ -145,7 +144,7 @@ export class WhiteboxRenderer {
     this.drawForeground?.(ctx, engine, dt);
     this.drawEffects(ctx, engine, W, H);
 
-    if (p.facing === 'FRONT' && p.state === 'GUARDING') {
+    if (p.facing === 'FRONT' && p.state === 'GUARDING' && !engine.aimView) {
       this.drawKnifeGuardOverlay(ctx, W, H);
     }
 
@@ -156,7 +155,7 @@ export class WhiteboxRenderer {
     this.drawBottomHud(ctx, engine, W, H);
 
     if (p.facing === 'FRONT' && p.state !== 'TURNING_180' && p.state !== 'MELEE_EXECUTION') {
-      this.drawCrosshair(ctx, engine);
+      if (!engine.aimView || engine.sighted) this.drawCrosshair(ctx, engine);
     }
 
     if (p.facing === 'BACK') {
@@ -346,7 +345,7 @@ export class WhiteboxRenderer {
     for (const e of sorted) {
       const arch = engine.getArchetype(e.archetypeId);
       const hitboxes = engine.getHitboxes(arch);
-      const rect = getEnemyScreenRect(e, arch);
+      const rect = engine.screenRect(e);
       const isStaggered = ['STAGGER_HEAD', 'STAGGER_KNEE', 'STAGGER_PARRIED'].includes(e.state);
 
       // In 3D mode the sprite billboard is drawn by CorridorScene; only the
@@ -701,7 +700,7 @@ export class WhiteboxRenderer {
         ctx.font = 'bold 14px sans-serif';
         ctx.fillText(label, rect.centerX, rect.y + rect.h * 0.28 + 20);
         ctx.restore();
-      } else if (isStaggered && e.depth > 55) {
+      } else if (isStaggered && !engine.inMeleeReach(e)) {
         const remain = Math.max(0, e.stateTimer);
         ctx.save();
         ctx.font = 'bold 12px sans-serif';
@@ -712,7 +711,7 @@ export class WhiteboxRenderer {
         ctx.fillStyle = '#0f172a';
         ctx.fillText(`硬直 ${remain.toFixed(1)}s`, rect.centerX, rect.y + rect.h * 0.28 + 16);
         ctx.restore();
-      } else if (!isStaggered && e.depth <= 55 && e.poiseAccum) {
+      } else if (!isStaggered && engine.inMeleeReach(e) && e.poiseAccum) {
         // Show most-progressed poise bar to hint upcoming stagger
         const partsForPoise: Array<'HEAD' | 'LEGS' | 'WEAPON_ARM'> = ['HEAD', 'LEGS', 'WEAPON_ARM'];
         let bestPart: 'HEAD' | 'LEGS' | 'WEAPON_ARM' | null = null;
@@ -1268,6 +1267,9 @@ export class WhiteboxRenderer {
       : wState.mag === 0 ? (wState.reserve ? '空仓 · R 换弹' : '弹药耗尽 · 1/2 换枪')
       : p.state === 'GUARDING' ? '举刀防御'
       : p.state === 'FIRE_RECOVERY' ? '后坐恢复'
+      : engine.aimView && !engine.sighted ? '按住右键举枪'
+      : engine.aimView && engine.aimView.raised < 1 ? '举枪中'
+      : engine.aimView && p.focus < 0.96 ? '左键射击'
       : p.focus >= 0.96 ? '稳瞄就绪' : 'Shift / 右键稳瞄';
     ctx.fillStyle = '#cbd5e1';
     ctx.font = 'bold 16px sans-serif';
