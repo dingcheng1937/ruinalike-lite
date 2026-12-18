@@ -112,6 +112,7 @@ watch(
     const engine = new DepthCombatEngine({
       wave: payload.encounter.wave,
       railIntro: payload.encounter.railIntro,
+      tactical: payload.tactical,
       enemiesSnapshot: payload.enemiesSnapshot,
       weapons: combatCfg?.weapons,
       archetypes: combatCfg?.archetypes,
@@ -525,7 +526,8 @@ onUnmounted(() => {
                 <li><strong>E</strong>：目标硬直且纵深 ≤55 时回旋踢 AoE</li>
                 <li><strong>F</strong>：举刀格挡 / 青闪瞬间精防弹反</li>
                 <li><strong>R / 1 / 2</strong>：换弹 / 切换手枪与霰弹枪</li>
-                <li><strong>Q / 空格</strong>：转身后按住 W 跑向出口</li>
+                <li><strong>A/D</strong> 横移 · 方向 + Space 闪避红光 · C 路障</li>
+                <li><strong>Q</strong>：转身后按住 W 跑向出口</li>
               </ul>
             </div>
 

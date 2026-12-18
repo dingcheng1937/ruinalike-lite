@@ -4,6 +4,7 @@ import { AttacheCaseBoard, type WeaponModMap } from '../grid-case/engine/case-bo
 import { GRID_CASE_MODULE_ID } from '../grid-case/hooks.ts';
 import type {
   CombatMedicalItem,
+  Tactics,
   DepthCombatResult,
   PersistedEnemySnapshot,
   WeaponAmmoState,
@@ -12,6 +13,7 @@ import type {
 export const DEPTH_COMBAT_MODULE_ID = 'depth-combat';
 
 export interface EncounterRuntimeState {
+  covers?: Tactics['covers'];
   cleared: boolean;
   remainingEnemies: PersistedEnemySnapshot[] | null;
 }
@@ -24,6 +26,7 @@ export interface DepthCombatPersistentState {
 }
 
 export interface DepthCombatRequest {
+  tactical?: Tactics;
   encounterId: string;
   encounter: DepthEncounterDef;
   playerHp: number;
@@ -218,11 +221,13 @@ export const depthCombatHooks: HeadlessModuleHooks = {
         return;
       }
 
+      let portable = false;
       let weaponMods: Partial<WeaponModMap> | undefined;
       let availableWeapons: DepthWeaponId[] = ['pistol', 'shotgun'];
       if (bundle.gridCase) {
         const caseRaw = ctx.getModuleState?.(GRID_CASE_MODULE_ID);
         const board = AttacheCaseBoard.deserialize(caseRaw, bundle.gridCase);
+        portable = board.placed.some(item => item.id === 'portable_barrier');
         weaponMods = board.computeWeaponMods();
         const placed = board.getPlacedWeapons();
         if (placed.length > 0) availableWeapons = placed;
@@ -230,9 +235,14 @@ export const depthCombatHooks: HeadlessModuleHooks = {
 
       const inv = ctx.getInventory?.() ?? {};
       const encState = persistent.encounters[encounterId];
+      const layout = enc.layoutFlag ? ctx.getFlagNumber(enc.layoutFlag) : 0;
+      const terrain = (['normal','open','volatile','fortified'] as const)[layout % 4];
       const req: DepthCombatRequest = {
+        tactical: { portable: portable && inv.portable_barrier > 0, covers: encState?.covers, terrain },
         encounterId,
-        encounter: enc,
+        encounter: layout ? { ...enc, seed: (enc.seed ?? encounterId) + '-' + layout,
+          wave: enc.wave.map((unit, i) => ({ ...unit, slot: layout % 2 ? 4 - unit.slot : unit.slot,
+            depth: Math.min(100, unit.depth + (layout + i) % 6) })) } : enc,
         playerHp: curHp,
         maxHp,
         knifeDurability: persistent.knifeDurability,
@@ -261,6 +271,7 @@ export const depthCombatHooks: HeadlessModuleHooks = {
       persistent.knifeDurability = Math.max(0, Math.round(result.nextKnifeDurability));
       persistent.ammo = result.nextAmmo;
       persistent.encounters[encounterId] = {
+        covers: result.covers ?? encState?.covers,
         cleared: result.outcome === 'victory',
         remainingEnemies: result.outcome === 'evacuated' ? result.remainingEnemies : null,
       };

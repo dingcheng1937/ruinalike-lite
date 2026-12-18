@@ -113,6 +113,7 @@ export const DepthEncounterDefSchema = z.object({
   subtitle: z.string().optional(),
   backdrop: z.string().min(1).optional(),
   seed: z.string().min(1).optional(),
+  layoutFlag: z.string().min(1).optional(),
   canEvacuate: z.boolean().optional(),
   railIntro: DepthRailIntroDefSchema.optional(),
   wave: z.array(DepthWaveUnitSchema).min(1),

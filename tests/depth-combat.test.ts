@@ -476,3 +476,51 @@ test('3D billboard sprite map selects 5-pose frames and archetype banks', async 
     false,
   );
 });
+
+test('Tactical dodge locks fire, clamps movement, resets held inputs and leaves Q for evacuation', async () => {
+  const { combatControls } = await import('../packages/modules/depth-combat/engine/controls.ts');
+  const engine = new DepthCombatEngine({ tactical: {}, wave: [{archetypeId:'infected', depth:90, slot:2}] });
+  const input = combatControls(() => engine);
+  input.key('KeyD', true);
+  input.key('Space', true);
+  input.reset();
+  engine.pressFire();
+  assert.equal(engine.stats.shotsFired, 0);
+  for (let i = 0; i < 11; i++) engine.update(.05);
+  assert.ok(Math.abs(engine.x - 1.8) < .001);
+  assert.equal(engine.player.facing, 'FRONT');
+  input.key('KeyA', true);
+  input.key('Space', true);
+  assert.equal(engine.dodgeTime, 0);
+  input.key('KeyQ', true);
+  assert.equal(engine.player.state, 'TURNING_180');
+});
+
+test('Cover blocks low throws, preserves ammo on obstruction and persists through retreat', () => {
+  const engine = new DepthCombatEngine({ tactical: { portable:true, terrain:'open' } });
+  engine.deployCover();
+  engine.deployCover();
+  assert.equal(engine.inventoryDelta.portable_barrier, -1);
+  engine.setMousePos(engine.coverScreenX(engine.covers[0]), 390);
+  engine.pressFire();
+  assert.equal(engine.stats.shotsFired, 0);
+  engine.projectiles.push({ id:'axe', slot:2, alive:true, speed:30, spin:0, depth:1, damage:20, screenX:0, screenY:0, radius:5 });
+  engine.update(.02);
+  assert.equal(engine.covers[0].hp, 62);
+  const restored = new DepthCombatEngine({tactical:{covers:engine.exportResult().covers}});
+  assert.deepEqual(restored.covers, engine.covers);
+  assert.ok(restored.hidden);
+  restored.setAimHeld(true);
+  assert.ok(!restored.hidden);
+});
+
+test('Boss red attack breaks cover and bypasses knife guard', () => {
+  const engine = new DepthCombatEngine({tactical:{portable:true,terrain:'open'},wave:[{archetypeId:'brute',slot:2,depth:19}]});
+  engine.deployCover();
+  for (let i=0; i<100 && engine.enemies[0].state !== 'PARRY_WINDOW'; i++) engine.update(.05);
+  engine.pressGuard();
+  for (let i=0; i<10; i++) engine.update(.05);
+  assert.equal(engine.covers[0].hp, 0);
+  assert.equal(engine.stats.parries, 0);
+  assert.ok(engine.stats.damageTaken > 0);
+});

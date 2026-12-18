@@ -11,6 +11,7 @@ export function combatControls(current: () => DepthCombatEngine | null | undefin
     aimSources.clear();
     const engine = current();
     if (!engine) return;
+    engine.leftHeld = engine.rightHeld = false;
     engine.input.bufferedAction = null;
     engine.setAimHeld(false);
     engine.setRetreatHeld(false);
@@ -26,7 +27,10 @@ export function combatControls(current: () => DepthCombatEngine | null | undefin
       case 'KeyF': if (down) engine.pressGuard(); else engine.releaseGuard(); break;
       case 'KeyR': if (down) engine.pressReload(); break;
       case 'KeyE': if (down) engine.pressMelee(); break;
-      case 'Space':
+      case 'KeyA': engine.leftHeld = down; break;
+      case 'KeyD': engine.rightHeld = down; break;
+      case 'KeyC': if (down) engine.deployCover(); break;
+      case 'Space': if (down) engine.dodge(); break;
       case 'KeyQ': if (down) engine.pressTurn180(); break;
       case 'Digit1': if (down) engine.switchWeapon('pistol'); break;
       case 'Digit2': if (down) engine.switchWeapon('shotgun'); break;

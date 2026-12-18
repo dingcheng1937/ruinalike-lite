@@ -144,6 +144,7 @@ export class WhiteboxRenderer {
       this.drawKnifeGuardOverlay(ctx, W, H);
     }
 
+    if (p.facing === 'FRONT') this.drawTactics(ctx, engine, has3d);
     this.drawRadar(ctx, engine);
     this.drawBottomHud(ctx, engine, W, H);
 
@@ -155,6 +156,46 @@ export class WhiteboxRenderer {
       this.drawEvacOverlay(ctx, engine, W, H);
     }
 
+    ctx.restore();
+  }
+
+  private drawTactics(ctx: CanvasRenderingContext2D, engine: DepthCombatEngine, three: boolean) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 14px sans-serif';
+    const preview = engine.sceneState === 'RAIL_MOVE';
+    for (const c of engine.covers) {
+      if (c.hp <= 0 || (preview && engine.railDuration - engine.railElapsed > 1)) continue;
+      const x = engine.coverScreenX(c);
+      const color = c.hp < c.max * 0.4 ? '#ff644f' : c.kind === 'trap' ? '#ffa875' : '#93dace';
+      if (!three || preview) {
+        ctx.fillStyle = preview ? '#253e4140' : '#253438ee';
+        ctx.fillRect(x - 82, 374, 164, 136);
+        ctx.strokeStyle = color;
+        ctx.strokeRect(x - 82, 374, 164, 136);
+      }
+      ctx.fillStyle = '#0a1119df';
+      ctx.fillRect(x - 60, 380, 120, 25);
+      ctx.fillStyle = color;
+      ctx.fillRect(x - 60, 403, 120 * c.hp / c.max, 3);
+      ctx.fillText(({steel:'铁床',trap:'电击',supply:'弹药箱',portable:'路障'})[c.kind] + ' · ' + c.hp, x, 397);
+    }
+    ctx.fillStyle = '#081014de';
+    ctx.fillRect(325, 465, 310, 25);
+    ctx.fillStyle = engine.hidden ? '#9df5db' : '#f2d7ae';
+    ctx.fillText([engine.hidden ? '隐蔽' : '暴露', engine.perfect ? '极限反击' :
+      engine.cooldown ? '闪避 ' + engine.cooldown.toFixed(1) : 'A/D + Space 闪避',
+      engine.portable ? 'C 路障' : ''].filter(Boolean).join('   /   '), 480, 482);
+    if (engine.enemies.some(e => e.isSpecialAttack && ['WINDUP','PARRY_WINDOW'].includes(e.state))) {
+      ctx.fillStyle = '#ff6950';
+      ctx.fillText('◆ 重击不可格挡 · 侧闪或打断持械手', 480, 124);
+    }
+    const target = engine.targetCover();
+    if (target) {
+      ctx.fillStyle = '#ffad81';
+      ctx.fillText(['steel','portable'].includes(target.kind) ? '× 枪线受阻' : '击碎掩体',
+        engine.input.mouseX, engine.input.mouseY - 28);
+    }
     ctx.restore();
   }
 
@@ -516,7 +557,7 @@ export class WhiteboxRenderer {
         const cx = armR.x + armR.w * 0.5;
         const cy = armR.y + armR.h * 0.5;
         const pulse = 18 + Math.sin(engine.time * 45) * 10;
-        ctx.strokeStyle = '#40f0ff';
+        ctx.strokeStyle = e.isSpecialAttack ? '#ff5346' : '#40f0ff';
         ctx.lineWidth = 3.5;
         ctx.beginPath();
         ctx.arc(cx, cy, pulse, 0, Math.PI * 2);
@@ -558,7 +599,7 @@ export class WhiteboxRenderer {
 
       const stateLabelMap: Record<string, { txt: string; col: string }> = {
         WINDUP: { txt: '▲ 抬手蓄力', col: '#fbbf24' },
-        PARRY_WINDOW: { txt: '[F] 精防', col: '#40f0ff' },
+        PARRY_WINDOW: e.isSpecialAttack ? { txt: '红光 · 侧闪', col: '#ff5346' } : { txt: '[F] 精防', col: '#40f0ff' },
         ATTACK_ACTIVE: { txt: '✖ 攻击判定!', col: '#f87171' },
         ATTACK_RECOVERY: { txt: '○ 后摇破绽', col: '#94a3b8' },
         STAGGER_HEAD: { txt: '★ 捂头硬直', col: '#fde047' },
@@ -666,6 +707,12 @@ export class WhiteboxRenderer {
   private drawProjectiles(ctx: CanvasRenderingContext2D, engine: DepthCombatEngine): void {
     for (const proj of engine.projectiles) {
       ctx.save();
+      if (proj.high) {
+        ctx.strokeStyle = '#ff4034';
+        ctx.beginPath();
+        ctx.ellipse(480 + ((proj.targetX ?? 0) - engine.x) * 136, 440, 114, 22, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.translate(proj.screenX, proj.screenY);
       ctx.rotate(proj.spin);
 
@@ -1045,7 +1092,7 @@ export class WhiteboxRenderer {
 
     ctx.font = '12px sans-serif';
     ctx.fillStyle = '#a7f3d0';
-    ctx.fillText('按 [Q] 或 [Space] 180° 急转身回击敌人', cx, cy + 90);
+    ctx.fillText('按 [Q] 180° 急转身回击敌人', cx, cy + 90);
     ctx.restore();
   }
 

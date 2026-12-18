@@ -619,7 +619,7 @@ export class CorridorScene {
       bob = Math.sin(engine.time * 16) * 0.05;
     }
 
-    this.camera.position.set(0, CORRIDOR_CAMERA.height + bob, this.railOffset);
+    this.camera.position.set(engine.x + engine.shoulder * Math.cos(yaw), CORRIDOR_CAMERA.height + bob, this.railOffset);
     this.camera.rotation.order = 'YXZ';
     this.camera.rotation.set(0, yaw, 0);
   }
@@ -666,6 +666,65 @@ export class CorridorScene {
     }
   }
 
+  private readonly actor = new THREE.Group();
+  private readonly shields: THREE.Group[] = [];
+  private box(parent: THREE.Group, color: number, x: number, y: number, z: number,
+    w: number, h: number, length: number) {
+    const block = new THREE.Mesh(new THREE.BoxGeometry(w, h, length),
+      new THREE.MeshStandardMaterial({ color, roughness: 0.72 }));
+    block.position.set(x, y, z);
+    parent.add(block);
+    return block;
+  }
+
+  private updateShoulder(engine: DepthCombatEngine, dt: number) {
+    const a = this.actor;
+    if (!a.parent) {
+      this.camera.add(a);
+      this.box(a, 0x702e32, 0, 0, 0, .46,.62,.29);
+      this.box(a, 0x342424, 0,.45,0,.29,.34,.28);
+      this.box(a, 0x281d20, -.04,.29,.16,.13,.31,.14).rotation.x = -.44;
+      this.box(a, 0x302d31, 0,-.23,.15,.48,.1,.055);
+      this.box(a, 0x953f42, .25,.13,-.24,.16,.17,.62);
+      this.box(a, 0x822e31,-.12,.1,-.25,.15,.16,.65).rotation.y = -.62;
+      this.box(a, 0x212831, .25,.19,-.65,.094,.13,.33);
+      this.box(a, 0x41383a, 0,.085,.16,.34,.34,.11);
+      this.box(a, 0xc0a47d, 0,.11,.222,.17,.045,.01);
+      for (const side of [-1,1]) this.box(a, 0x292c37, side*.13,-.6,0,.2,.64,.22);
+    }
+    const p = engine.player;
+    const lean = engine.dodgeTime * engine.dashDirection;
+    const y = engine.hidden ? -.98 : -.53;
+    a.position.y += (y - a.position.y) * Math.min(1, dt * 20);
+    a.position.x = -engine.shoulder + lean * .32;
+    a.position.z = p.state === 'MELEE_EXECUTION' ? -2.85 : -2.05;
+    a.rotation.z = -lean;
+    a.rotation.y = (480 - engine.input.mouseX) * .00065;
+    a.children[4].rotation.x = p.state === 'GUARDING' ? 1 : (290 - engine.input.mouseY) * .001;
+    a.children[6].visible = p.state !== 'GUARDING';
+    a.children[9].rotation.x = p.state === 'MELEE_EXECUTION' ? 1.4 : 0;
+    this.shields.forEach(group => group.visible = false);
+    if (p.facing !== 'FRONT' || engine.sceneState !== 'COMBAT_LOCK') return;
+    engine.covers.forEach((c, i) => {
+      if (!c.hp) return;
+      let group = this.shields[i];
+      if (!group) {
+        group = new THREE.Group();
+        this.shields.push(group);
+        this.camera.add(group);
+        const tint = c.kind === 'trap' ? 0xb65226 : c.kind === 'supply' ? 0x906439 : 0x496066;
+        this.box(group,tint,0,0,0,1.18,.95,.26);
+        for (const sign of [-1,1]) {
+          this.box(group,0x242c33,sign*.44,0,.15,.075,1,.08);
+          this.box(group,0x808789,0,sign*.45,.15,1.23,.065,.07);
+        }
+      }
+      group.visible = true;
+      group.position.set(c.x - engine.x - engine.shoulder,-1.12,-3.55);
+      group.rotation.z = c.hp < c.max * .4 ? -.09 : 0;
+    });
+  }
+
   render(engine: DepthCombatEngine, dt: number, view?: ViewTransform): void {
     if (this.disposed) return;
     const safeDt = clamp(dt, 0, 0.1);
@@ -673,6 +732,7 @@ export class CorridorScene {
     this.updateCamera(engine, safeDt);
     this.updateLights(engine, safeDt);
     this.syncEnemies(engine);
+    this.updateShoulder(engine, safeDt);
 
     if (view) {
       const tx = screenToViewPercentX(view.shakeX);

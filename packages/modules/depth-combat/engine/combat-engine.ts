@@ -109,7 +109,21 @@ export interface CombatEffect {
   color: string;
 }
 
+export interface Barrier {
+  x: number;
+  hp: number;
+  max: number;
+  kind: 'steel' | 'supply' | 'trap' | 'portable';
+}
+export interface Tactics {
+  covers?: Barrier[];
+  portable?: boolean;
+  terrain?: 'normal' | 'open' | 'volatile' | 'fortified';
+}
+
 export interface CombatProjectile {
+  targetX?: number;
+  high?: boolean;
   id: string;
   alive: boolean;
   slot: number;
@@ -123,6 +137,8 @@ export interface CombatProjectile {
 }
 
 export interface CombatEnemy {
+  lateralShift?: number;
+  strikeX?: number;
   uid: string;
   archetypeId: string;
   slot: number;
@@ -192,6 +208,7 @@ export interface DepthCombatRunInput {
 }
 
 export interface DepthCombatResult {
+  covers?: Barrier[];
   outcome: 'victory' | 'evacuated' | 'defeated';
   nextHp: number;
   nextKnifeDurability: number;
@@ -202,6 +219,7 @@ export interface DepthCombatResult {
 }
 
 export interface DepthCombatInitOptions {
+  tactical?: Tactics;
   wave?: DepthWaveUnit[];
   railIntro?: DepthRailIntroDef;
   enemiesSnapshot?: PersistedEnemySnapshot[] | null;
@@ -300,6 +318,80 @@ export class DepthCombatEngine {
   private nextRand: () => number;
   private initialOptions: DepthCombatInitOptions;
 
+  leftHeld = false;
+  rightHeld = false;
+  x = 0;
+  dodgeTime = 0;
+  cooldown = 0;
+  perfect = 0;
+  dashDirection = 0;
+  covers: Barrier[] = [];
+  portable = false;
+  throws = 0;
+
+  get shoulder() { return 0.62 - Math.max(0, this.x - 1.4) * 0.61; }
+  get lane() { return Math.round(this.x / 1.5) * 1.5; }
+  coverAt(x: number) {
+    return this.covers.find(c => c.hp > 0 && Math.abs(c.x - x) <= 0.61);
+  }
+  get hidden() {
+    return this.player.facing === 'FRONT' && !this.input.aimHeld &&
+      this.player.state !== 'FIRE_RECOVERY' && !this.dodgeTime && !!this.coverAt(this.x);
+  }
+  deployCover() {
+    if (!this.portable || this.coverAt(this.lane) || this.player.facing !== 'FRONT' ||
+        this.sceneState !== 'COMBAT_LOCK' || this.dodgeTime) return;
+    this.covers.push({ x: this.lane, kind: 'portable', max: 80, hp: 80 });
+    this.portable = false;
+    this.inventoryDelta.portable_barrier = -1;
+    this.log('部署', '已架设折叠路障');
+  }
+  dodge() {
+    const dir = Number(this.rightHeld) - Number(this.leftHeld);
+    const p = this.player;
+    if (!dir || this.cooldown || p.facing !== 'FRONT' || this.x * dir >= 1.99 ||
+        !['IDLE_READY','AIMING','GUARDING','RELOADING','FIRE_RECOVERY'].includes(p.state)) return;
+    this.dashDirection = dir;
+    this.dodgeTime = 0.5;
+    this.cooldown = 1.4;
+    this.input.bufferedAction = null;
+    p.focus = 0;
+    p.state = 'IDLE_READY';
+    p.invulnTimer = Math.max(0.28, p.invulnTimer);
+  }
+  private evade() {
+    if (this.dodgeTime > 0.38) {
+      this.perfect = 1.2;
+      this.addFloatText(480, 310, '极限闪避 · 稳瞄', '#ffdf80');
+    }
+  }
+  private moveSide(dt: number) {
+    const dash = Math.min(dt, Math.max(0, this.dodgeTime - 0.22));
+    const walk = this.player.facing === 'FRONT' && !this.dodgeTime
+      ? (Number(this.rightHeld) - Number(this.leftHeld)) * (this.input.aimHeld ? 1.2 : 2.8) : 0;
+    this.x = Math.max(-2, Math.min(2, this.x + walk * dt + dash * this.dashDirection * 1.8 / 0.28));
+    this.dodgeTime = Math.max(0, this.dodgeTime - dt);
+    this.cooldown = Math.max(0, this.cooldown - dt);
+    this.perfect = Math.max(0, this.perfect - dt);
+    for (const e of this.enemies) {
+      e.lateralShift = -this.x * (110 - e.depth * 0.85);
+    }
+  }
+  private breakCover(c: Barrier, amount: number) {
+    c.hp = Math.max(0, c.hp - amount);
+    if (c.hp) return;
+    if (c.kind === 'supply') this.player.weapons.pistol.reserve += 4;
+    if (c.kind === 'trap') {
+      for (const e of this.enemies) {
+        if (e.state === 'DEAD' || Math.hypot((e.slot - 2) * 0.75 - c.x, e.depth / 10 - 1.5) > 3.8) continue;
+        this.releaseAttackTokenIfOwned(e.uid);
+        this.knockDownEnemy(e, 22);
+      }
+    }
+    this.addFloatText(480, 350, c.kind === 'supply' ? '物资箱 · 手枪弹 +4' :
+      c.kind === 'trap' ? '电击 · 范围击倒' : '掩体破裂', '#ffb077');
+  }
+
   constructor(opts: DepthCombatInitOptions = {}) {
     this.initialOptions = opts;
     this.tuning = resolveTuning(opts.tuning);
@@ -315,6 +407,18 @@ export class DepthCombatEngine {
     this.canEvacuate = opts.canEvacuate ?? true;
     this.medicalItems = (opts.medicalItems ?? []).map((m) => ({ ...m }));
     this.inventoryDelta = {};
+    const tac = opts.tactical;
+    this.portable = !!tac?.portable;
+    const rng = createMulberry32((opts.seed ?? 'lab') + '-cover');
+    const slots = [-1.5, 0, 1.5];
+    const count = !tac || tac.terrain === 'open' ? 0 : tac?.terrain === 'volatile' ? 2 : 1 + Math.floor(rng() * 2);
+    this.covers = tac?.covers?.map(c => ({ ...c })) ?? Array.from({ length: count }, (): Barrier => {
+      const x = slots.splice(Math.floor(rng() * slots.length), 1)[0];
+      const kind = tac?.terrain === 'volatile' ? 'trap' : tac?.terrain === 'fortified' ? 'steel' :
+        (['steel','supply','trap'] as const)[Math.floor(rng() * 3)];
+      const hp = kind === 'steel' ? 90 : kind === 'trap' ? 30 : 45;
+      return { x, kind, hp, max: hp };
+    });
     this.logs = [];
     this.uidCounter = 1;
     this.nextRand = createMulberry32(opts.seed ?? 'depth-combat-v3');
@@ -674,6 +778,7 @@ export class DepthCombatEngine {
   }
 
   pressGuard(): void {
+    if (this.dodgeTime) return;
     if (this.matchStatus !== 'PLAYING') return;
     this.input.guardHeld = true;
 
@@ -708,13 +813,13 @@ export class DepthCombatEngine {
     }
 
     for (const e of this.enemies) {
-      if (e.state === 'PARRY_WINDOW' && e.depth <= DEPTH_TIERS.CLOSE_MAX + 6) {
+      if (!e.isSpecialAttack && e.state === 'PARRY_WINDOW' && e.depth <= DEPTH_TIERS.CLOSE_MAX + 6) {
         this.triggerPerfectParry(e);
       }
     }
 
     for (const proj of this.projectiles) {
-      if (proj.alive && proj.depth <= 26) {
+      if (proj.alive && !proj.high && Math.abs((proj.targetX ?? 0) - this.x) < 0.7 && proj.depth <= 10) {
         proj.alive = false;
         this.consumeKnife(KNIFE_SPEC.parryCost);
         this.stats.parries++;
@@ -735,6 +840,7 @@ export class DepthCombatEngine {
   }
 
   pressReload(): void {
+    if (this.dodgeTime) return;
     if (this.matchStatus !== 'PLAYING') return;
     const wState = this.player.weapons[this.player.weaponId];
     const spec = this.getActiveWeaponSpec();
@@ -772,6 +878,7 @@ export class DepthCombatEngine {
   }
 
   pressTurn180(): void {
+    if (this.dodgeTime) return;
     if (this.matchStatus !== 'PLAYING') return;
     if (!this.canEvacuate && this.player.facing === 'FRONT') {
       this.log('战术', '当前通道后方被封锁，无法撤离！', 'warn');
@@ -790,6 +897,7 @@ export class DepthCombatEngine {
   }
 
   pressMelee(): void {
+    if (this.dodgeTime) return;
     if (this.matchStatus !== 'PLAYING') return;
     const target = this.getMeleeCandidate();
     if (!target) {
@@ -814,7 +922,13 @@ export class DepthCombatEngine {
     this.stats.meleeExecutions++;
   }
 
+  coverScreenX(c: Barrier) { return 480 + (c.x - this.x - this.shoulder) * 136; }
+  targetCover() {
+    if (this.sceneState !== 'COMBAT_LOCK' || this.input.mouseY < 374 || this.input.mouseY > 510) return;
+    return this.covers.find(c => c.hp > 0 && Math.abs(this.input.mouseX - this.coverScreenX(c)) < 82);
+  }
   pressFire(): void {
+    if (this.dodgeTime) return;
     if (this.matchStatus !== 'PLAYING') return;
     if (this.player.facing !== 'FRONT') return;
 
@@ -839,9 +953,20 @@ export class DepthCombatEngine {
       return;
     }
 
+    const barrier = this.targetCover();
+    if (barrier && barrier.kind !== 'supply' && barrier.kind !== 'trap') {
+      this.addFloatText(this.input.mouseX, this.input.mouseY - 18, '× 枪线受阻', '#ff8568');
+      return;
+    }
     wState.mag--;
     this.stats.shotsFired++;
 
+    if (barrier) {
+      this.breakCover(barrier, this.player.weaponId === 'shotgun' ? 60 : 25);
+      this.player.state = 'FIRE_RECOVERY';
+      this.player.stateTimer = spec.fireRecovery;
+      return;
+    }
     const focusAtShot = this.player.focus;
     const spreadRadius = this.getCurrentSpreadRadiusPx();
 
@@ -1189,7 +1314,8 @@ export class DepthCombatEngine {
       enemy.state !== 'KNOCKED_DOWN' &&
       enemy.state !== 'GET_UP'
     ) {
-      enemy.poiseAccum[part] += stagBuild;
+      enemy.poiseAccum[part] += stagBuild * (enemy.state === 'WINDUP' &&
+        this.coverAt(enemy.strikeX ?? this.x) ? 1.5 : 1);
       enemy.lastHitTime[part] = this.time;
 
       if (enemy.poiseAccum[part] >= arch.poiseMax[part]) {
@@ -1345,7 +1471,9 @@ export class DepthCombatEngine {
       this.attackTokenCooldown = Math.max(0, this.attackTokenCooldown - dt);
     }
 
-    this.updatePlayer(dt);
+    this.moveSide(dt);
+    if (!this.dodgeTime) this.updatePlayer(dt);
+    if (this.perfect && !this.dodgeTime) this.player.focus = 1;
     if (this.matchStatus !== 'PLAYING') return;
     if (this.sceneState === 'RAIL_MOVE') {
       this.updateRailMove(dt);
@@ -1597,6 +1725,11 @@ export class DepthCombatEngine {
             }
           }
 
+          if (this.initialOptions.tactical && !effRanged && e.depth <= 45 && !arch.canLatch) {
+            const lane = 2 + this.lane / 0.75;
+            if (!this.enemies.some(other => other !== e && other.state !== 'DEAD' &&
+                other.slot === lane && Math.abs(other.depth - e.depth) < 9)) e.slot = lane;
+          }
           if (e.depth > effRange) {
             e.depth = Math.max(effRange, e.depth - speed * dt);
             e.walkPhase += dt * (4.2 * Math.max(0.5, this.tuning.enemySpeedScale));
@@ -1623,6 +1756,7 @@ export class DepthCombatEngine {
             e.parryCueShown = false;
           } else if (!this.activeAttackTokenUid && this.attackTokenCooldown <= 0) {
             // Attack Token: only 1 melee attacker enters windup/parry at a time.
+            e.strikeX = this.x;
             this.activeAttackTokenUid = e.uid;
             e.state = 'WINDUP';
             if (arch.isBoss && arch.cancelGaugeMax && arch.cancelGaugeMax > 0) {
@@ -1631,7 +1765,7 @@ export class DepthCombatEngine {
               e.cancelGauge = arch.cancelGaugeMax;
               e.windupTotal = Math.max(1.9, arch.windupDuration * 2.2);
               e.stateTimer = e.windupTotal;
-              this.log('警报', `${arch.name} 蓄力重击！瞄准头部打空打断槽，或等青闪按 [F] 精防！`, 'danger');
+              this.log('警报', `${arch.name} 蓄力重击！瞄准头部打空打断槽，或按方向 + Space 闪避！`, 'danger');
             } else {
               e.isSpecialAttack = false;
               e.windupTotal = arch.windupDuration;
@@ -1679,7 +1813,7 @@ export class DepthCombatEngine {
                   x: rect.centerX,
                   y: rect.y + rect.h * 0.3,
                   maxR: 68,
-                  color: '#40f0ff',
+                  color: e.isSpecialAttack ? '#ff433e' : '#40f0ff',
                   duration: this.tuning.parryWindowSec,
                 });
               }
@@ -1764,10 +1898,18 @@ export class DepthCombatEngine {
 
   private resolveEnemyMeleeHit(enemy: CombatEnemy, arch: DepthEnemyArchetypeDef): void {
     if (enemy.depth > DEPTH_TIERS.CLOSE_MAX + 8) return;
+    const strike = enemy.strikeX ?? this.x;
+    const c = this.coverAt(strike);
+    if (c) {
+      this.breakCover(c, enemy.isSpecialAttack ? c.hp : 30);
+      if (!enemy.isSpecialAttack) return;
+    }
+    if (Math.abs(strike - this.x) > (enemy.isSpecialAttack ? 1.45 : 0.9)) return;
+    if (this.dodgeTime > 0.22) { this.evade(); return; }
     if (this.player.invulnTimer > 0) return;
 
     if (
-      this.player.facing === 'FRONT' &&
+      !enemy.isSpecialAttack && this.player.facing === 'FRONT' &&
       this.player.state === 'GUARDING' &&
       this.player.knifeDurability > 0
     ) {
@@ -1804,6 +1946,8 @@ export class DepthCombatEngine {
       id: `P${this.uidCounter++}`,
       alive: true,
       slot: enemy.slot,
+      high: ++this.throws % 3 === 0,
+      targetX: this.x,
       depth: enemy.depth,
       speed: 29 * Math.max(0.55, this.tuning.enemySpeedScale),
       damage: arch.attackDamage,
@@ -1824,11 +1968,21 @@ export class DepthCombatEngine {
       const startX = VIEWPORT.width * 0.5 + ((proj.slot - 2) / 2) * 180;
       proj.screenX = startX + (VIEWPORT.width * 0.5 - startX) * progress;
       proj.screenY = 265 + progress * 90 - Math.sin(progress * Math.PI) * 55;
+      proj.screenX += ((proj.targetX ?? 0) - this.x) * 136 * progress;
+      if (proj.high) proj.screenY -= Math.sin(progress * Math.PI) * 175;
       proj.radius = 12 + progress * 24;
 
       if (proj.depth <= 2) {
         proj.alive = false;
+        if (Math.abs((proj.targetX ?? 0) - this.x) > (proj.high ? 1 : 0.62)) continue;
+        if (this.dodgeTime > 0.22) { this.evade(); continue; }
         if (this.player.invulnTimer > 0) continue;
+        if (proj.high) { this.damagePlayer(proj.damage, '高抛重击'); continue; }
+        const cover = this.coverAt(this.x);
+        if (cover && (this.hidden || this.player.facing === 'BACK')) {
+          this.breakCover(cover, 18);
+          continue;
+        }
 
         if (
           this.player.facing === 'FRONT' &&
@@ -1914,6 +2068,7 @@ export class DepthCombatEngine {
 
     return {
       outcome,
+      covers: this.covers.map(c => ({ ...c })),
       nextHp: this.player.hp,
       nextKnifeDurability: this.player.knifeDurability,
       nextAmmo: {

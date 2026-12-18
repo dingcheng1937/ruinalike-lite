@@ -503,6 +503,10 @@
             "type": "string",
             "minLength": 1
           },
+          "layoutFlag": {
+            "type": "string",
+            "minLength": 1
+          },
           "canEvacuate": {
             "type": "boolean"
           },

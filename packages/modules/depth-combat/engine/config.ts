@@ -226,8 +226,8 @@ export const KNIFE_SPEC = {
   maxDurability: 100,
   parryCost: 5,
   blockMeleeCost: 18,
-  blockAxeCost: 12,
-  parryStaggerSec: 2.8,
+  blockAxeCost: 18,
+  parryStaggerSec: 2.9,
   lateParryGraceSec: 0.2,
 } as const;
 
@@ -259,6 +259,7 @@ export function getEnemyScreenRect(
     slot: number;
     state: string;
     anchor?: DepthEnemyAnchor;
+    lateralShift?: number;
     crippledLegs?: boolean;
   },
   archetype: DepthEnemyArchetypeDef,
@@ -309,7 +310,7 @@ export function getEnemyScreenRect(
 
   const slotNorm = (enemy.slot - 2) / 2;
   const spreadHalfW = 140 + (1 - enemy.depth / 100) * 235;
-  const centerX = VIEWPORT.width * 0.5 + slotNorm * spreadHalfW;
+  const centerX = VIEWPORT.width * 0.5 + slotNorm * spreadHalfW + (enemy.lateralShift ?? 0);
   const footY = VIEWPORT.horizonY + 65 + t * (VIEWPORT.floorBottomY - (VIEWPORT.horizonY + 65));
 
   let heightMult = 1.0;

@@ -84,6 +84,7 @@ function initEngine() {
   controls.reset();
   const preset = WAVE_PRESETS[selectedPreset.value] ?? WAVE_PRESETS.stress_v3;
   engineRef.value = new DepthCombatEngine({
+    tactical: {},
     wave: preset.wave,
     tuning: {
       enemySpeedScale: enemySpeedScale.value,
