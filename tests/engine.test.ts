@@ -1169,20 +1169,32 @@ test('map labels avoid fixed pins without changing their anchors', async () => {
   assert.deepEqual(placeLabel(pin,[pin],300,240), result);
 });
 
-test('fog reveals one open step and never discloses a shortcut from its destination', () => {
+test('fog reveals rooms via exit discovery and revealAdjacentOnly never discloses shortcuts from destination', () => {
   const region = RegionDefSchema.parse(yaml.load(fs.readFileSync('games/rpd-last-roll/region.yaml', 'utf8')));
   const ctx = { flags: buildFlagTree(region.flags), inventory: {} };
   const visited: Record<string, boolean> = { hall: true };
-  const names = () => getVisibleLocations(region, ctx, visited).map(l => l.id);
+  const names = () => getVisibleLocations(region, ctx, visited).map((l) => l.id);
+  // Before interacting with scene exit hotspot, only hall is visible
+  assert.deepEqual(names(), ['hall']);
+  writeFlag(ctx.flags, 'reveal.reception', true);
   assert.deepEqual(names(), ['hall', 'reception']);
   visited.reception = true;
+  writeFlag(ctx.flags, 'reveal.south', true);
   assert.deepEqual(names(), ['hall', 'reception', 'south']);
-  const shortcut = region.roads.find(r => r.shortcut)!;
+  // Every room has at least one scene exit hotspot (kind: 'exit')
+  assert.ok(region.locations.every((l) => l.hotspots.some((h) => h.kind === 'exit')));
+
+  // Verify revealAdjacentOnly + one-way shortcut safety
+  const adjRegion = RegionDefSchema.parse({
+    ...region,
+    map: { ...region.map!, fog: { ...region.map!.fog, revealAdjacentOnly: true } },
+    locations: region.locations.map((l) => ({ ...l, mapVisibleWhen: undefined })),
+  });
+  const shortcut = adjRegion.roads.find((r) => r.shortcut)!;
   writeFlag(ctx.flags, 'unlock.spade_shortcut', true);
   assert.equal(isRoadDiscovered(shortcut, ctx, visited), false);
   visited.office = true;
   assert.equal(isRoadDiscovered(shortcut, ctx, visited), true);
   writeFlag(ctx.flags, 'unlock.spade_shortcut', false);
   assert.equal(isRoadDiscovered(shortcut, ctx, visited), false);
-  assert.ok(region.locations.every(l => l.mapExitPin));
 });

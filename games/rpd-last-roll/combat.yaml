@@ -21,10 +21,22 @@ encounters:
   enc_entry_guard:
     id: enc_entry_guard
     name: 高窗外沿伏击
-    subtitle: 翻过作战室高窗，按住右键，准星收紧后左键点射头部。R 换弹
+    subtitle: 推进期快枪击碎补给箱；抬头点杀顶棚幼体，防其贴屏遮挡（贴屏按 F 挥刀）
     backdrop: img/lr_scene_north.jpg
     seed: lr-entry-guard
     canEvacuate: true
+    railIntro:
+      durationSec: 2.8
+      prompt: 翻窗落地推进 · 快枪击碎走廊补给箱！
+      targets:
+        - id: rail_entry_crate
+          label: 警用弹药箱
+          kind: ammo_pistol
+          amount: 4
+          appearAtSec: 0.45
+          durationSec: 2.1
+          xNorm: 0.28
+          yNorm: 0.56
     wave:
       - archetypeId: infected
         slot: 1
@@ -32,43 +44,94 @@ encounters:
       - archetypeId: infected
         slot: 3
         depth: 74
+      - archetypeId: latcher
+        slot: 2
+        depth: 84
+        anchor: CEILING
     winKnot: lr_entry_combat_win
     fleeKnot: lr_entry_combat_flee
     loseKnot: lr_combat_defeat
   enc_office_guard:
     id: enc_office_guard
     name: 西侧办公室外廊守卫
-    subtitle: 优先击落飞斧或打断投掷手。青闪按 F，近距硬直按 E
+    subtitle: 投掷手会躲在铁柜后探头（可轰碎掩体或打断持械手缴械）；留意左侧墙面伏兵
     backdrop: img/lr_scene_office.jpg
     seed: lr-office-guard
     canEvacuate: true
+    railIntro:
+      durationSec: 3.0
+      prompt: 突进外廊 · 快枪击碎闪光补给与磨刀盒！
+      targets:
+        - id: rail_office_ammo
+          label: 9mm 弹药盒
+          kind: ammo_pistol
+          amount: 4
+          appearAtSec: 0.35
+          durationSec: 1.65
+          xNorm: 0.72
+          yNorm: 0.44
+        - id: rail_office_knife
+          label: 战术磨刀盒
+          kind: knife_kit
+          amount: 25
+          appearAtSec: 1.25
+          durationSec: 1.55
+          xNorm: 0.26
+          yNorm: 0.62
     wave:
       - archetypeId: infected
         slot: 1
-        depth: 54
+        depth: 56
       - archetypeId: infected
-        slot: 3
-        depth: 66
+        slot: 0
+        depth: 70
+        anchor: LEFT_WALL
       - archetypeId: thrower
         slot: 4
-        depth: 75
+        depth: 74
+        cover:
+          hp: 45
+          label: 翻倒铁柜
+          peekIntervalSec: 1.7
+          peekDurationSec: 2.1
     winKnot: lr_office_combat_win
     fleeKnot: lr_office_combat_flee
     loseKnot: lr_combat_defeat
   enc_store_guard:
     id: enc_store_guard
     name: 保管室正门重装守卫
-    subtitle: 近身按 2 换霰弹。打不赢就按 Q 转身，再按住 W 撤离
+    subtitle: 先清侧墙幼体防视野受阻；重甲狂徒蓄力时射头打空打断槽，或等青闪按 F 精防
     backdrop: img/lr_scene_store.jpg
     seed: lr-store-guard
     canEvacuate: true
+    railIntro:
+      durationSec: 3.2
+      prompt: 逼近保管室正门 · 快枪击碎霰弹盒与应急药包！
+      targets:
+        - id: rail_store_shells
+          label: 壁挂霰弹盒
+          kind: ammo_shotgun
+          amount: 2
+          appearAtSec: 0.4
+          durationSec: 1.7
+          xNorm: 0.74
+          yNorm: 0.38
+        - id: rail_store_herb
+          label: 应急药草箱
+          kind: med_herb
+          amount: 15
+          appearAtSec: 1.35
+          durationSec: 1.65
+          xNorm: 0.24
+          yNorm: 0.58
     wave:
-      - archetypeId: infected
-        slot: 1
-        depth: 60
+      - archetypeId: latcher
+        slot: 4
+        depth: 80
+        anchor: RIGHT_WALL
       - archetypeId: brute
         slot: 2
-        depth: 60
+        depth: 62
     winKnot: lr_store_combat_win
     fleeKnot: lr_store_combat_flee
     loseKnot: lr_combat_defeat

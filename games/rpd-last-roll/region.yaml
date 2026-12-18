@@ -8,11 +8,10 @@ map:
   maxZoom: 1.45
   fog:
     color: "#070b12"
-    opacity: 1
-    revealAdjacentOnly: true
+    opacity: 0.92
     exploredOpacity: 0.28
-    corridorWidth: 44
-    defaultRadius: [130, 100]
+    corridorWidth: 46
+    defaultRadius: [155, 120]
 speakers:
   claire:
     name: 克莱尔 · 雷德菲尔德
@@ -57,6 +56,18 @@ flags:
   visited.office: false
   visited.store: false
   visited.dark: false
+  reveal.reception: false
+  reveal.south: false
+  reveal.ops: false
+  reveal.entry: false
+  reveal.short_glass: false
+  reveal.service_corridor: false
+  reveal.supply_cache: false
+  reveal.gate: false
+  reveal.maint_duct: false
+  reveal.office: false
+  reveal.store: false
+  reveal.dark: false
   event.spray_taken: false
   event.cache_looted: false
   event.glass_crossed: false
@@ -79,15 +90,14 @@ locations:
     vignette: 0.35
     atmosphere: rain
     pos: [760, 670]
-    mapRoomSize: [220, 140]
-    mapExitPin: [50, 86]
+    fogRadius: [175, 130]
     critical: true
     pinStyle: safe
     visitedFlag: visited.hall
     resolvedWhen:
       flag: event.run_completed
     digest:
-      default: 雨夜中的西翼出发点。前台等待《封锁记录》交接，按 M 打开地图，点西侧接待处出发。
+      default: 雨夜中的西翼出发点。前台等待《封锁记录》交接。推开画面左侧的西侧走廊门出发。
       when:
         - condition:
             flag: event.run_completed
@@ -118,6 +128,14 @@ locations:
         repeatable: true
         action: lr_act_hall_spade
         pin: [24, 46]
+      - id: lr_exit_hall_west
+        text: 西侧走廊门
+        hint: 推门打通前往西侧接待处的通路
+        kind: exit
+        exitTo: reception
+        repeatable: true
+        action: lr_exit_hall_west
+        pin: [10, 60]
 
   - id: reception
     name: 西侧接待处
@@ -126,10 +144,10 @@ locations:
     vignette: 0.4
     atmosphere: dark
     pos: [425, 670]
-    mapRoomSize: [190, 120]
-    mapExitPin: [50, 86]
     pinStyle: safe
     visitedFlag: visited.reception
+    mapVisibleWhen:
+      flag: reveal.reception
     resolvedWhen:
       flag: event.spray_taken
     digest: 办公灯忽明忽暗。服务台后还留着一支警用急救物资。
@@ -143,6 +161,22 @@ locations:
           not:
             flag: event.spray_taken
         pin: [60, 52]
+      - id: lr_exit_rec_south
+        text: 南廊铁栅门
+        hint: 拉开铁栅，打通前往西侧长廊南段的通路
+        kind: exit
+        exitTo: south
+        repeatable: true
+        action: lr_exit_rec_south
+        pin: [9, 50]
+      - id: lr_exit_rec_hall
+        text: 大厅侧门
+        hint: 退回 1F 中央大厅
+        kind: exit
+        exitTo: hall
+        repeatable: true
+        action: lr_exit_rec_hall
+        pin: [91, 62]
 
   - id: south
     name: 西侧长廊南段
@@ -152,9 +186,9 @@ locations:
     vignette: 0.45
     atmosphere: rain
     pos: [200, 620]
-    mapRoomSize: [140, 170]
-    mapExitPin: [50, 86]
     visitedFlag: visited.south
+    mapVisibleWhen:
+      flag: reveal.south
     digest: 档案室正门从内侧反锁，只能经旁边的作战室高窗翻入北廊。
     hotspots:
       - id: lr_spot_south_door
@@ -164,6 +198,22 @@ locations:
         repeatable: true
         action: lr_act_south_door
         pin: [48, 50]
+      - id: lr_exit_south_ops
+        text: 作战室侧门
+        hint: 推门打通前往 1F 作战室的通路
+        kind: exit
+        exitTo: ops
+        repeatable: true
+        action: lr_exit_south_ops
+        pin: [76, 40]
+      - id: lr_exit_south_rec
+        text: 接待处铁栅
+        hint: 退回西侧接待处
+        kind: exit
+        exitTo: reception
+        repeatable: true
+        action: lr_exit_south_rec
+        pin: [90, 74]
 
   - id: ops
     name: 1F 作战室
@@ -173,23 +223,30 @@ locations:
     vignette: 0.4
     atmosphere: dark
     pos: [390, 510]
-    mapRoomSize: [180, 120]
-    mapExitPin: [50, 86]
     critical: true
     visitedFlag: visited.ops
+    mapVisibleWhen:
+      flag: reveal.ops
     resolvedWhen:
       flag: unlock.window_open
     digest: 黑板红线标记着北墙高窗外通往西侧办公室的两条路径。
     hotspots:
       - id: lr_spot_ops_window
-        text: 北墙高窗插销
-        hint: 拨开高窗窗栓，打通前往翻窗平台的通道
-        kind: inspect
+        text: 北墙高窗
+        hint: 拨开窗栓，打通翻向翻窗平台的通路
+        kind: exit
+        exitTo: entry
+        repeatable: true
         action: lr_act_ops_window
-        when:
-          not:
-            flag: unlock.window_open
-        pin: [66, 36]
+        pin: [66, 30]
+      - id: lr_exit_ops_south
+        text: 南廊侧门
+        hint: 退回西侧长廊南段
+        kind: exit
+        exitTo: south
+        repeatable: true
+        action: lr_exit_ops_south
+        pin: [10, 68]
 
   - id: entry
     name: 翻窗平台
@@ -199,11 +256,11 @@ locations:
     vignette: 0.45
     atmosphere: flicker
     pos: [415, 365]
-    mapRoomSize: [150, 90]
-    mapExitPin: [50, 86]
     critical: true
     pinStyle: enemy
     visitedFlag: visited.entry
+    mapVisibleWhen:
+      flag: reveal.entry
     onEnter: lr_enter_entry
     resolvedWhen:
       flag: event.entry_cleared
@@ -219,6 +276,34 @@ locations:
           not:
             flag: event.entry_cleared
         pin: [50, 52]
+      - id: lr_exit_entry_glass
+        text: 碎玻璃窗洞
+        hint: 近路 · 首次穿过 -15 HP，可取快装器与霰弹
+        kind: exit
+        exitTo: short_glass
+        repeatable: true
+        action: lr_exit_entry_glass
+        when:
+          flag: event.entry_cleared
+        pin: [20, 44]
+      - id: lr_exit_entry_service
+        text: 后勤通道铁门
+        hint: 安全绕远 · 通往补给间与外廊
+        kind: exit
+        exitTo: service_corridor
+        repeatable: true
+        action: lr_exit_entry_service
+        when:
+          flag: event.entry_cleared
+        pin: [82, 48]
+      - id: lr_exit_entry_ops
+        text: 高窗窗台
+        hint: 攀回 1F 作战室
+        kind: exit
+        exitTo: ops
+        repeatable: true
+        action: lr_exit_entry_ops
+        pin: [50, 84]
 
   - id: short_glass
     name: 碎玻璃近路
@@ -228,9 +313,9 @@ locations:
     vignette: 0.5
     atmosphere: dark
     pos: [285, 258]
-    mapRoomSize: [130, 75]
-    mapExitPin: [50, 86]
     visitedFlag: visited.short_glass
+    mapVisibleWhen:
+      flag: reveal.short_glass
     onEnter: lr_enter_short_glass
     resolvedWhen:
       flag: event.glass_crossed
@@ -243,6 +328,22 @@ locations:
         repeatable: true
         action: lr_act_short_glass_check
         pin: [52, 62]
+      - id: lr_exit_glass_gate
+        text: 北侧外廊门
+        hint: 推门打通前往办公室外廊的通路
+        kind: exit
+        exitTo: gate
+        repeatable: true
+        action: lr_exit_glass_gate
+        pin: [80, 38]
+      - id: lr_exit_glass_entry
+        text: 碎窗回路
+        hint: 退回翻窗平台
+        kind: exit
+        exitTo: entry
+        repeatable: true
+        action: lr_exit_glass_entry
+        pin: [14, 72]
 
   - id: service_corridor
     name: 后勤通道
@@ -252,9 +353,9 @@ locations:
     vignette: 0.42
     atmosphere: dark
     pos: [535, 258]
-    mapRoomSize: [150, 75]
-    mapExitPin: [50, 86]
     visitedFlag: visited.service_corridor
+    mapVisibleWhen:
+      flag: reveal.service_corridor
     digest: 安全但绕远的后勤通道，东侧死路里是一间未被洗劫的补给间。
     hotspots:
       - id: lr_spot_service_sign
@@ -264,6 +365,30 @@ locations:
         repeatable: true
         action: lr_act_service_sign
         pin: [48, 44]
+      - id: lr_exit_service_cache
+        text: 东侧补给间门
+        hint: 打通死路尽头的后勤补给间
+        kind: exit
+        exitTo: supply_cache
+        repeatable: true
+        action: lr_exit_service_cache
+        pin: [88, 56]
+      - id: lr_exit_service_gate
+        text: 北侧外廊楼梯门
+        hint: 打通前往办公室外廊的通路
+        kind: exit
+        exitTo: gate
+        repeatable: true
+        action: lr_exit_service_gate
+        pin: [56, 24]
+      - id: lr_exit_service_entry
+        text: 平台铁门
+        hint: 退回翻窗平台
+        kind: exit
+        exitTo: entry
+        repeatable: true
+        action: lr_exit_service_entry
+        pin: [10, 66]
 
   - id: supply_cache
     name: 后勤补给间
@@ -273,10 +398,10 @@ locations:
     vignette: 0.35
     atmosphere: safe
     pos: [735, 252]
-    mapRoomSize: [150, 85]
-    mapExitPin: [50, 86]
     pinStyle: treasure
     visitedFlag: visited.supply_cache
+    mapVisibleWhen:
+      flag: reveal.supply_cache
     resolvedWhen:
       flag: event.cache_looted
     digest: 死路角落的红色战术补给箱，里面封存着弹药、手提箱改装配件与红绿草药。
@@ -290,6 +415,14 @@ locations:
           not:
             flag: event.cache_looted
         pin: [55, 58]
+      - id: lr_exit_cache_service
+        text: 补给间门口
+        hint: 退回后勤通道
+        kind: exit
+        exitTo: service_corridor
+        repeatable: true
+        action: lr_exit_cache_service
+        pin: [12, 66]
 
   - id: gate
     name: 办公室外廊
@@ -299,10 +432,10 @@ locations:
     vignette: 0.45
     atmosphere: flicker
     pos: [430, 150]
-    mapRoomSize: [160, 80]
-    mapExitPin: [50, 86]
     critical: true
     visitedFlag: visited.gate
+    mapVisibleWhen:
+      flag: reveal.gate
     digest:
       default: 东面是西侧办公室，门口有守卫徘徊；击退守卫方可推门进入办公室取《封锁记录》。
       when:
@@ -339,6 +472,56 @@ locations:
         repeatable: true
         action: lr_act_gate_scout
         pin: [36, 48]
+      - id: lr_exit_gate_office
+        text: 西侧办公室木门
+        hint: 门前已肃清，进入西侧办公室
+        kind: exit
+        exitTo: office
+        repeatable: true
+        action: lr_exit_gate_office
+        when:
+          flag: event.office_cleared
+        pin: [58, 40]
+      - id: lr_exit_gate_store
+        text: 保管室铁门
+        hint: 正门已打通，进入证物保管室
+        kind: exit
+        exitTo: store
+        repeatable: true
+        action: lr_exit_gate_store
+        when:
+          flag: event.store_cleared
+        pin: [74, 56]
+      - id: lr_exit_gate_maint
+        text: 左侧维修梯
+        hint: 避战绕行 · 首次爬过 -20 HP
+        kind: exit
+        exitTo: maint_duct
+        repeatable: true
+        action: lr_exit_gate_maint
+        when:
+          flag: event.record_taken
+        pin: [12, 44]
+      - id: lr_exit_gate_service
+        text: 后勤楼梯口
+        hint: 退回后勤通道
+        kind: exit
+        exitTo: service_corridor
+        repeatable: true
+        action: lr_exit_gate_service
+        when:
+          flag: visited.service_corridor
+        pin: [42, 82]
+      - id: lr_exit_gate_glass
+        text: 碎玻璃走廊口
+        hint: 退回碎玻璃近路
+        kind: exit
+        exitTo: short_glass
+        repeatable: true
+        action: lr_exit_gate_glass
+        when:
+          flag: visited.short_glass
+        pin: [22, 80]
 
   - id: maint_duct
     name: 维修通道
@@ -348,9 +531,9 @@ locations:
     vignette: 0.55
     atmosphere: dark
     pos: [230, 150]
-    mapRoomSize: [140, 75]
-    mapExitPin: [50, 86]
     visitedFlag: visited.maint_duct
+    mapVisibleWhen:
+      flag: reveal.maint_duct
     onEnter: lr_enter_maint_duct
     digest: 狭窄且布满锈刺的管道，虽可避开保管室正门重甲守卫，但强行挤过会损失 -20 HP。
     hotspots:
@@ -360,7 +543,23 @@ locations:
         kind: ambient
         repeatable: true
         action: lr_act_maint_pipe
-        pin: [50, 50]
+        pin: [48, 50]
+      - id: lr_exit_maint_store
+        text: 保管室维修口
+        hint: 钻出铁栅，打通保管室后侧通路
+        kind: exit
+        exitTo: store
+        repeatable: true
+        action: lr_exit_maint_store
+        pin: [84, 46]
+      - id: lr_exit_maint_gate
+        text: 维修梯
+        hint: 退回办公室外廊
+        kind: exit
+        exitTo: gate
+        repeatable: true
+        action: lr_exit_maint_gate
+        pin: [14, 72]
 
   - id: office
     name: 西侧办公室
@@ -369,11 +568,11 @@ locations:
     vignette: 0.38
     atmosphere: safe
     pos: [650, 138]
-    mapRoomSize: [180, 95]
-    mapExitPin: [50, 86]
     critical: true
     pinStyle: treasure
     visitedFlag: visited.office
+    mapVisibleWhen:
+      flag: reveal.office
     resolvedWhen:
       all:
         - flag: event.record_taken
@@ -400,6 +599,24 @@ locations:
             - not:
                 flag: unlock.spade_shortcut
         pin: [78, 36]
+      - id: lr_exit_office_spade
+        text: 黑桃门
+        hint: 单向捷径 · 直回 1F 中央大厅
+        kind: exit
+        exitTo: hall
+        repeatable: true
+        action: lr_exit_office_spade
+        when:
+          flag: unlock.spade_shortcut
+        pin: [80, 40]
+      - id: lr_exit_office_gate
+        text: 办公室木门
+        hint: 退回办公室外廊
+        kind: exit
+        exitTo: gate
+        repeatable: true
+        action: lr_exit_office_gate
+        pin: [10, 66]
 
   - id: store
     name: 证物保管室
@@ -409,11 +626,11 @@ locations:
     vignette: 0.42
     atmosphere: dark
     pos: [865, 140]
-    mapRoomSize: [170, 90]
-    mapExitPin: [50, 86]
     critical: true
     pinStyle: boss
     visitedFlag: visited.store
+    mapVisibleWhen:
+      flag: reveal.store
     resolvedWhen:
       flag: event.film_taken
     digest: 保管室铁皮柜林立，106 号证物柜藏着能让整起封锁谎言水落石出的现场胶卷。
@@ -427,6 +644,34 @@ locations:
           not:
             flag: event.film_taken
         pin: [58, 44]
+      - id: lr_exit_store_dark
+        text: 暗房红灯门
+        hint: 打通相邻的 1F 暗房安全屋
+        kind: exit
+        exitTo: dark
+        repeatable: true
+        action: lr_exit_store_dark
+        pin: [88, 52]
+      - id: lr_exit_store_gate
+        text: 保管室正门
+        hint: 退回办公室外廊
+        kind: exit
+        exitTo: gate
+        repeatable: true
+        action: lr_exit_store_gate
+        when:
+          flag: event.store_cleared
+        pin: [12, 58]
+      - id: lr_exit_store_maint
+        text: 墙角维修口
+        hint: 钻回维修通道
+        kind: exit
+        exitTo: maint_duct
+        repeatable: true
+        action: lr_exit_store_maint
+        when:
+          flag: event.maint_crossed
+        pin: [14, 78]
 
   - id: dark
     name: 1F 暗房安全屋
@@ -435,10 +680,10 @@ locations:
     vignette: 0.3
     atmosphere: safe
     pos: [1052, 140]
-    mapRoomSize: [145, 90]
-    mapExitPin: [50, 86]
     pinStyle: safe
     visitedFlag: visited.dark
+    mapVisibleWhen:
+      flag: reveal.dark
     resolvedWhen:
       flag: event.photo_developed
     digest: 暗红安全灯照着显影槽与老式打字机，可将 106 号胶卷冲洗为铁证照片。
@@ -461,6 +706,14 @@ locations:
         repeatable: true
         action: lr_act_typewriter
         pin: [34, 62]
+      - id: lr_exit_dark_store
+        text: 暗房门帘
+        hint: 退回证物保管室
+        kind: exit
+        exitTo: store
+        repeatable: true
+        action: lr_exit_dark_store
+        pin: [10, 56]
 
 roads:
   - id: r_hall_rec

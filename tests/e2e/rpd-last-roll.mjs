@@ -89,7 +89,7 @@ async function drainBeatsIfAny(p) {
 async function ensureMapView(p) {
   const sceneStage = p.getByTestId('iso-scene-stage');
   if (await sceneStage.isVisible().catch(() => false)) {
-    await p.getByTestId('iso-scene-map-exit').click();
+    await p.getByTestId('iso-scene-open-map').click();
     await settle(p);
   }
   await p.getByTestId('iso-world-stage').waitFor({ state: 'visible', timeout: 5000 });
@@ -263,31 +263,80 @@ async function resolveCombatVictory(p) {
         if (alt) engine.switchWeapon(alt);
       }
 
+      if (engine.sceneState === 'RAIL_MOVE') {
+        const railTargets = engine.getActiveRailTargets?.() ?? [];
+        if (railTargets.length > 0) {
+          engine.setAimHeld(true);
+          engine.setMousePos(railTargets[0].screenX, railTargets[0].screenY);
+          engine.pressFire();
+        }
+        for (let i = 0; i < 6 && engine.sceneState === 'RAIL_MOVE'; i += 1) reactStep();
+        return true;
+      }
+
+      if (engine.latchedEnemyUid) {
+        engine.pressGuard();
+        reactStep();
+        engine.releaseGuard();
+        return true;
+      }
+
       const arch = engine.archetypes[target.archetypeId] ?? Object.values(engine.archetypes)[0];
+      const anchor = target.anchor ?? arch.defaultAnchor ?? 'FLOOR';
       const clamped = Math.max(0, Math.min(100, target.depth));
       const scale = 0.38 + 0.62 * Math.pow(1 - clamped / 100, 1.45);
       const w = arch.widthBase * scale;
       const h = arch.heightBase * scale;
-      const slotNorm = (target.slot - 2) / 2;
-      const spreadHalfW = 140 + (1 - target.depth / 100) * 235;
-      const centerX = 480 + slotNorm * spreadHalfW;
       const t = Math.pow(1 - clamped / 100, 1.28);
-      const footY = 290 + t * 255;
-      let heightMult = 1.0;
-      let yShift = 0;
-      if (target.state === 'STAGGER_KNEE') {
-        heightMult = 0.8;
-        yShift = h * 0.2;
-      } else if (target.state === 'KNOCKED_DOWN') {
-        heightMult = 0.34;
-        yShift = h * 0.66;
+      let ex;
+      let ey;
+      let eh = h;
+      if (anchor === 'CEILING') {
+        const slotNorm = (target.slot - 2) / 2;
+        const spreadHalfW = 130 + (1 - target.depth / 100) * 215;
+        const centerX = 480 + slotNorm * spreadHalfW;
+        ex = centerX - w * 0.5;
+        ey = Math.max(14, 225 - 52 - t * (225 - 76));
+      } else if (anchor === 'LEFT_WALL' || anchor === 'RIGHT_WALL') {
+        const side = anchor === 'LEFT_WALL' ? -1 : 1;
+        const centerX = 480 + side * (155 + t * 265);
+        const centerY = 255 + (target.slot - 2) * 26 * (0.55 + t * 0.45);
+        ex = Math.max(20, Math.min(960 - w - 20, centerX - w * 0.5));
+        ey = Math.max(36, Math.min(545 - h - 20, centerY - h * 0.5));
+      } else {
+        const slotNorm = (target.slot - 2) / 2;
+        const spreadHalfW = 140 + (1 - target.depth / 100) * 235;
+        const centerX = 480 + slotNorm * spreadHalfW;
+        const footY = 290 + t * 255;
+        let heightMult = 1.0;
+        let yShift = 0;
+        if (target.state === 'STAGGER_KNEE') {
+          heightMult = 0.8;
+          yShift = h * 0.2;
+        } else if (target.state === 'KNOCKED_DOWN') {
+          heightMult = 0.34;
+          yShift = h * 0.66;
+        } else if (target.crippledLegs) {
+          heightMult = 0.48;
+          yShift = h * 0.52;
+        }
+        ex = centerX - w * 0.5;
+        ey = footY - h + yShift;
+        eh = h * heightMult;
       }
-      const ex = centerX - w * 0.5;
-      const ey = footY - h + yShift;
-      const eh = h * heightMult;
-      const norm = arch.hitboxes?.HEAD ?? arch.hitboxes?.TORSO ?? { x: 0.25, y: 0.2, w: 0.5, h: 0.4 };
-      const lx = ex + (norm.x + norm.w * 0.5) * w;
-      const ly = ey + (norm.y + norm.h * 0.5) * eh;
+
+      let lx;
+      let ly;
+      if (target.coverHp > 0 && target.inCover) {
+        const ch = eh * 0.68;
+        lx = ex + w * 0.5;
+        ly = ey + eh - ch * 0.5;
+      } else {
+        const norm = arch.hitboxes?.HEAD ?? arch.hitboxes?.TORSO ?? { x: 0.25, y: 0.2, w: 0.5, h: 0.4 };
+        const normY = anchor === 'CEILING' ? 1 - norm.y - norm.h : norm.y;
+        lx = ex + (norm.x + norm.w * 0.5) * w;
+        ly = ey + (normY + norm.h * 0.5) * eh;
+      }
 
       engine.setAimHeld(true);
       engine.setMousePos(lx, ly);
@@ -373,18 +422,34 @@ try {
   await p.getByTestId('grid-case-close').click();
   await p.getByTestId('grid-case-modal').waitFor({ state: 'hidden', timeout: 5000 });
 
-  // 2. Hall -> Reception (pick spray) -> South -> Ops (open window) -> Entry (auto combat enc_entry_guard)
+  // 2. Hall -> scene exit -> Reception (pick spray) -> scene exit -> South -> scene exit -> Ops (open window) -> Entry (auto combat enc_entry_guard)
+  await clickHotspot(p, 'lr_exit_hall_west');
   await travelTo(p, 'reception');
   await clickHotspot(p, 'lr_spot_rec_spray');
   assert.equal((await readState(p)).inventory.first_aid_spray, 1);
 
+  await clickHotspot(p, 'lr_exit_rec_south');
   await travelTo(p, 'south');
+  await clickHotspot(p, 'lr_exit_south_ops');
   await travelTo(p, 'ops');
   await clickHotspot(p, 'lr_spot_ops_window');
   assert.equal(getFlag(await readState(p), 'unlock.window_open'), true);
 
   await travelTo(p, 'entry');
   await p.getByTestId('depth-combat-modal').waitFor({ state: 'visible', timeout: 5000 });
+
+  // 2b. Verify RAIL_MOVE intro phase and advance to COMBAT_LOCK
+  const railPhaseSeen = await p.evaluate(() => {
+    const hook = window.__depthCombatActive;
+    const eng = hook.getEngine();
+    const wasRail = eng.sceneState === 'RAIL_MOVE';
+    for (let i = 0; i < 80 && eng.sceneState === 'RAIL_MOVE'; i += 1) {
+      hook.step(0.05);
+    }
+    return { wasRail, nowState: eng.sceneState };
+  });
+  assert.equal(railPhaseSeen.wasRail, true, 'expected enc_entry_guard to start in RAIL_MOVE');
+  assert.equal(railPhaseSeen.nowState, 'COMBAT_LOCK', 'expected transition to COMBAT_LOCK');
 
   // 3. Fire real DOM pointer aim+shot at enemy, then evacuate via Q+W (persisting partial HP)
   const tgt = await getCombatCanvasTarget(p, 0, 'TORSO');
@@ -438,12 +503,12 @@ try {
   await drainBeatsIfAny(p);
   assert.equal(getFlag(await readState(p), 'event.entry_cleared'), true);
 
-  await ensureMapView(p);
-  await p.getByTestId('iso-hazard-badge-r_entry_short').waitFor({ state: 'visible', timeout: 5000 });
+  await clickHotspot(p, 'lr_exit_entry_service');
   await p.getByTestId('iso-hazard-badge-r_entry_service').waitFor({ state: 'visible', timeout: 5000 });
 
   // 5. Service corridor -> supply_cache -> loot -> Case synergy + crafting
   await travelTo(p, 'service_corridor');
+  await clickHotspot(p, 'lr_exit_service_cache');
   await travelTo(p, 'supply_cache');
   await clickHotspot(p, 'lr_spot_cache_box');
   assert.equal(getFlag(await readState(p), 'event.cache_looted'), true);
@@ -484,7 +549,10 @@ try {
   await p.getByTestId('grid-case-close').click();
   await p.getByTestId('grid-case-modal').waitFor({ state: 'hidden', timeout: 5000 });
 
-  // 6. Gate -> defeat office guard -> Office (take record + unlock spade shortcut) -> Gate hazard fork screenshot
+  // 6. Supply cache -> Service -> Gate -> defeat office guard -> Office (take record + unlock spade shortcut) -> Gate hazard fork screenshot
+  await clickHotspot(p, 'lr_exit_cache_service');
+  await travelTo(p, 'service_corridor');
+  await clickHotspot(p, 'lr_exit_service_gate');
   await travelTo(p, 'gate');
   await clickHotspot(p, 'lr_spot_gate_office_combat');
   await resolveCombatVictory(p);
@@ -496,9 +564,9 @@ try {
   await clickHotspot(p, 'lr_spot_office_record');
   await clickHotspot(p, 'lr_spot_office_spade');
 
+  await clickHotspot(p, 'lr_exit_office_gate');
   await travelTo(p, 'gate');
-  await ensureMapView(p);
-  assert.equal(await p.getByTestId('iso-road-r_gate_store').count(), 0);
+  await clickHotspot(p, 'lr_exit_gate_maint');
   await p.getByTestId('iso-hazard-badge-r_gate_maint').waitFor({ state: 'visible', timeout: 5000 });
   await saveShot(p, 'lr_05_map_fork.png');
 
@@ -511,6 +579,7 @@ try {
 
   await travelTo(p, 'store');
   await clickHotspot(p, 'lr_spot_store_106');
+  await clickHotspot(p, 'lr_exit_store_dark');
   await travelTo(p, 'dark');
   await clickHotspot(p, 'lr_spot_dark_sink');
   assert.equal(getFlag(await readState(p), 'event.photo_developed'), true);

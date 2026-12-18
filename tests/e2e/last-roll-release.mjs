@@ -27,14 +27,21 @@ async function settle() {
     await wait(100);
   }
 }
-async function travel(room) {
-  console.log('travel',room);
-  if (await id('iso-scene-stage').isVisible()) await click('iso-scene-map-exit');
+async function exitSpot(name) {
+  if (!await id('iso-scene-stage').isVisible()) await click('map-enter-scene-btn');
+  await click('iso-scene-pin-lr_exit_' + name);
+  await settle();
+}
+async function travel(room, viaExit) {
+  console.log('travel', room);
+  if (viaExit) {
+    await exitSpot(viaExit);
+  } else if (await id('iso-scene-stage').isVisible()) {
+    await click('iso-scene-open-map');
+  }
   await id('iso-scene-stage').waitFor({state:'hidden'});
-  assert.equal(await p.locator('.iso-road-locked').count(), 0);
   if (room === 'reception') {
     assert.equal(await p.locator('.iso-pin').count(), 2);
-    assert.equal(await p.locator('.iso-roads-svg g').count(), 1);
     await id('cinematic-title-card').waitFor({state:'hidden'});
     await shot('fog');
     const reception = id('iso-pin-reception');
@@ -45,11 +52,6 @@ async function travel(room) {
     await p.mouse.up();
     await wait(90);
     assert.ok((await reception.boundingBox()).x > before.x + 30);
-    if (route === 'quick') {
-      await reception.locator('.iso-pin-footprint').click({position:{x:20,y:20}});
-      await settle();
-      return;
-    }
   }
   await click('iso-pin-'+room);
   await settle();
@@ -135,11 +137,11 @@ try {
   await settle();
   await id('cinematic-title-card').waitFor({state:'hidden'});
   await shot('exit');
-  await travel('reception');
+  await travel('reception', 'hall_west');
   await id('iso-scene-pin-lr_spot_rec_spray').waitFor();
   if (route!=='loss' && route!=='empty') await spot('rec_spray');
-  await travel('south');
-  await travel('ops');
+  await travel('south', 'rec_south');
+  await travel('ops', 'south_ops');
   await spot('ops_window');
   await travel('entry');
   await canvas.waitFor();
@@ -198,11 +200,9 @@ try {
       await spot('entry_guard');
     }
     await fight('entry');
-    if (!await id('iso-scene-stage').isVisible()) await click('map-enter-scene-btn');
-    await click('iso-scene-map-exit');
     if (route==='direct') {
-      await travel('service_corridor');
-      await travel('supply_cache');
+      await travel('service_corridor', 'entry_service');
+      await travel('supply_cache', 'service_cache');
       await spot('cache_box');
       await key('t');
       await shot('supplies');
@@ -224,16 +224,21 @@ try {
       await shot('case');
       assert.match(await p.locator('.grid-case-mods').innerText(),/0.70/);
       await key('Escape');
-    } else await travel('short_glass');
-    await travel('gate');
+    } else await travel('short_glass', 'entry_glass');
+    if (route==='direct') {
+      await travel('service_corridor', 'cache_service');
+      await travel('gate', 'service_gate');
+    } else {
+      await travel('gate', 'glass_gate');
+    }
     await spot('gate_office_combat');
     await fight('office');
     await travel('office');
     await spot('office_record');
-    await click('iso-scene-map-exit');
+    await click('iso-scene-open-map');
     assert.equal(await id('iso-road-r_office_hall_spade').count(), 0);
     await spot('office_spade');
-    await click('iso-scene-map-exit');
+    await click('iso-scene-open-map');
     await id('iso-road-r_office_hall_spade').waitFor();
     assert.equal(await id('iso-road-r_gate_store').count(), 0);
     if(route!=='quick') {
@@ -260,13 +265,13 @@ try {
       if(route==='direct') {
         await spot('gate_store_combat');
         await fight('store');
-      } else await travel('maint_duct');
-      await travel('store');
-      await click('iso-scene-map-exit');
+      } else await travel('maint_duct', 'gate_maint');
+      await travel('store', route==='direct' ? undefined : 'maint_store');
+      await click('iso-scene-open-map');
       assert.equal(await id('iso-road-r_gate_store').count(), route==='direct' ? 1 : 0);
       await shot('opened');
       await spot('store_106');
-      await travel('dark');
+      await travel('dark', 'store_dark');
       await spot('dark_sink');
     }
     await travel('hall');

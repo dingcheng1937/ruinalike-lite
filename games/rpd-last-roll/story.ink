@@ -24,7 +24,7 @@ EXTERNAL combat_repair_knife(amount)
 # speaker: claire
 记录上说，昨夜十一点十分封锁北廊后，再没人进出。可我看见有人被拖过那扇窗。我要把原件从西侧办公室带回来。
 # speaker: claire
-按 M 打开地图，点西侧接待处。经南廊去作战室，找北墙高窗。按 H 可标出调查点，按 B 整理装备。
+按 H 标出画面里的调查点和出口。从大厅左侧的西侧走廊门出发，经南廊去作战室找北墙高窗。按 B 整理装备。
 -> DONE
 
 === lr_use_first_aid ===
@@ -161,14 +161,18 @@ EXTERNAL combat_repair_knife(amount)
 
 === lr_act_ops_window ===
 { has_flag("unlock.window_open"):
+    ~ set_flag("reveal.entry", true)
     # speaker: claire
-    作战室北墙高窗已经拨开，可以随时翻向翻窗平台。
+    高窗敞开着，窗外就是翻窗平台。
+    # returnToMap: entry
     -> DONE
 }
 ~ set_flag("unlock.window_open", true)
+~ set_flag("reveal.entry", true)
 # flash: amber
 # speaker: claire
-踩稳木箱拨开北墙高窗插销——窗外正是通往西翼北廊的翻窗平台！
+踩稳木箱拨开北墙高窗插销——窗外的翻窗平台标在了平面图上。
+# returnToMap: entry
 -> DONE
 
 === lr_enter_entry ===
@@ -199,7 +203,7 @@ EXTERNAL combat_repair_knife(amount)
 ~ set_flag("event.entry_cleared", true)
 ~ combat_add_ammo("pistol", 3)
 # speaker: claire
-成功肃清翻窗平台上的感染者（额外回收 9mm 弹药 +3）！碎窗边有快装器和两发霰弹，穿过要损失 15 体力。另一边是后勤药箱。
+成功肃清翻窗平台上的感染者（额外回收 9mm 弹药 +3）！左边的碎玻璃窗洞有快装器和两发霰弹，穿过要损失 15 体力。右边的后勤铁门更安全。
 -> DONE
 
 === lr_entry_combat_flee ===
@@ -284,6 +288,7 @@ EXTERNAL combat_repair_knife(amount)
 
 === lr_office_combat_win ===
 ~ set_flag("event.office_cleared", true)
+~ set_flag("reveal.office", true)
 ~ combat_add_ammo("pistol", 3)
 # speaker: claire
 肃清西侧办公室门前守卫（回收 9mm 弹药 +3）！木门已无阻拦，现在可以进入西侧办公室取《封锁记录》。
@@ -369,6 +374,7 @@ EXTERNAL combat_repair_knife(amount)
 
 === lr_store_combat_win ===
 ~ set_flag("event.store_cleared", true)
+~ set_flag("reveal.store", true)
 ~ combat_add_ammo("shotgun", 4)
 # speaker: claire
 漂亮！正面击倒了保管室重甲狂徒（缴获霰弹 +4），正门已畅通，可以进去开启 106 号证物柜！
@@ -383,7 +389,7 @@ EXTERNAL combat_repair_knife(amount)
 }
 # speaker: claire
 # mood: alert
-顶着重甲压力成功退回外廊掩体（狂徒剩余血量已保留）。若弹药不足但体力尚可，可以从地图上选择左侧「维修道 -20 HP」绕开守卫潜入保管室！
+顶着重甲压力成功退回外廊掩体（狂徒剩余血量已保留）。若弹药不足但体力尚可，可以点外廊左侧的维修梯（-20 HP）绕开守卫潜入保管室！
 # returnToMap: gate
 -> DONE
 
@@ -432,4 +438,253 @@ EXTERNAL combat_repair_knife(amount)
 # mood: injured
 防线崩溃重伤倒地，随身出击任务宣告失败（体力剩余 25 HP）。请重开出击或读档再战！
 # returnToMap: hall
+-> DONE
+
+// ---- 场景出口：先在画面里推开门、打通去向，再回到平面图选择下一站 ----
+
+=== lr_exit_hall_west ===
+{ not has_flag("reveal.reception"):
+    ~ set_flag("reveal.reception", true)
+    # speaker: claire
+    推开大厅西侧的走廊门，冷风从缝里灌进来。西侧接待处标在了平面图上。
+    # returnToMap: reception
+    -> DONE
+}
+# speaker: claire
+西侧走廊门开着，通往接待处。
+# returnToMap: reception
+-> DONE
+
+=== lr_exit_rec_hall ===
+# speaker: claire
+大厅侧门就在身后。
+# returnToMap: hall
+-> DONE
+
+=== lr_exit_rec_south ===
+{ not has_flag("reveal.south"):
+    ~ set_flag("reveal.south", true)
+    # speaker: claire
+    拉开锈住的铁栅，门后是往南延伸的西侧长廊。
+    # returnToMap: south
+    -> DONE
+}
+# speaker: claire
+铁栅后面就是西侧长廊南段。
+# returnToMap: south
+-> DONE
+
+=== lr_exit_south_ops ===
+{ not has_flag("reveal.ops"):
+    ~ set_flag("reveal.ops", true)
+    # speaker: claire
+    侧门没锁，门牌写着「作战室」。黑板上的红线也许能告诉我怎么绕过北廊。
+    # returnToMap: ops
+    -> DONE
+}
+# speaker: claire
+作战室侧门半掩着。
+# returnToMap: ops
+-> DONE
+
+=== lr_exit_south_rec ===
+# speaker: claire
+接待处的铁栅在长廊尽头。
+# returnToMap: reception
+-> DONE
+
+=== lr_exit_ops_south ===
+# speaker: claire
+从侧门退回南廊。
+# returnToMap: south
+-> DONE
+
+=== lr_exit_entry_glass ===
+~ set_flag("reveal.short_glass", true)
+{ not has_flag("event.glass_crossed") && get_hp() < 16:
+    # speaker: claire
+    # mood: injured
+    窗洞边全是碎玻璃。以现在的体力硬钻过去会撑不住，至少要 16 HP。
+    -> DONE
+}
+# speaker: claire
+碎玻璃窗洞后面是一条近路，警员的弹带还挂在窗框上。
+# returnToMap: short_glass
+-> DONE
+
+=== lr_exit_entry_service ===
+{ not has_flag("reveal.service_corridor"):
+    ~ set_flag("reveal.service_corridor", true)
+    # speaker: claire
+    推开后勤铁门，里面是一条安静的绕远通道。
+    # returnToMap: service_corridor
+    -> DONE
+}
+# speaker: claire
+后勤通道的铁门开着。
+# returnToMap: service_corridor
+-> DONE
+
+=== lr_exit_entry_ops ===
+# speaker: claire
+攀上窗台就能翻回作战室。
+# returnToMap: ops
+-> DONE
+
+=== lr_exit_glass_gate ===
+{ not has_flag("reveal.gate"):
+    ~ set_flag("reveal.gate", true)
+    # speaker: claire
+    近路尽头的门通向办公室外廊，那里有人影在晃。
+    # returnToMap: gate
+    -> DONE
+}
+# speaker: claire
+北侧的门通往办公室外廊。
+# returnToMap: gate
+-> DONE
+
+=== lr_exit_glass_entry ===
+# speaker: claire
+沿着碎窗退回翻窗平台。
+# returnToMap: entry
+-> DONE
+
+=== lr_exit_service_cache ===
+{ not has_flag("reveal.supply_cache"):
+    ~ set_flag("reveal.supply_cache", true)
+    # speaker: claire
+    东侧尽头的补给间门没上锁，能看到里面红色箱子的一角。
+    # returnToMap: supply_cache
+    -> DONE
+}
+# speaker: claire
+补给间就在通道东头。
+# returnToMap: supply_cache
+-> DONE
+
+=== lr_exit_service_gate ===
+{ not has_flag("reveal.gate"):
+    ~ set_flag("reveal.gate", true)
+    # speaker: claire
+    楼梯门上去就是办公室外廊。
+    # returnToMap: gate
+    -> DONE
+}
+# speaker: claire
+楼梯门通往办公室外廊。
+# returnToMap: gate
+-> DONE
+
+=== lr_exit_service_entry ===
+# speaker: claire
+铁门那头是翻窗平台。
+# returnToMap: entry
+-> DONE
+
+=== lr_exit_cache_service ===
+# speaker: claire
+退回后勤通道。
+# returnToMap: service_corridor
+-> DONE
+
+=== lr_exit_gate_office ===
+~ set_flag("reveal.office", true)
+# speaker: claire
+办公室木门已经没人挡着了。
+# returnToMap: office
+-> DONE
+
+=== lr_exit_gate_store ===
+~ set_flag("reveal.store", true)
+# speaker: claire
+保管室铁门大开。
+# returnToMap: store
+-> DONE
+
+=== lr_exit_gate_maint ===
+~ set_flag("reveal.maint_duct", true)
+{ not has_flag("event.maint_crossed") && get_hp() < 21:
+    # speaker: claire
+    # mood: injured
+    维修梯下的管道布满锈刺，以现在的体力爬不过去，至少要 21 HP。
+    -> DONE
+}
+# speaker: claire
+左侧维修梯通往一条窄管道，能绕到保管室后面。
+# returnToMap: maint_duct
+-> DONE
+
+=== lr_exit_gate_service ===
+# speaker: claire
+从楼梯口退回后勤通道。
+# returnToMap: service_corridor
+-> DONE
+
+=== lr_exit_gate_glass ===
+# speaker: claire
+从走廊口退回碎玻璃近路。
+# returnToMap: short_glass
+-> DONE
+
+=== lr_exit_maint_store ===
+{ not has_flag("reveal.store"):
+    ~ set_flag("reveal.store", true)
+    # speaker: claire
+    掀开管道尽头的铁栅，下面就是证物保管室的墙角。
+    # returnToMap: store
+    -> DONE
+}
+# speaker: claire
+铁栅下面就是保管室。
+# returnToMap: store
+-> DONE
+
+=== lr_exit_maint_gate ===
+# speaker: claire
+顺着维修梯退回外廊。
+# returnToMap: gate
+-> DONE
+
+=== lr_exit_office_spade ===
+# speaker: claire
+黑桃门的门闩拉开了，穿过去就是中央大厅。
+# returnToMap: hall
+-> DONE
+
+=== lr_exit_office_gate ===
+# speaker: claire
+从木门退回办公室外廊。
+# returnToMap: gate
+-> DONE
+
+=== lr_exit_store_dark ===
+{ not has_flag("reveal.dark"):
+    ~ set_flag("reveal.dark", true)
+    # speaker: claire
+    铁皮柜后面有一扇亮着红灯的门，是暗房。
+    # returnToMap: dark
+    -> DONE
+}
+# speaker: claire
+暗房红灯门就在柜子后面。
+# returnToMap: dark
+-> DONE
+
+=== lr_exit_store_gate ===
+# speaker: claire
+从正门退回办公室外廊。
+# returnToMap: gate
+-> DONE
+
+=== lr_exit_store_maint ===
+# speaker: claire
+钻回墙角的维修口。
+# returnToMap: maint_duct
+-> DONE
+
+=== lr_exit_dark_store ===
+# speaker: claire
+掀开门帘回到保管室。
+# returnToMap: store
 -> DONE

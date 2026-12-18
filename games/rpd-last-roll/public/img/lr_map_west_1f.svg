@@ -1,15 +1,93 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1180" height="826" viewBox="0 0 1180 826">
   <defs>
     <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#182334" stroke-width="1"/>
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#182538" stroke-width="1"/>
     </pattern>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0a1019"/>
-      <stop offset="100%" stop-color="#0e1726"/>
+      <stop offset="0%" stop-color="#0b121d"/>
+      <stop offset="100%" stop-color="#101b2c"/>
     </linearGradient>
   </defs>
   <rect width="1180" height="826" fill="url(#bg)"/>
   <rect width="1180" height="826" fill="url(#grid)" opacity="0.65"/>
-  <rect x="28" y="28" width="1124" height="770" fill="none" stroke="#2c4160" stroke-width="2" rx="10"/>
+  <rect x="28" y="28" width="1124" height="770" fill="none" stroke="#2f4769" stroke-width="2" rx="10"/>
 
+  <!-- Title Header -->
+  <text x="54" y="64" fill="#6fe3f2" font-family="monospace" font-size="13" letter-spacing="3" opacity="0.85">R.P.D. WEST WING 1F · FLOOR BLUEPRINT</text>
+  <text x="54" y="90" fill="#c8d8ee" font-family="sans-serif" font-size="20" font-weight="bold" opacity="0.9">浣熊市警局西翼 1F 建筑平面图</text>
+
+  <!-- Architectural Corridor Outlines -->
+  <g stroke="#39567d" stroke-width="10" stroke-linecap="round" fill="none" opacity="0.55">
+    <path d="M 650 670 L 520 670"/>
+    <path d="M 330 670 L 200 670 L 200 580"/>
+    <path d="M 270 540 L 300 510"/>
+    <path d="M 390 450 L 390 410"/>
+    <path d="M 360 320 L 285 295"/>
+    <path d="M 435 320 L 535 295"/>
+    <path d="M 610 258 L 660 258"/>
+    <path d="M 285 220 L 370 190"/>
+    <path d="M 520 220 L 460 190"/>
+    <path d="M 510 150 L 560 140"/>
+    <path d="M 470 110 L 840 70 L 865 95"/>
+    <path d="M 350 145 L 300 145"/>
+    <path d="M 950 140 L 980 140"/>
+  </g>
+
+  <!-- Floor Blueprint Structural Rooms -->
+  <g fill="#152236" stroke="#3c5a82" stroke-width="2.2">
+    <!-- Central Hall [760, 670] -->
+    <rect x="650" y="600" width="220" height="140" rx="6"/>
+    <!-- Reception [425, 670] -->
+    <rect x="330" y="610" width="190" height="120" rx="6"/>
+    <!-- South Corridor [200, 620] -->
+    <rect x="130" y="510" width="140" height="170" rx="6"/>
+    <!-- Operations Room [390, 510] -->
+    <rect x="300" y="450" width="180" height="120" rx="6"/>
+    <!-- High Window Entry [415, 365] -->
+    <rect x="340" y="320" width="150" height="90" rx="6"/>
+    <!-- Short Glass Route [285, 258] -->
+    <rect x="220" y="220" width="130" height="75" rx="6"/>
+    <!-- Service Corridor [535, 258] -->
+    <rect x="460" y="220" width="150" height="75" rx="6"/>
+    <!-- Supply Cache [735, 252] -->
+    <rect x="660" y="210" width="150" height="85" rx="6"/>
+    <!-- Office Gate [430, 150] -->
+    <rect x="350" y="110" width="160" height="80" rx="6"/>
+    <!-- West Office [650, 138] -->
+    <rect x="560" y="90" width="180" height="95" rx="6"/>
+    <!-- Maintenance Duct [230, 150] -->
+    <rect x="160" y="110" width="140" height="75" rx="6"/>
+    <!-- Safety Deposit Room [865, 140] -->
+    <rect x="780" y="95" width="170" height="90" rx="6"/>
+    <!-- Dark Room [1052, 140] -->
+    <rect x="980" y="95" width="145" height="90" rx="6"/>
+  </g>
+
+  <!-- Subtle Architectural Details (stairs, desks, partitions) -->
+  <g stroke="#294060" stroke-width="1.2" fill="none" opacity="0.7">
+    <path d="M 730 612 h 60 M 730 620 h 60 M 730 628 h 60"/>
+    <rect x="720" y="675" width="80" height="28" rx="3"/>
+    <rect x="380" y="650" width="90" height="22" rx="2"/>
+    <rect x="345" y="478" width="90" height="20" rx="2"/>
+    <rect x="605" y="118" width="90" height="36" rx="2"/>
+    <path d="M 810 112 v 56 M 840 112 v 56 M 890 112 v 56 M 920 112 v 56"/>
+    <rect x="1020" y="115" width="70" height="24" rx="2"/>
+  </g>
+
+  <!-- Room Watermarks (softly visible once fog is cleared) -->
+  <g fill="#5e799e" font-family="sans-serif" font-size="12" text-anchor="middle" opacity="0.85">
+    <text x="760" y="726">1F 中央大厅</text>
+    <text x="425" y="718">西侧接待处</text>
+    <text x="200" y="668">西侧南廊</text>
+    <text x="390" y="558">作战室</text>
+    <text x="415" y="400">翻窗平台</text>
+    <text x="285" y="286">碎玻璃近路</text>
+    <text x="535" y="286">后勤通道</text>
+    <text x="735" y="286">后勤补给间</text>
+    <text x="430" y="182">办公室外廊</text>
+    <text x="650" y="176">西侧办公室</text>
+    <text x="230" y="176">维修通道</text>
+    <text x="865" y="176">证物保管室</text>
+    <text x="1052" y="176">暗房安全屋</text>
+  </g>
 </svg>
