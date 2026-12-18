@@ -44,3 +44,15 @@ export function usesFullHeightPose(
     Boolean(enemy.crippledLegs)
   );
 }
+
+/** Pin the painted head to the hit zone while keeping feet on the ground. */
+export function alignFrame(rect: {centerX: number; footY: number; w: number; h: number},
+  head: {x: number; y: number; w: number; h: number}, anchor: number[]) {
+  const widthPx = rect.w * 1.18;
+  const heightPx = rect.h * (1 - head.y - head.h / 2) / ((296 - anchor[1]) / 300);
+  return {
+    centerX: rect.centerX + rect.w * (head.x + head.w / 2 - 0.5) - (anchor[0] / 160 - 0.5) * widthPx,
+    centerY: rect.footY - (296 / 300 - 0.5) * heightPx,
+    footY: rect.footY, widthPx, heightPx,
+  };
+}

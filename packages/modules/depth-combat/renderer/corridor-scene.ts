@@ -11,6 +11,7 @@ import {
   type BillboardScreenRect,
 } from './corridor-projection.ts';
 import {
+  alignFrame,
   resolveEnemyPose,
   resolveEnemySpriteKey,
   SPRITE_POSE_COUNT,
@@ -22,7 +23,7 @@ import {
   screenToViewPercentY,
   type ViewTransform,
 } from './view-transform.ts';
-import art from '@combat-art';
+import art, { headAnchors } from '@combat-art';
 
 type EnemyMaterial = THREE.MeshLambertMaterial | THREE.MeshBasicMaterial;
 
@@ -482,14 +483,18 @@ export class CorridorScene {
       }
 
       const arch = engine.getArchetype(e.archetypeId);
-      let rect = getEnemyScreenRect(e, arch);
+      const pose = e.state === 'ATTACK_ACTIVE' && e.attackDealt ? 0 : resolveEnemyPose(e.state);
+      const anchorPoint = headAnchors[sprite.spriteKey]?.[pose];
+      const hitRect = getEnemyScreenRect(e, arch);
+      let rect = hitRect;
       if (usesFullHeightPose(e)) {
         const scale = rect.scale;
         const w = arch.widthBase * scale;
         const h = arch.heightBase * scale;
         rect = { ...rect, w, h, y: rect.footY - h };
       }
-      const screenRect: BillboardScreenRect = {
+      const screenRect: BillboardScreenRect = anchorPoint && e.anchor === 'FLOOR'
+        ? alignFrame(hitRect, engine.getHitboxes(arch).HEAD, anchorPoint) : {
         centerX: rect.centerX,
         centerY: rect.y + rect.h * 0.5,
         footY: rect.footY,
@@ -514,7 +519,7 @@ export class CorridorScene {
 
       // 5-pose frame selection + async sprite availability
       const frames = this.spriteFrames[sprite.spriteKey];
-      const pose = resolveEnemyPose(e.state);
+
       if (frames && frames[pose]) {
         sprite.mesh.visible = true;
         if (sprite.pose !== pose || sprite.material.map !== frames[pose]) {
@@ -526,20 +531,11 @@ export class CorridorScene {
         sprite.mesh.visible = false;
       }
 
-      let sway = 0;
-      let bob = 0;
-      if (e.state === 'APPROACH') {
-        sway = Math.sin(e.walkPhase) * 0.035;
-        bob = Math.abs(Math.sin(e.walkPhase)) * 0.03;
-      } else if (e.state === 'FLINCH') {
-        sway = -0.07;
-      } else if (e.state === 'STAGGER_HEAD' || e.state === 'STAGGER_PARRIED') {
-        sway = Math.sin(engine.time * 14) * 0.05;
-      } else if (e.state === 'ATTACK_ACTIVE') {
-        bob = 0.04;
-      }
-      sprite.mesh.position.set(0, bob * placement.height, 0);
-      sprite.mesh.rotation.z = sway;
+      // Keep the body centered on the shared hit rectangle during the swing.
+      const step = e.state === 'APPROACH' ? Math.sin(e.walkPhase) : 0;
+      const flinch = e.state === 'FLINCH' ? e.stateTimer / 0.24 : 0;
+      sprite.mesh.position.set(0, Math.abs(step) * placement.height * 0.012, 0);
+      sprite.mesh.rotation.z = step * 0.018 - flinch * 0.065;
 
       // Texture tint for hit flash, parry cue, windup and archetype accents.
       let baseTint = 0xffffff;

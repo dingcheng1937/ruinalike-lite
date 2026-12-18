@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pointerToAim } from '@modules/depth-combat/engine/aim';
 import { combatControls } from '@modules/depth-combat/engine/controls';
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import type { DepthWaveUnit } from '@schema/combat';
@@ -153,10 +154,8 @@ function updateMouse(ev: MouseEvent) {
   const e = engineRef.value;
   if (!canvas || !e) return;
   const rect = canvas.getBoundingClientRect();
-  e.setMousePos(
-    ((ev.clientX - rect.left) / Math.max(1, rect.width)) * VIEWPORT.width,
-    ((ev.clientY - rect.top) / Math.max(1, rect.height)) * VIEWPORT.height,
-  );
+  const aim = pointerToAim(ev.clientX, ev.clientY, rect);
+  e.setMousePos(aim.x, aim.y);
 }
 
 function onMouseDown(ev: MouseEvent) {

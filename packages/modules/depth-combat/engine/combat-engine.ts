@@ -1,3 +1,5 @@
+import { CONTACT_PHASE, phase } from './attack-motion.ts';
+import { partAt } from './aim.ts';
 import type {
   DepthCoverDef,
   DepthEnemyAnchor,
@@ -16,8 +18,6 @@ import {
   getDepthTier,
   getEnemyCoverRect,
   getEnemyScreenRect,
-  getPartScreenRect,
-  HITBOX_PRIORITY,
   KNIFE_SPEC,
   MELEE_SPEC,
   PART_MULTIPLIERS,
@@ -208,6 +208,7 @@ export class DepthCombatEngine {
     this.addEffect('spark', {x:this.coverScreenX(c), y:390, duration:.22, color:'#ffcb74'});
     if (c.hp) return;
     this.stats.coversDestroyed++;
+    this.log('破损', '掩体已毁，后续攻击将失去遮挡。', 'warn');
     if (c.kind === 'supply') this.player.weapons.pistol.reserve += 4;
     if (c.kind === 'trap') {
       for (const e of this.enemies) {
@@ -550,6 +551,7 @@ export class DepthCombatEngine {
   getCurrentSpreadRadiusPx(): number {
     const spec = this.getActiveWeaponSpec();
     const f = this.player.focus;
+    if (spec.pellets === 1 && f >= 0.96) return 0;
     return spec.baseSpreadPx + (spec.focusedSpreadPx - spec.baseSpreadPx) * f;
   }
 
@@ -1048,20 +1050,7 @@ export class DepthCombatEngine {
 
       const hitboxes = this.getHitboxes(arch);
 
-      let hitPart: BodyPartName | null = null;
-      for (const part of HITBOX_PRIORITY) {
-        const pRect = getPartScreenRect(eRect, hitboxes[part], enemy.depth, part);
-        if (
-          bx >= pRect.x &&
-          bx <= pRect.x + pRect.w &&
-          by >= pRect.y &&
-          by <= pRect.y + pRect.h
-        ) {
-          hitPart = part;
-          break;
-        }
-      }
-
+      const hitPart = partAt(bx, by, eRect, hitboxes, enemy.depth);
       if (hitPart) {
         this.stats.shotsHit++;
         this.applyBulletHit(enemy, arch, hitPart, spec, focusVal, bx, by);
@@ -1714,9 +1703,11 @@ export class DepthCombatEngine {
 
         case 'ATTACK_ACTIVE': {
           const effRanged = arch.isRanged && !e.disarmed;
-          if (!e.attackDealt && !effRanged) {
+          if (!e.attackDealt && !effRanged && phase(e.stateTimer - dt, arch.activeDuration) >= CONTACT_PHASE) {
             e.attackDealt = true;
             this.resolveEnemyMeleeHit(e, arch);
+            // A trap can interrupt the attacker during this very strike.
+            if (e.state !== 'ATTACK_ACTIVE') break;
           }
           e.stateTimer -= dt;
           if (e.stateTimer <= 0) {
@@ -1776,7 +1767,7 @@ export class DepthCombatEngine {
     const c = this.coverAt(strike);
     if (c) {
       this.breakCover(c, enemy.isSpecialAttack ? c.hp : 30);
-      if (!enemy.isSpecialAttack) return;
+      return; // The barrier absorbs this entire swing, even at 1 HP.
     }
     if (Math.abs(strike - this.x) > (enemy.isSpecialAttack ? 1.45 : 0.9)) return;
     if (this.dodgeTime > 0.22) { this.evade(); return; }
@@ -1902,7 +1893,7 @@ export class DepthCombatEngine {
 
     if (p.hp <= 0) {
       this.matchStatus = 'DEFEATED';
-      this.log('阵亡', '生命值归零，防线崩溃。', 'danger');
+      this.log('阵亡', reasonText + '（伤害 ' + dmg + ' HP）', 'danger');
     } else if (p.state !== 'MELEE_EXECUTION') {
       p.state = 'HITSTUN';
       p.stateTimer = 0.35;

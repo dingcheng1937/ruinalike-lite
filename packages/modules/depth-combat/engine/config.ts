@@ -1,3 +1,4 @@
+import { attackLean } from './attack-motion.ts';
 import type {
   DepthEnemyAnchor,
   DepthEnemyArchetypeDef,
@@ -260,6 +261,8 @@ export function getEnemyScreenRect(
     depth: number;
     slot: number;
     state: string;
+    stateTimer?: number;
+    windupTotal?: number;
     anchor?: DepthEnemyAnchor;
     worldX?: number;
     cameraX?: number;
@@ -316,12 +319,14 @@ export function getEnemyScreenRect(
 
   const slotNorm = (enemy.slot - 2) / 2;
   const spreadHalfW = 140 + (1 - enemy.depth / 100) * 235;
-  const centerX = tactical ? projected : VIEWPORT.width * 0.5 + slotNorm * spreadHalfW;
+  const lean = attackLean(enemy.state, enemy.stateTimer ?? 0,
+    enemy.windupTotal ?? archetype.windupDuration, archetype.activeDuration, archetype.recoveryDuration);
+  const centerX = (tactical ? projected : VIEWPORT.width * 0.5 + slotNorm * spreadHalfW) + w * lean;
   const footY = tactical ? 290 + 1.62 * pixels : VIEWPORT.horizonY + 65 + t * (VIEWPORT.floorBottomY - (VIEWPORT.horizonY + 65));
 
   let heightMult = 1.0;
   let yShift = 0;
-  if (enemy.state === 'STAGGER_KNEE') {
+  if (enemy.state === 'STAGGER_KNEE' || enemy.state === 'GET_UP') {
     heightMult = 0.8;
     yShift = h * 0.2;
   } else if (enemy.state === 'KNOCKED_DOWN') {

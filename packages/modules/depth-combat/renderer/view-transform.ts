@@ -17,7 +17,7 @@ export function computeViewTransform(engine: DepthCombatEngine): ViewTransform {
   const p = engine.player;
   let shakeX = 0;
   let shakeY = 0;
-  if (engine.screenShake > 0.2) {
+  if (engine.screenShake > 0.2 && !engine.isAimActive()) {
     shakeX = (Math.random() - 0.5) * engine.screenShake * 1.4;
     shakeY = (Math.random() - 0.5) * engine.screenShake * 1.4;
   }

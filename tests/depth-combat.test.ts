@@ -514,15 +514,38 @@ test('Cover blocks low throws, preserves ammo on obstruction and persists throug
   assert.ok(!restored.hidden);
 });
 
-test('Boss red attack breaks cover and bypasses knife guard', () => {
-  const engine = new DepthCombatEngine({tactical:{portable:true,terrain:'open'},wave:[{archetypeId:'brute',slot:2,depth:19}]});
+for (const fps of [30, 60, 120]) {
+  test('last 1 HP barrier absorbs the entire heavy swing at ' + fps + ' fps', () => {
+    const engine = new DepthCombatEngine({ tactical: { portable: true, terrain: 'open' },
+      wave: [{ archetypeId: 'brute', slot: 2, depth: 19 }] });
+    engine.deployCover();
+    engine.covers[0].hp = 1;
+    engine.player.hp = 1;
+    const enemy = engine.enemies[0];
+    for (let i = 0; i < fps * 6 && enemy.state !== 'ATTACK_RECOVERY'; i++) engine.update(1 / fps);
+    assert.equal(engine.covers[0].hp, 0);
+    assert.equal(engine.stats.coversDestroyed, 1);
+    assert.equal(engine.player.hp, 1);
+    assert.equal(engine.matchStatus, 'PLAYING');
+    assert.equal(engine.stats.damageTaken, 0);
+    for (let i = 0; i < fps * 10 && engine.player.hp; i++) engine.update(1 / fps);
+    assert.equal(engine.matchStatus, 'DEFEATED');
+    assert.equal(engine.player.hp, 0);
+    assert.match(engine.logs[0].text, /HP/);
+  });
+}
+
+test('destroying the last barrier by shooting costs no health', () => {
+  const engine = new DepthCombatEngine({ tactical: { portable: true, terrain: 'open' } });
   engine.deployCover();
-  for (let i=0; i<100 && engine.enemies[0].state !== 'PARRY_WINDOW'; i++) engine.update(.05);
-  engine.pressGuard();
-  for (let i=0; i<10; i++) engine.update(.05);
+  engine.covers[0].hp = 1;
+  engine.covers[0].kind = 'supply';
+  const hp = engine.player.hp;
+  engine.setMousePos(engine.coverScreenX(engine.covers[0]), 390);
+  engine.pressFire();
   assert.equal(engine.covers[0].hp, 0);
-  assert.equal(engine.stats.parries, 0);
-  assert.ok(engine.stats.damageTaken > 0);
+  assert.equal(engine.player.hp, hp);
+  assert.equal(engine.matchStatus, 'PLAYING');
 });
 
 test('Side movement changes parallax, attackers cannot teleport across lanes or hit during alignment', () => {
@@ -549,5 +572,48 @@ test('Aiming exposes the character, lowering the weapon intercepts a real axe be
     for (let n=0;n<70;n++) eng.update(.05);
     assert.equal(eng.coverAt(0)?.hp,aim ? 90 : 72);
     assert.equal(eng.stats.damageTaken,aim ? 15 : 0);
+  }
+});
+
+test('scaled pointer maps to exact steady shot at near and far head positions', async () => {
+  const { pointerToAim } = await import('../packages/modules/depth-combat/engine/aim.ts');
+  for (const depth of [20, 85]) {
+    const eng = new DepthCombatEngine({ wave: [{ archetypeId: 'infected', slot: 2, depth }] });
+    const e = eng.enemies[0];
+    const head = getPartScreenRect(eng.screenRect(e), eng.getHitboxes(eng.getArchetype('infected')).HEAD, depth, 'HEAD');
+    const aim = pointerToAim(10 + (head.x + head.w / 2) / 2, 50 + (head.y + head.h / 2) / 2,
+      { left: 10, top: 50, width: 480, height: 290 });
+    eng.setMousePos(aim.x, aim.y);
+    eng.setAimHeld(true);
+    eng.player.focus = 1;
+    assert.equal(eng.getCurrentSpreadRadiusPx(), 0);
+    eng.pressFire();
+    assert.equal(e.lastHitPart, 'HEAD');
+  }
+});
+
+test('sprite head and foot landmarks reproject onto the hitbox and floor', async () => {
+  const { alignFrame } = await import('../packages/modules/depth-combat/renderer/sprite-map.ts');
+  const rect = { centerX: 280, footY: 440, w: 90, h: 200 };
+  const head = { x: .34, y: .03, w: .32, h: .21 };
+  for (const [x, y] of [[98, 97], [86, 91], [78, 92], [94, 91]]) {
+    const frame = alignFrame(rect, head, [x, y]);
+    assert.ok(Math.abs(frame.centerX + (x / 160 - .5) * frame.widthPx - 280) < .001);
+    assert.ok(Math.abs(frame.centerY + (y / 300 - .5) * frame.heightPx - 267) < .001);
+    assert.ok(Math.abs(frame.centerY + (296 / 300 - .5) * frame.heightPx - 440) < .001);
+  }
+});
+
+test('melee contact waits for the swing and an interrupted swing cannot deal damage', () => {
+  for (const interrupted of [false, true]) {
+    const eng = new DepthCombatEngine({ tactical: {terrain:'open'}, wave:[{archetypeId:'infected',slot:2,depth:18}] });
+    const e = eng.enemies[0];
+    for (let i=0; i<500 && e.state !== 'ATTACK_ACTIVE'; i++) eng.update(.01);
+    assert.equal(e.state,'ATTACK_ACTIVE');
+    eng.update(.01);
+    assert.equal(eng.stats.damageTaken,0);
+    if (interrupted) { e.state = 'FLINCH'; e.stateTimer = .3; }
+    for (let i=0; i<20; i++) eng.update(.01);
+    assert.equal(eng.stats.damageTaken, interrupted ? 0 : eng.getArchetype('infected').attackDamage);
   }
 });

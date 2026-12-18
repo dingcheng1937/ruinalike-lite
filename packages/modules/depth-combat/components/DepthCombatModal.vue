@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pointerToAim } from '../engine/aim';
 import { combatControls } from '@modules/depth-combat/engine/controls';
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { resolveAsset, useGameStore } from '@core/stores/game';
@@ -242,9 +243,8 @@ function updateMousePos(e: MouseEvent) {
   const engine = engineRef.value;
   if (!canvas || !engine) return;
   const rect = canvas.getBoundingClientRect();
-  const scaleX = VIEWPORT.width / Math.max(1, rect.width);
-  const scaleY = VIEWPORT.height / Math.max(1, rect.height);
-  engine.setMousePos((e.clientX - rect.left) * scaleX, (e.clientY - rect.top) * scaleY);
+  const aim = pointerToAim(e.clientX, e.clientY, rect);
+  engine.setMousePos(aim.x, aim.y);
 }
 
 function onCanvasMouseDown(e: MouseEvent) {
@@ -283,13 +283,13 @@ function onWindowKeyUp(e: KeyboardEvent) {
 const outcomeLabel = computed(() => {
   if (matchStatus.value === 'VICTORY') return '威胁已肃清 · 胜利';
   if (matchStatus.value === 'EVACUATED') return '成功撤离 · 敌伤保留';
-  return '防线崩溃 · 倒地';
+  return '生命耗尽 · 倒地';
 });
 
 const outcomeShortLabel = computed(() => {
   if (matchStatus.value === 'VICTORY') return '威胁肃清';
   if (matchStatus.value === 'EVACUATED') return '撤离成功';
-  return '防线崩溃';
+  return '生命耗尽';
 });
 
 const tutorialItems = computed(() => {
@@ -475,6 +475,7 @@ onUnmounted(() => {
             >
               <div class="depth-combat-result-card">
                 <h4 :data-outcome="liveStats.outcome">{{ outcomeLabel }}</h4>
+                <p v-if="matchStatus === 'DEFEATED'">{{ engineRef?.logs.find(entry => entry.tag === '阵亡')?.text }}</p>
                 <div class="depth-combat-result-grid">
                   <span>剩余体力：{{ liveStats.nextHp }} / {{ req.maxHp }}</span>
                   <span>小刀耐久：{{ liveStats.nextKnifeDurability }}%</span>

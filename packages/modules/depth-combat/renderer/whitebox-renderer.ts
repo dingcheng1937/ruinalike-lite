@@ -1,3 +1,4 @@
+import { phase, CONTACT_PHASE } from '../engine/attack-motion.ts';
 import { combatPalette } from './palette.ts';
 import { computeViewTransform, type ViewTransform } from './view-transform.ts';
 import {
@@ -476,6 +477,20 @@ export class WhiteboxRenderer {
       }
       ctx.restore();
       ctx.restore();
+      }
+
+      if (e.state === 'ATTACK_ACTIVE' && (!arch.isRanged || e.disarmed)) {
+        const t = phase(e.stateTimer, arch.activeDuration);
+        const angle = -1.65 + 2.9 * t;
+        ctx.save();
+        ctx.strokeStyle = e.isSpecialAttack ? '#ff7853' : '#fff2c5';
+        ctx.globalAlpha = Math.min(1, (1 - t) * 3);
+        ctx.lineWidth = Math.abs(t - CONTACT_PHASE) < 0.16 ? 6 : 3;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(rect.centerX, rect.y + rect.h * 0.46, rect.w * 0.58, Math.max(-1.65, angle - 1.25), angle);
+        ctx.stroke();
+        ctx.restore();
       }
 
       // Highlight recently hit body part for clear hit feedback
@@ -980,8 +995,8 @@ export class WhiteboxRenderer {
   private drawCrosshair(ctx: CanvasRenderingContext2D, engine: DepthCombatEngine): void {
     const p = engine.player;
     const mx = engine.input.mouseX;
-    const my = engine.input.mouseY - p.recoilOffsetY;
-    const radius = engine.getCurrentSpreadRadiusPx();
+    const my = engine.input.mouseY;
+    const radius = Math.max(4, engine.getCurrentSpreadRadiusPx());
 
     ctx.save();
     const isFocused = p.focus >= 0.96;
@@ -998,13 +1013,18 @@ export class WhiteboxRenderer {
     ctx.arc(mx, my, radius, 0, Math.PI * 2);
     ctx.stroke();
 
+    ctx.fillStyle = '#101722';
+    ctx.fillRect(mx - 2, my - 2, 4, 4);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(mx - 1, my - 1, 2, 2);
+    // Recoil lifts the upper tick, never the point of impact.
     const tick = 5;
     ctx.beginPath();
     ctx.moveTo(mx - radius - tick, my);
     ctx.lineTo(mx - radius + 2, my);
     ctx.moveTo(mx + radius - 2, my);
     ctx.lineTo(mx + radius + tick, my);
-    ctx.moveTo(mx, my - radius - tick);
+    ctx.moveTo(mx, my - radius - tick - p.recoilOffsetY);
     ctx.lineTo(mx, my - radius + 2);
     ctx.moveTo(mx, my + radius - 2);
     ctx.lineTo(mx, my + radius + tick);
