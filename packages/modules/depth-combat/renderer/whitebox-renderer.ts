@@ -194,7 +194,7 @@ export class WhiteboxRenderer {
       engine.portable ? 'C 路障' : ''].filter(Boolean).join('   /   '), 480, 482);
     if (engine.enemies.some(e => e.isSpecialAttack && ['WINDUP','PARRY_WINDOW'].includes(e.state))) {
       ctx.fillStyle = '#ff6950';
-      ctx.fillText('◆ 重击不可格挡 · 侧闪或打断持械手', 480, 124);
+      ctx.fillText('◆ 重击无法刀挡 · 用掩体、侧闪或打断持械手', 480, 124);
     }
     const target = engine.targetCover();
     if (target || engine.muzzleBlocked()) {
@@ -334,6 +334,7 @@ export class WhiteboxRenderer {
       .sort((a, b) => b.depth - a.depth);
 
     const meleeCandidate = engine.getMeleeCandidate();
+    const labels: Array<{ x: number; y: number }> = [];
     const parts: BodyPartName[] = ['TORSO', 'LEGS', 'HEAD', 'WEAPON_ARM'];
 
     for (const e of sorted) {
@@ -601,10 +602,18 @@ export class WhiteboxRenderer {
 
       const barW = Math.max(66, Math.min(106, rect.w * 0.78));
       const barX = rect.centerX - barW * 0.5;
-      const barY =
+      let barY =
         rect.anchor === 'CEILING'
           ? Math.min(VIEWPORT.height - 96, rect.y + rect.h + 14)
           : Math.max(26, rect.y - 16 - (e.slot % 2 ? 0 : 18));
+      // Reserve space for the attack cue, name and health bar as a single unit.
+      for (const other of labels.slice().sort((a, b) => b.y - a.y)) {
+        if (Math.abs(rect.centerX - other.x) < 112 && Math.abs(barY - other.y) < 48) {
+          barY = other.y - 48;
+        }
+      }
+      barY = Math.max(38, barY);
+      labels.push({ x: rect.centerX, y: barY });
       const hpRatio = Math.max(0, Math.min(1, e.hp / e.maxHp));
 
       ctx.fillStyle = 'rgba(4, 8, 14, 0.92)';
@@ -619,8 +628,8 @@ export class WhiteboxRenderer {
 
       const stateLabelMap: Record<string, { txt: string; col: string }> = {
         WINDUP: { txt: '▲ 抬手蓄力', col: '#fbbf24' },
-        PARRY_WINDOW: e.isSpecialAttack ? { txt: '红光 · 侧闪', col: '#ff5346' } : { txt: '[F] 精防', col: '#40f0ff' },
-        ATTACK_ACTIVE: { txt: '✖ 攻击判定!', col: '#f87171' },
+        PARRY_WINDOW: e.isSpecialAttack ? { txt: '红光 · 掩护或侧闪', col: '#ff5346' } : { txt: '[F] 精防', col: '#40f0ff' },
+        ATTACK_ACTIVE: { txt: arch.isRanged && !e.disarmed ? '飞斧出手' : e.attackDealt ? '挥击结束' : '挥击中', col: '#f87171' },
         ATTACK_RECOVERY: { txt: '○ 后摇破绽', col: '#94a3b8' },
         STAGGER_HEAD: { txt: '★ 捂头硬直', col: '#fde047' },
         STAGGER_KNEE: { txt: '★ 跪地硬直', col: '#fde047' },
