@@ -109,6 +109,7 @@ function initEngine() {
     ...(solo.value && {
       runState: { availableWeapons: ['pistol'] },
       canEvacuate: false,
+      primaryMeleeKnockback: 10,
       archetypes: { infected: { ...DEFAULT_ENEMY_ARCHETYPES.infected, windupDuration: 0.5 } },
     }),
     wave: preset.wave,

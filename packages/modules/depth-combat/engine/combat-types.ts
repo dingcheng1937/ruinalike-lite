@@ -207,6 +207,7 @@ export interface DepthCombatResult {
 export interface DepthCombatInitOptions {
   guaranteeFirstLegStagger?: boolean;
   temporaryLegStagger?: boolean;
+  primaryMeleeKnockback?: number;
   tactical?: Tactics;
   wave?: DepthWaveUnit[];
   railIntro?: DepthRailIntroDef;

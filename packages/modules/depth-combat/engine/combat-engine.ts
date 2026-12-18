@@ -1517,7 +1517,7 @@ export class DepthCombatEngine {
       this.addFloatText(rect.centerX, rect.y, `回旋踢 -${MELEE_SPEC.primaryDmg}!`, '#ffca28');
 
       if (!this.checkEnemyDeath(target, arch)) {
-        this.knockDownEnemy(target, MELEE_SPEC.primaryKnockback);
+        this.knockDownEnemy(target, this.initialOptions.primaryMeleeKnockback ?? MELEE_SPEC.primaryKnockback);
       }
     }
 

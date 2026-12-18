@@ -623,6 +623,7 @@ test('solo pistol guarantees only the first leg hit per encounter and leaves nor
     const engine = new DepthCombatEngine({
       guaranteeFirstLegStagger,
       temporaryLegStagger: true,
+      primaryMeleeKnockback: 10,
       archetypes: { infected: { ...DEFAULT_ENEMY_ARCHETYPES.infected, maxHp: 150 } },
       wave: [{ archetypeId: 'infected', slot: 2, depth: 50 }],
       tuning: { pistolBaseSpreadPx: 0, inputBufferSec: 0.3 },
@@ -651,10 +652,12 @@ test('solo pistol guarantees only the first leg hit per encounter and leaves nor
         recover();
         fire('LEGS');
         assert.equal(engine.stats.staggers, 1);
+        const beforeKick = target.depth;
         engine.pressMelee();
         recover();
         recover();
         assert.equal(target.state, 'KNOCKED_DOWN');
+        assert.equal(target.depth, beforeKick + 10);
         for (let i = 0; i < 60 && target.state === 'KNOCKED_DOWN'; i++) engine.update(0.05);
         assert.equal(engine.enemies[0].state, 'GET_UP');
         for (let i = 0; i < 18; i++) engine.update(0.05);
