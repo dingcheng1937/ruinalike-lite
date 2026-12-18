@@ -188,6 +188,10 @@ function resolveHeadlessCombat(
       kills: outcome === 'victory' ? req.encounter.wave.length : 0,
       damageTaken: dmg,
       healsUsed: 0,
+      railTargetsHit: 0,
+      coversDestroyed: 0,
+      bossCancels: 0,
+      latchersCleared: 0,
     },
   };
 }

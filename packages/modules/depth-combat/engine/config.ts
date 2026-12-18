@@ -1,7 +1,9 @@
 import type {
+  DepthEnemyAnchor,
   DepthEnemyArchetypeDef,
   DepthHitboxRect,
   DepthTuning,
+  DepthWaveUnit,
   DepthWeaponDef,
   DepthWeaponId,
 } from '../../../schema/combat.ts';
@@ -163,6 +165,8 @@ export const DEFAULT_ENEMY_ARCHETYPES: Record<string, DepthEnemyArchetypeDef> = 
     activeDuration: 0.18,
     recoveryDuration: 0.95,
     isRanged: false,
+    isBoss: true,
+    cancelGaugeMax: 60,
     bodyColor: '#7a4942',
     accentColor: '#d9786c',
     widthBase: 185,
@@ -174,9 +178,34 @@ export const DEFAULT_ENEMY_ARCHETYPES: Record<string, DepthEnemyArchetypeDef> = 
       LEGS: { x: 0.2, y: 0.6, w: 0.6, h: 0.37 },
     },
   },
+  latcher: {
+    id: 'latcher',
+    name: '贴屏幼体',
+    maxHp: 36,
+    poiseMax: { HEAD: 16, LEGS: 16, WEAPON_ARM: 16 },
+    moveSpeed: 6.8,
+    attackRangeDepth: 16,
+    attackDamage: 8,
+    windupDuration: 0.42,
+    activeDuration: 0.14,
+    recoveryDuration: 0.6,
+    isRanged: false,
+    defaultAnchor: 'CEILING',
+    canLatch: true,
+    bodyColor: '#4c6d59',
+    accentColor: '#8ef0b0',
+    widthBase: 94,
+    heightBase: 114,
+    hitboxes: {
+      HEAD: { x: 0.22, y: 0.12, w: 0.56, h: 0.44 },
+      TORSO: { x: 0.16, y: 0.44, w: 0.68, h: 0.34 },
+      WEAPON_ARM: { x: 0.72, y: 0.24, w: 0.24, h: 0.34 },
+      LEGS: { x: 0.18, y: 0.72, w: 0.64, h: 0.24 },
+    },
+  },
 };
 
-export const DEFAULT_INITIAL_WAVE = [
+export const DEFAULT_INITIAL_WAVE: DepthWaveUnit[] = [
   { archetypeId: 'infected', slot: 1, depth: 56 },
   { archetypeId: 'infected', slot: 3, depth: 68 },
   { archetypeId: 'infected', slot: 0, depth: 82 },
@@ -221,21 +250,66 @@ export interface EnemyScreenRect {
   centerX: number;
   footY: number;
   scale: number;
+  anchor: DepthEnemyAnchor;
 }
 
 export function getEnemyScreenRect(
-  enemy: { depth: number; slot: number; state: string },
+  enemy: {
+    depth: number;
+    slot: number;
+    state: string;
+    anchor?: DepthEnemyAnchor;
+    crippledLegs?: boolean;
+  },
   archetype: DepthEnemyArchetypeDef,
 ): EnemyScreenRect {
+  const anchor: DepthEnemyAnchor = enemy.anchor ?? archetype.defaultAnchor ?? 'FLOOR';
   const scale = getPerspectiveScale(enemy.depth);
   const w = archetype.widthBase * scale;
   const h = archetype.heightBase * scale;
+  const t = Math.pow(1 - Math.max(0, Math.min(100, enemy.depth)) / 100, 1.28);
+
+  if (anchor === 'CEILING') {
+    const slotNorm = (enemy.slot - 2) / 2;
+    const spreadHalfW = 130 + (1 - enemy.depth / 100) * 215;
+    const centerX = VIEWPORT.width * 0.5 + slotNorm * spreadHalfW;
+    const ceilY = VIEWPORT.horizonY - 52 - t * (VIEWPORT.horizonY - 76);
+    const heightMult = enemy.state === 'KNOCKED_DOWN' ? 0.5 : 1.0;
+    return {
+      x: centerX - w * 0.5,
+      y: Math.max(14, ceilY),
+      w,
+      h: h * heightMult,
+      centerX,
+      footY: Math.max(14, ceilY) + h * heightMult,
+      scale,
+      anchor,
+    };
+  }
+
+  if (anchor === 'LEFT_WALL' || anchor === 'RIGHT_WALL') {
+    const side = anchor === 'LEFT_WALL' ? -1 : 1;
+    const wallOffset = 155 + t * 265;
+    const centerX = VIEWPORT.width * 0.5 + side * wallOffset;
+    const verticalBias = (enemy.slot - 2) * 26 * (0.55 + t * 0.45);
+    const centerY = VIEWPORT.horizonY + 30 + verticalBias;
+    const clampedX = Math.max(20, Math.min(VIEWPORT.width - w - 20, centerX - w * 0.5));
+    const clampedY = Math.max(36, Math.min(VIEWPORT.floorBottomY - h - 20, centerY - h * 0.5));
+    return {
+      x: clampedX,
+      y: clampedY,
+      w,
+      h,
+      centerX: clampedX + w * 0.5,
+      footY: clampedY + h,
+      scale,
+      anchor,
+    };
+  }
 
   const slotNorm = (enemy.slot - 2) / 2;
   const spreadHalfW = 140 + (1 - enemy.depth / 100) * 235;
   const centerX = VIEWPORT.width * 0.5 + slotNorm * spreadHalfW;
-
-  const t = Math.pow(1 - Math.max(0, Math.min(100, enemy.depth)) / 100, 1.28);
   const footY = VIEWPORT.horizonY + 65 + t * (VIEWPORT.floorBottomY - (VIEWPORT.horizonY + 65));
 
   let heightMult = 1.0;
@@ -246,6 +320,9 @@ export function getEnemyScreenRect(
   } else if (enemy.state === 'KNOCKED_DOWN') {
     heightMult = 0.34;
     yShift = h * 0.66;
+  } else if (enemy.crippledLegs) {
+    heightMult = 0.48;
+    yShift = h * 0.52;
   }
 
   return {
@@ -256,6 +333,18 @@ export function getEnemyScreenRect(
     centerX,
     footY,
     scale,
+    anchor,
+  };
+}
+
+export function getEnemyCoverRect(enemyRect: EnemyScreenRect): DepthHitboxRect {
+  const cw = enemyRect.w * 1.18;
+  const ch = enemyRect.h * 0.68;
+  return {
+    x: enemyRect.centerX - cw * 0.5,
+    y: enemyRect.footY - ch,
+    w: cw,
+    h: ch,
   };
 }
 
@@ -265,8 +354,9 @@ export function getPartScreenRect(
   depth: number,
   partName: BodyPartName,
 ): DepthHitboxRect {
+  const normY = enemyRect.anchor === 'CEILING' ? 1 - normRect.y - normRect.h : normRect.y;
   let rx = enemyRect.x + normRect.x * enemyRect.w;
-  let ry = enemyRect.y + normRect.y * enemyRect.h;
+  let ry = enemyRect.y + normY * enemyRect.h;
   let rw = normRect.w * enemyRect.w;
   let rh = normRect.h * enemyRect.h;
 

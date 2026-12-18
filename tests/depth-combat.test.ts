@@ -195,3 +195,161 @@ test('all accessibility palettes preserve contrast and safe danger cues', async 
     assert.notEqual(p.healthy,p.danger);
   }
 });
+
+test('rail intro shoots corridor crate for ammo then transitions to COMBAT_LOCK', () => {
+  const engine = new DepthCombatEngine({
+    seed: 'rail-test',
+    railIntro: {
+      durationSec: 2.0,
+      prompt: '走廊推进',
+      targets: [
+        {
+          id: 'crate_1',
+          label: '弹药箱',
+          kind: 'ammo_pistol',
+          amount: 5,
+          appearAtSec: 0.2,
+          durationSec: 1.5,
+          xNorm: 0.5,
+          yNorm: 0.5,
+        },
+      ],
+    },
+    wave: [{ archetypeId: 'infected', slot: 2, depth: 60 }],
+    runState: {
+      hp: 100,
+      maxHp: 100,
+      knifeDurability: 100,
+      ammo: { pistol: { mag: 8, reserve: 10 }, shotgun: { mag: 3, reserve: 0 } },
+    },
+  });
+
+  assert.equal(engine.sceneState, 'RAIL_MOVE');
+  engine.update(0.5);
+  const targets = engine.getActiveRailTargets();
+  assert.equal(targets.length, 1);
+
+  engine.setMousePos(targets[0].screenX, targets[0].screenY);
+  engine.player.focus = 1;
+  engine.pressFire();
+  assert.equal(engine.stats.railTargetsHit, 1);
+  assert.equal(engine.player.weapons.pistol.reserve, 15);
+
+  // Advance past rail duration -> enters COMBAT_LOCK
+  for (let i = 0; i < 20; i++) engine.update(0.1);
+  assert.equal(engine.sceneState, 'COMBAT_LOCK');
+});
+
+test('anchor positioning, destructible cover, screen latcher, part mutation and boss cancel gauge work', async () => {
+  const { getEnemyCoverRect, getEnemyScreenRect, getPartScreenRect } = await import(
+    '../packages/modules/depth-combat/engine/config.ts'
+  );
+
+  // 1. Ceiling & Wall anchors produce distinct screen coordinates
+  const ceilEngine = new DepthCombatEngine({
+    seed: 'anchor-test',
+    wave: [
+      { archetypeId: 'latcher', slot: 2, depth: 60, anchor: 'CEILING' },
+      { archetypeId: 'infected', slot: 0, depth: 60, anchor: 'LEFT_WALL' },
+    ],
+  });
+  const ceilRect = getEnemyScreenRect(ceilEngine.enemies[0], ceilEngine.getArchetype('latcher'));
+  const wallRect = getEnemyScreenRect(ceilEngine.enemies[1], ceilEngine.getArchetype('infected'));
+  assert.equal(ceilRect.anchor, 'CEILING');
+  assert.ok(ceilRect.y < 200);
+  assert.equal(wallRect.anchor, 'LEFT_WALL');
+  assert.ok(wallRect.centerX < 400);
+
+  // 2. Latcher leaps onto screen at close range and is slashed off with F
+  ceilEngine.enemies[0].depth = 15;
+  ceilEngine.update(0.1);
+  assert.equal(ceilEngine.enemies[0].state, 'LATCHED');
+  assert.equal(ceilEngine.latchedEnemyUid, ceilEngine.enemies[0].uid);
+  ceilEngine.pressGuard();
+  assert.equal(ceilEngine.latchedEnemyUid, null);
+  assert.equal(ceilEngine.enemies[0].state, 'DEAD');
+  assert.equal(ceilEngine.stats.latchersCleared, 1);
+
+  // 3. Destructible cover absorbs shot and shatters
+  const coverEngine = new DepthCombatEngine({
+    seed: 'cover-test',
+    wave: [
+      {
+        archetypeId: 'thrower',
+        slot: 2,
+        depth: 55,
+        cover: { hp: 30, label: '翻倒铁柜', peekIntervalSec: 5, peekDurationSec: 2 },
+      },
+    ],
+  });
+  const thrower = coverEngine.enemies[0];
+  assert.equal(thrower.inCover, true);
+  const tRect = getEnemyScreenRect(thrower, coverEngine.getArchetype('thrower'));
+  const cRect = getEnemyCoverRect(tRect);
+  coverEngine.switchWeapon('shotgun');
+  coverEngine.setMousePos(cRect.x + cRect.w * 0.5, cRect.y + cRect.h * 0.5);
+  coverEngine.player.focus = 1;
+  coverEngine.pressFire();
+  assert.equal(thrower.coverHp, 0);
+  assert.equal(thrower.inCover, false);
+  assert.equal(coverEngine.stats.coversDestroyed, 1);
+
+  // 4. Breaking WEAPON_ARM on thrower disarms it permanently; breaking LEGS on infected cripples it
+  const mutEngine = new DepthCombatEngine({
+    seed: 'mut-test',
+    wave: [
+      { archetypeId: 'thrower', slot: 1, depth: 45 },
+      { archetypeId: 'infected', slot: 3, depth: 45 },
+    ],
+  });
+  const tr = mutEngine.enemies[0];
+  const trArch = mutEngine.getArchetype('thrower');
+  const armRect = getPartScreenRect(
+    getEnemyScreenRect(tr, trArch),
+    mutEngine.getHitboxes(trArch).WEAPON_ARM,
+    tr.depth,
+    'WEAPON_ARM',
+  );
+  mutEngine.setMousePos(armRect.x + armRect.w * 0.5, armRect.y + armRect.h * 0.5);
+  mutEngine.player.focus = 1;
+  mutEngine.pressFire();
+  assert.equal(tr.disarmed, true);
+
+  const inf = mutEngine.enemies[1];
+  const infArch = mutEngine.getArchetype('infected');
+  const legRect = getPartScreenRect(
+    getEnemyScreenRect(inf, infArch),
+    mutEngine.getHitboxes(infArch).LEGS,
+    inf.depth,
+    'LEGS',
+  );
+  for (let i = 0; i < 6; i++) mutEngine.update(0.1);
+  mutEngine.setMousePos(legRect.x + legRect.w * 0.5, legRect.y + legRect.h * 0.5);
+  mutEngine.player.focus = 1;
+  mutEngine.pressFire();
+  assert.equal(inf.crippledLegs, true);
+
+  // 5. Boss Cancel Gauge breaks special attack into STAGGER_HEAD
+  const bossEngine = new DepthCombatEngine({
+    seed: 'boss-cancel-test',
+    wave: [{ archetypeId: 'brute', slot: 2, depth: 20 }],
+  });
+  bossEngine.update(0.1);
+  const boss = bossEngine.enemies[0];
+  assert.equal(boss.state, 'WINDUP');
+  assert.equal(boss.isSpecialAttack, true);
+  assert.ok(boss.cancelGauge > 0);
+  bossEngine.switchWeapon('shotgun');
+  const bArch = bossEngine.getArchetype('brute');
+  const headRect = getPartScreenRect(
+    getEnemyScreenRect(boss, bArch),
+    bossEngine.getHitboxes(bArch).HEAD,
+    boss.depth,
+    'HEAD',
+  );
+  bossEngine.setMousePos(headRect.x + headRect.w * 0.5, headRect.y + headRect.h * 0.5);
+  bossEngine.player.focus = 1;
+  bossEngine.pressFire();
+  assert.equal(bossEngine.stats.bossCancels, 1);
+  assert.equal(boss.state, 'STAGGER_HEAD');
+});

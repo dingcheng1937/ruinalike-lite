@@ -1,6 +1,7 @@
 import { combatPalette } from './palette.ts';
 import {
   DEPTH_TIERS,
+  getEnemyCoverRect,
   getEnemyScreenRect,
   getPartScreenRect,
   MELEE_SPEC,
@@ -107,11 +108,28 @@ export class WhiteboxRenderer {
     }
 
     if (p.facing === 'FRONT') {
+      ctx.save();
+      if (engine.sceneState === 'RAIL_MOVE' && engine.railDuration > 0) {
+        const prog = Math.min(1, engine.railElapsed / engine.railDuration);
+        const railZoom = 1.0 + prog * 0.14;
+        const bobY = Math.sin(engine.time * 11) * 5;
+        ctx.translate(W * 0.5, H * 0.5 + bobY);
+        ctx.scale(railZoom, railZoom);
+        ctx.translate(-W * 0.5, -H * 0.5);
+      }
       this.drawFrontCorridor(ctx, W, H);
       this.drawEnemies(ctx, engine);
       this.drawProjectiles(ctx, engine);
+      ctx.restore();
+      if (engine.sceneState === 'RAIL_MOVE') {
+        this.drawRailOverlay(ctx, engine, W, H);
+      }
     } else {
       this.drawBackExitCorridor(ctx, W, H, engine);
+    }
+
+    if (p.facing === 'FRONT' && engine.latchedEnemyUid) {
+      this.drawLatchedOverlay(ctx, engine, W, H);
     }
 
     this.drawEffects(ctx, engine, W, H);
@@ -259,7 +277,7 @@ export class WhiteboxRenderer {
 
   private drawEnemies(ctx: CanvasRenderingContext2D, engine: DepthCombatEngine): void {
     const sorted = [...engine.enemies]
-      .filter((e) => e.state !== 'DEAD')
+      .filter((e) => e.state !== 'DEAD' && e.state !== 'LATCHED')
       .sort((a, b) => b.depth - a.depth);
 
     const meleeCandidate = engine.getMeleeCandidate();
@@ -285,18 +303,33 @@ export class WhiteboxRenderer {
       ctx.rotate(tilt);
       ctx.translate(-rect.centerX, -rect.footY);
 
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
-      ctx.beginPath();
-      ctx.ellipse(
-        rect.centerX,
-        rect.footY,
-        rect.w * 0.46,
-        Math.max(6, rect.w * 0.11),
-        0,
-        0,
-        Math.PI * 2,
-      );
-      ctx.fill();
+      if (rect.anchor === 'FLOOR') {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+        ctx.beginPath();
+        ctx.ellipse(
+          rect.centerX,
+          rect.footY,
+          rect.w * 0.46,
+          Math.max(6, rect.w * 0.11),
+          0,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
+      } else if (rect.anchor === 'CEILING') {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+        ctx.beginPath();
+        ctx.ellipse(
+          rect.centerX,
+          rect.y + 4,
+          rect.w * 0.46,
+          Math.max(5, rect.w * 0.1),
+          0,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
+      }
 
       const isStaggered = ['STAGGER_HEAD', 'STAGGER_KNEE', 'STAGGER_PARRIED'].includes(e.state);
       const { danger: dangerCol, guard: airCol } = this.palette;
@@ -324,8 +357,23 @@ export class WhiteboxRenderer {
       const stride = e.state === 'APPROACH' ? Math.sin(e.walkPhase) : 0;
       const outline = this.highContrast ? '#eef6ff' : '#111827';
       ctx.save();
-      ctx.translate(rect.x, rect.y);
-      ctx.scale(rect.w / 100, rect.h / 200);
+      if (rect.anchor === 'CEILING') {
+        ctx.translate(rect.x, rect.y + rect.h);
+        ctx.scale(rect.w / 100, -rect.h / 200);
+      } else if (rect.anchor === 'LEFT_WALL') {
+        ctx.translate(rect.centerX, rect.y + rect.h * 0.5);
+        ctx.rotate(0.45);
+        ctx.translate(-rect.w * 0.5, -rect.h * 0.5);
+        ctx.scale(rect.w / 100, rect.h / 200);
+      } else if (rect.anchor === 'RIGHT_WALL') {
+        ctx.translate(rect.centerX, rect.y + rect.h * 0.5);
+        ctx.rotate(-0.45);
+        ctx.translate(-rect.w * 0.5, -rect.h * 0.5);
+        ctx.scale(rect.w / 100, rect.h / 200);
+      } else {
+        ctx.translate(rect.x, rect.y);
+        ctx.scale(rect.w / 100, rect.h / 200);
+      }
       ctx.lineJoin = 'round';
       const poly = (fill: string, coords: number[], stroke = outline) => {
         ctx.beginPath();
@@ -367,7 +415,7 @@ export class WhiteboxRenderer {
       if (e.state === 'WINDUP' || e.state === 'PARRY_WINDOW') ctx.rotate(-0.65);
       poly(armCol,[-6,-6,10,-5,22,26,13,51,-2,47,4,27]);
       poly('#2c3441',[2,29,22,29,18,45,-1,43]);
-      if (arch.isRanged || heavy) {
+      if ((arch.isRanged && !e.disarmed) || heavy) {
         poly('#c8b08a',[4,53,16,-5,20,-4,10,55]);
         poly(armCol,[13,-9,34,-14,33,7,11,3]);
       }
@@ -385,6 +433,71 @@ export class WhiteboxRenderer {
         ctx.lineWidth = 3.5;
         ctx.setLineDash([]);
         ctx.strokeRect(pRect.x - 2, pRect.y - 2, pRect.w + 4, pRect.h + 4);
+        ctx.restore();
+      }
+
+      // Foreground destructible cover silhouette (Peek & Cover)
+      if (e.coverHp > 0) {
+        const cRect = getEnemyCoverRect(rect);
+        ctx.save();
+        ctx.globalAlpha = e.inCover ? 0.94 : 0.45;
+        ctx.fillStyle = '#1e293b';
+        ctx.strokeStyle = e.inCover ? '#f59e0b' : '#64748b';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(cRect.x, cRect.y, cRect.w, cRect.h, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Hazard diagonal stripe along top edge of cover
+        ctx.fillStyle = e.inCover ? 'rgba(245, 158, 11, 0.32)' : 'rgba(148, 163, 184, 0.2)';
+        ctx.fillRect(cRect.x + 4, cRect.y + 4, cRect.w - 8, 8);
+
+        // Cover HP bar
+        const cRatio = Math.max(0, Math.min(1, e.coverHp / Math.max(1, e.coverMaxHp)));
+        ctx.fillStyle = 'rgba(2, 6, 12, 0.85)';
+        ctx.fillRect(cRect.x + 8, cRect.y + cRect.h - 14, cRect.w - 16, 6);
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(cRect.x + 8, cRect.y + cRect.h - 14, (cRect.w - 16) * cRatio, 6);
+
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 11px sans-serif';
+        this.strokeLabel(
+          ctx,
+          e.inCover ? `🛡 ${e.coverLabel} (可轰碎)` : `${e.coverLabel} · 探头!`,
+          cRect.x + cRect.w * 0.5,
+          cRect.y + cRect.h * 0.5,
+          e.inCover ? '#fde68a' : '#94a3b8',
+        );
+        ctx.textAlign = 'left';
+        ctx.restore();
+      }
+
+      // Virtua Cop style inward-shrinking threat countdown ring during WINDUP
+      if (e.state === 'WINDUP') {
+        const headR = getPartScreenRect(rect, hitboxes.HEAD, 0, 'HEAD');
+        const cx = headR.x + headR.w * 0.5;
+        const cy = headR.y + headR.h * 0.5;
+        const ratio = Math.max(0, Math.min(1, e.stateTimer / Math.max(0.05, e.windupTotal)));
+        const ringR = 14 + ratio * 44;
+        const ringCol = ratio > 0.55 ? '#facc15' : ratio > 0.25 ? '#fb923c' : '#ef4444';
+        ctx.save();
+        ctx.strokeStyle = ringCol;
+        ctx.lineWidth = e.isSpecialAttack ? 4 : 2.8;
+        ctx.beginPath();
+        ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Inner target lock for Boss Cancel Gauge weakpoint
+        if (e.isSpecialAttack && e.cancelGaugeMax > 0) {
+          ctx.strokeStyle = '#ff5252';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.arc(cx, cy, 16, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
         ctx.restore();
       }
 
@@ -417,7 +530,10 @@ export class WhiteboxRenderer {
 
       const barW = Math.max(66, Math.min(106, rect.w * 0.78));
       const barX = rect.centerX - barW * 0.5;
-      const barY = rect.y - 16 - (e.slot % 2 ? 0 : 18);
+      const barY =
+        rect.anchor === 'CEILING'
+          ? Math.min(VIEWPORT.height - 96, rect.y + rect.h + 14)
+          : Math.max(26, rect.y - 16 - (e.slot % 2 ? 0 : 18));
       const hpRatio = Math.max(0, Math.min(1, e.hp / e.maxHp));
 
       ctx.fillStyle = 'rgba(4, 8, 14, 0.92)';
@@ -444,13 +560,39 @@ export class WhiteboxRenderer {
 
       ctx.textAlign = 'center';
       ctx.font = 'bold 12px monospace';
+      const statusSuffix = e.crippledLegs
+        ? ' [爬行]'
+        : e.disarmed
+          ? ' [缴械]'
+          : rect.anchor === 'CEILING'
+            ? ' [顶棚]'
+            : rect.anchor === 'LEFT_WALL' || rect.anchor === 'RIGHT_WALL'
+              ? ' [侧墙]'
+              : '';
       this.strokeLabel(
         ctx,
-        `${arch.name}  ${Math.ceil(e.hp)}`,
+        `${arch.name}${statusSuffix}  ${Math.ceil(e.hp)}`,
         rect.centerX,
         barY - 5,
         '#e2e8f0',
       );
+
+      // Boss Cancel Gauge bar
+      if (e.state === 'WINDUP' && e.isSpecialAttack && e.cancelGaugeMax > 0) {
+        const cgRatio = Math.max(0, Math.min(1, e.cancelGauge / e.cancelGaugeMax));
+        const cgW = Math.max(96, barW + 18);
+        const cgX = rect.centerX - cgW * 0.5;
+        const cgY = barY + 14;
+        ctx.fillStyle = 'rgba(15, 5, 5, 0.92)';
+        ctx.fillRect(cgX - 1, cgY - 1, cgW + 2, 11);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(cgX, cgY, cgW * cgRatio, 9);
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(cgX - 1, cgY - 1, cgW + 2, 11);
+        ctx.font = 'bold 11px sans-serif';
+        this.strokeLabel(ctx, '⚡ 打断槽 · 射头中止重击!', rect.centerX, cgY + 22, '#fde047');
+      }
 
       const stInfo = stateLabelMap[e.state];
       if (stInfo) {
@@ -620,6 +762,155 @@ export class WhiteboxRenderer {
     ctx.textAlign = 'center';
     ctx.fillText('举刀防御中 (松开 F 恢复射击 / 青闪瞬间按 F 精防)', W * 0.5, H - 102);
     ctx.textAlign = 'left';
+  }
+
+  private drawRailOverlay(
+    ctx: CanvasRenderingContext2D,
+    engine: DepthCombatEngine,
+    W: number,
+    H: number,
+  ): void {
+    const prog = Math.max(0, Math.min(1, engine.railElapsed / Math.max(0.01, engine.railDuration)));
+
+    // Subtle corridor forward speed streaks
+    ctx.save();
+    ctx.strokeStyle = 'rgba(244, 203, 114, 0.16)';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 10; i++) {
+      const ang = (i / 10) * Math.PI * 2 + engine.time * 0.25;
+      const r0 = 150 + ((engine.time * 260 + i * 47) % 120);
+      const r1 = r0 + 85;
+      ctx.beginPath();
+      ctx.moveTo(W * 0.5 + Math.cos(ang) * r0, H * 0.45 + Math.sin(ang) * r0 * 0.65);
+      ctx.lineTo(W * 0.5 + Math.cos(ang) * r1, H * 0.45 + Math.sin(ang) * r1 * 0.65);
+      ctx.stroke();
+    }
+
+    // Shootable corridor supply targets
+    for (const target of engine.getActiveRailTargets()) {
+      const pulse = 0.7 + 0.3 * Math.sin(engine.time * 16);
+      const r = target.radius;
+      ctx.save();
+      ctx.translate(target.screenX, target.screenY);
+
+      ctx.fillStyle = 'rgba(18, 28, 42, 0.92)';
+      ctx.strokeStyle = '#f4cb72';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(-r, -r * 0.78, r * 2, r * 1.56, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(250, 204, 21, ${pulse})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.25 + pulse * 4, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 12px sans-serif';
+      this.strokeLabel(ctx, `🎯 ${target.label}`, 0, 4, '#fef08a');
+      ctx.font = 'bold 10px monospace';
+      this.strokeLabel(ctx, '快枪击碎!', 0, r + 14, '#f4cb72');
+      ctx.restore();
+    }
+
+    // Top rail phase progress banner
+    const bw = 380;
+    const bx = W * 0.5 - bw * 0.5;
+    ctx.fillStyle = 'rgba(6, 12, 22, 0.86)';
+    ctx.strokeStyle = 'rgba(244, 203, 114, 0.7)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(bx, 14, bw, 42, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 13px sans-serif';
+    this.strokeLabel(ctx, `▸ ${engine.railPrompt}`, W * 0.5, 32, '#f4cb72');
+
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.95)';
+    ctx.fillRect(bx + 18, 41, bw - 36, 7);
+    ctx.fillStyle = '#f4cb72';
+    ctx.fillRect(bx + 18, 41, (bw - 36) * prog, 7);
+    ctx.textAlign = 'left';
+    ctx.restore();
+  }
+
+  private drawLatchedOverlay(
+    ctx: CanvasRenderingContext2D,
+    engine: DepthCombatEngine,
+    W: number,
+    H: number,
+  ): void {
+    const latched = engine.enemies.find(
+      (e) => e.uid === engine.latchedEnemyUid && e.state === 'LATCHED',
+    );
+    if (!latched) return;
+
+    const jitterX = Math.sin(engine.time * 42) * 8;
+    const jitterY = Math.cos(engine.time * 37) * 6;
+    const cx = W * 0.5 + jitterX;
+    const cy = H * 0.46 + jitterY;
+
+    ctx.save();
+    // Red danger vignette
+    const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, 110, W * 0.5, H * 0.5, W * 0.55);
+    vig.addColorStop(0, 'rgba(127, 29, 29, 0.12)');
+    vig.addColorStop(1, 'rgba(185, 28, 28, 0.52)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, W, H);
+
+    // Organic clinging silhouette covering ~40% of center screen
+    ctx.translate(cx, cy);
+    ctx.fillStyle = latched.hitFlash > 0 ? '#ffffff' : 'rgba(24, 38, 30, 0.92)';
+    ctx.strokeStyle = '#8ef0b0';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 145, 112, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Clinging limbs/tendrils across lens
+    ctx.strokeStyle = '#365442';
+    ctx.lineWidth = 14;
+    ctx.lineCap = 'round';
+    const limbs: Array<[number, number, number, number]> = [
+      [-110, -40, -250, -140],
+      [110, -40, 250, -140],
+      [-115, 35, -260, 130],
+      [115, 35, 260, 130],
+      [-60, -85, -130, -210],
+      [60, -85, 130, -210],
+    ];
+    for (const [x1, y1, x2, y2] of limbs) {
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+
+    // Glowing eyes
+    ctx.fillStyle = '#ff5252';
+    ctx.beginPath();
+    ctx.arc(-42, -18, 12, 0, Math.PI * 2);
+    ctx.arc(42, -18, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 18px sans-serif';
+    this.strokeLabel(
+      ctx,
+      `⚠ 贴屏遮挡！按 [F] 挥刀斩落 或 连射挣脱 (${latched.latchHitsRemaining})`,
+      W * 0.5,
+      H * 0.78,
+      '#fef08a',
+    );
+    ctx.textAlign = 'left';
+    ctx.restore();
   }
 
   private drawCrosshair(ctx: CanvasRenderingContext2D, engine: DepthCombatEngine): void {

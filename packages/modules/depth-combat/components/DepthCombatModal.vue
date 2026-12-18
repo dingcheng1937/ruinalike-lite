@@ -100,6 +100,7 @@ watch(
     const combatCfg = store.bundle.combat;
     const engine = new DepthCombatEngine({
       wave: payload.encounter.wave,
+      railIntro: payload.encounter.railIntro,
       enemiesSnapshot: payload.enemiesSnapshot,
       weapons: combatCfg?.weapons,
       archetypes: combatCfg?.archetypes,
