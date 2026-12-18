@@ -456,12 +456,29 @@ try {
   assert.ok(tgt, 'expected target in enc_entry_guard');
   await p.mouse.move(tgt.x, tgt.y);
   await p.mouse.down({ button: 'right' });
+  assert.ok(await p.evaluate(() => window.__depthCombatActive.getEngine().input.aimHeld));
+  await saveShot(p, 'lr_shoulder.png');
   await p.evaluate(() => {
     const hook = window.__depthCombatActive;
     for (let i = 0; i < 14; i += 1) hook.step(0.05);
   });
   await p.mouse.click(tgt.x, tgt.y, { button: 'left' });
+  await p.mouse.move(1, 1);
   await p.mouse.up({ button: 'right' });
+  assert.equal(await p.evaluate(() => window.__depthCombatActive.getEngine().input.aimHeld), false);
+  await p.keyboard.down('KeyD');
+  await p.keyboard.press('Space');
+  await p.keyboard.up('KeyD');
+  await p.evaluate(() => {
+    const hook = window.__depthCombatActive;
+    for (let i = 0; i < 11; i++) hook.step(.05);
+  });
+  const side = await p.evaluate(() => {
+    const e = window.__depthCombatActive.getEngine();
+    return [e.x, e.player.facing];
+  });
+  assert.ok(side[0] > 1.7 && side[1] === 'FRONT');
+  await saveShot(p, 'lr_side.png');
 
   const afterHitHp = await p.evaluate(() => window.__depthCombatActive.getEngine().enemies[0].hp);
   assert.ok(afterHitHp < tgt.maxHp, `expected enemy 0 HP < ${tgt.maxHp}, got ${afterHitHp}`);
@@ -550,9 +567,13 @@ try {
   await p.getByTestId('grid-case-modal').waitFor({ state: 'hidden', timeout: 5000 });
 
   // 6. Supply cache -> Service -> Gate -> defeat office guard -> Office (take record + unlock spade shortcut) -> Gate hazard fork screenshot
-  await clickHotspot(p, 'lr_exit_cache_service');
-  await travelTo(p, 'service_corridor');
-  await clickHotspot(p, 'lr_exit_service_gate');
+  if (getFlag(await readState(p), 'maze.loop')) {
+    await clickHotspot(p, 'lr_exit_cache_gate');
+  } else {
+    await clickHotspot(p, 'lr_exit_cache_service');
+    await travelTo(p, 'service_corridor');
+    await clickHotspot(p, 'lr_exit_service_gate');
+  }
   await travelTo(p, 'gate');
   await clickHotspot(p, 'lr_spot_gate_office_combat');
   await resolveCombatVictory(p);

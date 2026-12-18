@@ -40,6 +40,22 @@ hud:
       falseLabel: 显影铁证 0/1
       trueTone: lit
 flags:
+  maze.version: 0
+  maze.entry: 0
+  maze.office: 0
+  maze.store: 0
+  maze.side: false
+  maze.east: false
+  maze.loop: false
+  maze.shortcut: false
+  maze.trap: false
+  maze.spent: false
+  maze.scouted: false
+  maze.looted: false
+  maze.guarded: false
+  maze.secured: false
+  visited.switchroom: false
+  reveal.switchroom: false
   status.hp: 100
   unlock.window_open: false
   unlock.spade_shortcut: false
@@ -266,6 +282,25 @@ locations:
       flag: event.entry_cleared
     digest: 高窗下伏着游荡的感染者。前方分岔：碎窗损失 15 HP 换快装器与霰弹，后勤通道可找药草与瞄具。
     hotspots:
+      - id: lr_maze_entry_gate
+        text: 通往办公室外廊
+        hint: 穿过解锁的检修门
+        kind: exit
+        exitTo: gate
+        repeatable: true
+        action: lr_maze_entry_gate
+        when:
+          flag: maze.shortcut
+        pin: [78, 17]
+      - id: lr_scout
+        text: 门缝与配电箱
+        hint: 免费观察门外，再决定唯一保险丝的用途
+        kind: inspect
+        repeatable: true
+        action: lr_scout
+        when:
+          flag: event.entry_cleared
+        pin: [47, 31]
       - id: lr_spot_entry_guard
         text: 走廊前方的感染者群
         hint: 肃清平台威胁（可 Q+W 撤退）
@@ -288,7 +323,7 @@ locations:
         pin: [20, 44]
       - id: lr_exit_entry_service
         text: 后勤通道铁门
-        hint: 安全绕远 · 通往补给间与外廊
+        hint: 后勤绕行 · 看指示牌确认外廊入口
         kind: exit
         exitTo: service_corridor
         repeatable: true
@@ -356,8 +391,18 @@ locations:
     visitedFlag: visited.service_corridor
     mapVisibleWhen:
       flag: reveal.service_corridor
-    digest: 安全但绕远的后勤通道，东侧死路里是一间未被洗劫的补给间。
+    digest: 查看墙上的指示牌，确认外廊楼梯是否通行，东侧补给间有改装配件。
     hotspots:
+      - id: lr_maze_service_corridor_switchroom
+        text: 通往备用配电室
+        hint: 穿过解锁的检修门
+        kind: exit
+        exitTo: switchroom
+        repeatable: true
+        action: lr_maze_service_corridor_switchroom
+        when:
+          flag: maze.side
+        pin: [78, 76]
       - id: lr_spot_service_sign
         text: 后勤墙面指示牌
         hint: 确认补给间与办公室外廊方位
@@ -367,7 +412,7 @@ locations:
         pin: [48, 44]
       - id: lr_exit_service_cache
         text: 东侧补给间门
-        hint: 打通死路尽头的后勤补给间
+        hint: 进入东侧后勤补给间
         kind: exit
         exitTo: supply_cache
         repeatable: true
@@ -380,6 +425,9 @@ locations:
         exitTo: gate
         repeatable: true
         action: lr_exit_service_gate
+        when:
+          not:
+            flag: maze.loop
         pin: [56, 24]
       - id: lr_exit_service_entry
         text: 平台铁门
@@ -404,8 +452,28 @@ locations:
       flag: reveal.supply_cache
     resolvedWhen:
       flag: event.cache_looted
-    digest: 死路角落的红色战术补给箱，里面封存着弹药、手提箱改装配件与红绿草药。
+    digest: 墙角的红色战术补给箱，里面封存着弹药、手提箱改装配件与红绿草药。
     hotspots:
+      - id: lr_exit_cache_gate
+        text: 通往办公室外廊
+        hint: 穿过解锁的检修门
+        kind: exit
+        exitTo: gate
+        repeatable: true
+        action: lr_maze_supply_cache_gate
+        when:
+          flag: maze.loop
+        pin: [78, 81]
+      - id: lr_maze_supply_cache_switchroom
+        text: 通往备用配电室
+        hint: 穿过解锁的检修门
+        kind: exit
+        exitTo: switchroom
+        repeatable: true
+        action: lr_maze_supply_cache_switchroom
+        when:
+          flag: maze.east
+        pin: [78, 23]
       - id: lr_spot_cache_box
         text: 红色战术补给箱
         hint: 取手枪弹、瞄具、腰包和调配药草
@@ -423,6 +491,48 @@ locations:
         repeatable: true
         action: lr_exit_cache_service
         pin: [12, 66]
+
+  - id: switchroom
+    name: 备用配电室
+    sceneImage: img/lr_scene_store.jpg
+    allowReuseImage: true
+    motion: still
+    atmosphere: flicker
+    pos: [690, 397]
+    visitedFlag: visited.switchroom
+    mapVisibleWhen:
+      flag: reveal.switchroom
+    resolvedWhen:
+      flag: maze.looted
+    digest: 断路器下面压着一只铝箱。先看封条和电线，再决定是否开箱。
+    hotspots:
+      - id: lr_maze_switchroom_supply_cache
+        text: 通往后勤补给间
+        hint: 穿过解锁的检修门
+        kind: exit
+        exitTo: supply_cache
+        repeatable: true
+        action: lr_maze_switchroom_supply_cache
+        when:
+          flag: maze.east
+        pin: [20, 23]
+      - id: lr_maze_switchroom_service_corridor
+        text: 通往后勤通道
+        hint: 穿过解锁的检修门
+        kind: exit
+        exitTo: service_corridor
+        repeatable: true
+        action: lr_maze_switchroom_service_corridor
+        when:
+          flag: maze.side
+        pin: [20, 76]
+      - id: lr_lockbox
+        text: 应急工程箱
+        hint: 检查封条，取折叠路障或保留体力
+        kind: inspect
+        repeatable: true
+        action: lr_lockbox
+        pin: [52, 52]
 
   - id: gate
     name: 办公室外廊
@@ -443,6 +553,26 @@ locations:
             flag: event.record_taken
           text: 前往保管室可选两条路：正门强攻重甲守卫，或走左侧维修通道（-20 HP）避战潜入。
     hotspots:
+      - id: lr_maze_gate_entry
+        text: 通往翻窗平台
+        hint: 穿过解锁的检修门
+        kind: exit
+        exitTo: entry
+        repeatable: true
+        action: lr_maze_gate_entry
+        when:
+          flag: maze.shortcut
+        pin: [20, 17]
+      - id: lr_maze_gate_supply_cache
+        text: 通往后勤补给间
+        hint: 穿过解锁的检修门
+        kind: exit
+        exitTo: supply_cache
+        repeatable: true
+        action: lr_maze_gate_supply_cache
+        when:
+          flag: maze.loop
+        pin: [20, 81]
       - id: lr_spot_gate_office_combat
         text: 突入西侧办公室（迎击门口守卫）
         hint: 肃清办公室门前 2 名感染者与 1 名投掷手，打通办公室木门
@@ -510,7 +640,10 @@ locations:
         repeatable: true
         action: lr_exit_gate_service
         when:
-          flag: visited.service_corridor
+          all:
+            - flag: visited.service_corridor
+            - not:
+                flag: maze.loop
         pin: [42, 82]
       - id: lr_exit_gate_glass
         text: 碎玻璃走廊口
@@ -788,7 +921,10 @@ roads:
     from: service_corridor
     to: gate
     kind: door
-    default: open
+    default: locked
+    when:
+      not:
+        flag: maze.loop
   - id: r_gate_office
     from: gate
     to: office
@@ -860,3 +996,31 @@ roads:
       kind: key
       label: 需从办公室内侧拉开黑桃门应急闩
     travelMessage: 穿过拉开的黑桃门单向捷径，直接回到 1F 中央大厅！
+  - id: r_maze_side
+    from: service_corridor
+    to: switchroom
+    kind: door
+    default: locked
+    when:
+      flag: maze.side
+  - id: r_maze_east
+    from: supply_cache
+    to: switchroom
+    kind: door
+    default: locked
+    when:
+      flag: maze.east
+  - id: r_maze_loop
+    from: supply_cache
+    to: gate
+    kind: door
+    default: locked
+    when:
+      flag: maze.loop
+  - id: r_maze_shortcut
+    from: entry
+    to: gate
+    kind: door
+    default: locked
+    when:
+      flag: maze.shortcut

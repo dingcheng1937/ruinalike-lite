@@ -19,6 +19,26 @@ EXTERNAL combat_add_ammo(weapon_id, amount)
 EXTERNAL combat_repair_knife(amount)
 
 === lr_init ===
+~ temp layout = RANDOM(1, 96)
+~ set_flag("maze.version", 1)
+{ layout % 4 == 0:
+    ~ set_flag("maze.guarded", true)
+}
+~ set_flag("maze.entry", layout)
+~ set_flag("maze.office", 1 + (layout / 4))
+~ set_flag("maze.store", RANDOM(1, 96))
+{ layout % 3 != 0:
+    ~ set_flag("maze.side", true)
+}
+{ layout % 3 != 1:
+    ~ set_flag("maze.east", true)
+}
+{ layout % 2 == 0:
+    ~ set_flag("maze.loop", true)
+}
+{ RANDOM(0, 1) == 1:
+    ~ set_flag("maze.trap", true)
+}
 ~ start_quest("lr_mission")
 # titleCard: R.P.D.：最后一卷胶卷 ;; 西翼 1F 短局行动 ;; 搜刮整备 · 纵深搏杀 · 权衡撤离
 # speaker: claire
@@ -203,7 +223,7 @@ EXTERNAL combat_repair_knife(amount)
 ~ set_flag("event.entry_cleared", true)
 ~ combat_add_ammo("pistol", 3)
 # speaker: claire
-成功肃清翻窗平台上的感染者（额外回收 9mm 弹药 +3）！左边的碎玻璃窗洞有快装器和两发霰弹，穿过要损失 15 体力。右边的后勤铁门更安全。
+成功肃清翻窗平台上的感染者（额外回收 9mm 弹药 +3）！左边的碎玻璃窗洞有快装器和两发霰弹，穿过要损失 15 体力。右边后勤通道可以补给。门缝旁的配电箱还亮着，看看能不能改道。
 -> DONE
 
 === lr_entry_combat_flee ===
@@ -242,7 +262,7 @@ EXTERNAL combat_repair_knife(amount)
 
 === lr_act_service_sign ===
 # speaker: claire
-墙面旧指示牌标注：东侧尽头是未上锁的“后勤补给间”，北侧直通西侧办公室外廊。
+墙面旧指示牌标注：东侧通往补给间。{has_flag("maze.loop"):北梯已塌，走补给间内的维修梯到外廊。|北侧楼梯直达办公室外廊。}{has_flag("maze.side"):下方的配电室检修门没锁。|配电室入口在补给间里。}
 -> DONE
 
 === lr_act_cache_box ===
@@ -266,7 +286,7 @@ EXTERNAL combat_repair_knife(amount)
 === lr_act_gate_scout ===
 { has_flag("event.record_taken"):
     # speaker: claire
-    已有《封锁记录》在手：正门进保管室有重甲狂徒守卫（硬打可保体力或拼精防）；左侧维修通道避战但必扣 -20 HP。若弹药与体力都见底，不如从办公室黑桃门立刻撤回大厅！
+    已有《封锁记录》在手：正门进保管室有重甲狂徒守卫（红光不能格挡，打断或侧闪）；左侧维修通道避战但必扣 -20 HP。若弹药与体力都见底，不如从办公室黑桃门立刻撤回大厅！
     -> DONE
 }
 # speaker: claire
@@ -554,7 +574,7 @@ EXTERNAL combat_repair_knife(amount)
 { not has_flag("reveal.supply_cache"):
     ~ set_flag("reveal.supply_cache", true)
     # speaker: claire
-    东侧尽头的补给间门没上锁，能看到里面红色箱子的一角。
+    东侧补给间门没上锁，能看到里面红色箱子的一角。
     # returnToMap: supply_cache
     -> DONE
 }
@@ -687,4 +707,143 @@ EXTERNAL combat_repair_knife(amount)
 # speaker: claire
 掀开门帘回到保管室。
 # returnToMap: store
+-> DONE
+
+=== lr_maze_switchroom_service_corridor ===
+~ set_flag("reveal.service_corridor", true)
+# speaker: claire
+检修门通向后勤通道。
+# returnToMap: service_corridor
+-> DONE
+
+=== lr_maze_switchroom_supply_cache ===
+~ set_flag("reveal.supply_cache", true)
+# speaker: claire
+检修门通向后勤补给间。
+# returnToMap: supply_cache
+-> DONE
+
+=== lr_maze_gate_supply_cache ===
+~ set_flag("reveal.supply_cache", true)
+# speaker: claire
+检修门通向后勤补给间。
+# returnToMap: supply_cache
+-> DONE
+
+=== lr_maze_gate_entry ===
+~ set_flag("reveal.entry", true)
+# speaker: claire
+检修门通向翻窗平台。
+# returnToMap: entry
+-> DONE
+
+=== lr_scout ===
+# speaker: claire
+{has_flag("maze.side"):右门背后有根电缆通往配电室。|配电室的电缆穿过东边的补给间。}{has_flag("maze.loop"):北梯封死了，要走补给间里的维修梯。}
+{ has_flag("maze.scouted"):
+    # speaker: claire
+    外廊有两名感染者和一名投掷手。{has_flag("maze.guarded") && not has_flag("maze.secured"):工程箱还有伏兵。}{has_flag("maze.trap"):配电室的工程箱漏电。|配电室的工程箱完好。}
+    -> DONE
+}
+{ has_flag("maze.spent"):
+    保险座已经空了。
+    -> DONE
+}
+# speaker: claire
+保险丝只剩一枚，接哪一路？
+* [接监控，确认敌情与工程箱状态]
+    ~ set_flag("maze.spent", true)
+    ~ set_flag("maze.scouted", true)
+    # speaker: claire
+    两名感染者堵在外廊，后方还有投掷手。{has_flag("maze.guarded"):工程箱还有伏兵。}{has_flag("maze.trap"):工程箱外壳带电，碰它要损失 8 体力。|配电室的工程箱可以安全打开。}
+    -> DONE
+* [接急救柜，取一瓶喷雾]
+    ~ set_flag("maze.spent", true)
+    ~ add_item("first_aid_spray", 1)
+    柜门弹开了。
+    -> DONE
+* [接门禁，打通平台直达办公室外廊的捷径]
+    ~ set_flag("maze.spent", true)
+    ~ set_flag("maze.shortcut", true)
+    ~ set_flag("reveal.gate", true)
+    门锁跳到绿色。可以直达外廊了。
+    -> DONE
++ [先留着]
+    看完附近的房间再决定。
+-> DONE
+
+=== lr_lockbox ===
+{ has_flag("maze.guarded") && not has_flag("maze.secured"):
+    # speaker: claire
+    电箱后面有东西在动。隔着铁架，能看见一只握斧头的手。
+    + [迎战，清除工程箱旁的威胁]
+        # combat: preset:enc_power
+        先把它引出来！
+        -> DONE
+    + [退出，保留弹药]
+        暂时不碰箱子。
+        -> DONE
+}
+{ has_flag("maze.looted"):
+    箱子空了。
+    -> DONE
+}
+{ has_flag("maze.trap") && get_hp() <= 8:
+    蓝白电弧贴着锁扣乱跳。我撑不住这一下。
+    -> DONE
+}
+# speaker: claire
+箱内有可折叠路障，占用四格。{has_flag("maze.trap"):外壳带电，强开要付出 8 体力，夹层还有两发霰弹。|封条没有烧焦，箱底还有四发手枪弹。}
+* [取出装备]
+    ~ set_flag("maze.looted", true)
+    { has_flag("maze.trap"):
+        ~ damage_hp(8)
+        ~ combat_add_ammo("shotgun", 2)
+    - else:
+        ~ combat_add_ammo("pistol", 4)
+    }
+    ~ add_item("portable_barrier", 1)
+    放进手提箱后，在战斗空槽按 C 架设。
+    -> DONE
++ [暂时离开]
+    先记住位置。
+-> DONE
+
+=== lr_maze_entry_gate ===
+~ set_flag("reveal.gate", true)
+# speaker: claire
+推开防火门，前面就是外廊。
+# returnToMap: gate
+-> DONE
+
+=== lr_maze_service_corridor_switchroom ===
+~ set_flag("reveal.switchroom", true)
+# speaker: claire
+推开防火门，前面就是配电室。
+# returnToMap: switchroom
+-> DONE
+
+=== lr_maze_supply_cache_switchroom ===
+~ set_flag("reveal.switchroom", true)
+# speaker: claire
+推开防火门，前面就是配电室。
+# returnToMap: switchroom
+-> DONE
+
+=== lr_maze_supply_cache_gate ===
+~ set_flag("reveal.gate", true)
+# speaker: claire
+推开防火门，前面就是外廊。
+# returnToMap: gate
+-> DONE
+
+=== lr_power_win ===
+~ set_flag("maze.secured", true)
+# speaker: claire
+最后一把斧头滑进铁架底下。现在可以检查工程箱了。
+-> DONE
+
+=== lr_power_flee ===
+# speaker: claire
+我退回了门边。可以改道，或者等补给充足再试。
 -> DONE

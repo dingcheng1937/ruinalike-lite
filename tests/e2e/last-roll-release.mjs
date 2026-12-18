@@ -226,8 +226,12 @@ try {
       await key('Escape');
     } else await travel('short_glass', 'entry_glass');
     if (route==='direct') {
-      await travel('service_corridor', 'cache_service');
-      await travel('gate', 'service_gate');
+      if (await id('iso-scene-pin-lr_exit_cache_gate').count()) {
+        await travel('gate', 'cache_gate');
+      } else {
+        await travel('service_corridor', 'cache_service');
+        await travel('gate', 'service_gate');
+      }
     } else {
       await travel('gate', 'glass_gate');
     }

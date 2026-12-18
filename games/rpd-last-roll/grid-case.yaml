@@ -3,6 +3,17 @@ config:
   rows: 5
   initialUnlockedRect: [0, 0, 6, 3]
 items:
+  portable_barrier:
+    id: portable_barrier
+    exploreItemId: portable_barrier
+    name: 折叠路障
+    type: component
+    description: 战斗时按 C 在当前空槽部署，耐久 80。只可使用一次。
+    shapePattern: |-
+      ▣▣
+      ▣▣
+    icon: img/icons/lr_hip_pouch.webp
+    glyph: "▤"
   sls_pistol:
     id: sls_pistol
     name: 银鹰手枪 (9mm)

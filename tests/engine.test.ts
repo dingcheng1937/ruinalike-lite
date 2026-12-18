@@ -1198,3 +1198,25 @@ test('fog reveals rooms via exit discovery and revealAdjacentOnly never disclose
   writeFlag(ctx.flags, 'unlock.spade_shortcut', false);
   assert.equal(isRoadDiscovered(shortcut, ctx, visited), false);
 });
+
+test('West wing layouts always connect the switch room and allow a one-HP route to the office guard', () => {
+  const region = RegionDefSchema.parse(yaml.load(fs.readFileSync('games/rpd-last-roll/region.yaml', 'utf8')));
+  for (let layout = 1; layout <= 96; layout++) {
+    const flags = buildFlagTree(region.flags);
+    const ctx = { flags, inventory: {} };
+    writeFlag(flags, 'event.entry_cleared', true);
+    writeFlag(flags, 'status.hp', 1);
+    writeFlag(flags, 'maze.side', layout % 3 !== 0);
+    writeFlag(flags, 'maze.east', layout % 3 !== 1);
+    writeFlag(flags, 'maze.loop', layout % 2 === 0);
+    const expected = ['entry','service_corridor'];
+    if (layout % 2 === 0) expected.push('supply_cache');
+    expected.push('gate');
+    assert.deepEqual(findRoutePath(region, 'entry', 'gate', ctx).path, expected);
+    for (const [from,to] of [['entry','switchroom'],['switchroom','entry']]) {
+      assert.ok(findRoutePath(region,from,to,ctx).allowed);
+    }
+    writeFlag(flags, 'maze.shortcut', true);
+    assert.deepEqual(findRoutePath(region,'entry','gate',ctx).path,['entry','gate']);
+  }
+});

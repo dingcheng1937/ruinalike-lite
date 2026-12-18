@@ -4,7 +4,7 @@ tuning:
   parryWindowSec: 0.3
   evacDurationSec: 3.0
   retreatPullSpeed: 18.0
-  focusTimeSec: 0.48
+  focusTimeSec: 0.55
   inputBufferSec: 0.15
   attackTokenCooldownSec: 0.85
 runDefaults:
@@ -23,6 +23,7 @@ encounters:
     name: 高窗外沿伏击
     subtitle: 推进期快枪击碎补给箱；抬头点杀顶棚幼体，防其贴屏遮挡（贴屏按 F 挥刀）
     backdrop: img/lr_scene_north.jpg
+    layoutFlag: maze.entry
     seed: lr-entry-guard
     canEvacuate: true
     railIntro:
@@ -56,6 +57,7 @@ encounters:
     name: 西侧办公室外廊守卫
     subtitle: 投掷手会躲在铁柜后探头（可轰碎掩体或打断持械手缴械）；留意左侧墙面伏兵
     backdrop: img/lr_scene_office.jpg
+    layoutFlag: maze.office
     seed: lr-office-guard
     canEvacuate: true
     railIntro:
@@ -100,8 +102,9 @@ encounters:
   enc_store_guard:
     id: enc_store_guard
     name: 保管室正门重装守卫
-    subtitle: 先清侧墙幼体防视野受阻；重甲狂徒蓄力时射头打空打断槽，或等青闪按 F 精防
+    subtitle: 先清侧墙幼体防视野受阻；重甲狂徒蓄力时射头打空打断槽，或按 A/D + Space 闪避红光
     backdrop: img/lr_scene_store.jpg
+    layoutFlag: maze.store
     seed: lr-store-guard
     canEvacuate: true
     railIntro:
@@ -134,4 +137,17 @@ encounters:
         depth: 62
     winKnot: lr_store_combat_win
     fleeKnot: lr_store_combat_flee
+    loseKnot: lr_combat_defeat
+  enc_power:
+    id: enc_power
+    name: 配电室伏兵
+    subtitle: 投掷前横移，或在掩体后松开稳瞄避开飞斧
+    layoutFlag: maze.store
+    canEvacuate: true
+    wave:
+      - archetypeId: thrower
+        slot: 2
+        depth: 75
+    winKnot: lr_power_win
+    fleeKnot: lr_power_flee
     loseKnot: lr_combat_defeat

@@ -303,3 +303,79 @@ segments:
       - travel: office
         assert:
           location: office
+  - id: seg_switchroom
+    title: 配电室带电工程箱仅结算一次
+    initialState:
+      location: service_corridor
+      visited: [entry, service_corridor]
+      flags:
+        status.hp: 20
+        maze.side: true
+        maze.trap: true
+        event.entry_cleared: true
+    steps:
+      - hotspot: lr_maze_service_corridor_switchroom
+      - travel: switchroom
+      - hotspot: lr_lockbox
+        choices: [0]
+        assert:
+          flags:
+            status.hp: 12
+            maze.looted: true
+          items:
+            portable_barrier: 1
+      - hotspot: lr_lockbox
+        assert:
+          flags:
+            status.hp: 12
+          items:
+            portable_barrier: 1
+  - id: seg_power
+    title: 保险丝开启独立捷径
+    initialState:
+      location: entry
+      visited: [entry]
+      flags:
+        event.entry_cleared: true
+    steps:
+      - hotspot: lr_scout
+        choices: [2]
+        assert:
+          flags:
+            maze.shortcut: true
+            maze.spent: true
+      - travel: gate
+  - id: seg_ambush
+    title: 配电室伏兵可以绕过，退回再战后开箱
+    initialState:
+      location: supply_cache
+      visited: [entry, service_corridor, supply_cache]
+      flags:
+        maze.east: true
+        maze.guarded: true
+        maze.loop: true
+        event.entry_cleared: true
+    steps:
+      - hotspot: lr_maze_supply_cache_switchroom
+      - travel: switchroom
+      - hotspot: lr_lockbox
+        choices: [1]
+        assert:
+          flags:
+            maze.looted: false
+      - hotspot: lr_lockbox
+        choices: [0]
+        combatOutcome: evacuated
+      - hotspot: lr_lockbox
+        choices: [0]
+        combatOutcome: victory
+        assert:
+          flags:
+            maze.secured: true
+      - hotspot: lr_lockbox
+        choices: [0]
+        assert:
+          items:
+            portable_barrier: 1
+      - travel: supply_cache
+      - travel: gate

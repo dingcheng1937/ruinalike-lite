@@ -26,7 +26,7 @@
     <path d="M 435 320 L 535 295"/>
     <path d="M 610 258 L 660 258"/>
     <path d="M 285 220 L 370 190"/>
-    <path d="M 520 220 L 460 190"/>
+
     <path d="M 510 150 L 560 140"/>
     <path d="M 470 110 L 840 70 L 865 95"/>
     <path d="M 350 145 L 300 145"/>
@@ -51,6 +51,7 @@
     <rect x="460" y="220" width="150" height="75" rx="6"/>
     <!-- Supply Cache [735, 252] -->
     <rect x="660" y="210" width="150" height="85" rx="6"/>
+    <rect x="612" y="356" width="156" height="82" rx="6"/>
     <!-- Office Gate [430, 150] -->
     <rect x="350" y="110" width="160" height="80" rx="6"/>
     <!-- West Office [650, 138] -->
@@ -83,6 +84,7 @@
     <text x="415" y="400">翻窗平台</text>
     <text x="285" y="286">碎玻璃近路</text>
     <text x="535" y="286">后勤通道</text>
+    <text x="690" y="427">备用配电室</text>
     <text x="735" y="286">后勤补给间</text>
     <text x="430" y="182">办公室外廊</text>
     <text x="650" y="176">西侧办公室</text>
