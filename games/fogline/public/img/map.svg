@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1152 864">
+  <rect width="1152" height="864" fill="#0c0a09"/>
+  <g stroke="rgba(214, 189, 156, 0.20)" stroke-width="1">
+    <line x1="0" y1="216" x2="1152" y2="216"/>
+    <line x1="0" y1="432" x2="1152" y2="432"/>
+    <line x1="0" y1="648" x2="1152" y2="648"/>
+    <line x1="288" y1="0" x2="288" y2="864"/>
+    <line x1="576" y1="0" x2="576" y2="864"/>
+    <line x1="864" y1="0" x2="864" y2="864"/>
+  </g>
+  <rect x="95" y="375" width="170" height="110" rx="10" fill="#221d1a" stroke="rgba(232, 168, 86, 0.50)" stroke-width="2"/>
+  <text x="180" y="436" text-anchor="middle" fill="#f5efe6" font-size="18" font-family="sans-serif">山顶票厅</text>
+  <rect x="293" y="265" width="170" height="110" rx="10" fill="#221d1a" stroke="rgba(232, 168, 86, 0.50)" stroke-width="2"/>
+  <text x="378" y="326" text-anchor="middle" fill="#f5efe6" font-size="18" font-family="sans-serif">值班室</text>
+  <rect x="491" y="375" width="170" height="110" rx="10" fill="#221d1a" stroke="rgba(232, 168, 86, 0.50)" stroke-width="2"/>
+  <text x="576" y="436" text-anchor="middle" fill="#f5efe6" font-size="18" font-family="sans-serif">检修棚</text>
+  <rect x="689" y="265" width="170" height="110" rx="10" fill="#221d1a" stroke="rgba(232, 168, 86, 0.50)" stroke-width="2"/>
+  <text x="774" y="326" text-anchor="middle" fill="#f5efe6" font-size="18" font-family="sans-serif">信号楼</text>
+  <rect x="887" y="375" width="170" height="110" rx="10" fill="#221d1a" stroke="rgba(232, 168, 86, 0.50)" stroke-width="2"/>
+  <text x="972" y="436" text-anchor="middle" fill="#f5efe6" font-size="18" font-family="sans-serif">下行月台</text>
+</svg>

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
+<defs>
+<linearGradient id="mist" x2="0" y2="1"><stop stop-color="#29445a"/><stop offset="0.64" stop-color="#c7cbb7"/><stop offset="1" stop-color="#586c72"/></linearGradient>
+<radialGradient id="edge" r="68%"><stop offset=".42" stop-color="#070f19" stop-opacity="0"/><stop offset="1" stop-color="#040e16" stop-opacity=".84"/></radialGradient>
+</defs>
+<rect width="1280" height="720" fill="url(#mist)"/>
+<path fill="#526e78" opacity=".56" d="M0 180L130 282 308 118 569 349 908 190 1008 247 1280 117V720H0Z"/>
+<path fill="#1d393f" opacity=".6" d="M0 352L165 389 330 335 791 528 1110 300 1280 200V720H0Z"/>
+<path fill="#17262e" d="M0 550h1280v170H0zM0 0h1280v64H0zM45 0h59v590H45zM1180 0h62v590h-62z"/>
+<path stroke="#647578" stroke-width="3" d="M0 601h1280M0 665h1280M450 550L30 720M830 550l420 170M640 550v170"/>
+<path fill="#0c1b22" d="M0 0h1280v16L0 107z"/>
+<path fill="#29373b" d="M308 226h614v372H308z"/><path fill="#b2ab90" d="M337 257h548v290H337z"/><path stroke="#2c3b3d" stroke-width="80" stroke-dasharray="93 21" d="M362 330h526"/><path stroke="#e4ad55" stroke-width="11" d="M477 332h84m58 0h84"/><rect x="538" y="398" width="170" height="83" fill="#19272d"/><path fill="#f3deaa" d="M389 408h95v144l-54 80h-97l56-80z"/><path stroke="#603828" stroke-width="4" d="M407 434l11 24 20-37 17 77 9-12"/>
+<rect width="1280" height="720" fill="url(#edge)"/>
+<rect x="85" y="88" width="235" height="61" fill="#172830" stroke="#dbb878" stroke-width="2"/>
+<text x="105" y="129" font-family="sans-serif" font-size="28" fill="#f3d795" letter-spacing="4">04　信号楼</text>
+</svg>

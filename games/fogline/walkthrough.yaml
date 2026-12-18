@@ -1,0 +1,84 @@
+title: 雾线末班车 自动通关回归脚本
+steps:
+  - checkpoint: start
+    label: 起点开局检查（确认值班室 尚未解锁）
+    assert:
+      location: fogline_room_1
+      routeBlocked: [fogline_room_1, fogline_room_2]
+  - travel: fogline_room_2
+    expectBlocked: true
+  - label: 拾取黄铜门匙
+    hotspot: fogline_spot_key
+    assert:
+      flags:
+        event.key_taken: true
+      items:
+        fogline_brass_key: 1
+  - checkpoint: gate_unlocked
+    label: 用黄铜门匙开启值班室 通道
+    hotspot: fogline_spot_to_2
+    assert:
+      flags:
+        unlock.gate_1_2: true
+  - travel: fogline_room_2
+    assert:
+      location: fogline_room_2
+  - hotspot: fog_clock
+  - hotspot: fog_wire
+  - hotspot: fogline_spot_to_3
+  - travel: fogline_room_3
+    assert:
+      location: fogline_room_3
+  - hotspot: fog_locker
+    puzzleAnswer: "1820"
+    puzzleFail: true
+    assert:
+      flags:
+        event.core: false
+  - hotspot: fog_locker
+    puzzleAnswer: "1817"
+  - combine: wind_relay
+    assert:
+      items:
+        relay: 1
+        core: 0
+        wire: 0
+  - hotspot: fogline_spot_to_4
+  - travel: fogline_room_4
+    assert:
+      location: fogline_room_4
+  - hotspot: fog_record
+    assert:
+      flags:
+        event.record: true
+  - hotspot: fogline_spot_to_5
+  - travel: fogline_room_5
+    assert:
+      location: fogline_room_5
+  - checkpoint: cleared
+    label: 带回完整记录
+    hotspot: fogline_spot_finale
+    assert:
+      flags:
+        event.finale_done: true
+      questCompleted: fogline_main
+
+segments:
+  - id: early
+    title: 保留初报下山
+    initialState:
+      location: fogline_room_5
+      visited: [fogline_room_5]
+    steps:
+      - hotspot: fogline_spot_finale
+        choices: [0]
+        assert:
+          flags:
+            event.finale_done: false
+      - hotspot: fogline_spot_finale
+        choices: [1]
+        assert:
+          flags:
+            event.early: true
+            event.finale_done: true
+          questCompleted: fogline_main

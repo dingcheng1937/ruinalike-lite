@@ -1,0 +1,240 @@
+startLocation: fogline_room_1
+onStart: fogline_init
+map:
+  size: [1152, 864]
+  image: img/map.svg
+  initialZoom: 0.72
+  minZoom: 0.55
+  maxZoom: 1.4
+speakers:
+  hero:
+    name: 林岑
+    portrait: img/portrait_hero.svg
+hud:
+  areaLabel: 雾线末班车
+  badge:
+    default: 探索进行中
+    alertFlag: event.finale_done
+    alertLabel: 已下山
+flags:
+  visited.fogline_room_1: true
+  event.key_taken: false
+  unlock.gate_1_2: false
+  visited.fogline_room_2: false
+  world.reveal_room_2: false
+  visited.fogline_room_3: false
+  world.reveal_room_3: false
+  visited.fogline_room_4: false
+  world.reveal_room_4: false
+  visited.fogline_room_5: false
+  world.reveal_room_5: false
+  event.finale_done: false
+  event.wire: false
+  event.core: false
+  event.wound: false
+  event.record: false
+  event.early: false
+puzzles:
+  locker:
+    mode: keypad
+    answer: "1817"
+    title: 检修棚 · 备件柜
+    hint: 输入值班室墙钟停摆的时刻，使用二十四小时制，共四位。
+    okKnot: locker_ok
+    failKnot: locker_fail
+locations:
+  - id: fogline_room_1
+    name: 山顶票厅
+    sceneImage: img/scene_room_1.svg
+    pos: [180, 430]
+    visitedFlag: visited.fogline_room_1
+    digest:
+      default: 一张多打了孔的车票留在窗口。
+    hotspots:
+      - id: fog_ticket
+        text: 双孔车票
+        hint: 核对检票记录
+        kind: ambient
+        repeatable: true
+        action: fog_ticket
+        pin: [58, 40]
+      - id: fogline_spot_key
+        text: 桌上的黄铜门匙
+        hint: 拾取通往下一区域的钥匙
+        kind: inspect
+        action: fogline_act_take_key
+        when:
+          not:
+            flag: event.key_taken
+        pin: [35, 58]
+      - id: fogline_spot_to_2
+        text: 前往值班室
+        hint: 需要黄铜门匙解锁
+        kind: exit
+        exitTo: fogline_room_2
+        action: fogline_act_go_1_2
+        pin: [78, 50]
+  - id: fogline_room_2
+    name: 值班室
+    sceneImage: img/scene_room_2.svg
+    pos: [378, 320]
+    visitedFlag: visited.fogline_room_2
+    mapVisibleWhen:
+      flag: world.reveal_room_2
+    digest:
+      default: 墙钟停在十八点十七分。
+    hotspots:
+      - id: fog_wire
+        text: 线轴
+        hint: 收起余下的铜线
+        kind: inspect
+        resolvedWhen:
+          flag: event.wire
+        action: fog_wire
+        pin: [61, 66]
+      - id: fog_clock
+        text: 值班室墙钟
+        hint: 查看停摆时刻
+        kind: ambient
+        repeatable: true
+        action: fog_clock
+        pin: [45, 30]
+      - id: fogline_spot_to_3
+        text: 前往检修棚
+        hint: 退回地图前往下一区域
+        kind: exit
+        exitTo: fogline_room_3
+        action: fogline_act_go_2_3
+        pin: [78, 50]
+      - id: fogline_spot_back_1
+        text: 返回山顶票厅
+        hint: 退回地图返回上一区域
+        kind: exit
+        exitTo: fogline_room_1
+        action: fogline_act_back_2_1
+        pin: [16, 52]
+  - id: fogline_room_3
+    name: 检修棚
+    sceneImage: img/scene_room_3.svg
+    pos: [576, 430]
+    visitedFlag: visited.fogline_room_3
+    mapVisibleWhen:
+      flag: world.reveal_room_3
+    digest:
+      default: 工具柜盘面只剩四个数字窗。
+    hotspots:
+      - id: fog_locker
+        text: 备件柜
+        hint: 键入停摆时刻
+        kind: inspect
+        resolvedWhen:
+          flag: event.core
+        action: fog_locker
+        pin: [48, 45]
+      - id: fogline_spot_to_4
+        text: 前往信号楼
+        hint: 退回地图前往下一区域
+        kind: exit
+        exitTo: fogline_room_4
+        action: fogline_act_go_3_4
+        pin: [78, 50]
+      - id: fogline_spot_back_2
+        text: 返回值班室
+        hint: 退回地图返回上一区域
+        kind: exit
+        exitTo: fogline_room_2
+        action: fogline_act_back_3_2
+        pin: [16, 52]
+  - id: fogline_room_4
+    name: 信号楼
+    sceneImage: img/scene_room_4.svg
+    pos: [774, 320]
+    visitedFlag: visited.fogline_room_4
+    mapVisibleWhen:
+      flag: world.reveal_room_4
+    digest:
+      default: 记录器的纸带卡在最后一行。
+    hotspots:
+      - id: fog_record
+        text: 纸带记录器
+        hint: 检查空槽与纸带
+        kind: inspect
+        resolvedWhen:
+          flag: event.record
+        action: fog_record
+        pin: [48, 54]
+      - id: fogline_spot_to_5
+        text: 前往下行月台
+        hint: 退回地图前往下一区域
+        kind: exit
+        exitTo: fogline_room_5
+        action: fogline_act_go_4_5
+        pin: [78, 50]
+      - id: fogline_spot_back_3
+        text: 返回检修棚
+        hint: 退回地图返回上一区域
+        kind: exit
+        exitTo: fogline_room_3
+        action: fogline_act_back_4_3
+        pin: [16, 52]
+  - id: fogline_room_5
+    name: 下行月台
+    sceneImage: img/scene_room_5.svg
+    pos: [972, 430]
+    visitedFlag: visited.fogline_room_5
+    mapVisibleWhen:
+      flag: world.reveal_room_5
+    critical: true
+    pinStyle: boss
+    resolvedWhen:
+      flag: event.finale_done
+    digest:
+      default: 黄色检修车可以手摇下山。
+    hotspots:
+      - id: fog_notice
+        text: 停运通告
+        hint: 查看事故初报
+        kind: ambient
+        repeatable: true
+        action: fog_notice
+        pin: [71, 37]
+      - id: fogline_spot_back_4
+        text: 返回信号楼
+        hint: 退回地图返回上一区域
+        kind: exit
+        exitTo: fogline_room_4
+        action: fogline_act_back_5_4
+        pin: [16, 52]
+      - id: fogline_spot_finale
+        text: 检修车制动柄
+        hint: 决定是否结束调查并下山
+        kind: inspect
+        action: fogline_act_finale
+        pin: [50, 48]
+roads:
+  - id: fogline_road_1_2
+    from: fogline_room_1
+    to: fogline_room_2
+    bidirectional: true
+    default: locked
+    when:
+      flag: unlock.gate_1_2
+    lockBadge:
+      kind: key
+      label: 需黄铜门匙
+    message: 门道锁闭中，请先拿到黄铜门匙并调查入口。
+  - id: fogline_road_2_3
+    from: fogline_room_2
+    to: fogline_room_3
+    bidirectional: true
+    default: open
+  - id: fogline_road_3_4
+    from: fogline_room_3
+    to: fogline_room_4
+    bidirectional: true
+    default: open
+  - id: fogline_road_4_5
+    from: fogline_room_4
+    to: fogline_room_5
+    bidirectional: true
+    default: open

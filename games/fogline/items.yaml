@@ -1,0 +1,27 @@
+items:
+  fogline_brass_key:
+    name: 黄铜门匙
+    description: 刻有编号的沉重黄铜钥匙，可开启通往下一区域的锁闭通道。
+    icon: img/icons/key_brass.svg
+    category: key
+    kind: key
+  wire:
+    name: 漆包铜线
+    description: 断头已刮净。可以绕在磁芯上修复记录器的继电器。
+    icon: img/icons/wire.svg
+    kind: component
+  core:
+    name: 陶瓷磁芯
+    description: 侧面压着螺纹，正好缠绕铜线。
+    icon: img/icons/core.svg
+    kind: component
+  relay:
+    name: 记录器线圈
+    description: 送往信号楼，插入记录器空槽。
+    icon: img/icons/relay.svg
+    kind: tool
+combines:
+  - id: wind_relay
+    inputs: [wire, core]
+    label: 绕制记录器线圈
+    action: make_relay
