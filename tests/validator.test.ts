@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { generateAssetGapReport, validateSingleGame } from '../tools/validator/core.ts';
+import { generateAssetGapReport } from '../tools/validator/asset-report.ts';
+import { validateSingleGame } from '../tools/validator/core.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sourceRpd = path.join(root, 'tests', 'fixtures', 'rpd-demo');
