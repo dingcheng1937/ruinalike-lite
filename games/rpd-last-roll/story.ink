@@ -292,7 +292,12 @@ EXTERNAL combat_repair_knife(amount)
     -> DONE
 }
 ~ set_flag("event.cache_looted", true)
-~ combat_add_ammo("pistol", 5)
+{ has_flag("maze.first_power"):
+    ~ combat_add_ammo("pistol", 3)
+    ~ combat_add_ammo("shotgun", 1)
+- else:
+    ~ combat_add_ammo("pistol", 5)
+}
 ~ combat_repair_knife(35)
 ~ add_item("laser_sight", 1)
 ~ add_item("hip_pouch", 1)
@@ -300,13 +305,25 @@ EXTERNAL combat_repair_knife(amount)
 ~ add_item("red_herb", 1)
 # flash: amber
 # speaker: claire
-找到 5 发手枪弹、激光瞄具、腰包和红绿草药，修复小刀 35%。按 B 调配草药，或旋转瞄具让星标接触手枪。
+找到{has_flag("maze.first_power"): 3 发手枪弹和 1 发霰弹| 5 发手枪弹}、激光瞄具、腰包和红绿草药，修复小刀 35%。按 B 调配草药，或旋转瞄具让星标接触手枪。
 -> DONE
 
 === lr_act_gate_scout ===
 { has_flag("event.record_taken"):
     # speaker: claire
-    已有《封锁记录》在手：正门进保管室有重甲狂徒守卫（红光不能格挡，打断或侧闪）；左侧维修通道避战但必扣 -20 HP。若弹药与体力都见底，不如从办公室黑桃门立刻撤回大厅！
+    《封锁记录》已经到手。{has_flag("unlock.spade_shortcut"):回办公室走黑桃门就能撤离。|回办公室拉开黑桃门的应急闩就能撤离。}
+    正门有重甲守卫。红光重击可以用掩体挡一次，没掩体时侧闪或打断持械手。
+    {
+    - has_flag("event.maint_crossed"):
+        维修通道已经清理过，再走不用消耗体力。
+    - get_hp() <= 20:
+        只剩 {get_hp()} HP，爬管道需要至少 21 HP。先治疗，或者带着记录撤离。
+    - else:
+        爬维修管道能避战，扣除 20 HP 后还剩 {get_hp() - 20} HP。
+    }
+    { combat_get_ammo("pistol") + combat_get_ammo("shotgun") < 4:
+        两把枪加起来不到四发。硬闯之前，先看看有没有漏掉的补给。
+    }
     -> DONE
 }
 # speaker: claire
@@ -768,6 +785,9 @@ EXTERNAL combat_repair_knife(amount)
     配电室 → {has_flag("maze.loop"):后勤通道 → 补给间|补给间 → 后勤通道} → 办公室外廊。
 - else:
     后勤通道 → {has_flag("maze.loop"):配电室 → 补给间|补给间 → 配电室} → 办公室外廊。
+}
+{ not has_flag("event.cache_looted"):
+    补给单上写着：{has_flag("maze.first_power"):红箱装了三发手枪弹和一发霰弹，适合近身突围。|红箱装了五发手枪弹，适合在远处清路。}
 }
 { has_flag("maze.scouted"):
     # speaker: claire

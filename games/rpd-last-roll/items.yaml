@@ -39,7 +39,7 @@ items:
   laser_sight:
     name: 激光瞄具
     description: 放入手提箱并邻接银鹰手枪（★ 接线），大幅加快缩圈速度并收紧散布。
-    icon: img/icons/lr_laser_sight.png
+    icon: img/icons/lr_laser_sight.webp
     category: gear
     kind: tool
     acquireMode: modal
@@ -53,7 +53,7 @@ items:
   shotgun_choke:
     name: 霰弹收束器
     description: 放入手提箱并邻接 M870 霰弹枪（★ 接线），收紧散布并提高近距伤害。
-    icon: img/icons/lr_shotgun_choke.png
+    icon: img/icons/lr_shotgun_choke.webp
     category: gear
     kind: tool
     acquireMode: modal
@@ -67,7 +67,7 @@ items:
   lockdown_record:
     name: 封锁记录
     description: 西侧办公室桌上的关键记录：「23:10 封锁北廊，无人进出。」带回大厅前台即可完成保底交接。
-    icon: img/icons/lr_lockdown_record.png
+    icon: img/icons/lr_lockdown_record.webp
     category: case
     kind: quest
     acquireMode: modal
@@ -81,7 +81,7 @@ items:
   developed_photo:
     name: 显影现场照片
     description: 在暗房冲洗出的 00:10 现场照片，直接戳穿了封锁记录的谎言。
-    icon: img/icons/lr_developed_photo.png
+    icon: img/icons/lr_developed_photo.webp
     category: case
     kind: quest
     acquireMode: modal

@@ -1213,9 +1213,12 @@ test('West wing uses six distinct low-HP itineraries with room exits in both dir
     await session.start();
     assert.equal(session.getFlag('maze.entry'), layout);
     const save = session.exportStateData();
+    const restoredLayout = session.getFlag('maze.first_power');
     writeFlag(save.flags, 'event.entry_cleared', true);
     writeFlag(save.flags, 'status.hp', 1);
     session.importStateData(save);
+    assert.equal(session.getFlag('maze.entry'), layout);
+    assert.equal(session.getFlag('maze.first_power'), restoredLayout);
     const ctx = session.getEvalContext();
     const pathIds = findRoutePath(bundle.region, 'entry','gate',ctx).path;
     assert.equal(pathIds.length,5);

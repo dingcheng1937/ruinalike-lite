@@ -457,7 +457,10 @@ try {
     const hook = window.__depthCombatActive;
     for (let i = 0; i < 14; i += 1) hook.step(0.05);
   });
-  await p.mouse.click(tgt.x, tgt.y, { button: 'left' });
+  // The enemy advances during the focus hold and screenshot. Track its current torso.
+  const tracked = await getCombatCanvasTarget(p, 0, 'TORSO');
+  assert.ok(tracked);
+  await p.mouse.click(tracked.x, tracked.y, { button: 'left' });
   await p.mouse.move(1, 1);
   await p.mouse.up({ button: 'right' });
   assert.equal(await p.evaluate(() => window.__depthCombatActive.getEngine().input.aimHeld), false);
