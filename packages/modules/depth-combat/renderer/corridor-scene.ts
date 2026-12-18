@@ -3,7 +3,6 @@ import type { DepthEnemyAnchor } from '../../../schema/combat.ts';
 import type { CombatEnemy, DepthCombatEngine } from '../engine/combat-engine.ts';
 import {
   getEnemyScreenRect,
-  getPerspectiveScale,
   VIEWPORT,
 } from '../engine/config.ts';
 import {
@@ -489,7 +488,7 @@ export class CorridorScene {
       const arch = engine.getArchetype(e.archetypeId);
       let rect = getEnemyScreenRect(e, arch);
       if (usesFullHeightPose(e)) {
-        const scale = getPerspectiveScale(e.depth);
+        const scale = rect.scale;
         const w = arch.widthBase * scale;
         const h = arch.heightBase * scale;
         rect = { ...rect, w, h, y: rect.footY - h };
@@ -596,7 +595,7 @@ export class CorridorScene {
   private updateCamera(engine: DepthCombatEngine, dt: number): void {
     const p = engine.player;
     const railActive = engine.sceneState === 'RAIL_MOVE' && engine.railDuration > 0;
-    let railTarget = 0;
+    let railTarget = this.railOffset;
     if (railActive) {
       const prog = clamp(engine.railElapsed / engine.railDuration, 0, 1);
       railTarget = -Math.pow(prog, 0.85) * 2.4;
@@ -708,14 +707,29 @@ export class CorridorScene {
     }
     const p = engine.player;
     const lean = engine.dodgeTime * engine.dashDirection;
-    const y = engine.hidden ? -.98 : -.53;
+    const moving = engine.leftHeld !== engine.rightHeld;
+    const step = moving ? Math.sin(engine.stride) : 0;
+    const y = (engine.hidden ? -.98 : -.53) + Math.abs(step) * .047;
     a.position.y += (y - a.position.y) * Math.min(1, dt * 20);
     a.position.x = -engine.shoulder + lean * .32;
     const kick = p.state === 'MELEE_EXECUTION' ? Math.sin(Math.PI * p.stateTimer / .65) : 0;
     a.position.z = -2.05 - 2.1 * kick;
     a.position.y += kick * .09;
     a.children[2].rotation.z = .17 + lean + Math.sin(engine.time*8) * .05;
-    a.rotation.z = -lean;
+    a.rotation.z = -lean - step * .045;
+    a.children[9].rotation.z = step * .5;
+    a.children[10].rotation.z = -step * .5;
+    // Fade the near silhouette when an enemy moves behind the shoulder.
+    const shoulderX = 480 + a.position.x * 235;
+    const obscured = engine.enemies.some(e => {
+      if (e.state === 'DEAD') return false;
+      const rect = engine.screenRect(e);
+      return Math.abs(rect.centerX - shoulderX) < rect.w / 2 + 78 && rect.footY > 285;
+    });
+    for (const part of a.children) {
+      const mesh = part as THREE.Mesh<THREE.BoxGeometry, THREE.MeshLambertMaterial>;
+      mesh.material.opacity = obscured && !engine.hidden ? .38 : 1;
+    }
     a.rotation.y = (480 - engine.input.mouseX) * .00065;
     a.children[4].rotation.x = p.state === 'GUARDING' ? 1 : (290 - engine.input.mouseY) * .001;
     a.children[6].visible = p.state !== 'GUARDING';

@@ -188,7 +188,7 @@ export class WhiteboxRenderer {
     ctx.fillStyle = '#081014de';
     ctx.fillRect(325, 465, 310, 25);
     ctx.fillStyle = engine.hidden ? '#9df5db' : '#f2d7ae';
-    ctx.fillText([engine.hidden ? '隐蔽' : '暴露', engine.perfect ? '极限反击' :
+    ctx.fillText([engine.hidden ? '掩体保护' : engine.coverAt(engine.x) ? '探头暴露' : '无遮蔽', engine.perfect ? '极限反击' :
       engine.cooldown ? '闪避 ' + engine.cooldown.toFixed(1) : 'A/D + Space 闪避',
       engine.portable ? 'C 路障' : ''].filter(Boolean).join('   /   '), 480, 482);
     if (engine.enemies.some(e => e.isSpecialAttack && ['WINDUP','PARRY_WINDOW'].includes(e.state))) {
@@ -1131,7 +1131,7 @@ export class WhiteboxRenderer {
 
     for (const e of engine.enemies) {
       if (e.state === 'DEAD') continue;
-      const ex = x + 16 + (e.slot / 4) * (w - 32);
+      const ex = x + w / 2 + (e.worldX ?? e.slot - 2) * (w - 32) / 4.6;
       const ey = mapTop + (1 - Math.max(0, Math.min(100, e.depth)) / 100) * mapH;
       ctx.fillStyle =
         e.archetypeId === 'brute' ? '#f97316' : e.archetypeId === 'thrower' ? '#c084fc' : '#ef4444';
@@ -1140,8 +1140,13 @@ export class WhiteboxRenderer {
       ctx.fill();
     }
 
-    const px = x + w * 0.5;
+    const px = x + w * 0.5 + engine.x * (w - 32) / 4.6;
     const py = y + h - 10;
+    for (const c of engine.covers) {
+      if (!c.hp) continue;
+      ctx.fillStyle = c.hp < c.max * .4 ? '#ff9b62' : '#88f0de';
+      ctx.fillRect(x + w / 2 + c.x * (w - 32) / 4.6 - 13, py - 11, 26, 4);
+    }
     ctx.fillStyle = engine.player.facing === 'FRONT' ? '#38bdf8' : '#34d399';
     ctx.beginPath();
     if (engine.player.facing === 'FRONT') {

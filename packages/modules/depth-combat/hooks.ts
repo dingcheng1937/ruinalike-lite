@@ -2,6 +2,7 @@ import type { HeadlessModuleContext, HeadlessModuleHooks } from '../../core/engi
 import type { DepthEncounterDef, DepthWeaponId, GameBundle } from '../../core/engine/types.ts';
 import { AttacheCaseBoard, type WeaponModMap } from '../grid-case/engine/case-board.ts';
 import { GRID_CASE_MODULE_ID } from '../grid-case/hooks.ts';
+import { DEFAULT_ENEMY_ARCHETYPES } from './engine/config.ts';
 import type {
   CombatMedicalItem,
   Tactics,
@@ -156,7 +157,8 @@ function resolveHeadlessCombat(
       }));
     } else {
       remainingEnemies = req.encounter.wave.map((u, idx) => {
-        const archMax = bundle.combat?.archetypes?.[u.archetypeId]?.maxHp ?? 100;
+        const arch = bundle.combat?.archetypes?.[u.archetypeId] ?? DEFAULT_ENEMY_ARCHETYPES[u.archetypeId];
+        const archMax = Math.round((arch?.maxHp ?? 100) * (bundle.combat?.tuning?.enemyHpScale ?? 1));
         return {
           uid: `E${idx + 1}`,
           archetypeId: u.archetypeId,
@@ -236,9 +238,9 @@ export const depthCombatHooks: HeadlessModuleHooks = {
       const inv = ctx.getInventory?.() ?? {};
       const encState = persistent.encounters[encounterId];
       const layout = enc.layoutFlag ? ctx.getFlagNumber(enc.layoutFlag) : 0;
-      const terrain = (['normal','open','volatile','fortified'] as const)[layout % 4];
+      const terrain = enc.startingCover ? 'fortified' : (['normal','open','volatile','fortified'] as const)[layout % 4];
       const req: DepthCombatRequest = {
-        tactical: { portable: portable && inv.portable_barrier > 0, covers: encState?.covers, terrain },
+        tactical: { startingCover: enc.startingCover, portable: portable && inv.portable_barrier > 0, covers: encState?.covers, terrain },
         encounterId,
         encounter: layout ? { ...enc, seed: (enc.seed ?? encounterId) + '-' + layout,
           wave: enc.wave.map((unit, i) => ({ ...unit, slot: layout % 2 ? 4 - unit.slot : unit.slot,

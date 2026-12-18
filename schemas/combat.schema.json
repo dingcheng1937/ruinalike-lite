@@ -6,6 +6,10 @@
     "tuning": {
       "type": "object",
       "properties": {
+        "enemyHpScale": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
         "enemySpeedScale": {
           "type": "number",
           "exclusiveMinimum": 0
@@ -502,6 +506,9 @@
           "seed": {
             "type": "string",
             "minLength": 1
+          },
+          "startingCover": {
+            "type": "boolean"
           },
           "layoutFlag": {
             "type": "string",

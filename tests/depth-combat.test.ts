@@ -524,3 +524,30 @@ test('Boss red attack breaks cover and bypasses knife guard', () => {
   assert.equal(engine.stats.parries, 0);
   assert.ok(engine.stats.damageTaken > 0);
 });
+
+test('Side movement changes parallax, attackers cannot teleport across lanes or hit during alignment', () => {
+  const eng = new DepthCombatEngine({tactical:{terrain:'open'},wave:[
+    {archetypeId:'infected',slot:0,depth:19}, {archetypeId:'infected',slot:0,depth:85}]});
+  const [near,far] = eng.enemies;
+  const start = eng.screenRect(far).centerX;
+  eng.rightHeld = true;
+  for (let i=0; i<14; i++) {
+    const x = near.worldX!;
+    eng.update(.05);
+    assert.ok(Math.abs(near.worldX! - x) <= .1);
+    assert.equal(near.state, 'APPROACH');
+  }
+  assert.ok(eng.x > 1.9 && eng.screenRect(far).centerX < start);
+  assert.equal(eng.stats.damageTaken, 0);
+});
+
+test('Aiming exposes the character, lowering the weapon intercepts a real axe before impact', () => {
+  for (const aim of [false,true]) {
+    const eng = new DepthCombatEngine({tactical:{terrain:'fortified',startingCover:true},
+      wave:[{archetypeId:'thrower',slot:4,depth:70}]});
+    eng.setAimHeld(aim);
+    for (let n=0;n<70;n++) eng.update(.05);
+    assert.equal(eng.coverAt(0)?.hp,aim ? 90 : 72);
+    assert.equal(eng.stats.damageTaken,aim ? 15 : 0);
+  }
+});

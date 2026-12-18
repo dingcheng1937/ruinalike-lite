@@ -113,6 +113,7 @@ export const DepthEncounterDefSchema = z.object({
   subtitle: z.string().optional(),
   backdrop: z.string().min(1).optional(),
   seed: z.string().min(1).optional(),
+  startingCover: z.boolean().optional(),
   layoutFlag: z.string().min(1).optional(),
   canEvacuate: z.boolean().optional(),
   railIntro: DepthRailIntroDefSchema.optional(),
@@ -123,6 +124,7 @@ export const DepthEncounterDefSchema = z.object({
 });
 
 export const DepthTuningSchema = z.object({
+  enemyHpScale: z.number().positive().optional(),
   enemySpeedScale: z.number().positive().optional(),
   pistolBaseSpreadPx: z.number().positive().optional(),
   parryWindowSec: z.number().positive().optional(),

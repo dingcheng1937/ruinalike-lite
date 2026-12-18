@@ -26,6 +26,7 @@ export type DepthTier = 'CLOSE' | 'MID' | 'FAR';
 export type BodyPartName = 'HEAD' | 'TORSO' | 'WEAPON_ARM' | 'LEGS';
 
 export interface ResolvedDepthTuning {
+  enemyHpScale: number;
   enemySpeedScale: number;
   pistolBaseSpreadPx: number;
   parryWindowSec: number;
@@ -40,6 +41,7 @@ export interface ResolvedDepthTuning {
 
 export const TUNING_DEFAULTS: ResolvedDepthTuning = {
   enemySpeedScale: 1.0,
+  enemyHpScale: 1,
   pistolBaseSpreadPx: 22,
   parryWindowSec: 0.28,
   evacDurationSec: 3.0,
@@ -259,13 +261,17 @@ export function getEnemyScreenRect(
     slot: number;
     state: string;
     anchor?: DepthEnemyAnchor;
-    lateralShift?: number;
+    worldX?: number;
+    cameraX?: number;
     crippledLegs?: boolean;
   },
   archetype: DepthEnemyArchetypeDef,
 ): EnemyScreenRect {
   const anchor: DepthEnemyAnchor = enemy.anchor ?? archetype.defaultAnchor ?? 'FLOOR';
-  const scale = getPerspectiveScale(enemy.depth);
+  const tactical = enemy.worldX !== undefined && enemy.cameraX !== undefined;
+  const pixels = (290 / Math.tan(31 * Math.PI / 180)) / (2.05 + enemy.depth * .1);
+  const projected = 480 + ((enemy.worldX ?? 0) - (enemy.cameraX ?? 0)) * pixels;
+  const scale = tactical && anchor === 'FLOOR' ? pixels * 1.84 / 310 : getPerspectiveScale(enemy.depth);
   const w = archetype.widthBase * scale;
   const h = archetype.heightBase * scale;
   const t = Math.pow(1 - Math.max(0, Math.min(100, enemy.depth)) / 100, 1.28);
@@ -273,7 +279,7 @@ export function getEnemyScreenRect(
   if (anchor === 'CEILING') {
     const slotNorm = (enemy.slot - 2) / 2;
     const spreadHalfW = 130 + (1 - enemy.depth / 100) * 215;
-    const centerX = VIEWPORT.width * 0.5 + slotNorm * spreadHalfW;
+    const centerX = tactical ? projected : VIEWPORT.width * 0.5 + slotNorm * spreadHalfW;
     const ceilY = VIEWPORT.horizonY - 52 - t * (VIEWPORT.horizonY - 76);
     const heightMult = enemy.state === 'KNOCKED_DOWN' ? 0.5 : 1.0;
     return {
@@ -291,7 +297,7 @@ export function getEnemyScreenRect(
   if (anchor === 'LEFT_WALL' || anchor === 'RIGHT_WALL') {
     const side = anchor === 'LEFT_WALL' ? -1 : 1;
     const wallOffset = 155 + t * 265;
-    const centerX = VIEWPORT.width * 0.5 + side * wallOffset;
+    const centerX = tactical ? projected : VIEWPORT.width * 0.5 + side * wallOffset;
     const verticalBias = (enemy.slot - 2) * 26 * (0.55 + t * 0.45);
     const centerY = VIEWPORT.horizonY + 30 + verticalBias;
     const clampedX = Math.max(20, Math.min(VIEWPORT.width - w - 20, centerX - w * 0.5));
@@ -310,8 +316,8 @@ export function getEnemyScreenRect(
 
   const slotNorm = (enemy.slot - 2) / 2;
   const spreadHalfW = 140 + (1 - enemy.depth / 100) * 235;
-  const centerX = VIEWPORT.width * 0.5 + slotNorm * spreadHalfW + (enemy.lateralShift ?? 0);
-  const footY = VIEWPORT.horizonY + 65 + t * (VIEWPORT.floorBottomY - (VIEWPORT.horizonY + 65));
+  const centerX = tactical ? projected : VIEWPORT.width * 0.5 + slotNorm * spreadHalfW;
+  const footY = tactical ? 290 + 1.62 * pixels : VIEWPORT.horizonY + 65 + t * (VIEWPORT.floorBottomY - (VIEWPORT.horizonY + 65));
 
   let heightMult = 1.0;
   let yShift = 0;
