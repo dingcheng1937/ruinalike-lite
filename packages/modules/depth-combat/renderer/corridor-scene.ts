@@ -89,10 +89,18 @@ export class CorridorScene {
   private highContrast = false;
   private railOffset = 0;
   private lastShotsFired = 0;
+  private flashRemaining = 0;
+
+  resetLighting() {
+    this.lastShotsFired = 0;
+    this.flashRemaining = 0;
+    this.muzzleLight.intensity = 0;
+    this.flashInitialized = false;
+  }
   private flashInitialized = false;
   private readonly fog: THREE.FogExp2;
 
-  constructor(host: HTMLElement) {
+  constructor(host: HTMLElement, private readonly closeCombat = false) {
     if (!webglSupported()) {
       throw new Error('WebGL 不可用');
     }
@@ -143,10 +151,18 @@ export class CorridorScene {
 
     const lampA = new THREE.PointLight(0x7ca39a, 0.55, 11, 1.8);
     lampA.position.set(0, 3.15, -10);
+    if (this.closeCombat) {
+      lampA.position.set(-1.8, 2.6, -6);
+      lampA.intensity = 16;
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.18, 1.3),
+        new THREE.MeshBasicMaterial({ color: 0xc6fff0 }));
+      strip.position.set(-2.52, 2.72, -6);
+      this.scene.add(strip);
+    }
     this.scene.add(lampA);
 
     this.cornerLamp = new THREE.PointLight(0xef4444, 0.85, 13, 1.7);
-    this.cornerLamp.position.set(0, 3.15, -21);
+    this.cornerLamp.position.set(0, 3.15, this.closeCombat ? -11 : -21);
     this.scene.add(this.cornerLamp);
 
     const lampB = new THREE.PointLight(0x7ca39a, 0.65, 13, 1.8);
@@ -254,6 +270,10 @@ export class CorridorScene {
     t.needsUpdate = true;
     t.repeat.set(repX, repY);
     const mat = new THREE.MeshLambertMaterial({ map: t });
+    if (this.closeCombat && pos[1] === 0) {
+      mat.color.multiplyScalar(2.5);
+      mat.emissive.setHex(0x121618);
+    }
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
     mesh.position.set(pos[0], pos[1], pos[2]);
     mesh.rotation.set(rot[0], rot[1], rot[2]);
@@ -368,6 +388,7 @@ export class CorridorScene {
       g.clearRect(0, 0, fw, fh);
       g.drawImage(img, i * fw, 0, fw, fh, 0, 0, fw, fh);
       const tex = new THREE.CanvasTexture(canvas);
+      if (this.closeCombat) tex.encoding = THREE.sRGBEncoding;
       tex.minFilter = THREE.LinearFilter;
       tex.magFilter = THREE.LinearFilter;
       frames.push(tex);
@@ -534,7 +555,8 @@ export class CorridorScene {
       // Keep the body centered on the shared hit rectangle during the swing.
       const step = e.state === 'APPROACH' ? Math.sin(e.walkPhase) : 0;
       const flinch = e.state === 'FLINCH' ? e.stateTimer / 0.24 : 0;
-      sprite.mesh.position.set(0, Math.abs(step) * placement.height * 0.012, 0);
+      const shake = this.closeCombat && e.hitFlash > 0 ? Math.sin(e.hitFlash * 110) * e.hitFlash * 0.12 : 0;
+      sprite.mesh.position.set(shake, Math.abs(step) * placement.height * 0.012, 0);
       sprite.mesh.rotation.z = step * 0.018 - flinch * 0.065;
 
       // Texture tint for hit flash, parry cue, windup and archetype accents.
@@ -545,13 +567,13 @@ export class CorridorScene {
       let emissive = 0x000000;
       if (e.hitFlash > 0) {
         color = 0xffffff;
-        emissive = 0x8a4a4a;
+        emissive = this.closeCombat ? 0xe8ddc9 : 0x8a4a4a;
       } else if (e.state === 'PARRY_WINDOW') {
         color = e.isSpecialAttack ? 0xff7159 : 0xd0ffff;
         emissive = e.isSpecialAttack ? 0x993314 : 0x0088aa;
       } else if (e.state === 'WINDUP' || e.state === 'ATTACK_ACTIVE') {
         color = this.litBillboards ? 0xffe2c4 : 0xffd9b8;
-        emissive = 0x1a0d00;
+        emissive = this.closeCombat && e.state === 'WINDUP' ? (e.stateTimer < 0.2 ? 0xb63a09 : 0x592106) : 0x1a0d00;
       } else if (
         e.state === 'STAGGER_HEAD' ||
         e.state === 'STAGGER_KNEE' ||
@@ -564,6 +586,7 @@ export class CorridorScene {
         emissive = 0x1e2836;
       }
       this.applySpriteTint(sprite, color, emissive);
+      if (this.closeCombat) sprite.material.color.multiplyScalar(0.45);
 
       // Painter's order: farther enemies first, nearest last (depthTest is off).
       const depthOrder = 10 + Math.round((100 - clamp(e.depth, 0, 100)) * 6);
@@ -647,9 +670,20 @@ export class CorridorScene {
     this.ambientLight.intensity = this.highContrast ? 0.75 : 0.42;
     this.fillLight.intensity = this.highContrast ? 0.85 : 0.38;
     this.fog.density = this.highContrast ? 0.045 : 0.068;
-    this.cornerLamp.intensity = 0.65 + 0.35 * Math.sin(engine.time * 4.5);
+    if (this.closeCombat) {
+      this.ambientLight.intensity = 0.24;
+      this.flashlight.intensity = 7;
+      this.flashlight.angle = Math.PI / 6;
+      this.fog.density = 0.095;
+    }
+    this.cornerLamp.intensity = (this.closeCombat ? 22 : 1) * (0.65 + 0.35 * Math.sin(engine.time * 4.5));
 
-    if (engine.stats.shotsFired > this.lastShotsFired) {
+    if (this.closeCombat) {
+      this.flashRemaining = engine.stats.shotsFired > this.lastShotsFired
+        ? 0.06 : Math.max(0, this.flashRemaining - dt);
+      this.lastShotsFired = engine.stats.shotsFired;
+      this.muzzleLight.intensity = 140 * this.flashRemaining;
+    } else if (engine.stats.shotsFired > this.lastShotsFired) {
       this.lastShotsFired = engine.stats.shotsFired;
       this.muzzleLight.intensity = engine.player.weaponId === 'shotgun' ? 5.5 : 3.2;
     } else if (this.muzzleLight.intensity > 0) {
@@ -764,7 +798,7 @@ export class CorridorScene {
     this.updateCamera(engine, safeDt);
     this.updateLights(engine, safeDt);
     this.syncEnemies(engine);
-    this.updateShoulder(engine, safeDt);
+    if (!this.closeCombat) this.updateShoulder(engine, safeDt);
 
     if (view) {
       const tx = screenToViewPercentX(view.shakeX);

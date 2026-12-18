@@ -81,7 +81,10 @@ export class WhiteboxRenderer {
     this.backdropImg = img;
   }
 
-  render(engine: DepthCombatEngine, viewOverride?: ViewTransform): void {
+  compactHud = false;
+  drawForeground?: (ctx: CanvasRenderingContext2D, engine: DepthCombatEngine, dt: number) => void;
+
+  render(engine: DepthCombatEngine, viewOverride?: ViewTransform, dt = 0): void {
     const ctx = this.ctx;
     const { width: W, height: H } = VIEWPORT;
     const p = engine.player;
@@ -139,14 +142,17 @@ export class WhiteboxRenderer {
       this.drawLatchedOverlay(ctx, engine, W, H);
     }
 
+    this.drawForeground?.(ctx, engine, dt);
     this.drawEffects(ctx, engine, W, H);
 
     if (p.facing === 'FRONT' && p.state === 'GUARDING') {
       this.drawKnifeGuardOverlay(ctx, W, H);
     }
 
-    if (p.facing === 'FRONT') this.drawTactics(ctx, engine, has3d);
-    this.drawRadar(ctx, engine);
+    if (!this.compactHud) {
+      if (p.facing === 'FRONT') this.drawTactics(ctx, engine, has3d);
+      this.drawRadar(ctx, engine);
+    }
     this.drawBottomHud(ctx, engine, W, H);
 
     if (p.facing === 'FRONT' && p.state !== 'TURNING_180' && p.state !== 'MELEE_EXECUTION') {
@@ -495,7 +501,7 @@ export class WhiteboxRenderer {
       }
 
       // Highlight recently hit body part for clear hit feedback
-      if (e.lastHitPart && e.lastHitTimer > 0) {
+      if ((!this.compactHud || engine.tuning.showHitboxes) && e.lastHitPart && e.lastHitTimer > 0) {
         const norm = hitboxes[e.lastHitPart];
         const pRect = getPartScreenRect(rect, norm, e.depth, e.lastHitPart);
         const pulse = 0.55 + 0.45 * Math.sin(engine.time * 30);
@@ -600,6 +606,7 @@ export class WhiteboxRenderer {
 
       ctx.restore();
 
+      if (this.compactHud && !engine.tuning.showHitboxes) continue;
       const barW = Math.max(66, Math.min(106, rect.w * 0.78));
       const barX = rect.centerX - barW * 0.5;
       let barY =
@@ -814,6 +821,7 @@ export class WhiteboxRenderer {
         ctx.textAlign = 'center';
         ctx.lineWidth = 4;
         ctx.strokeStyle = 'rgba(3, 6, 12, 0.95)';
+        if (this.compactHud) ctx.translate(0, -44);
         ctx.strokeText(fx.text, fx.x, fx.y - t * 36);
         ctx.fillStyle = fx.color;
         ctx.fillText(fx.text, fx.x, fx.y - t * 36);
@@ -1044,7 +1052,9 @@ export class WhiteboxRenderer {
       const d = 13;
       ctx.save();
       ctx.globalAlpha = hmAlpha;
-      ctx.strokeStyle = '#fff7ed';
+      const weakHit = this.compactHud && engine.enemies.some(e =>
+        e.hitFlash > 0 && e.lastHitTimer > 0 && e.lastHitPart && e.lastHitPart !== 'TORSO');
+      ctx.strokeStyle = weakHit ? '#ff3028' : '#fff7ed';
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.moveTo(mx - d, my - d); ctx.lineTo(mx - 5, my - 5);
@@ -1254,6 +1264,7 @@ export class WhiteboxRenderer {
 
     const ready = p.state === 'RELOADING' ? '正在换弹 ' + p.stateTimer.toFixed(1) + 's'
       : p.facing === 'BACK' ? '按住 W 撤离'
+      : wState.mag === 0 && !wState.reserve && p.availableWeapons.length === 1 ? '弹药耗尽'
       : wState.mag === 0 ? (wState.reserve ? '空仓 · R 换弹' : '弹药耗尽 · 1/2 换枪')
       : p.state === 'GUARDING' ? '举刀防御'
       : p.state === 'FIRE_RECOVERY' ? '后坐恢复'
@@ -1269,7 +1280,7 @@ export class WhiteboxRenderer {
     ctx.textAlign = 'right';
     ctx.fillStyle = '#f8fafc';
     ctx.font = 'bold 13px sans-serif';
-    ctx.fillText(`[1/2] ${spec.name}`, W - 20, H - 40);
+    ctx.fillText(p.availableWeapons.length === 1 ? spec.name : `[1/2] ${spec.name}`, W - 20, H - 40);
     ctx.font = 'bold 22px monospace';
     ctx.fillStyle = wState.mag === 0 ? '#ef4444' : '#facc15';
     ctx.fillText(`${wState.mag} / ${wState.reserve}`, W - 20, H - 16);
