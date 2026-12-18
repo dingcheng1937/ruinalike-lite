@@ -7,6 +7,7 @@ import yaml from 'js-yaml';
 import { compileInkEntry } from './tools/shared/ink-loader.ts';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
+const gameRoot = process.env.TEST_FIXTURE === '1' ? 'tests/fixtures' : 'games';
 const activeGame = process.env.GAME || 'rpd-prologue';
 
 function yamlPlugin(): Plugin {
@@ -58,7 +59,7 @@ function activeGamePlugin(gameDirName: string, enableDevTools: boolean): Plugin 
   const virtualDevToolsId = 'virtual:dev-tools';
   const resolvedDevToolsId = `\0${virtualDevToolsId}`;
 
-  const gameDir = path.resolve(root, 'games', gameDirName);
+  const gameDir = path.resolve(root, gameRoot, gameDirName);
   const modulesRoot = path.resolve(root, 'packages', 'modules');
   const toPosix = (p: string) => p.split(path.sep).join('/');
 
@@ -177,7 +178,7 @@ export default defineConfig(({ command }) => {
   return {
     base: baseUrl,
     plugins: [vue(), yamlPlugin(), inkPlugin(), activeGamePlugin(activeGame, isDevServe)],
-    publicDir: path.resolve(root, 'games', activeGame, 'public'),
+    publicDir: path.resolve(root, gameRoot, activeGame, 'public'),
     build: {
       outDir: path.resolve(root, outDir),
       emptyOutDir: true,
@@ -192,7 +193,7 @@ export default defineConfig(({ command }) => {
         '@schema': path.resolve(root, 'packages/schema'),
         '@core': path.resolve(root, 'packages/core'),
         '@modules': path.resolve(root, 'packages/modules'),
-        '@games': path.resolve(root, 'games'),
+        '@games': path.resolve(root, gameRoot),
       },
     },
     server: {

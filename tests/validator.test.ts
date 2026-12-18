@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { generateAssetGapReport, validateSingleGame } from '../tools/validator/core.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const sourceRpd = path.join(root, 'games', 'rpd-demo');
+const sourceRpd = path.join(root, 'tests', 'fixtures', 'rpd-demo');
 const modulesRoot = path.join(root, 'packages', 'modules');
 
 function withTempGame(fn: (tmpGamesRoot: string, gameDir: string) => void): void {
@@ -371,7 +371,7 @@ test('validator checks 16:9 aspect ratio, minimum resolution, and corrupt scene 
 
 test('all shipped games pass strict validation with zero scene image errors or warnings', () => {
   const gamesRoot = path.join(root, 'games');
-  for (const gameId of ['amber-lighthouse', 'rpd-demo', 'rpd-prologue', 'duty-room-door']) {
+  for (const gameId of ['amber-lighthouse', 'rpd-last-roll', 'rpd-prologue', 'duty-room-door']) {
     const res = validateSingleGame(gamesRoot, modulesRoot, gameId);
     assert.deepEqual(res.errors, [], `${gameId} should have zero errors`);
     assert.deepEqual(res.warnings, [], `${gameId} should have zero warnings`);

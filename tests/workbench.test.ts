@@ -9,7 +9,7 @@ import { validateSingleGame } from '../tools/validator/core.ts';
 import { updateRegionYamlString } from '../tools/workbench/server/yaml-writer.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const gamesRoot = path.join(root, 'games');
+const gamesRoot = path.join(root, 'tests', 'fixtures');
 const modulesRoot = path.join(root, 'packages', 'modules');
 const rpdRegionPath = path.join(gamesRoot, 'rpd-demo', 'region.yaml');
 

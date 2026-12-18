@@ -7,7 +7,7 @@
 - `packages/schema/`：共享 Zod v4 数据契约（YAML 配置、通关脚本与存档快照的唯一事实源），支持 `pnpm export:schemas` 同步导出 `schemas/*.schema.json`。
 - `packages/core/`：探索底座（`engine/` 为 100% 纯 TS 无头内核，含 `session.ts` 无头会话与 `module-hooks.ts` 模块钩子；`components/` + `stores/` + `styles/base.css` 提供双栏界面、Canvas 三态迷雾平面图、16:9 房间视觉覆盖窗与 JSON 多槽位存读档；`dev/DebugDrawer.vue` 仅在开发服加载）。
 - `packages/modules/`：遵循 [标准模块接口规范 v1](docs/module-spec.md)，通过 `virtual:active-modules` 按 `game.yaml` 声明按需打包（未启用模块零字节进包；当前包含 `puzzle-lock` 与 `item-combine`）。
-- `games/<id>/`：完全独立的游戏内容包（默认 `games/rpd-demo`，另附按 SOP 生成的第二个 5 房间示例 `games/amber-lighthouse`），各自配备独立 `theme.css` 与 `public/` 素材。
+- `games/<id>/`：完全独立的游戏内容包（默认 `games/rpd-prologue`，原型已移至 `tests/fixtures/rpd-demo` 供回归测试，另附按 SOP 生成的第二个 5 房间示例 `games/amber-lighthouse`），各自配备独立 `theme.css` 与 `public/` 素材。
 - `tools/`：纯外置工具链（零残留于发布产物）：
   - `validator/`：跨文件精确行号静态校验器（Ink ↔ YAML ↔ 资源）。
   - `create-game/`：自包含新游戏脚手架。

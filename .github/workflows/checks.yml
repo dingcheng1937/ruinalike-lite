@@ -1,0 +1,31 @@
+name: Game checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: |
+          pnpm validate -- --all --strict
+          pnpm export:schemas -- --check
+          pnpm graph -- --all --check
+          pnpm typecheck
+          pnpm lint
+          pnpm test
+          pnpm test:walkthrough -- --all
+          pnpm build
+          pnpm test:e2e -- --production
+          GAME=rpd-last-roll pnpm exec vite build
+          pnpm test:e2e:last-roll -- --production
+          TEST_FIXTURE=1 GAME=rpd-demo pnpm exec vite build
+          pnpm test:e2e:demo -- --production
+          pnpm release -- --game rpd-last-roll

@@ -43,7 +43,7 @@ function startViteServer(port) {
   return spawn(process.execPath, args, {
     cwd: root,
     stdio: 'pipe',
-    env: { ...process.env, GAME: 'rpd-demo' },
+    env: { ...process.env, GAME: 'rpd-demo', TEST_FIXTURE: '1' },
   });
 }
 

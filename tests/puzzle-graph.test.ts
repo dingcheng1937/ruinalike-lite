@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { analyzePuzzleGraph, renderGraphMermaid } from '../tools/puzzle-graph/analyze-graph.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const gamesRoot = path.join(root, 'games');
+const gamesRoot = path.join(root, 'tests', 'fixtures');
 
 test('puzzle-graph confirms rpd-demo has zero deadlocks and valid Mermaid output', () => {
   const report = analyzePuzzleGraph(gamesRoot, 'rpd-demo');

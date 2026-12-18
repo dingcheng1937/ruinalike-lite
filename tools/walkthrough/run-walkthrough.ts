@@ -107,7 +107,7 @@ export async function runGameWalkthrough(
 ): Promise<WalkthroughRunResult> {
   const gameDir = path.join(gamesRoot, gameDirName);
   const { bundle, walkthrough } = loadGameBundleFromDisk(gameDir);
-  const modulesRoot = path.resolve(gamesRoot, '..', 'packages', 'modules');
+  const modulesRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../packages/modules');
   const modules = await loadHeadlessModulesForGame(modulesRoot, bundle.manifest.modules ?? []);
   return runWalkthroughSteps(bundle, walkthrough, { modules });
 }
@@ -119,7 +119,7 @@ export async function runGameWalkthroughSuite(
 ): Promise<WalkthroughSuiteResult> {
   const gameDir = path.join(gamesRoot, gameDirName);
   const { bundle, walkthrough } = loadGameBundleFromDisk(gameDir);
-  const modulesRoot = path.resolve(gamesRoot, '..', 'packages', 'modules');
+  const modulesRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../packages/modules');
   const modules = await loadHeadlessModulesForGame(modulesRoot, bundle.manifest.modules ?? []);
   return runWalkthroughSuite(bundle, walkthrough, { modules, segmentId });
 }

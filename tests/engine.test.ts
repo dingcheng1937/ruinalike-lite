@@ -39,7 +39,7 @@ import { parsePuzzleTag, puzzleLockHooks } from '../packages/modules/puzzle-lock
 import { statusResourceHooks } from '../packages/modules/status-resource/hooks.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const rpdDir = path.join(root, 'games', 'rpd-demo');
+const rpdDir = path.join(root, 'tests', 'fixtures', 'rpd-demo');
 const rpdRegion = yaml.load(fs.readFileSync(path.join(rpdDir, 'region.yaml'), 'utf8')) as RegionDef;
 const rpdInkSrc = fs.readFileSync(path.join(rpdDir, 'story.ink'), 'utf8');
 

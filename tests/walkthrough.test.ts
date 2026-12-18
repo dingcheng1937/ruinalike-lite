@@ -6,7 +6,7 @@ import { runWalkthroughSteps } from '../packages/core/engine/session.ts';
 import { loadGameBundleFromDisk, loadHeadlessModulesForGame, runGameWalkthrough } from '../tools/walkthrough/run-walkthrough.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const gamesRoot = path.join(root, 'games');
+const gamesRoot = path.join(root, 'tests', 'fixtures');
 const modulesRoot = path.join(root, 'packages', 'modules');
 
 test('rpd-demo headless walkthrough completes full main loop within 3 seconds', async () => {
