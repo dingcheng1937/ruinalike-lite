@@ -198,6 +198,22 @@ const logs = computed(() => {
 });
 
 onMounted(() => {
+  Object.assign(window, {
+    render_game_to_text: () => {
+      const e = engineRef.value;
+      return JSON.stringify(e && { status:e.matchStatus, x:e.x, hp:e.player.hp,
+        axis:'metres from centre, positive right', covers:e.covers, hidden:e.hidden,
+        dodge:e.dodgeTime, cooldown:e.cooldown, facing:e.player.facing, enemies:e.enemies.length });
+    },
+    advanceTime: (ms: number) => {
+      const e = engineRef.value;
+      if (!e) return;
+      const n = Math.ceil(ms / (1000/60));
+      for (let i=0; i<n; i++) e.update(ms / 1000 / n);
+      rendererRef.value?.render(e);
+      lastMs = performance.now();
+    },
+  });
   window.addEventListener('blur', controls.reset);
   document.addEventListener('visibilitychange', controls.reset);
   initEngine();
@@ -213,6 +229,8 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  Reflect.deleteProperty(window, 'advanceTime');
+  Reflect.deleteProperty(window, 'render_game_to_text');
   window.removeEventListener('blur', controls.reset);
   document.removeEventListener('visibilitychange', controls.reset);
   if (rafId !== null) window.cancelAnimationFrame(rafId);

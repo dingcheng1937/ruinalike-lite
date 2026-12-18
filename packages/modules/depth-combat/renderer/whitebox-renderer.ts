@@ -164,6 +164,11 @@ export class WhiteboxRenderer {
     ctx.textAlign = 'center';
     ctx.font = 'bold 14px sans-serif';
     const preview = engine.sceneState === 'RAIL_MOVE';
+    if (preview || engine.time < 2) {
+      ctx.fillStyle = '#f5e7bb';
+      ctx.fillText(({ open:'空旷长廊 · 横移避斧', volatile:'易燃储藏室 · 射击橙箱击倒近敌',
+        fortified:'防爆检查点 · 松开稳瞄隐蔽', normal:'松开稳瞄隐蔽 · R 换弹' })[engine.terrain], 480, 102);
+    }
     for (const c of engine.covers) {
       if (c.hp <= 0 || (preview && engine.railDuration - engine.railElapsed > 1)) continue;
       const x = engine.coverScreenX(c);
@@ -191,9 +196,9 @@ export class WhiteboxRenderer {
       ctx.fillText('◆ 重击不可格挡 · 侧闪或打断持械手', 480, 124);
     }
     const target = engine.targetCover();
-    if (target) {
+    if (target || engine.muzzleBlocked()) {
       ctx.fillStyle = '#ffad81';
-      ctx.fillText(['steel','portable'].includes(target.kind) ? '× 枪线受阻' : '击碎掩体',
+      ctx.fillText(!target || ['steel','portable'].includes(target.kind) ? '× 枪线受阻' : '击碎掩体',
         engine.input.mouseX, engine.input.mouseY - 28);
     }
     ctx.restore();
@@ -1216,7 +1221,7 @@ export class WhiteboxRenderer {
       : wState.mag === 0 ? (wState.reserve ? '空仓 · R 换弹' : '弹药耗尽 · 1/2 换枪')
       : p.state === 'GUARDING' ? '举刀防御'
       : p.state === 'FIRE_RECOVERY' ? '后坐恢复'
-      : p.focus >= 0.96 ? '稳瞄就绪' : '按住右键稳瞄';
+      : p.focus >= 0.96 ? '稳瞄就绪' : 'Shift / 右键稳瞄';
     ctx.fillStyle = '#cbd5e1';
     ctx.font = 'bold 16px sans-serif';
     ctx.fillText(ready, 380, H - 38);

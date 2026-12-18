@@ -329,13 +329,14 @@ export class DepthCombatEngine {
   portable = false;
   throws = 0;
 
+  get terrain() { return this.initialOptions.tactical?.terrain ?? 'normal'; }
   get shoulder() { return 0.62 - Math.max(0, this.x - 1.4) * 0.61; }
   get lane() { return Math.round(this.x / 1.5) * 1.5; }
   coverAt(x: number) {
     return this.covers.find(c => c.hp > 0 && Math.abs(c.x - x) <= 0.61);
   }
   get hidden() {
-    return this.player.facing === 'FRONT' && !this.input.aimHeld &&
+    return this.sceneState === "COMBAT_LOCK" && this.player.facing === 'FRONT' && !this.input.aimHeld &&
       this.player.state !== 'FIRE_RECOVERY' && !this.dodgeTime && !!this.coverAt(this.x);
   }
   deployCover() {
@@ -380,6 +381,7 @@ export class DepthCombatEngine {
   private breakCover(c: Barrier, amount: number) {
     c.hp = Math.max(0, c.hp - amount);
     if (c.hp) return;
+    this.stats.coversDestroyed++;
     if (c.kind === 'supply') this.player.weapons.pistol.reserve += 4;
     if (c.kind === 'trap') {
       for (const e of this.enemies) {
@@ -924,8 +926,30 @@ export class DepthCombatEngine {
 
   coverScreenX(c: Barrier) { return 480 + (c.x - this.x - this.shoulder) * 136; }
   targetCover() {
-    if (this.sceneState !== 'COMBAT_LOCK' || this.input.mouseY < 374 || this.input.mouseY > 510) return;
-    return this.covers.find(c => c.hp > 0 && Math.abs(this.input.mouseX - this.coverScreenX(c)) < 82);
+    if (this.sceneState !== 'COMBAT_LOCK') return;
+    const {mouseX, mouseY} = this.input;
+    return this.covers.find(c => c.hp > 0 && mouseY >= 374 && mouseY <= 510 &&
+      Math.abs(mouseX - this.coverScreenX(c)) < 82);
+  }
+
+  // Project the cursor onto the nearest enemy plane, then intersect the
+  // muzzle-to-target segment with the player's barrier plane in camera space.
+  muzzleBlocked() {
+    if (this.sceneState !== 'COMBAT_LOCK' || !this.covers.length) return false;
+    const {mouseX, mouseY} = this.input;
+    const focal = 290 / Math.tan(31 * Math.PI / 180);
+    let depth = 44;
+    for (const enemy of this.enemies) {
+      if (enemy.state === 'DEAD' || enemy.state === 'LATCHED') continue;
+      const rect = getEnemyScreenRect(enemy, this.getArchetype(enemy.archetypeId));
+      if (mouseX < rect.x || mouseX > rect.x + rect.w || mouseY < rect.y || mouseY > rect.footY) continue;
+      depth = Math.min(depth, 1.62 * focal / Math.max(1, rect.footY - 290));
+    }
+    if (depth <= 3.55) return false;
+    const t = (3.55 - 2.86) / (depth - 2.86);
+    const x = this.x + .25 + t * ((mouseX - 480) * depth / focal + this.shoulder - .25);
+    const y = -.34 + t * ((290 - mouseY) * depth / focal + .34);
+    return y <= -.62 && !!this.coverAt(x);
   }
   pressFire(): void {
     if (this.dodgeTime) return;
@@ -954,7 +978,7 @@ export class DepthCombatEngine {
     }
 
     const barrier = this.targetCover();
-    if (barrier && barrier.kind !== 'supply' && barrier.kind !== 'trap') {
+    if (barrier ? barrier.kind !== 'supply' && barrier.kind !== 'trap' : this.muzzleBlocked()) {
       this.addFloatText(this.input.mouseX, this.input.mouseY - 18, '× 枪线受阻', '#ff8568');
       return;
     }
@@ -1518,6 +1542,7 @@ export class DepthCombatEngine {
 
       for (const e of this.enemies) {
         if (e.state !== 'DEAD') {
+          if (this.coverAt(this.x) && e.depth <= 30 && !this.getArchetype(e.archetypeId).isRanged) continue;
           e.depth = Math.min(100, e.depth + this.tuning.retreatPullSpeed * dt);
         }
       }
@@ -1709,7 +1734,8 @@ export class DepthCombatEngine {
       switch (e.state) {
         case 'APPROACH': {
           const effRanged = arch.isRanged && !e.disarmed;
-          const effRange = e.disarmed ? 19 : arch.attackRangeDepth;
+          const effRange = !effRanged && !arch.canLatch && this.coverAt(this.x)
+            ? 24 : e.disarmed ? 19 : arch.attackRangeDepth;
           const speedMult = e.crippledLegs ? 0.45 : e.disarmed ? 1.45 : 1.0;
           const speed = arch.moveSpeed * this.tuning.enemySpeedScale * speedMult;
 
@@ -1748,6 +1774,8 @@ export class DepthCombatEngine {
             );
             this.log('贴屏', `${arch.name} 扑上镜头遮挡视野！按 [F] 挥刀或连射挣脱！`, 'danger');
           } else if (effRanged) {
+            if (this.enemies.some(o => o !== e && this.getArchetype(o.archetypeId).isRanged &&
+              (o.state === 'WINDUP' || o.state === 'ATTACK_ACTIVE'))) break;
             e.state = 'WINDUP';
             e.isSpecialAttack = false;
             e.windupTotal = arch.windupDuration;
@@ -1763,7 +1791,7 @@ export class DepthCombatEngine {
               e.isSpecialAttack = true;
               e.cancelGaugeMax = arch.cancelGaugeMax;
               e.cancelGauge = arch.cancelGaugeMax;
-              e.windupTotal = Math.max(1.9, arch.windupDuration * 2.2);
+              e.windupTotal = this.coverAt(this.x) ? 0.9 : Math.max(1.9, arch.windupDuration * 2.2);
               e.stateTimer = e.windupTotal;
               this.log('警报', `${arch.name} 蓄力重击！瞄准头部打空打断槽，或按方向 + Space 闪避！`, 'danger');
             } else {

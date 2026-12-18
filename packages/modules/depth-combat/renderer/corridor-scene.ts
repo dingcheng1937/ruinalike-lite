@@ -556,8 +556,8 @@ export class CorridorScene {
         color = 0xffffff;
         emissive = 0x8a4a4a;
       } else if (e.state === 'PARRY_WINDOW') {
-        color = 0xd0ffff;
-        emissive = 0x0088aa;
+        color = e.isSpecialAttack ? 0xff7159 : 0xd0ffff;
+        emissive = e.isSpecialAttack ? 0x993314 : 0x0088aa;
       } else if (e.state === 'WINDUP' || e.state === 'ATTACK_ACTIVE') {
         color = this.litBillboards ? 0xffe2c4 : 0xffd9b8;
         emissive = 0x1a0d00;
@@ -619,7 +619,7 @@ export class CorridorScene {
       bob = Math.sin(engine.time * 16) * 0.05;
     }
 
-    this.camera.position.set(engine.x + engine.shoulder * Math.cos(yaw), CORRIDOR_CAMERA.height + bob, this.railOffset);
+    this.camera.position.set(clamp(engine.x + engine.shoulder * Math.cos(yaw), -2.3, 2.3), CORRIDOR_CAMERA.height + bob, this.railOffset);
     this.camera.rotation.order = 'YXZ';
     this.camera.rotation.set(0, yaw, 0);
   }
@@ -671,7 +671,8 @@ export class CorridorScene {
   private box(parent: THREE.Group, color: number, x: number, y: number, z: number,
     w: number, h: number, length: number) {
     const block = new THREE.Mesh(new THREE.BoxGeometry(w, h, length),
-      new THREE.MeshStandardMaterial({ color, roughness: 0.72 }));
+      new THREE.MeshLambertMaterial({ color, transparent: true }));
+    block.renderOrder = parent === this.actor ? 800 : 700;
     block.position.set(x, y, z);
     parent.add(block);
     return block;
@@ -682,7 +683,7 @@ export class CorridorScene {
     if (!a.parent) {
       this.camera.add(a);
       this.box(a, 0x702e32, 0, 0, 0, .46,.62,.29);
-      this.box(a, 0x342424, 0,.45,0,.29,.34,.28);
+      this.box(a, 0x342424, 0,.44,0,.245,.29,.25);
       this.box(a, 0x281d20, -.04,.29,.16,.13,.31,.14).rotation.x = -.44;
       this.box(a, 0x302d31, 0,-.23,.15,.48,.1,.055);
       this.box(a, 0x953f42, .25,.13,-.24,.16,.17,.62);
@@ -691,13 +692,29 @@ export class CorridorScene {
       this.box(a, 0x41383a, 0,.085,.16,.34,.34,.11);
       this.box(a, 0xc0a47d, 0,.11,.222,.17,.045,.01);
       for (const side of [-1,1]) this.box(a, 0x292c37, side*.13,-.6,0,.2,.64,.22);
+      // Tapered hair, collar, shoulder seams, webbing and belt pouches.
+      this.box(a,0x44282a,0,.56,-.015,.2,.095,.211);
+      this.box(a,0x2a1a20,0,.4,.137,.118,.09,.075);
+      this.box(a,0x201c24,0,.26,.045,.395,.09,.295);
+      for (const sign of [-1, 1]) {
+        this.box(a,0x67232c,sign*.21,.134,.013,.128,.206,.249).rotation.z = sign*.18;
+        this.box(a,0x191d24,sign*.14,.079,.21,.044,.436,.029).rotation.z = sign*-.13;
+        this.box(a,0xb3a391,sign*.145,.061,.232,.058,.03,.018);
+        this.box(a,0x2a272b,sign*.155,-.183,.197,.127,.127,.064);
+        this.box(a,0x6c5348,sign*.155,-.149,.233,.119,.039,.016);
+      }
+      this.box(a,0x282329,0,-.06,.231,.231,.053,.021);
+      this.box(a,0x161922,.25,.15,-.54,.135,.142,.17);
     }
     const p = engine.player;
     const lean = engine.dodgeTime * engine.dashDirection;
     const y = engine.hidden ? -.98 : -.53;
     a.position.y += (y - a.position.y) * Math.min(1, dt * 20);
     a.position.x = -engine.shoulder + lean * .32;
-    a.position.z = p.state === 'MELEE_EXECUTION' ? -2.85 : -2.05;
+    const kick = p.state === 'MELEE_EXECUTION' ? Math.sin(Math.PI * p.stateTimer / .65) : 0;
+    a.position.z = -2.05 - 2.1 * kick;
+    a.position.y += kick * .09;
+    a.children[2].rotation.z = .17 + lean + Math.sin(engine.time*8) * .05;
     a.rotation.z = -lean;
     a.rotation.y = (480 - engine.input.mouseX) * .00065;
     a.children[4].rotation.x = p.state === 'GUARDING' ? 1 : (290 - engine.input.mouseY) * .001;
@@ -714,6 +731,15 @@ export class CorridorScene {
         this.camera.add(group);
         const tint = c.kind === 'trap' ? 0xb65226 : c.kind === 'supply' ? 0x906439 : 0x496066;
         this.box(group,tint,0,0,0,1.18,.95,.26);
+        if (c.kind === 'trap') {
+          this.box(group,0xffb63d,0,.02,.16,.12,.4,.05).rotation.z = -.5;
+          this.box(group,0xffb63d,.052,-.16,.16,.075,.19,.05).rotation.z = .54;
+        } else if (c.kind === 'supply') {
+          this.box(group,0xb68d56,0,0,.16,.099,1.15,.033).rotation.z = -.81;
+          this.box(group,0xb68d56,0,0,.16,.099,1.15,.033).rotation.z = .81;
+        } else {
+          for (let n=-2; n<=2; n++) this.box(group,0x627578,n*.164,0,.144,.115,.77,.038);
+        }
         for (const sign of [-1,1]) {
           this.box(group,0x242c33,sign*.44,0,.15,.075,1,.08);
           this.box(group,0x808789,0,sign*.45,.15,1.23,.065,.07);
