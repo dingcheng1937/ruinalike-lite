@@ -14,6 +14,9 @@ importers:
       pinia:
         specifier: 3.0.4
         version: 3.0.4(typescript@5.9.3)(vue@3.5.43(typescript@5.9.3))
+      three:
+        specifier: 0.128.0
+        version: 0.128.0
       vue:
         specifier: 3.5.43
         version: 3.5.43(typescript@5.9.3)
@@ -27,6 +30,9 @@ importers:
       '@types/node':
         specifier: 26.6.5
         version: 26.6.5
+      '@types/three':
+        specifier: 0.128.0
+        version: 0.128.0
       '@vitejs/plugin-vue':
         specifier: 6.0.10
         version: 6.0.10(vite@7.3.7(@types/node@26.6.5)(yaml@2.9.1))(vue@3.5.43(typescript@5.9.3))
@@ -507,6 +513,9 @@ packages:
   '@types/node@26.6.5':
     resolution: {integrity: sha512-uMzsv9stDdofIZBx4UGh4Z9ZgXnGC9seRDscilBcTHAeOFk67MZg/k9bWVfO+bk4qZmG+l52hRnLwUiH2LnJTg==}
 
+  '@types/three@0.128.0':
+    resolution: {integrity: sha512-Jwq5XYUkzAcPTo34hlGAQGUyAI0b2F3aCCFWG/v7ZhJBEG5HGcusMSr70GhDlT8Gs0f02QnSPZ2RCA1MrCOa/w==}
+
   '@vitejs/plugin-vue@6.0.10':
     resolution: {integrity: sha512-b80aUQh3n+qEzzZm5oQp3rT2QImeCx58K6eFl/RkJ3d65KW0kTuv5lNsLRVAjbW9YRUpo/wzmvzMgV34bTAItA==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -711,6 +720,9 @@ packages:
   superjson@2.2.7:
     resolution: {integrity: sha512-QK/H+tosbovdRvIuGqcWn8g3IxPZY7B8ZPowCAmWsV8bPvCk+bGMlZt90C4AxZjnzMO2WBRDacr1+0i1AOy/5g==}
     engines: {node: '>=16'}
+
+  three@0.128.0:
+    resolution: {integrity: sha512-i0ap/E+OaSfzw7bD1TtYnPo3VEplkl70WX5fZqZnfZsE3k3aSFudqrrC9ldFZfYFkn1zwDmBcdGfiIm/hnbyZA==}
 
   tinyglobby@0.2.17:
     resolution: {integrity: sha512-wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g==}
@@ -1029,6 +1041,8 @@ snapshots:
     dependencies:
       undici-types: 8.9.0
 
+  '@types/three@0.128.0': {}
+
   '@vitejs/plugin-vue@6.0.10(vite@7.3.7(@types/node@26.6.5)(yaml@2.9.1))(vue@3.5.43(typescript@5.9.3))':
     dependencies:
       '@rolldown/pluginutils': 1.1.2
@@ -1307,6 +1321,8 @@ snapshots:
   superjson@2.2.7:
     dependencies:
       copy-anything: 4.1.5
+
+  three@0.128.0: {}
 
   tinyglobby@0.2.17:
     dependencies:

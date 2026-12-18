@@ -353,3 +353,126 @@ test('anchor positioning, destructible cover, screen latcher, part mutation and 
   assert.equal(bossEngine.stats.bossCancels, 1);
   assert.equal(boss.state, 'STAGGER_HEAD');
 });
+
+test('3D corridor billboard placement round-trips engine screen hitbox coordinates', async () => {
+  const { computeBillboardPlacement, projectCameraLocalToScreen, CORRIDOR_CAMERA } = await import(
+    '../packages/modules/depth-combat/renderer/corridor-projection.ts'
+  );
+  const arch = DEFAULT_ENEMY_ARCHETYPES.infected;
+  for (const depth of [20, 56, 84]) {
+    const rect = getEnemyScreenRect({ depth, slot: 1, state: 'APPROACH' }, arch);
+    const placement = computeBillboardPlacement(
+      {
+        centerX: rect.centerX,
+        centerY: rect.y + rect.h * 0.5,
+        footY: rect.footY,
+        widthPx: rect.w,
+        heightPx: rect.h,
+      },
+      depth,
+      'FLOOR',
+    );
+    const center = projectCameraLocalToScreen(
+      placement.localX,
+      placement.localY,
+      placement.depth,
+    );
+    assert.ok(Math.abs(center.x - rect.centerX) < 1e-6);
+    assert.ok(Math.abs(center.y - (rect.y + rect.h * 0.5)) < 1e-6);
+    const top = projectCameraLocalToScreen(
+      placement.localX,
+      placement.localY + placement.height * 0.5,
+      placement.depth,
+    );
+    const bottom = projectCameraLocalToScreen(
+      placement.localX,
+      placement.localY - placement.height * 0.5,
+      placement.depth,
+    );
+    assert.ok(Math.abs(bottom.y - top.y - rect.h) < 1e-6);
+    assert.ok(placement.width > 0 && placement.height > 0);
+    assert.ok(placement.depth >= 2.4 && placement.depth <= CORRIDOR_CAMERA.zMax + 1e-6);
+  }
+
+  const near = computeBillboardPlacement(
+    { centerX: 480, centerY: 290, footY: 320, widthPx: 80, heightPx: 140 },
+    20,
+    'FLOOR',
+  );
+  const far = computeBillboardPlacement(
+    { centerX: 480, centerY: 290, footY: 320, widthPx: 80, heightPx: 140 },
+    95,
+    'FLOOR',
+  );
+  assert.ok(far.depth > near.depth);
+
+  const ceiling = computeBillboardPlacement(
+    { centerX: 480, centerY: 90, footY: 140, widthPx: 70, heightPx: 90 },
+    60,
+    'CEILING',
+  );
+  assert.ok(ceiling.localY > 0 && ceiling.localY <= CORRIDOR_CAMERA.ceilingHeight);
+  const wall = computeBillboardPlacement(
+    { centerX: 140, centerY: 250, footY: 360, widthPx: 90, heightPx: 160 },
+    60,
+    'LEFT_WALL',
+  );
+  assert.ok(Math.abs(wall.localX) <= CORRIDOR_CAMERA.corridorHalfWidth);
+});
+
+test('shared combat view transform drives melee zoom, 180 turn slide and screen shake consistently', async () => {
+  const { computeViewTransform } = await import(
+    '../packages/modules/depth-combat/renderer/view-transform.ts'
+  );
+  const engine = new DepthCombatEngine({
+    seed: 'view-transform-test',
+    wave: [{ archetypeId: 'infected', slot: 2, depth: 40 }],
+  });
+
+  let view = computeViewTransform(engine);
+  assert.equal(view.zoom, 1);
+  assert.equal(view.slideX, 0);
+  assert.equal(view.shakeX, 0);
+  assert.equal(view.shakeY, 0);
+
+  engine.player.state = 'MELEE_EXECUTION';
+  engine.player.stateTimer = 0.65 - 0.15;
+  view = computeViewTransform(engine);
+  assert.ok(view.zoom > 1 && view.zoom <= 1.26);
+
+  engine.player.state = 'TURNING_180';
+  engine.player.stateTimer = 0.16;
+  view = computeViewTransform(engine);
+  assert.ok(view.slideX < 0);
+
+  engine.player.state = 'IDLE_READY';
+  engine.screenShake = 10;
+  view = computeViewTransform(engine);
+  assert.ok(Math.abs(view.shakeX) <= 7);
+  assert.ok(Math.abs(view.shakeY) <= 7);
+});
+
+test('3D billboard sprite map selects 5-pose frames and archetype banks', async () => {
+  const { resolveEnemyPose, resolveEnemySpriteKey, usesFullHeightPose } = await import(
+    '../packages/modules/depth-combat/renderer/sprite-map.ts'
+  );
+  assert.equal(resolveEnemySpriteKey('brute'), 'chainsaw');
+  assert.equal(resolveEnemySpriteKey('infected'), 'ganado');
+  assert.equal(resolveEnemySpriteKey('thrower'), 'ganado');
+
+  assert.equal(resolveEnemyPose('APPROACH'), 0);
+  assert.equal(resolveEnemyPose('WINDUP'), 1);
+  assert.equal(resolveEnemyPose('PARRY_WINDOW'), 1);
+  assert.equal(resolveEnemyPose('STAGGER_HEAD'), 2);
+  assert.equal(resolveEnemyPose('STAGGER_KNEE'), 3);
+  assert.equal(resolveEnemyPose('KNOCKED_DOWN'), 4);
+
+  assert.equal(
+    usesFullHeightPose({ state: 'KNOCKED_DOWN', anchor: 'FLOOR', crippledLegs: false }),
+    true,
+  );
+  assert.equal(
+    usesFullHeightPose({ state: 'APPROACH', anchor: 'CEILING', crippledLegs: false }),
+    false,
+  );
+});

@@ -32,12 +32,14 @@
   "dependencies": {
     "inkjs": "2.4.0",
     "pinia": "3.0.4",
+    "three": "0.128.0",
     "vue": "3.5.43",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/js-yaml": "4.0.9",
     "@types/node": "26.6.5",
+    "@types/three": "0.128.0",
     "@vitejs/plugin-vue": "6.0.10",
     "js-yaml": "4.3.2",
     "oxlint": "1.87.0",

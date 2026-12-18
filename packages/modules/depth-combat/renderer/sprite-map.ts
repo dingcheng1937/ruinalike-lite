@@ -1,0 +1,46 @@
+import type { CombatEnemy, EnemyCombatState } from '../engine/combat-engine.ts';
+
+export type BillboardSpriteKey = 'ganado' | 'chainsaw';
+
+/** 0: approach, 1: windup, 2: head stagger, 3: knee stagger, 4: knocked down */
+export const SPRITE_POSE_COUNT = 5;
+
+export function resolveEnemySpriteKey(archetypeId: string): BillboardSpriteKey {
+  return archetypeId === 'brute' ? 'chainsaw' : 'ganado';
+}
+
+export function resolveEnemyPose(state: EnemyCombatState): number {
+  switch (state) {
+    case 'WINDUP':
+    case 'PARRY_WINDOW':
+    case 'ATTACK_ACTIVE':
+      return 1;
+    case 'STAGGER_HEAD':
+    case 'STAGGER_PARRIED':
+      return 2;
+    case 'STAGGER_KNEE':
+    case 'GET_UP':
+      return 3;
+    case 'KNOCKED_DOWN':
+      return 4;
+    default:
+      return 0;
+  }
+}
+
+/**
+ * Pose sheets are bottom-aligned within their 320x600 cell. Kneeling and
+ * knocked-down poses keep the full height plane so the limbs keep natural
+ * proportions instead of being squashed into the engine's shrunken hit rect.
+ */
+export function usesFullHeightPose(
+  enemy: Pick<CombatEnemy, 'state' | 'anchor' | 'crippledLegs'>,
+): boolean {
+  if (enemy.anchor !== 'FLOOR') return false;
+  return (
+    enemy.state === 'STAGGER_KNEE' ||
+    enemy.state === 'KNOCKED_DOWN' ||
+    enemy.state === 'GET_UP' ||
+    Boolean(enemy.crippledLegs)
+  );
+}

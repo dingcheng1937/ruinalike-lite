@@ -1,10 +1,10 @@
 import { combatPalette } from './palette.ts';
+import { computeViewTransform, type ViewTransform } from './view-transform.ts';
 import {
   DEPTH_TIERS,
   getEnemyCoverRect,
   getEnemyScreenRect,
   getPartScreenRect,
-  MELEE_SPEC,
   PART_MULTIPLIERS,
   VIEWPORT,
   type BodyPartName,
@@ -16,6 +16,8 @@ export interface RenderAccessibilityOptions {
   colorBlindSafe?: boolean;
 }
 
+export type EnvironmentMode = '2d' | '3d';
+
 export class WhiteboxRenderer {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
@@ -23,6 +25,12 @@ export class WhiteboxRenderer {
   private backdropReady = false;
   private highContrast = false;
   private palette = combatPalette();
+  private environmentMode: EnvironmentMode = '2d';
+
+  /** When '3d', the WebGL corridor layer owns the environment and enemy sprites. */
+  setEnvironmentMode(mode: EnvironmentMode): void {
+    this.environmentMode = mode;
+  }
 
   setAccessibility(opts: RenderAccessibilityOptions): void {
     this.highContrast = Boolean(opts.highContrast);
@@ -72,59 +80,57 @@ export class WhiteboxRenderer {
     this.backdropImg = img;
   }
 
-  render(engine: DepthCombatEngine): void {
+  render(engine: DepthCombatEngine, viewOverride?: ViewTransform): void {
     const ctx = this.ctx;
     const { width: W, height: H } = VIEWPORT;
     const p = engine.player;
+    const view = viewOverride ?? computeViewTransform(engine);
+    const has3d = this.environmentMode === '3d';
 
     ctx.save();
     ctx.clearRect(0, 0, W, H);
 
-    if (engine.screenShake > 0.2) {
-      const sx = (Math.random() - 0.5) * engine.screenShake * 1.4;
-      const sy = (Math.random() - 0.5) * engine.screenShake * 1.4;
-      ctx.translate(sx, sy);
+    if (view.shakeX !== 0 || view.shakeY !== 0) {
+      ctx.translate(view.shakeX, view.shakeY);
     }
 
-    if (p.state === 'MELEE_EXECUTION') {
-      const elapsed = MELEE_SPEC.duration - p.stateTimer;
-      let zoom = 1.0;
-      if (elapsed < MELEE_SPEC.impactTime) {
-        zoom = 1.0 + (elapsed / MELEE_SPEC.impactTime) * 0.26;
-      } else {
-        const t =
-          (elapsed - MELEE_SPEC.impactTime) / (MELEE_SPEC.duration - MELEE_SPEC.impactTime);
-        zoom = 1.26 - t * 0.26;
-      }
+    if (view.zoom !== 1) {
       ctx.translate(W * 0.5, H * 0.5);
-      ctx.scale(zoom, zoom);
+      ctx.scale(view.zoom, view.zoom);
       ctx.translate(-W * 0.5, -H * 0.5);
     }
 
-    if (p.state === 'TURNING_180') {
-      const prog = 1 - p.stateTimer / 0.32;
-      const slide = Math.sin(prog * Math.PI) * 140;
-      ctx.translate(-slide, 0);
+    // In 3D mode the corridor scene rotates the camera on the 180 turn.
+    if (!has3d && view.slideX !== 0) {
+      ctx.translate(view.slideX, 0);
     }
 
     if (p.facing === 'FRONT') {
-      ctx.save();
-      if (engine.sceneState === 'RAIL_MOVE' && engine.railDuration > 0) {
-        const prog = Math.min(1, engine.railElapsed / engine.railDuration);
-        const railZoom = 1.0 + prog * 0.14;
-        const bobY = Math.sin(engine.time * 11) * 5;
-        ctx.translate(W * 0.5, H * 0.5 + bobY);
-        ctx.scale(railZoom, railZoom);
-        ctx.translate(-W * 0.5, -H * 0.5);
+      if (has3d) {
+        this.drawEnemies(ctx, engine);
+        this.drawProjectiles(ctx, engine);
+        if (engine.sceneState === 'RAIL_MOVE') {
+          this.drawRailOverlay(ctx, engine, W, H);
+        }
+      } else {
+        ctx.save();
+        if (engine.sceneState === 'RAIL_MOVE' && engine.railDuration > 0) {
+          const prog = Math.min(1, engine.railElapsed / engine.railDuration);
+          const railZoom = 1.0 + prog * 0.14;
+          const bobY = Math.sin(engine.time * 11) * 5;
+          ctx.translate(W * 0.5, H * 0.5 + bobY);
+          ctx.scale(railZoom, railZoom);
+          ctx.translate(-W * 0.5, -H * 0.5);
+        }
+        this.drawFrontCorridor(ctx, W, H);
+        this.drawEnemies(ctx, engine);
+        this.drawProjectiles(ctx, engine);
+        ctx.restore();
+        if (engine.sceneState === 'RAIL_MOVE') {
+          this.drawRailOverlay(ctx, engine, W, H);
+        }
       }
-      this.drawFrontCorridor(ctx, W, H);
-      this.drawEnemies(ctx, engine);
-      this.drawProjectiles(ctx, engine);
-      ctx.restore();
-      if (engine.sceneState === 'RAIL_MOVE') {
-        this.drawRailOverlay(ctx, engine, W, H);
-      }
-    } else {
+    } else if (!has3d) {
       this.drawBackExitCorridor(ctx, W, H, engine);
     }
 
@@ -287,10 +293,14 @@ export class WhiteboxRenderer {
       const arch = engine.getArchetype(e.archetypeId);
       const hitboxes = engine.getHitboxes(arch);
       const rect = getEnemyScreenRect(e, arch);
+      const isStaggered = ['STAGGER_HEAD', 'STAGGER_KNEE', 'STAGGER_PARRIED'].includes(e.state);
 
-      ctx.save();
+      // In 3D mode the sprite billboard is drawn by CorridorScene; only the
+      // shared screen-space overlays (bars, hitboxes, labels) are kept here.
+      if (this.environmentMode !== '3d') {
+        ctx.save();
 
-      let tilt = 0;
+        let tilt = 0;
       if (e.state === 'APPROACH') {
         tilt = Math.sin(e.walkPhase) * 0.045;
       } else if (e.state === 'FLINCH') {
@@ -331,7 +341,6 @@ export class WhiteboxRenderer {
         ctx.fill();
       }
 
-      const isStaggered = ['STAGGER_HEAD', 'STAGGER_KNEE', 'STAGGER_PARRIED'].includes(e.state);
       const { danger: dangerCol, guard: airCol } = this.palette;
       let mainFill = arch.bodyColor;
       if (e.hitFlash > 0) mainFill = '#ffffff';
@@ -421,6 +430,7 @@ export class WhiteboxRenderer {
       }
       ctx.restore();
       ctx.restore();
+      }
 
       // Highlight recently hit body part for clear hit feedback
       if (e.lastHitPart && e.lastHitTimer > 0) {

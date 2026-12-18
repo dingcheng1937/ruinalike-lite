@@ -6,13 +6,18 @@ import { useSettingsStore } from '@core/stores/settings';
 import { DepthCombatEngine, type MatchStatus } from '../engine/combat-engine';
 import { VIEWPORT } from '../engine/config';
 import { DEPTH_COMBAT_MODULE_ID, type DepthCombatRequest } from '../hooks';
+import { CorridorScene } from '../renderer/corridor-scene';
+import { computeViewTransform } from '../renderer/view-transform';
 import { WhiteboxRenderer } from '../renderer/whitebox-renderer';
 
 const store = useGameStore();
 const settings = useSettingsStore();
+const glHostEl = ref<HTMLDivElement | null>(null);
 const canvasEl = ref<HTMLCanvasElement | null>(null);
 const engineRef = shallowRef<DepthCombatEngine | null>(null);
 const rendererRef = shallowRef<WhiteboxRenderer | null>(null);
+const corridorRef = shallowRef<CorridorScene | null>(null);
+const use3d = ref(false);
 
 const isOpen = computed(() => store.activeInteraction?.channel === DEPTH_COMBAT_MODULE_ID);
 const req = computed(() =>
@@ -21,6 +26,8 @@ const req = computed(() =>
 
 const matchStatus = ref<MatchStatus>('PLAYING');
 const showHitboxes = ref(false);
+const litBillboards = ref(true);
+const ps1Filter = ref(false);
 const uiTick = ref(0);
 const resultReveal = ref(false);
 const tutorialVisible = ref(false);
@@ -71,7 +78,9 @@ function tick(nowMs: number) {
 
   engine.update(dt);
   if (engine.player.focus >= 0.9) didAim.value = true;
-  renderer.render(engine);
+  const view = computeViewTransform(engine);
+  renderer.render(engine, view);
+  corridorRef.value?.render(engine, dt, view);
   matchStatus.value = engine.matchStatus;
   uiTick.value = (uiTick.value + 1) % 100000;
   if (tutorialVisible.value && tutorialItems.value.every((item) => item.done)) {
@@ -89,6 +98,8 @@ watch(
       resultTimer = undefined;
     }
     resultReveal.value = false;
+    corridorRef.value?.dispose();
+    corridorRef.value = null;
     if (!open || !payload) {
       engineRef.value = null;
       rendererRef.value = null;
@@ -136,6 +147,26 @@ watch(
     }
     rendererRef.value = renderer;
 
+    use3d.value = false;
+    const host = glHostEl.value;
+    if (host) {
+      try {
+        const corridor = new CorridorScene(host);
+        corridor.setAccessibility({
+          highContrast: settings.highContrast,
+          colorBlindSafe: settings.colorBlindSafe,
+        });
+        corridor.setBillboardLit(litBillboards.value);
+        corridor.setPs1Filter(ps1Filter.value);
+        corridorRef.value = corridor;
+        renderer.setEnvironmentMode('3d');
+        use3d.value = true;
+      } catch {
+        corridorRef.value = null;
+        renderer.setEnvironmentMode('2d');
+      }
+    }
+
     if (__RUINALIKE_TEST_HOOK__) {
       Object.assign(window, {
         __depthCombatActive: {
@@ -143,7 +174,9 @@ watch(
           step: (dt: number) => {
             engineRef.value?.update(dt);
             if (engineRef.value && rendererRef.value) {
-              rendererRef.value.render(engineRef.value);
+              const view = computeViewTransform(engineRef.value);
+              rendererRef.value.render(engineRef.value, view);
+              corridorRef.value?.render(engineRef.value, dt, view);
               matchStatus.value = engineRef.value.matchStatus;
             }
           },
@@ -169,10 +202,19 @@ watch(showHitboxes, (val) => {
   if (engineRef.value) engineRef.value.tuning.showHitboxes = val;
 });
 
+watch(litBillboards, (val) => {
+  corridorRef.value?.setBillboardLit(val);
+});
+
+watch(ps1Filter, (val) => {
+  corridorRef.value?.setPs1Filter(val);
+});
+
 watch(
   [() => settings.highContrast, () => settings.colorBlindSafe],
   ([highContrast, colorBlindSafe]) => {
     rendererRef.value?.setAccessibility({ highContrast, colorBlindSafe });
+    corridorRef.value?.setAccessibility({ highContrast, colorBlindSafe });
   },
 );
 
@@ -305,6 +347,8 @@ onUnmounted(() => {
   window.removeEventListener('blur', controls.reset);
   document.removeEventListener('visibilitychange', controls.reset);
   stopLoop();
+  corridorRef.value?.dispose();
+  corridorRef.value = null;
   if (resultTimer !== undefined) {
     window.clearTimeout(resultTimer);
     resultTimer = undefined;
@@ -357,6 +401,16 @@ onUnmounted(() => {
               <input v-model="showHitboxes" type="checkbox" />
               <span>显示部位判定框</span>
             </label>
+            <template v-if="use3d">
+              <label class="depth-combat-chk">
+                <input v-model="litBillboards" type="checkbox" data-testid="depth-combat-lit-toggle" />
+                <span>纸片受光</span>
+              </label>
+              <label class="depth-combat-chk">
+                <input v-model="ps1Filter" type="checkbox" data-testid="depth-combat-ps1-toggle" />
+                <span>PS1 滤镜</span>
+              </label>
+            </template>
           </div>
         </header>
 
@@ -382,6 +436,13 @@ onUnmounted(() => {
 
         <div class="depth-combat-main">
           <div class="depth-combat-stage-wrap">
+            <div
+              ref="glHostEl"
+              class="depth-combat-gl"
+              :class="{ pixelated: ps1Filter }"
+              data-testid="depth-combat-gl"
+            />
+            <div v-if="use3d && ps1Filter" class="depth-combat-crt" aria-hidden="true" />
             <canvas
               ref="canvasEl"
               :width="VIEWPORT.width"
@@ -613,7 +674,38 @@ onUnmounted(() => {
   background: #06090f;
 }
 
+.depth-combat-gl {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  transform-origin: 50% 50%;
+  will-change: transform;
+  pointer-events: none;
+}
+
+.depth-combat-gl.pixelated canvas {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.depth-combat-crt {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.22) 0px,
+    rgba(0, 0, 0, 0.22) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
 .depth-combat-canvas {
+  position: relative;
+  z-index: 2;
   display: block;
   width: 100%;
   height: auto;
@@ -623,6 +715,7 @@ onUnmounted(() => {
 .depth-combat-overlay {
   position: absolute;
   inset: 0;
+  z-index: 3;
   background: rgba(6, 9, 15, 0.78);
   display: grid;
   place-items: center;
@@ -632,6 +725,7 @@ onUnmounted(() => {
 .depth-combat-outcome-flash {
   position: absolute;
   inset: 0;
+  z-index: 3;
   display: grid;
   place-items: center;
   pointer-events: none;
