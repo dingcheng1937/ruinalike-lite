@@ -160,6 +160,7 @@ watch(
         corridor.setBillboardLit(litBillboards.value);
         corridor.setPs1Filter(ps1Filter.value);
         corridorRef.value = corridor;
+        renderer.hasArt = id => corridor.hasArt(id);
         renderer.setEnvironmentMode('3d');
         use3d.value = true;
       } catch {

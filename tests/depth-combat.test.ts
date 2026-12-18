@@ -456,9 +456,9 @@ test('3D billboard sprite map selects 5-pose frames and archetype banks', async 
   const { resolveEnemyPose, resolveEnemySpriteKey, usesFullHeightPose } = await import(
     '../packages/modules/depth-combat/renderer/sprite-map.ts'
   );
-  assert.equal(resolveEnemySpriteKey('brute'), 'chainsaw');
-  assert.equal(resolveEnemySpriteKey('infected'), 'ganado');
-  assert.equal(resolveEnemySpriteKey('thrower'), 'ganado');
+  const bank = { default: 'normal.png', heavy: 'special.png' };
+  assert.equal(resolveEnemySpriteKey('heavy', bank), 'heavy');
+  assert.equal(resolveEnemySpriteKey('unknown', bank), 'default');
 
   assert.equal(resolveEnemyPose('APPROACH'), 0);
   assert.equal(resolveEnemyPose('WINDUP'), 1);

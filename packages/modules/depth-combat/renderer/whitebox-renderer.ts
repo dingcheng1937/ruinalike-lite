@@ -343,7 +343,7 @@ export class WhiteboxRenderer {
 
       // In 3D mode the sprite billboard is drawn by CorridorScene; only the
       // shared screen-space overlays (bars, hitboxes, labels) are kept here.
-      if (this.environmentMode !== '3d') {
+      if (this.environmentMode !== '3d' || !this.hasArt?.(e.archetypeId)) {
         ctx.save();
 
         let tilt = 0;
@@ -974,6 +974,8 @@ export class WhiteboxRenderer {
     ctx.textAlign = 'left';
     ctx.restore();
   }
+
+  hasArt?: (id: string) => boolean;
 
   private drawCrosshair(ctx: CanvasRenderingContext2D, engine: DepthCombatEngine): void {
     const p = engine.player;

@@ -22,8 +22,7 @@ import {
   screenToViewPercentY,
   type ViewTransform,
 } from './view-transform.ts';
-import ganadoSheetUrl from '../assets/ganado_sheet_5poses.png?url';
-import chainsawSheetUrl from '../assets/chainsaw_sheet_5poses.png?url';
+import art from '@combat-art';
 
 type EnemyMaterial = THREE.MeshLambertMaterial | THREE.MeshBasicMaterial;
 
@@ -80,10 +79,7 @@ export class CorridorScene {
   private readonly enemyGeometry: THREE.PlaneGeometry;
   private readonly baseTextures: THREE.Texture[] = [];
   private readonly sprites = new Map<string, EnemySprite>();
-  private readonly spriteFrames: Record<BillboardSpriteKey, THREE.Texture[] | null> = {
-    ganado: null,
-    chainsaw: null,
-  };
+  private readonly spriteFrames: Record<BillboardSpriteKey, THREE.Texture[] | null> = Object.create(null);
   private readonly loadedImages: HTMLImageElement[] = [];
 
   private disposed = false;
@@ -378,12 +374,12 @@ export class CorridorScene {
     return frames;
   }
 
+  hasArt(id: string): boolean {
+    return !!this.spriteFrames[resolveEnemySpriteKey(id, art)];
+  }
+
   private loadSprites(): void {
-    const entries: Array<[BillboardSpriteKey, string]> = [
-      ['ganado', ganadoSheetUrl],
-      ['chainsaw', chainsawSheetUrl],
-    ];
-    for (const [key, url] of entries) {
+    for (const [key, url] of Object.entries(art)) {
       const img = new Image();
       img.onload = () => {
         if (this.disposed) return;
@@ -420,7 +416,7 @@ export class CorridorScene {
     const existing = this.sprites.get(enemy.uid);
     if (existing) return existing;
 
-    const spriteKey = resolveEnemySpriteKey(enemy.archetypeId);
+    const spriteKey = resolveEnemySpriteKey(enemy.archetypeId, art);
     const group = new THREE.Group();
     const material = this.createEnemyMaterial(null, this.litBillboards);
     const mesh = new THREE.Mesh(this.enemyGeometry, material);
@@ -850,7 +846,7 @@ export class CorridorScene {
     this.enemyGeometry.dispose();
     this.shadowTexture.dispose();
     for (const tex of this.baseTextures) tex.dispose();
-    for (const key of ['ganado', 'chainsaw'] as const) {
+    for (const key of Object.keys(this.spriteFrames)) {
       const frames = this.spriteFrames[key];
       if (frames) {
         for (const tex of frames) tex.dispose();

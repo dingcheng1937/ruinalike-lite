@@ -175,6 +175,7 @@ export default defineConfig(({ command }) => {
   const outDir = process.env.OUT_DIR || 'dist';
   const baseUrl = process.env.BASE_URL || (isRelease ? './' : '/');
 
+  const art = path.resolve(root, gameRoot, activeGame, 'combat-art/index.ts');
   return {
     base: baseUrl,
     plugins: [vue(), yamlPlugin(), inkPlugin(), activeGamePlugin(activeGame, isDevServe)],
@@ -190,6 +191,7 @@ export default defineConfig(({ command }) => {
     },
     resolve: {
       alias: {
+        '@combat-art': fs.existsSync(art) ? art : path.resolve(root, 'packages/modules/depth-combat/renderer/no-art.ts'),
         '@schema': path.resolve(root, 'packages/schema'),
         '@core': path.resolve(root, 'packages/core'),
         '@modules': path.resolve(root, 'packages/modules'),

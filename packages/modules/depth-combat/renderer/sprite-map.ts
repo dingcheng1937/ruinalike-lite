@@ -1,12 +1,12 @@
 import type { CombatEnemy, EnemyCombatState } from '../engine/combat-engine.ts';
 
-export type BillboardSpriteKey = 'ganado' | 'chainsaw';
+export type BillboardSpriteKey = string;
 
 /** 0: approach, 1: windup, 2: head stagger, 3: knee stagger, 4: knocked down */
 export const SPRITE_POSE_COUNT = 5;
 
-export function resolveEnemySpriteKey(archetypeId: string): BillboardSpriteKey {
-  return archetypeId === 'brute' ? 'chainsaw' : 'ganado';
+export function resolveEnemySpriteKey(archetypeId: string, bank: Record<string, string>): BillboardSpriteKey {
+  return Object.hasOwn(bank, archetypeId) ? archetypeId : 'default';
 }
 
 export function resolveEnemyPose(state: EnemyCombatState): number {
