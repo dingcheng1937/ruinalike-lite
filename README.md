@@ -35,7 +35,10 @@ pnpm workbench                    # 启动外置可视化工作台 (http://127.0
 pnpm build                        # 校验并构建预览包
 pnpm test:e2e -- --production     # Playwright 真实浏览器闭环回归
 pnpm verify:manual                # 一键人工验证：全量门禁 + 开发服 + 浏览器（详见 docs/pre-art-flow-manual.md）
+pnpm demo:3d                      # 一键启动 3D 战斗演示：rpd-last-roll 全量门禁 + 开发服 + 浏览器
 pnpm release -- --game <id> --zip # 单游戏独立 Web 构建 + 零残留产物审计 + zip 分发包
 ```
 
 Windows 用户可直接双击 `tools/manual-verify/双击运行人工验证.cmd`，无需输入命令；详细走查清单见 [人工验证快速通道](docs/pre-art-flow-manual.md#人工验证快速通道推荐)。
+
+想直接体验 3D 走廊与纸片敌人战斗，可双击 `tools/launch/双击启动3D战斗演示.cmd`（默认 `rpd-last-roll`）；也可运行 `pnpm demo:3d`，附加参数写成 `pnpm demo:3d -- -SkipGates`，支持 `-SkipGates`、`-NoBrowser`、`-DryRun`、`-Port <端口>` 与 `-Game <id>`。验证结论与评价建议见 [3D 战斗融合验证报告](docs/verification-report-3d-combat.md)。
