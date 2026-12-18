@@ -1199,24 +1199,36 @@ test('fog reveals rooms via exit discovery and revealAdjacentOnly never disclose
   assert.equal(isRoadDiscovered(shortcut, ctx, visited), false);
 });
 
-test('West wing layouts always connect the switch room and allow a one-HP route to the office guard', () => {
-  const region = RegionDefSchema.parse(yaml.load(fs.readFileSync('games/rpd-last-roll/region.yaml', 'utf8')));
-  for (let layout = 1; layout <= 96; layout++) {
-    const flags = buildFlagTree(region.flags);
-    const ctx = { flags, inventory: {} };
-    writeFlag(flags, 'event.entry_cleared', true);
-    writeFlag(flags, 'status.hp', 1);
-    writeFlag(flags, 'maze.side', layout % 3 !== 0);
-    writeFlag(flags, 'maze.east', layout % 3 !== 1);
-    writeFlag(flags, 'maze.loop', layout % 2 === 0);
-    const expected = ['entry','service_corridor'];
-    if (layout % 2 === 0) expected.push('supply_cache');
-    expected.push('gate');
-    assert.deepEqual(findRoutePath(region, 'entry', 'gate', ctx).path, expected);
-    for (const [from,to] of [['entry','switchroom'],['switchroom','entry']]) {
-      assert.ok(findRoutePath(region,from,to,ctx).allowed);
+test('West wing uses six distinct low-HP itineraries with room exits in both directions', async () => {
+  const { loadGameBundleFromDisk, loadHeadlessModulesForGame } = await import('../tools/walkthrough/run-walkthrough.ts');
+  const { bundle } = loadGameBundleFromDisk(path.resolve('games/rpd-last-roll'));
+  const modules = await loadHeadlessModulesForGame(path.resolve('packages/modules'), bundle.manifest.modules ?? []);
+  const source = fs.readFileSync('games/rpd-last-roll/story.ink','utf8');
+  const routes = new Set<string>();
+  for (let layout = 1; layout <= 6; layout++) {
+    // Execute the actual Ink generator for every residue class, without copying its branch logic.
+    const compiler = new Compiler(source.replace('RANDOM(1, 96)', String(layout)));
+    const story = JSON.parse(compiler.Compile().ToJson());
+    const session = createGameSession({...bundle, story}, {modules});
+    await session.start();
+    assert.equal(session.getFlag('maze.entry'), layout);
+    const save = session.exportStateData();
+    writeFlag(save.flags, 'event.entry_cleared', true);
+    writeFlag(save.flags, 'status.hp', 1);
+    session.importStateData(save);
+    const ctx = session.getEvalContext();
+    const pathIds = findRoutePath(bundle.region, 'entry','gate',ctx).path;
+    assert.equal(pathIds.length,5);
+    routes.add(pathIds.join('/'));
+    for (const ids of [pathIds,[...pathIds].reverse()]) {
+      for (let n=0;n<ids.length-1;n++) {
+        const loc = bundle.region.locations.find(l => l.id === ids[n])!;
+        assert.ok(loc.hotspots.some(h => h.exitTo === ids[n+1] && evaluateCondition(h.when,ctx)),
+          ids[n]+' -> '+ids[n+1]);
+      }
     }
-    writeFlag(flags, 'maze.shortcut', true);
-    assert.deepEqual(findRoutePath(region,'entry','gate',ctx).path,['entry','gate']);
+    writeFlag(ctx.flags, 'maze.shortcut', true);
+    assert.deepEqual(findRoutePath(bundle.region,'entry','gate',ctx).path,['entry','gate']);
   }
+  assert.equal(routes.size,6);
 });

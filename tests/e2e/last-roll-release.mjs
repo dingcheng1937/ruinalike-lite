@@ -156,9 +156,10 @@ try {
     await waste(8,310);
     await key('r');
     await wait(1700);
-    await waste(10,310);
+    await waste(6,310);
     await key('2');
-    await waste(3,850);
+    // Allow for a throw interrupting a shot while dumping the last shells.
+    await waste(5,950);
     await key('q');
     await p.keyboard.down('w');
     await confirm.waitFor({timeout:8000});
@@ -200,9 +201,28 @@ try {
       await spot('entry_guard');
     }
     await fight('entry');
+    const walked = ['entry'];
+    const nextWingRoom = async () => {
+      if (!await id('iso-scene-stage').isVisible()) await click('map-enter-scene-btn');
+      const candidates = {
+        entry: {service_corridor:'exit_entry_service',supply_cache:'exit_entry_supply_cache',switchroom:'exit_entry_switchroom'},
+        service_corridor: {supply_cache:'exit_service_cache',switchroom:'maze_service_corridor_switchroom',gate:'exit_service_gate'},
+        switchroom: {service_corridor:'maze_switchroom_service_corridor',supply_cache:'maze_switchroom_supply_cache',gate:'exit_switchroom_gate'},
+        supply_cache: {service_corridor:'exit_cache_service',switchroom:'maze_supply_cache_switchroom',gate:'exit_cache_gate'},
+      };
+      for (const [room,exit] of Object.entries(candidates[walked.at(-1)])) {
+        const pin = 'iso-scene-pin-lr_'+exit;
+        if (walked.includes(room) || !await id(pin).isVisible()) continue;
+        await click(pin);
+        await settle();
+        await travel(room);
+        walked.push(room);
+        return;
+      }
+      throw new Error('No exit from '+walked.join('/'));
+    };
     if (route==='direct') {
-      await travel('service_corridor', 'entry_service');
-      await travel('supply_cache', 'service_cache');
+      while (!walked.includes('supply_cache')) await nextWingRoom();
       await spot('cache_box');
       await key('t');
       await shot('supplies');
@@ -226,12 +246,7 @@ try {
       await key('Escape');
     } else await travel('short_glass', 'entry_glass');
     if (route==='direct') {
-      if (await id('iso-scene-pin-lr_exit_cache_gate').count()) {
-        await travel('gate', 'cache_gate');
-      } else {
-        await travel('service_corridor', 'cache_service');
-        await travel('gate', 'service_gate');
-      }
+      while (!walked.includes('gate')) await nextWingRoom();
     } else {
       await travel('gate', 'glass_gate');
     }

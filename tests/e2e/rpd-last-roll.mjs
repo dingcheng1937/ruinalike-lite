@@ -151,27 +151,7 @@ async function getCombatCanvasTarget(p, enemyIdx = 0, preferredPart = 'TORSO') {
       const target = alive[idx] ?? alive[0];
       if (!target) return null;
       const arch = engine.archetypes[target.archetypeId] ?? Object.values(engine.archetypes)[0];
-      const clamped = Math.max(0, Math.min(100, target.depth));
-      const scale = 0.38 + 0.62 * Math.pow(1 - clamped / 100, 1.45);
-      const w = arch.widthBase * scale;
-      const h = arch.heightBase * scale;
-      const slotNorm = (target.slot - 2) / 2;
-      const spreadHalfW = 140 + (1 - target.depth / 100) * 235;
-      const centerX = 480 + slotNorm * spreadHalfW;
-      const t = Math.pow(1 - clamped / 100, 1.28);
-      const footY = 290 + t * 255;
-      let heightMult = 1.0;
-      let yShift = 0;
-      if (target.state === 'STAGGER_KNEE') {
-        heightMult = 0.8;
-        yShift = h * 0.2;
-      } else if (target.state === 'KNOCKED_DOWN') {
-        heightMult = 0.34;
-        yShift = h * 0.66;
-      }
-      const ex = centerX - w * 0.5;
-      const ey = footY - h + yShift;
-      const eh = h * heightMult;
+      const {x: ex, y: ey, w, h: eh} = engine.screenRect(target);
       const norm = arch.hitboxes?.[part] ?? arch.hitboxes?.TORSO ?? { x: 0.25, y: 0.2, w: 0.5, h: 0.4 };
       const logicalX = ex + (norm.x + norm.w * 0.5) * w;
       const logicalY = ey + (norm.y + norm.h * 0.5) * eh;
@@ -190,7 +170,7 @@ async function getCombatCanvasTarget(p, enemyIdx = 0, preferredPart = 'TORSO') {
   );
 }
 
-async function resolveCombatVictory(p) {
+async function resolveCombatVictory(p, reentry, attempts = 0) {
   await p.getByTestId('depth-combat-modal').waitFor({ state: 'visible', timeout: 5000 });
   const canvasBox = await p.getByTestId('depth-combat-canvas').boundingBox();
   assert.ok(canvasBox && canvasBox.width > 300 && canvasBox.height > 200, 'combat canvas rendered');
@@ -198,7 +178,7 @@ async function resolveCombatVictory(p) {
   for (let round = 0; round < 160; round += 1) {
     const status = await p.evaluate(() => window.__depthCombatActive?.getEngine()?.matchStatus ?? 'DONE');
     if (status === 'VICTORY') break;
-    assert.notEqual(status, 'DEFEAT', 'unexpected DEFEAT in victory combat flow');
+    assert.notEqual(status, 'DEFEATED', 'unexpected DEFEAT in victory combat flow');
 
     const didStep = await p.evaluate(() => {
       const hook = window.__depthCombatActive;
@@ -238,11 +218,21 @@ async function resolveCombatVictory(p) {
       const target = alive[0];
 
       // Use shotgun against close/brute threats if available with ammo, else pistol
-      const preferShotgun = target.archetypeId === 'brute' || target.depth <= 38;
+      const preferShotgun = target.depth <= 38;
       const shotgunAmmo =
         (engine.player.weapons.shotgun?.mag ?? 0) + (engine.player.weapons.shotgun?.reserve ?? 0);
       const pistolAmmo =
         (engine.player.weapons.pistol?.mag ?? 0) + (engine.player.weapons.pistol?.reserve ?? 0);
+      if (!pistolAmmo && !shotgunAmmo && engine.sceneState === 'COMBAT_LOCK') {
+        return 'empty';
+      }
+      // Conserve shells until the armoured target is close enough to take full damage.
+      if (target.archetypeId === 'brute' && target.depth > 35 && shotgunAmmo > 0 &&
+          engine.sceneState === 'COMBAT_LOCK' && !engine.latchedEnemyUid) {
+        engine.setAimHeld(false);
+        for (let i=0; i<16 && target.depth>35; i++) reactStep();
+        return true;
+      }
       if (preferShotgun && shotgunAmmo > 0 && engine.player.weaponId !== 'shotgun') {
         engine.switchWeapon('shotgun');
       } else if ((!preferShotgun || shotgunAmmo <= 0) && pistolAmmo > 0 && engine.player.weaponId !== 'pistol') {
@@ -283,48 +273,7 @@ async function resolveCombatVictory(p) {
 
       const arch = engine.archetypes[target.archetypeId] ?? Object.values(engine.archetypes)[0];
       const anchor = target.anchor ?? arch.defaultAnchor ?? 'FLOOR';
-      const clamped = Math.max(0, Math.min(100, target.depth));
-      const scale = 0.38 + 0.62 * Math.pow(1 - clamped / 100, 1.45);
-      const w = arch.widthBase * scale;
-      const h = arch.heightBase * scale;
-      const t = Math.pow(1 - clamped / 100, 1.28);
-      let ex;
-      let ey;
-      let eh = h;
-      if (anchor === 'CEILING') {
-        const slotNorm = (target.slot - 2) / 2;
-        const spreadHalfW = 130 + (1 - target.depth / 100) * 215;
-        const centerX = 480 + slotNorm * spreadHalfW;
-        ex = centerX - w * 0.5;
-        ey = Math.max(14, 225 - 52 - t * (225 - 76));
-      } else if (anchor === 'LEFT_WALL' || anchor === 'RIGHT_WALL') {
-        const side = anchor === 'LEFT_WALL' ? -1 : 1;
-        const centerX = 480 + side * (155 + t * 265);
-        const centerY = 255 + (target.slot - 2) * 26 * (0.55 + t * 0.45);
-        ex = Math.max(20, Math.min(960 - w - 20, centerX - w * 0.5));
-        ey = Math.max(36, Math.min(545 - h - 20, centerY - h * 0.5));
-      } else {
-        const slotNorm = (target.slot - 2) / 2;
-        const spreadHalfW = 140 + (1 - target.depth / 100) * 235;
-        const centerX = 480 + slotNorm * spreadHalfW;
-        const footY = 290 + t * 255;
-        let heightMult = 1.0;
-        let yShift = 0;
-        if (target.state === 'STAGGER_KNEE') {
-          heightMult = 0.8;
-          yShift = h * 0.2;
-        } else if (target.state === 'KNOCKED_DOWN') {
-          heightMult = 0.34;
-          yShift = h * 0.66;
-        } else if (target.crippledLegs) {
-          heightMult = 0.48;
-          yShift = h * 0.52;
-        }
-        ex = centerX - w * 0.5;
-        ey = footY - h + yShift;
-        eh = h * heightMult;
-      }
-
+      const {x: ex, y: ey, w, h: eh} = engine.screenRect(target);
       let lx;
       let ly;
       if (target.coverHp > 0 && target.inCover) {
@@ -341,14 +290,50 @@ async function resolveCombatVictory(p) {
       engine.setAimHeld(true);
       engine.setMousePos(lx, ly);
       for (let i = 0; i < 14 && engine.player.focus < 0.96; i += 1) reactStep();
+      const now = engine.screenRect(target);
+      engine.setMousePos(lx + now.x - ex, ly + now.y - ey);
       engine.pressFire();
       for (let i = 0; i < 8 && engine.player.state === 'FIRE_RECOVERY'; i += 1) reactStep();
       return true;
     });
+    if (didStep === 'empty') {
+      assert.ok(reentry && attempts < 3, 'no ammunition after three resupply trips');
+      await p.keyboard.down('KeyW');
+      for (let n=0; n<12; n++) {
+        const facing = await p.evaluate(() => {
+          const e = window.__depthCombatActive.getEngine();
+          if (e.matchStatus !== 'PLAYING') return 'DONE';
+          return e.player.facing === 'FRONT' && e.player.state !== 'TURNING_180' ? 'TURN' : 'WAIT';
+        });
+        if (facing === 'DONE') break;
+        if (facing === 'TURN') await p.keyboard.press('KeyQ');
+        await p.evaluate(() => {
+          const hook = window.__depthCombatActive;
+          for (let i=0; i<15; i++) hook.step(.05);
+        });
+      }
+      await p.keyboard.up('KeyW');
+      const panel = p.getByTestId('depth-combat-result-overlay');
+      await panel.waitFor();
+      assert.match(await panel.innerText(), /EVACUATED|撤离/);
+      await p.getByTestId('depth-combat-confirm-btn').click();
+      await p.getByTestId('depth-combat-modal').waitFor({state:'hidden'});
+      await drainBeatsIfAny(p);
+      const ammo = (await readState(p)).moduleState['depth-combat'].ammo.pistol;
+      assert.equal(ammo.mag + ammo.reserve,4);
+      console.log('Retreated empty, recovered four rounds:',reentry);
+      await clickHotspot(p,reentry);
+      return resolveCombatVictory(p, reentry, attempts+1);
+    }
     if (!didStep) break;
     await settle(p, 15);
   }
 
+  console.log('combat summary', await p.evaluate(() => {
+    const e=window.__depthCombatActive.getEngine();
+    return JSON.stringify({state:e.matchStatus, remaining:e.player.weapons, shots:e.stats.shotsFired,
+      hit:e.stats.shotsHit, survivors:e.enemies.filter(x=>x.hp>0).map(x=>[x.archetypeId,x.hp,x.state,x.depth])});
+  }));
   await p.getByTestId('depth-combat-result-overlay').waitFor({ state: 'visible', timeout: 5000 });
   const text = await p.getByTestId('depth-combat-result-overlay').innerText();
   assert.match(text, /CLEAR|肃清/, `expected victory overlay, got: ${text}`);
@@ -451,6 +436,16 @@ try {
   assert.equal(railPhaseSeen.wasRail, true, 'expected enc_entry_guard to start in RAIL_MOVE');
   assert.equal(railPhaseSeen.nowState, 'COMBAT_LOCK', 'expected transition to COMBAT_LOCK');
 
+  const coverResult = await p.evaluate(() => {
+    const hook = window.__depthCombatActive;
+    const eng = hook.getEngine();
+    const hp = eng.player.hp;
+    for (let i=0; i<65 && eng.coverAt(0)?.hp === 90; i++) hook.step(.05);
+    return { before:hp, after:eng.player.hp, cover:eng.coverAt(0)?.hp, hidden:eng.hidden };
+  });
+  assert.equal(coverResult.before, coverResult.after);
+  assert.ok(coverResult.hidden && coverResult.cover === 72, JSON.stringify(coverResult));
+  await saveShot(p, 'lr_block.png');
   // 3. Fire real DOM pointer aim+shot at enemy, then evacuate via Q+W (persisting partial HP)
   const tgt = await getCombatCanvasTarget(p, 0, 'TORSO');
   assert.ok(tgt, 'expected target in enc_entry_guard');
@@ -487,11 +482,18 @@ try {
     const hook = window.__depthCombatActive;
     for (let i = 0; i < 10; i += 1) hook.step(0.05);
   });
+  // Return to the central barrier before the first axe reaches it.
+  await p.keyboard.down('KeyA');
+  await p.evaluate(() => {
+    const hook = window.__depthCombatActive;
+    for (let i=0; i<18 && hook.getEngine().x > .06; i++) hook.step(.05);
+  });
+  await p.keyboard.up('KeyA');
   await p.keyboard.press('KeyQ');
   await p.keyboard.down('KeyW');
   await p.evaluate(() => {
     const hook = window.__depthCombatActive;
-    for (let i = 0; i < 95; i += 1) hook.step(0.05);
+    for (let i = 0; i < 190 && hook.getEngine().matchStatus === "PLAYING"; i += 1) hook.step(0.05);
   });
   await p.keyboard.up('KeyW');
 
@@ -513,20 +515,34 @@ try {
   const resumedHp = await p.evaluate(() => window.__depthCombatActive.getEngine().enemies[0].hp);
   assert.equal(resumedHp, afterHitHp, 'resumed combat must load persisted partial HP');
 
-  await resolveCombatVictory(p);
+  await resolveCombatVictory(p,'lr_spot_entry_guard');
   await saveShot(p, 'lr_03_combat_win.png');
   await p.getByTestId('depth-combat-confirm-btn').click();
   await p.getByTestId('depth-combat-modal').waitFor({ state: 'hidden', timeout: 5000 });
   await drainBeatsIfAny(p);
   assert.equal(getFlag(await readState(p), 'event.entry_cleared'), true);
 
-  await clickHotspot(p, 'lr_exit_entry_service');
-  await p.getByTestId('iso-hazard-badge-r_entry_service').waitFor({ state: 'visible', timeout: 5000 });
-
-  // 5. Service corridor -> supply_cache -> loot -> Case synergy + crafting
-  await travelTo(p, 'service_corridor');
-  await clickHotspot(p, 'lr_exit_service_cache');
-  await travelTo(p, 'supply_cache');
+  // Follow visible exits, recording the actual route rather than assuming a fixed seed.
+  const paths = {
+    entry: {service_corridor:'lr_exit_entry_service', supply_cache:'lr_exit_entry_supply_cache', switchroom:'lr_exit_entry_switchroom'},
+    supply_cache: {switchroom:'lr_maze_supply_cache_switchroom', service_corridor:'lr_exit_cache_service', gate:'lr_exit_cache_gate'},
+    service_corridor: {switchroom:'lr_maze_service_corridor_switchroom', supply_cache:'lr_exit_service_cache', gate:'lr_exit_service_gate'},
+    switchroom: {service_corridor:'lr_maze_switchroom_service_corridor', supply_cache:'lr_maze_switchroom_supply_cache', gate:'lr_exit_switchroom_gate'},
+  };
+  const route = ['entry'];
+  async function nextRoom() {
+    await ensureSceneView(p);
+    for (const [room, pin] of Object.entries(paths[route.at(-1)])) {
+      if (route.includes(room) || !await p.getByTestId('iso-scene-pin-'+pin).isVisible()) continue;
+      await clickHotspot(p, pin);
+      await saveShot(p, 'route-'+route.length+'.png');
+      await travelTo(p, room);
+      route.push(room);
+      return;
+    }
+    throw new Error('No forward exit from '+route.join('/'));
+  }
+  while (!route.includes('supply_cache')) await nextRoom();
   await clickHotspot(p, 'lr_spot_cache_box');
   assert.equal(getFlag(await readState(p), 'event.cache_looted'), true);
   await p.keyboard.press('t');
@@ -566,17 +582,11 @@ try {
   await p.getByTestId('grid-case-close').click();
   await p.getByTestId('grid-case-modal').waitFor({ state: 'hidden', timeout: 5000 });
 
-  // 6. Supply cache -> Service -> Gate -> defeat office guard -> Office (take record + unlock spade shortcut) -> Gate hazard fork screenshot
-  if (getFlag(await readState(p), 'maze.loop')) {
-    await clickHotspot(p, 'lr_exit_cache_gate');
-  } else {
-    await clickHotspot(p, 'lr_exit_cache_service');
-    await travelTo(p, 'service_corridor');
-    await clickHotspot(p, 'lr_exit_service_gate');
-  }
-  await travelTo(p, 'gate');
+  while (!route.includes('gate')) await nextRoom();
+  assert.equal(route.length, 5);
+  console.log('West wing:',route.join(' -> '));
   await clickHotspot(p, 'lr_spot_gate_office_combat');
-  await resolveCombatVictory(p);
+  await resolveCombatVictory(p,'lr_spot_gate_office_combat');
   await p.getByTestId('depth-combat-confirm-btn').click();
   await p.getByTestId('depth-combat-modal').waitFor({ state: 'hidden', timeout: 5000 });
   await drainBeatsIfAny(p);
@@ -593,7 +603,7 @@ try {
 
   // 7. Defeat store brute -> Store (106 locker) -> Darkroom (develop film) -> Hall -> Save/Reload -> Extract
   await clickHotspot(p, 'lr_spot_gate_store_combat');
-  await resolveCombatVictory(p);
+  await resolveCombatVictory(p,'lr_spot_gate_store_combat');
   await p.getByTestId('depth-combat-confirm-btn').click();
   await p.getByTestId('depth-combat-modal').waitFor({ state: 'hidden', timeout: 5000 });
   await drainBeatsIfAny(p);

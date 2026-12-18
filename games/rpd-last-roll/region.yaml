@@ -7,6 +7,7 @@ map:
   minZoom: 0.56
   maxZoom: 1.45
   fog:
+    revealAdjacentOnly: true
     color: "#070b12"
     opacity: 0.92
     exploredOpacity: 0.28
@@ -41,6 +42,11 @@ hud:
       trueTone: lit
 flags:
   maze.version: 0
+  maze.first_service: false
+  maze.first_cache: false
+  maze.first_power: false
+  maze.last_power: false
+  maze.detour: false
   maze.entry: 0
   maze.office: 0
   maze.store: 0
@@ -280,8 +286,32 @@ locations:
     onEnter: lr_enter_entry
     resolvedWhen:
       flag: event.entry_cleared
-    digest: 高窗下伏着游荡的感染者。前方分岔：碎窗损失 15 HP 换快装器与霰弹，后勤通道可找药草与瞄具。
+    digest: 左侧碎窗损失 15 体力换近路。调查门旁配电箱，查看本局开放的隔离通道。
     hotspots:
+      - id: lr_exit_entry_switchroom
+        text: 通往备用配电室
+        hint: 沿亮起的应急灯穿过隔离门
+        kind: exit
+        exitTo: switchroom
+        repeatable: true
+        action: lr_exit_entry_switchroom
+        when:
+          all:
+            - flag: event.entry_cleared
+            - flag: maze.first_power
+        pin: [82, 48]
+      - id: lr_exit_entry_supply_cache
+        text: 通往后勤补给间
+        hint: 沿亮起的应急灯穿过隔离门
+        kind: exit
+        exitTo: supply_cache
+        repeatable: true
+        action: lr_exit_entry_supply_cache
+        when:
+          all:
+            - flag: event.entry_cleared
+            - flag: maze.first_cache
+        pin: [82, 48]
       - id: lr_maze_entry_gate
         text: 通往办公室外廊
         hint: 穿过解锁的检修门
@@ -329,7 +359,12 @@ locations:
         repeatable: true
         action: lr_exit_entry_service
         when:
-          flag: event.entry_cleared
+          all:
+            - flag: event.entry_cleared
+            - not:
+                flag: maze.first_cache
+            - not:
+                flag: maze.first_power
         pin: [82, 48]
       - id: lr_exit_entry_ops
         text: 高窗窗台
@@ -391,7 +426,7 @@ locations:
     visitedFlag: visited.service_corridor
     mapVisibleWhen:
       flag: reveal.service_corridor
-    digest: 查看墙上的指示牌，确认外廊楼梯是否通行，东侧补给间有改装配件。
+    digest: 查看墙上指示牌，确认哪一道隔离门仍可通行。
     hotspots:
       - id: lr_maze_service_corridor_switchroom
         text: 通往备用配电室
@@ -417,17 +452,23 @@ locations:
         exitTo: supply_cache
         repeatable: true
         action: lr_exit_service_cache
+        when:
+          not:
+            flag: maze.detour
         pin: [88, 56]
       - id: lr_exit_service_gate
-        text: 北侧外廊楼梯门
+        text: 外廊楼梯门
         hint: 打通前往办公室外廊的通路
         kind: exit
         exitTo: gate
         repeatable: true
         action: lr_exit_service_gate
         when:
-          not:
-            flag: maze.loop
+          all:
+            - not:
+                flag: maze.last_power
+            - not:
+                flag: maze.loop
         pin: [56, 24]
       - id: lr_exit_service_entry
         text: 平台铁门
@@ -436,6 +477,13 @@ locations:
         exitTo: entry
         repeatable: true
         action: lr_exit_service_entry
+        when:
+          all:
+            - flag: event.entry_cleared
+            - not:
+                flag: maze.first_cache
+            - not:
+                flag: maze.first_power
         pin: [10, 66]
 
   - id: supply_cache
@@ -454,6 +502,18 @@ locations:
       flag: event.cache_looted
     digest: 墙角的红色战术补给箱，里面封存着弹药、手提箱改装配件与红绿草药。
     hotspots:
+      - id: lr_exit_supply_cache_entry
+        text: 通往翻窗平台
+        hint: 沿亮起的应急灯穿过隔离门
+        kind: exit
+        exitTo: entry
+        repeatable: true
+        action: lr_exit_supply_cache_entry
+        when:
+          all:
+            - flag: event.entry_cleared
+            - flag: maze.first_cache
+        pin: [18, 29]
       - id: lr_exit_cache_gate
         text: 通往办公室外廊
         hint: 穿过解锁的检修门
@@ -490,6 +550,9 @@ locations:
         exitTo: service_corridor
         repeatable: true
         action: lr_exit_cache_service
+        when:
+          not:
+            flag: maze.detour
         pin: [12, 66]
 
   - id: switchroom
@@ -502,10 +565,30 @@ locations:
     visitedFlag: visited.switchroom
     mapVisibleWhen:
       flag: reveal.switchroom
-    resolvedWhen:
-      flag: maze.looted
     digest: 断路器下面压着一只铝箱。先看封条和电线，再决定是否开箱。
     hotspots:
+      - id: lr_exit_switchroom_gate
+        text: 通往办公室外廊
+        hint: 沿亮起的应急灯穿过隔离门
+        kind: exit
+        exitTo: gate
+        repeatable: true
+        action: lr_exit_switchroom_gate
+        when:
+          flag: maze.last_power
+        pin: [83, 45]
+      - id: lr_exit_switchroom_entry
+        text: 通往翻窗平台
+        hint: 沿亮起的应急灯穿过隔离门
+        kind: exit
+        exitTo: entry
+        repeatable: true
+        action: lr_exit_switchroom_entry
+        when:
+          all:
+            - flag: event.entry_cleared
+            - flag: maze.first_power
+        pin: [14, 52]
       - id: lr_maze_switchroom_supply_cache
         text: 通往后勤补给间
         hint: 穿过解锁的检修门
@@ -553,6 +636,16 @@ locations:
             flag: event.record_taken
           text: 前往保管室可选两条路：正门强攻重甲守卫，或走左侧维修通道（-20 HP）避战潜入。
     hotspots:
+      - id: lr_exit_gate_switchroom
+        text: 通往备用配电室
+        hint: 沿亮起的应急灯穿过隔离门
+        kind: exit
+        exitTo: switchroom
+        repeatable: true
+        action: lr_exit_gate_switchroom
+        when:
+          flag: maze.last_power
+        pin: [42, 82]
       - id: lr_maze_gate_entry
         text: 通往翻窗平台
         hint: 穿过解锁的检修门
@@ -641,7 +734,8 @@ locations:
         action: lr_exit_gate_service
         when:
           all:
-            - flag: visited.service_corridor
+            - not:
+                flag: maze.last_power
             - not:
                 flag: maze.loop
         pin: [42, 82]
@@ -905,7 +999,15 @@ roads:
     kind: door
     default: locked
     when:
-      flag: event.entry_cleared
+      all:
+        - flag: event.entry_cleared
+        - any:
+            - flag: maze.first_service
+            - all:
+                - not:
+                    flag: maze.first_cache
+                - not:
+                    flag: maze.first_power
     lockBadge:
       kind: guard
       label: 需先肃清翻窗平台感染者
@@ -916,15 +1018,21 @@ roads:
     from: service_corridor
     to: supply_cache
     kind: door
-    default: open
+    default: locked
+    when:
+      not:
+        flag: maze.detour
   - id: r_service_gate
     from: service_corridor
     to: gate
     kind: door
     default: locked
     when:
-      not:
-        flag: maze.loop
+      all:
+        - not:
+            flag: maze.last_power
+        - not:
+            flag: maze.loop
   - id: r_gate_office
     from: gate
     to: office
@@ -1024,3 +1132,30 @@ roads:
     default: locked
     when:
       flag: maze.shortcut
+  - id: r_maze_first_cache
+    waypoints: [[585, 353], [735, 335]]
+    from: entry
+    to: supply_cache
+    kind: door
+    default: locked
+    when:
+      all:
+        - flag: event.entry_cleared
+        - flag: maze.first_cache
+  - id: r_maze_first_power
+    from: entry
+    to: switchroom
+    kind: door
+    default: locked
+    when:
+      all:
+        - flag: event.entry_cleared
+        - flag: maze.first_power
+  - id: r_maze_last_power
+    waypoints: [[623, 325], [621, 205], [430, 205]]
+    from: switchroom
+    to: gate
+    kind: door
+    default: locked
+    when:
+      flag: maze.last_power

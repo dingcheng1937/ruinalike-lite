@@ -1,19 +1,20 @@
 tuning:
-  enemySpeedScale: 1.06
+  enemySpeedScale: 1.65
+  enemyHpScale: 1.15
   pistolBaseSpreadPx: 19
   parryWindowSec: 0.3
   evacDurationSec: 3.0
   retreatPullSpeed: 18.0
   focusTimeSec: 0.55
   inputBufferSec: 0.15
-  attackTokenCooldownSec: 0.85
+  attackTokenCooldownSec: 0.55
 runDefaults:
   maxHp: 100
   knifeDurability: 100
   startAmmo:
     pistol:
       mag: 8
-      reserve: 10
+      reserve: 6
     shotgun:
       mag: 3
       reserve: 0
@@ -21,8 +22,9 @@ encounters:
   enc_entry_guard:
     id: enc_entry_guard
     name: 高窗外沿伏击
-    subtitle: 推进期快枪击碎补给箱；抬头点杀顶棚幼体，防其贴屏遮挡（贴屏按 F 挥刀）
+    subtitle: 中间铁床能挡飞斧。松开稳瞄停火隐蔽，按 R 换弹。红圈落地前横移。
     backdrop: img/lr_scene_north.jpg
+    startingCover: true
     layoutFlag: maze.entry
     seed: lr-entry-guard
     canEvacuate: true
@@ -33,7 +35,7 @@ encounters:
         - id: rail_entry_crate
           label: 警用弹药箱
           kind: ammo_pistol
-          amount: 4
+          amount: 2
           appearAtSec: 0.45
           durationSec: 2.1
           xNorm: 0.28
@@ -45,10 +47,9 @@ encounters:
       - archetypeId: infected
         slot: 3
         depth: 74
-      - archetypeId: latcher
-        slot: 2
-        depth: 84
-        anchor: CEILING
+      - archetypeId: thrower
+        slot: 4
+        depth: 70
     winKnot: lr_entry_combat_win
     fleeKnot: lr_entry_combat_flee
     loseKnot: lr_combat_defeat
@@ -67,7 +68,7 @@ encounters:
         - id: rail_office_ammo
           label: 9mm 弹药盒
           kind: ammo_pistol
-          amount: 4
+          amount: 2
           appearAtSec: 0.35
           durationSec: 1.65
           xNorm: 0.72

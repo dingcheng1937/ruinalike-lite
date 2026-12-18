@@ -20,21 +20,37 @@ EXTERNAL combat_repair_knife(amount)
 
 === lr_init ===
 ~ temp layout = RANDOM(1, 96)
-~ set_flag("maze.version", 1)
-{ layout % 4 == 0:
-    ~ set_flag("maze.guarded", true)
+~ temp route = layout % 6
+~ set_flag("maze.version", 2)
+{ route < 2:
+    ~ set_flag("maze.first_service", true)
 }
 ~ set_flag("maze.entry", layout)
 ~ set_flag("maze.office", 1 + (layout / 4))
 ~ set_flag("maze.store", RANDOM(1, 96))
-{ layout % 3 != 0:
+{ route == 2 || route == 3:
+    ~ set_flag("maze.first_cache", true)
+}
+{ route == 4 || route == 5:
+    ~ set_flag("maze.first_power", true)
+}
+{ route == 1 || route == 3:
+    ~ set_flag("maze.last_power", true)
+}
+{ route == 0 || route == 5:
+    ~ set_flag("maze.loop", true)
+}
+{ route == 0 || route == 2:
+    ~ set_flag("maze.detour", true)
+}
+{ route != 1 && route != 4:
     ~ set_flag("maze.side", true)
 }
-{ layout % 3 != 1:
+{ route != 3 && route != 5:
     ~ set_flag("maze.east", true)
 }
-{ layout % 2 == 0:
-    ~ set_flag("maze.loop", true)
+{ RANDOM(0, 3) == 0:
+    ~ set_flag("maze.guarded", true)
 }
 { RANDOM(0, 1) == 1:
     ~ set_flag("maze.trap", true)
@@ -201,7 +217,7 @@ EXTERNAL combat_repair_knife(amount)
 }
 # speaker: claire
 # mood: alert
-刚翻出高窗落地，黑暗走廊里就窜出两道腐烂身影扑向平台！
+铁床后面能躲飞斧。两个人正朝我冲过来，得赶在他们拆掉铁床前解决投掷手。
 # combat: preset:enc_entry_guard
 [COMBAT]
 -> DONE
@@ -221,9 +237,13 @@ EXTERNAL combat_repair_knife(amount)
 
 === lr_entry_combat_win ===
 ~ set_flag("event.entry_cleared", true)
-~ combat_add_ammo("pistol", 3)
+~ set_flag("reveal.short_glass", true)
+~ set_flag("reveal.service_corridor", true)
+~ set_flag("reveal.supply_cache", true)
+~ set_flag("reveal.switchroom", true)
+~ combat_add_ammo("pistol", 1)
 # speaker: claire
-成功肃清翻窗平台上的感染者（额外回收 9mm 弹药 +3）！左边的碎玻璃窗洞有快装器和两发霰弹，穿过要损失 15 体力。右边后勤通道可以补给。门缝旁的配电箱还亮着，看看能不能改道。
+左侧碎窗能直达外廊，得挨一下玻璃划伤（15 体力）。右门的指示灯亮了，通往{has_flag("maze.first_cache"):后勤补给间|{has_flag("maze.first_power"):备用配电室|后勤通道}}。捡到一发手枪弹。查配电箱可看完整线路，也可以消耗保险丝开直达门。
 -> DONE
 
 === lr_entry_combat_flee ===
@@ -262,7 +282,7 @@ EXTERNAL combat_repair_knife(amount)
 
 === lr_act_service_sign ===
 # speaker: claire
-墙面旧指示牌标注：东侧通往补给间。{has_flag("maze.loop"):北梯已塌，走补给间内的维修梯到外廊。|北侧楼梯直达办公室外廊。}{has_flag("maze.side"):下方的配电室检修门没锁。|配电室入口在补给间里。}
+{has_flag("maze.side"):配电室的门还开着。}{not has_flag("maze.detour"):东侧可以去补给间。}{not has_flag("maze.loop") && not has_flag("maze.last_power"):北梯直通外廊。}
 -> DONE
 
 === lr_act_cache_box ===
@@ -309,9 +329,9 @@ EXTERNAL combat_repair_knife(amount)
 === lr_office_combat_win ===
 ~ set_flag("event.office_cleared", true)
 ~ set_flag("reveal.office", true)
-~ combat_add_ammo("pistol", 3)
+~ combat_add_ammo("pistol", 1)
 # speaker: claire
-肃清西侧办公室门前守卫（回收 9mm 弹药 +3）！木门已无阻拦，现在可以进入西侧办公室取《封锁记录》。
+肃清西侧办公室门前守卫（回收 9mm 弹药 +1）！木门已无阻拦，现在可以进入西侧办公室取《封锁记录》。
 # returnToMap: office
 -> DONE
 
@@ -336,10 +356,11 @@ EXTERNAL combat_repair_knife(amount)
 ~ set_flag("event.record_taken", true)
 ~ add_item("lockdown_record", 1)
 ~ add_item("shotgun_choke", 1)
+~ combat_add_ammo("shotgun", 3)
 ~ unlock_file("file_lockdown_record")
 # flash: amber
 # speaker: claire
-《封锁记录》下压着一枚霰弹收束器。拉开东墙黑桃门就能回大厅交接。要查清 00:10 的事，得带着记录去 106 号柜找胶卷，再到暗房显影。
+《封锁记录》下压着三发霰弹和一枚霰弹收束器。拉开东墙黑桃门就能回大厅交接。要查清 00:10 的事，得带着记录去 106 号柜找胶卷，再到暗房显影。
 -> DONE
 
 === lr_act_office_spade ===
@@ -739,7 +760,15 @@ EXTERNAL combat_repair_knife(amount)
 
 === lr_scout ===
 # speaker: claire
-{has_flag("maze.side"):右门背后有根电缆通往配电室。|配电室的电缆穿过东边的补给间。}{has_flag("maze.loop"):北梯封死了，要走补给间里的维修梯。}
+本次封锁通行顺序：
+{
+- has_flag("maze.first_cache"):
+    补给间 → {has_flag("maze.last_power"):后勤通道 → 配电室|配电室 → 后勤通道} → 办公室外廊。
+- has_flag("maze.first_power"):
+    配电室 → {has_flag("maze.loop"):后勤通道 → 补给间|补给间 → 后勤通道} → 办公室外廊。
+- else:
+    后勤通道 → {has_flag("maze.loop"):配电室 → 补给间|补给间 → 配电室} → 办公室外廊。
+}
 { has_flag("maze.scouted"):
     # speaker: claire
     外廊有两名感染者和一名投掷手。{has_flag("maze.guarded") && not has_flag("maze.secured"):工程箱还有伏兵。}{has_flag("maze.trap"):配电室的工程箱漏电。|配电室的工程箱完好。}
@@ -846,4 +875,46 @@ EXTERNAL combat_repair_knife(amount)
 === lr_power_flee ===
 # speaker: claire
 我退回了门边。可以改道，或者等补给充足再试。
+-> DONE
+
+=== lr_exit_entry_supply_cache ===
+~ set_flag("reveal.supply_cache", true)
+# speaker: claire
+门上的应急灯亮着，通往后勤补给间。
+# returnToMap: supply_cache
+-> DONE
+
+=== lr_exit_supply_cache_entry ===
+~ set_flag("reveal.entry", true)
+# speaker: claire
+门上的应急灯亮着，通往翻窗平台。
+# returnToMap: entry
+-> DONE
+
+=== lr_exit_entry_switchroom ===
+~ set_flag("reveal.switchroom", true)
+# speaker: claire
+门上的应急灯亮着，通往备用配电室。
+# returnToMap: switchroom
+-> DONE
+
+=== lr_exit_switchroom_entry ===
+~ set_flag("reveal.entry", true)
+# speaker: claire
+门上的应急灯亮着，通往翻窗平台。
+# returnToMap: entry
+-> DONE
+
+=== lr_exit_switchroom_gate ===
+~ set_flag("reveal.gate", true)
+# speaker: claire
+门上的应急灯亮着，通往办公室外廊。
+# returnToMap: gate
+-> DONE
+
+=== lr_exit_gate_switchroom ===
+~ set_flag("reveal.switchroom", true)
+# speaker: claire
+门上的应急灯亮着，通往备用配电室。
+# returnToMap: switchroom
 -> DONE
