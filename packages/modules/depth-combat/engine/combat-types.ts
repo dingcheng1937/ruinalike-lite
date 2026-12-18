@@ -208,6 +208,8 @@ export interface DepthCombatInitOptions {
   guaranteeFirstLegStagger?: boolean;
   temporaryLegStagger?: boolean;
   primaryMeleeKnockback?: number;
+  shoulderAim?: boolean;
+  meleeReach?: { depth: number; lateral: number };
   tactical?: Tactics;
   wave?: DepthWaveUnit[];
   railIntro?: DepthRailIntroDef;

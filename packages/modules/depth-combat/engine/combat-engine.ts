@@ -1,10 +1,10 @@
+import { ShoulderAim } from './shoulder-aim.ts';
 import { CONTACT_PHASE, phase } from './attack-motion.ts';
 import { partAt } from './aim.ts';
 import type {
   DepthCoverDef,
   DepthEnemyAnchor,
   DepthEnemyArchetypeDef,
-  DepthRailIntroDef,
   DepthWeaponDef,
   DepthWeaponId,
 } from '../../../schema/combat.ts';
@@ -148,8 +148,27 @@ export class DepthCombatEngine {
   cameraX = 0.62;
   stride = 0;
   get shoulder() { return this.cameraX - this.x; }
+  readonly aimView?: ShoulderAim;
+  get sighted() {
+    return this.input.aimHeld && ['IDLE_READY', 'AIMING', 'FIRE_RECOVERY'].includes(this.player.state);
+  }
+
   screenRect(enemy: CombatEnemy) {
-    return getEnemyScreenRect(enemy, this.getArchetype(enemy.archetypeId));
+    const arch = this.getArchetype(enemy.archetypeId);
+    // During the swing, close the last gap towards the locked strike position.
+    // Use the same pose for rendering and picking, without changing encounter depth.
+    if (this.aimView && !arch.isRanged && enemy.worldX !== undefined &&
+        (enemy.state === 'ATTACK_ACTIVE' || enemy.state === 'ATTACK_RECOVERY')) {
+      const progress = enemy.state === 'ATTACK_ACTIVE'
+        ? Math.min(1, phase(enemy.stateTimer, arch.activeDuration) / CONTACT_PHASE)
+        : Math.min(1, enemy.stateTimer / arch.recoveryDuration);
+      const reach = progress * progress * (3 - 2 * progress);
+      const rect = getEnemyScreenRect({ ...enemy, depth: enemy.depth * (1 - 0.93 * reach),
+        worldX: enemy.worldX - 0.38 * reach }, arch);
+      return this.aimView.project(rect);
+    }
+    const rect = getEnemyScreenRect(enemy, arch);
+    return this.aimView?.project(rect) ?? rect;
   }
   get lane() { return Math.round(this.x / 1.5) * 1.5; }
   coverAt(x: number) {
@@ -224,6 +243,7 @@ export class DepthCombatEngine {
 
   constructor(opts: DepthCombatInitOptions = {}) {
     this.initialOptions = opts;
+    this.aimView = opts.shoulderAim ? new ShoulderAim() : undefined;
     this.tuning = resolveTuning(opts.tuning);
     this.weaponsCatalog = {
       pistol: opts.weapons?.pistol ?? DEFAULT_WEAPONS.pistol,
@@ -324,7 +344,7 @@ export class DepthCombatEngine {
       guardHeld: false,
       retreatHeld: false,
       mouseX: VIEWPORT.width * 0.5,
-      mouseY: VIEWPORT.height * 0.45,
+      mouseY: VIEWPORT.height * (this.aimView ? 0.5 : 0.45),
       lastMouseX: VIEWPORT.width * 0.5,
       lastMouseY: VIEWPORT.height * 0.45,
       bufferedAction: null,
@@ -556,12 +576,25 @@ export class DepthCombatEngine {
     return spec.baseSpreadPx + (spec.focusedSpreadPx - spec.baseSpreadPx) * f;
   }
 
+  inMeleeReach(enemy: CombatEnemy) {
+    const reach = this.initialOptions.meleeReach;
+    return reach ? enemy.depth <= reach.depth && Math.abs((enemy.worldX ?? this.x) - this.x) <= reach.lateral
+      : enemy.depth <= DEPTH_TIERS.MELEE_TRIGGER_MAX_DEPTH;
+  }
+
+  canParry(enemy: CombatEnemy) {
+    const limit = this.initialOptions.meleeReach
+      ? this.getArchetype(enemy.archetypeId).attackRangeDepth : DEPTH_TIERS.CLOSE_MAX + 6;
+    return !enemy.isSpecialAttack && enemy.state === 'PARRY_WINDOW' && enemy.depth <= limit &&
+      Math.abs((enemy.strikeX ?? this.x) - this.x) <= 0.9 && !this.coverAt(enemy.strikeX ?? this.x);
+  }
+
   getMeleeCandidate(): CombatEnemy | null {
     if (this.player.facing !== 'FRONT') return null;
     const candidates = this.enemies.filter(
       (e) =>
         e.state !== 'DEAD' &&
-        e.depth <= DEPTH_TIERS.MELEE_TRIGGER_MAX_DEPTH &&
+        this.inMeleeReach(e) &&
         (e.state === 'STAGGER_HEAD' ||
           e.state === 'STAGGER_KNEE' ||
           e.state === 'STAGGER_PARRIED'),
@@ -580,12 +613,17 @@ export class DepthCombatEngine {
   }
 
   setMousePos(x: number, y: number): void {
+    if (this.aimView) return;
     this.input.mouseX = Math.max(0, Math.min(VIEWPORT.width, x));
     this.input.mouseY = Math.max(0, Math.min(VIEWPORT.height, y));
   }
 
   setAimHeld(held: boolean): void {
     this.input.aimHeld = held;
+    if (this.aimView && !held) {
+      if (this.input.bufferedAction?.type === 'FIRE') this.input.bufferedAction = null;
+      this.player.focus = 0;
+    }
   }
 
   setRetreatHeld(held: boolean): void {
@@ -651,8 +689,7 @@ export class DepthCombatEngine {
     }
 
     for (const e of this.enemies) {
-      if (!e.isSpecialAttack && e.state === 'PARRY_WINDOW' && e.depth <= DEPTH_TIERS.CLOSE_MAX + 6 &&
-          Math.abs((e.strikeX ?? this.x) - this.x) <= .9 && !this.coverAt(e.strikeX ?? this.x)) {
+      if (this.canParry(e)) {
         this.triggerPerfectParry(e);
       }
     }
@@ -741,7 +778,9 @@ export class DepthCombatEngine {
     const target = this.getMeleeCandidate();
     if (!target) {
       if (this.player.facing === 'FRONT') {
-        this.log('体术', '暂无可处决目标（需先打头/打腿或精防制造硬直，且纵深≤55）', 'warn');
+        this.log('体术', this.initialOptions.meleeReach
+          ? '需要靠近、对齐且处于硬直的目标'
+          : '暂无可处决目标（需先打头/打腿或精防制造硬直，且纵深≤55）', 'warn');
       }
       return;
     }
@@ -778,7 +817,7 @@ export class DepthCombatEngine {
     let depth = 44;
     for (const enemy of this.enemies) {
       if (enemy.state === 'DEAD' || enemy.state === 'LATCHED') continue;
-      const rect = getEnemyScreenRect(enemy, this.getArchetype(enemy.archetypeId));
+      const rect = this.screenRect(enemy);
       if (mouseX < rect.x || mouseX > rect.x + rect.w || mouseY < rect.y || mouseY > rect.footY) continue;
       depth = Math.min(depth, 1.62 * focal / Math.max(1, rect.footY - 290));
     }
@@ -789,6 +828,7 @@ export class DepthCombatEngine {
     return y <= -.62 && !!this.coverAt(x);
   }
   pressFire(): void {
+    if (this.aimView && (!this.sighted || this.aimView.raised < 1)) return;
     if (this.dodgeTime) return;
     if (this.matchStatus !== 'PLAYING') return;
     if (this.player.facing !== 'FRONT') return;
@@ -1012,7 +1052,7 @@ export class DepthCombatEngine {
 
     for (const enemy of sorted) {
       const arch = this.getArchetype(enemy.archetypeId);
-      const eRect = getEnemyScreenRect(enemy, arch);
+      const eRect = this.screenRect(enemy);
 
       // Foreground destructible cover check: while in cover, shots hitting cover damage/shatter it
       if (enemy.coverHp > 0 && enemy.inCover) {
@@ -1133,7 +1173,7 @@ export class DepthCombatEngine {
         this.stats.staggers++;
         this.hitstop = 0.08;
         this.screenShake = Math.max(this.screenShake, 9);
-        const rect = getEnemyScreenRect(enemy, arch);
+        const rect = this.screenRect(enemy);
         this.addEffect('ring', {
           x: rect.centerX,
           y: rect.y + rect.h * 0.25,
@@ -1176,32 +1216,33 @@ export class DepthCombatEngine {
         this.stats.staggers++;
         this.hitstop = 0.045;
 
+        const hint = !this.initialOptions.meleeReach || this.inMeleeReach(enemy) ? ' [E]' : '';
         if (part === 'HEAD') {
           enemy.state = 'STAGGER_HEAD';
           enemy.stateTimer = 2.5;
-          this.addFloatText(bx, by - 14, `-${finalDmg} 爆头硬直! [E]`, '#ff5252');
-          this.log('破韧', `${arch.name} 头部破韧！纵深≤55 按 [E] 处决`, 'good');
+          this.addFloatText(bx, by - 14, `-${finalDmg} 爆头硬直!${hint}`, '#ff5252');
+          this.log('破韧', `${arch.name} 头部破韧！${this.initialOptions.meleeReach ? '' : '纵深≤55 按 [E] 处决'}`, 'good');
         } else if (part === 'LEGS') {
           enemy.state = 'STAGGER_KNEE';
           enemy.stateTimer = 2.7;
           if (!this.initialOptions.temporaryLegStagger &&
               !arch.isBoss && enemy.anchor === 'FLOOR' && !enemy.crippledLegs) {
             enemy.crippledLegs = true;
-            this.addFloatText(bx, by - 14, `-${finalDmg} 断腿爬行! [E]`, '#ffca28');
+            this.addFloatText(bx, by - 14, `-${finalDmg} 断腿爬行!${hint}`, '#ffca28');
             this.log('部位破坏', `${arch.name} 双腿受创转为低身位爬行，后排目标已暴露！`, 'good');
           } else {
-            this.addFloatText(bx, by - 14, `-${finalDmg} 跪地硬直! [E]`, '#ffca28');
-            this.log('破韧', `${arch.name} 膝盖破韧跪地！按 [E] 体术`, 'good');
+            this.addFloatText(bx, by - 14, `-${finalDmg} 跪地硬直!${hint}`, '#ffca28');
+            this.log('破韧', `${arch.name} 膝盖破韧跪地！${this.initialOptions.meleeReach ? '' : '按 [E] 体术'}`, 'good');
           }
         } else {
           enemy.state = 'STAGGER_HEAD';
           enemy.stateTimer = 2.2;
           if (arch.isRanged && !enemy.disarmed) {
             enemy.disarmed = true;
-            this.addFloatText(bx, by - 14, `-${finalDmg} 缴械狂暴! [E]`, '#40c4ff');
+            this.addFloatText(bx, by - 14, `-${finalDmg} 缴械狂暴!${hint}`, '#40c4ff');
             this.log('部位破坏', `${arch.name} 持械手被废，放弃投掷转为狂暴冲锋！`, 'good');
           } else {
-            this.addFloatText(bx, by - 14, `-${finalDmg} 破招打断! [E]`, '#40c4ff');
+            this.addFloatText(bx, by - 14, `-${finalDmg} 破招打断!${hint}`, '#40c4ff');
             this.log('破招', `击中 ${arch.name} 持械手，打断攻击！`, 'good');
           }
         }
@@ -1247,7 +1288,7 @@ export class DepthCombatEngine {
     enemy.hitFlash = 0.25;
     enemy.poiseAccum = { HEAD: 0, LEGS: 0, WEAPON_ARM: 0 };
 
-    const rect = getEnemyScreenRect(enemy, arch);
+    const rect = this.screenRect(enemy);
     this.addEffect('flash', { color: 'rgba(64, 240, 255, 0.35)', duration: 0.24 });
     this.addEffect('ring', {
       x: rect.centerX,
@@ -1256,8 +1297,9 @@ export class DepthCombatEngine {
       color: '#40f0ff',
       duration: 0.32,
     });
-    this.addFloatText(rect.centerX, rect.y + 10, '精防弹反! 按 [E] 体术', '#40f0ff');
-    this.log('精防', `完美弹反 ${arch.name}！立刻按 [E] 发动体术清场`, 'parry');
+    const followUp = this.inMeleeReach(enemy) ? ' 按 [E] 体术' : '';
+    this.addFloatText(rect.centerX, rect.y + 10, '精防弹反!' + followUp, '#40f0ff');
+    this.log('精防', `完美弹反 ${arch.name}！${this.initialOptions.meleeReach ? followUp : '立刻按 [E] 发动体术清场'}`, 'parry');
   }
 
   private consumeKnife(cost: number): void {
@@ -1297,7 +1339,7 @@ export class DepthCombatEngine {
   }
 
   isAimActive(): boolean {
-    return this.input.aimHeld || this.tuning.alwaysAimTrackpad;
+    return this.input.aimHeld || (!this.aimView && this.tuning.alwaysAimTrackpad);
   }
 
   update(dt: number): void {
@@ -1323,6 +1365,7 @@ export class DepthCombatEngine {
       this.attackTokenCooldown = Math.max(0, this.attackTokenCooldown - dt);
     }
 
+    this.aimView?.update(dt, this.sighted);
     this.moveSide(dt);
     if (!this.dodgeTime) this.updatePlayer(dt);
     if (this.perfect && !this.dodgeTime) this.player.focus = 1;
@@ -1335,6 +1378,7 @@ export class DepthCombatEngine {
     this.updateProjectiles(dt);
     this.updateEffects(dt);
 
+    if (this.aimView) this.aimView.motion = 0;
     this.input.lastMouseX = this.input.mouseX;
     this.input.lastMouseY = this.input.mouseY;
   }
@@ -1407,7 +1451,7 @@ export class DepthCombatEngine {
           p.state = 'IDLE_READY';
           break;
         }
-        const moveDist = Math.hypot(
+        const moveDist = this.aimView?.motion ?? Math.hypot(
           this.input.mouseX - this.input.lastMouseX,
           this.input.mouseY - this.input.lastMouseY,
         );
@@ -1500,9 +1544,9 @@ export class DepthCombatEngine {
     );
     let hitCount = 0;
 
-    if (target) {
+    if (target && (!this.initialOptions.meleeReach || this.inMeleeReach(target))) {
       const arch = this.getArchetype(target.archetypeId);
-      const rect = getEnemyScreenRect(target, arch);
+      const rect = this.screenRect(target);
       target.hp -= MELEE_SPEC.primaryDmg;
       target.hitFlash = 0.25;
       hitCount++;
@@ -1523,9 +1567,9 @@ export class DepthCombatEngine {
 
     for (const other of this.enemies) {
       if (other.uid === this.player.meleeTargetUid || other.state === 'DEAD') continue;
-      if (other.depth <= DEPTH_TIERS.CLOSE_MAX + 5) {
+      if (this.initialOptions.meleeReach ? this.inMeleeReach(other) : other.depth <= DEPTH_TIERS.CLOSE_MAX + 5) {
         const arch = this.getArchetype(other.archetypeId);
-        const rect = getEnemyScreenRect(other, arch);
+        const rect = this.screenRect(other);
         other.hp -= MELEE_SPEC.aoeCloseDmg;
         other.hitFlash = 0.2;
         hitCount++;
@@ -1676,7 +1720,7 @@ export class DepthCombatEngine {
               e.stateTimer = this.tuning.parryWindowSec;
               if (!e.parryCueShown) {
                 e.parryCueShown = true;
-                const rect = getEnemyScreenRect(e, arch);
+                const rect = this.screenRect(e);
                 this.addEffect('ring', {
                   x: rect.centerX,
                   y: rect.y + rect.h * 0.3,
@@ -1767,7 +1811,7 @@ export class DepthCombatEngine {
   }
 
   private resolveEnemyMeleeHit(enemy: CombatEnemy, arch: DepthEnemyArchetypeDef): void {
-    if (enemy.depth > DEPTH_TIERS.CLOSE_MAX + 8) return;
+    if (enemy.depth > (this.initialOptions.meleeReach ? arch.attackRangeDepth : DEPTH_TIERS.CLOSE_MAX + 8)) return;
     const strike = enemy.strikeX ?? this.x;
     const c = this.coverAt(strike);
     if (c) {
@@ -1811,7 +1855,7 @@ export class DepthCombatEngine {
   }
 
   private spawnThrownAxe(enemy: CombatEnemy, arch: DepthEnemyArchetypeDef): void {
-    const rect = getEnemyScreenRect(enemy, arch);
+    const rect = this.screenRect(enemy);
     this.projectiles.push({
       id: `P${this.uidCounter++}`,
       alive: true,

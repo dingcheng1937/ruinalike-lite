@@ -670,3 +670,78 @@ test('solo pistol guarantees only the first leg hit per encounter and leaves nor
     }
   }
 });
+
+function shoulderDuel(depth: number) {
+  return new DepthCombatEngine({
+    tactical: { terrain: 'open' },
+    wave: [{ archetypeId: 'infected', slot: 2, depth }],
+    archetypes: { infected: { ...DEFAULT_ENEMY_ARCHETYPES.infected, attackRangeDepth: 9, windupDuration: 0.5 } },
+    shoulderAim: true,
+    meleeReach: { depth: 15, lateral: 0.65 },
+    guaranteeFirstLegStagger: true,
+    temporaryLegStagger: true,
+    primaryMeleeKnockback: 10,
+    tuning: { pistolBaseSpreadPx: 0, inputBufferSec: 0.3, alwaysAimTrackpad: true },
+  });
+}
+
+test('shoulder fire needs a raised pistol and release cancels the buffered shot and recentres', () => {
+  const game = shoulderDuel(50);
+  const view = game.aimView!;
+  const { yaw, pitch } = view;
+  game.setMousePos(0, 0);
+  assert.deepEqual([game.input.mouseX, game.input.mouseY], [480, 290]);
+  game.pressFire();
+  game.setAimHeld(true);
+  game.update(0.1);
+  game.pressFire();
+  assert.equal(game.stats.shotsFired, 0);
+  game.update(0.1);
+  view.turn(500, 500);
+  game.pressFire();
+  game.pressFire();
+  assert.equal(game.input.bufferedAction?.type, 'FIRE');
+  game.setAimHeld(false);
+  for (let i=0; i<20; i++) game.update(0.025);
+  assert.equal(game.stats.shotsFired, 1);
+  assert.equal(game.stats.shotsHit, 0);
+  assert.deepEqual([view.raised, view.yaw, view.pitch], [0, yaw, pitch]);
+});
+
+test('shoulder centre can reach the head and knees at both boundaries and after strafing', () => {
+  for (const depth of [9, 15]) for (const part of ['HEAD','LEGS'] as const) {
+    const game = shoulderDuel(depth);
+    const enemy = game.enemies[0];
+    const view = game.aimView!;
+    game.setAimHeld(true);
+    game.rightHeld = true;
+    for (let i=0; i<12; i++) game.update(1/60);
+    const boxes = game.getHitboxes(game.getArchetype('infected'));
+    for (let i=0; i<5; i++) {
+      const box = getPartScreenRect(game.screenRect(enemy), boxes[part], enemy.depth, part);
+      view.turn((box.x+box.w/2-480)/1.47, (box.y+box.h/2-290)/1.47);
+    }
+    game.pressFire();
+    assert.equal(enemy.lastHitPart, part);
+  }
+});
+
+test('kick needs stagger, depth and lateral alignment, enemy cannot wind up before depth 9', () => {
+  const game = shoulderDuel(16);
+  const enemy = game.enemies[0];
+  enemy.state = 'STAGGER_KNEE';
+  assert.equal(game.getMeleeCandidate(), null);
+  enemy.depth = 15;
+  enemy.worldX = 0.66;
+  assert.equal(game.getMeleeCandidate(), null);
+  enemy.worldX = 0.65;
+  assert.equal(game.getMeleeCandidate(), enemy);
+  enemy.state = 'APPROACH';
+  assert.equal(game.getMeleeCandidate(), null);
+  for (let i=0; i<110 && enemy.state === 'APPROACH'; i++) game.update(1/60);
+  assert.equal(enemy.depth, 9);
+  assert.equal(enemy.state, 'WINDUP');
+  game.leftHeld = true;
+  for (let i=0; i<60; i++) game.update(1/60);
+  assert.equal(game.stats.damageTaken, 0);
+});
