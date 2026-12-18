@@ -205,7 +205,8 @@ onMounted(() => {
   }
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
-  window.addEventListener('mouseup', onMouseUp);
+  window.addEventListener('mouseup', onMouseUp, true);
+  window.addEventListener('pointercancel', controls.reset);
   lastMs = performance.now();
   rafId = window.requestAnimationFrame(tick);
 });
@@ -216,7 +217,8 @@ onUnmounted(() => {
   if (rafId !== null) window.cancelAnimationFrame(rafId);
   window.removeEventListener('keydown', onKeyDown);
   window.removeEventListener('keyup', onKeyUp);
-  window.removeEventListener('mouseup', onMouseUp);
+  window.removeEventListener('mouseup', onMouseUp, true);
+  window.removeEventListener('pointercancel', controls.reset);
 });
 </script>
 
@@ -246,8 +248,8 @@ onUnmounted(() => {
           class="lab-canvas"
           data-testid="combat-lab-canvas"
           @mousemove="updateMouse"
-          @mousedown="onMouseDown"
-          @contextmenu.prevent
+          @mousedown.prevent.stop="onMouseDown"
+          @contextmenu.prevent.stop
         />
         <div v-if="matchStatus !== 'PLAYING'" class="lab-end-banner">
           <strong>当前结果：{{ matchStatus }}</strong>

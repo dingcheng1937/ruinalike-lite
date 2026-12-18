@@ -249,6 +249,7 @@ function onCanvasMouseDown(e: MouseEvent) {
   const engine = engineRef.value;
   if (!engine) return;
   (document.activeElement as HTMLElement | null)?.blur();
+  if (e.buttons & 2) controls.aim("mouse", true);
   updateMousePos(e);
   if (e.button === 0) {
     engine.pressFire();
@@ -294,7 +295,7 @@ const tutorialItems = computed(() => {
   const e = engineRef.value;
   const stats = e?.stats;
   const steps = [
-    { key: 'aim', label: '按住右键稳瞄', done: didAim.value },
+    { key: 'aim', label: '按住 Shift 或右键稳瞄', done: didAim.value },
     { key: 'hit', label: '左键开火 · R 换弹', done: (stats?.shotsHit ?? 0) > 0 },
   ];
   return steps;
@@ -340,7 +341,8 @@ onMounted(() => {
   document.addEventListener('visibilitychange', controls.reset);
   window.addEventListener('keydown', onWindowKeyDown);
   window.addEventListener('keyup', onWindowKeyUp);
-  window.addEventListener('mouseup', onWindowMouseUp);
+  window.addEventListener('mouseup', onWindowMouseUp, true);
+  window.addEventListener('pointercancel', controls.reset);
 });
 
 onUnmounted(() => {
@@ -355,7 +357,8 @@ onUnmounted(() => {
   }
   window.removeEventListener('keydown', onWindowKeyDown);
   window.removeEventListener('keyup', onWindowKeyUp);
-  window.removeEventListener('mouseup', onWindowMouseUp);
+  window.removeEventListener('mouseup', onWindowMouseUp, true);
+  window.removeEventListener('pointercancel', controls.reset);
 });
 </script>
 
@@ -435,7 +438,7 @@ onUnmounted(() => {
         </div>
 
         <div class="depth-combat-main">
-          <div class="depth-combat-stage-wrap">
+          <div class="depth-combat-stage-wrap" @contextmenu.prevent.stop>
             <div
               ref="glHostEl"
               class="depth-combat-gl"
@@ -450,8 +453,8 @@ onUnmounted(() => {
               class="depth-combat-canvas"
               data-testid="depth-combat-canvas"
               @mousemove="updateMousePos"
-              @mousedown="onCanvasMouseDown"
-              @contextmenu.prevent
+              @mousedown.prevent.stop="onCanvasMouseDown"
+              @contextmenu.prevent.stop
             />
 
             <div
@@ -514,7 +517,7 @@ onUnmounted(() => {
               <h4>操作速查</h4>
               <ul class="depth-combat-keys">
                 <li>
-                  <strong>右键 / Shift</strong>：举枪缩圈（{{ engineRef?.getEffectiveFocusTimeSec().toFixed(2) }}s 稳瞄）{{
+                  <strong>Shift / 右键</strong>：举枪缩圈（{{ engineRef?.getEffectiveFocusTimeSec().toFixed(2) }}s 稳瞄）{{
                     settings.combatInputScheme === 'trackpad' ? ' · 触控板方案常驻举枪' : ''
                   }}
                 </li>
