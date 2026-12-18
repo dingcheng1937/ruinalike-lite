@@ -617,3 +617,44 @@ test('melee contact waits for the swing and an interrupted swing cannot deal dam
     assert.equal(eng.stats.damageTaken, interrupted ? 0 : eng.getArchetype('infected').attackDamage);
   }
 });
+
+test('solo pistol guarantees only the first leg hit per encounter and leaves normal poise intact', () => {
+  for (const guaranteeFirstLegStagger of [false, true]) {
+    const engine = new DepthCombatEngine({
+      guaranteeFirstLegStagger,
+      archetypes: { infected: { ...DEFAULT_ENEMY_ARCHETYPES.infected, maxHp: 150 } },
+      wave: [{ archetypeId: 'infected', slot: 2, depth: 50 }],
+      tuning: { pistolBaseSpreadPx: 0, inputBufferSec: 0.3 },
+      seed: 'combat-lab:solo',
+    });
+    for (let round = 0; round < 2; round++) {
+      engine.reset();
+      const target = engine.enemies[0];
+      const arch = engine.getArchetype('infected');
+      const fire = (part: 'TORSO' | 'LEGS') => {
+        const rect = getPartScreenRect(getEnemyScreenRect(target, arch), engine.getHitboxes(arch)[part], target.depth, part);
+        engine.setMousePos(rect.x + rect.w / 2, rect.y + rect.h / 2);
+        engine.pressFire();
+        assert.equal(target.lastHitPart, part);
+      };
+      engine.setMousePos(10, 10);
+      engine.pressFire();
+      const recover = () => { for (let i = 0; i < 9; i++) engine.update(0.05); };
+      recover();
+      fire('TORSO');
+      recover();
+      fire('LEGS');
+      assert.equal(target.state === 'STAGGER_KNEE', guaranteeFirstLegStagger);
+      if (guaranteeFirstLegStagger) {
+        assert.equal(engine.getMeleeCandidate(), target);
+        recover();
+        fire('LEGS');
+        assert.equal(engine.stats.staggers, 1);
+        engine.pressMelee();
+        recover();
+        recover();
+        assert.equal(target.state, 'KNOCKED_DOWN');
+      }
+    }
+  }
+});

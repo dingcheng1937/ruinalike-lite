@@ -130,6 +130,7 @@ export class DepthCombatEngine {
   stats: DepthCombatStats;
   private uidCounter: number;
   private nextRand: () => number;
+  private firstLegStaggerUsed = false;
   private initialOptions: DepthCombatInitOptions;
 
   leftHeld = false;
@@ -805,7 +806,7 @@ export class DepthCombatEngine {
 
     if (wState.mag <= 0) {
       if (!wState.reserve) {
-        this.addFloatText(this.input.mouseX, this.input.mouseY - 16, '无弹药 · 1/2 换枪或 Q 转身撤离', '#f87171');
+        this.addFloatText(this.input.mouseX, this.input.mouseY - 16, this.player.availableWeapons.length === 1 && !this.canEvacuate ? '弹药耗尽' : '无弹药 · 1/2 换枪或 Q 转身撤离', '#f87171');
         return;
       }
       this.addFloatText(this.input.mouseX, this.input.mouseY - 16, '空仓 · 自动换弹', '#fbbf24');
@@ -1165,7 +1166,10 @@ export class DepthCombatEngine {
         this.coverAt(enemy.strikeX ?? this.x) ? 1.5 : 1);
       enemy.lastHitTime[part] = this.time;
 
-      if (enemy.poiseAccum[part] >= arch.poiseMax[part]) {
+      const guaranteed = part === 'LEGS' && this.initialOptions.guaranteeFirstLegStagger &&
+        !this.firstLegStaggerUsed && this.player.weaponId === 'pistol';
+      if (guaranteed || enemy.poiseAccum[part] >= arch.poiseMax[part]) {
+        if (guaranteed) this.firstLegStaggerUsed = true;
         enemy.poiseAccum[part] = 0;
         triggeredStagger = true;
         this.releaseAttackTokenIfOwned(enemy.uid);
