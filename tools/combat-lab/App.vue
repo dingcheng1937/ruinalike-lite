@@ -105,6 +105,7 @@ function initEngine() {
   engineRef.value = new DepthCombatEngine({
     tactical: solo.value ? { terrain: 'open' } : {},
     guaranteeFirstLegStagger: solo.value,
+    temporaryLegStagger: solo.value,
     ...(solo.value && {
       runState: { availableWeapons: ['pistol'] },
       canEvacuate: false,

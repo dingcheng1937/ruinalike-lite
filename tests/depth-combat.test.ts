@@ -622,6 +622,7 @@ test('solo pistol guarantees only the first leg hit per encounter and leaves nor
   for (const guaranteeFirstLegStagger of [false, true]) {
     const engine = new DepthCombatEngine({
       guaranteeFirstLegStagger,
+      temporaryLegStagger: true,
       archetypes: { infected: { ...DEFAULT_ENEMY_ARCHETYPES.infected, maxHp: 150 } },
       wave: [{ archetypeId: 'infected', slot: 2, depth: 50 }],
       tuning: { pistolBaseSpreadPx: 0, inputBufferSec: 0.3 },
@@ -654,6 +655,14 @@ test('solo pistol guarantees only the first leg hit per encounter and leaves nor
         recover();
         recover();
         assert.equal(target.state, 'KNOCKED_DOWN');
+        for (let i = 0; i < 60 && target.state === 'KNOCKED_DOWN'; i++) engine.update(0.05);
+        assert.equal(engine.enemies[0].state, 'GET_UP');
+        for (let i = 0; i < 18; i++) engine.update(0.05);
+        assert.equal(engine.enemies[0].state, 'APPROACH');
+        // Knockback changes perspective. Compare with a standing enemy at the same depth.
+        const standing = getEnemyScreenRect({ ...target, crippledLegs: false }, arch);
+        assert.equal(target.crippledLegs, false);
+        assert.deepEqual(getEnemyScreenRect(target, arch), standing);
       }
     }
   }

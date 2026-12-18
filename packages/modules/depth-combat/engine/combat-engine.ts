@@ -1184,7 +1184,8 @@ export class DepthCombatEngine {
         } else if (part === 'LEGS') {
           enemy.state = 'STAGGER_KNEE';
           enemy.stateTimer = 2.7;
-          if (!arch.isBoss && enemy.anchor === 'FLOOR' && !enemy.crippledLegs) {
+          if (!this.initialOptions.temporaryLegStagger &&
+              !arch.isBoss && enemy.anchor === 'FLOOR' && !enemy.crippledLegs) {
             enemy.crippledLegs = true;
             this.addFloatText(bx, by - 14, `-${finalDmg} 断腿爬行! [E]`, '#ffca28');
             this.log('部位破坏', `${arch.name} 双腿受创转为低身位爬行，后排目标已暴露！`, 'good');
