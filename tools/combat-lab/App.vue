@@ -4,11 +4,18 @@ import { combatControls } from '@modules/depth-combat/engine/controls';
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import type { DepthWaveUnit } from '@schema/combat';
 import { DepthCombatEngine, type MatchStatus } from '@modules/depth-combat/engine/combat-engine';
-import { DEFAULT_INITIAL_WAVE, VIEWPORT } from '@modules/depth-combat/engine/config';
+import { CorridorScene } from '@modules/depth-combat/renderer/corridor-scene';
+import { computeViewTransform } from '@modules/depth-combat/renderer/view-transform';
+import { createForeground } from './foreground';
+import { DEFAULT_ENEMY_ARCHETYPES, getEnemyScreenRect, getPartScreenRect, DEFAULT_INITIAL_WAVE, VIEWPORT } from '@modules/depth-combat/engine/config';
 import { WhiteboxRenderer } from '@modules/depth-combat/renderer/whitebox-renderer';
 import type { WeaponModMap } from '@modules/grid-case/engine/case-board';
 
 const WAVE_PRESETS: Record<string, { label: string; wave: DepthWaveUnit[] }> = {
+  solo: {
+    label: '15 秒交锋 · 单怪廊道',
+    wave: [{ archetypeId: 'infected', slot: 2, depth: 50 }],
+  },
   stress_v3: {
     label: 'v3 压力波次 (3 感染者+投掷手+重甲狂徒)',
     wave: DEFAULT_INITIAL_WAVE,
@@ -41,7 +48,17 @@ const canvasEl = ref<HTMLCanvasElement | null>(null);
 const engineRef = shallowRef<DepthCombatEngine | null>(null);
 const rendererRef = shallowRef<WhiteboxRenderer | null>(null);
 
-const selectedPreset = ref<string>('stress_v3');
+const selectedPreset = ref<string>('solo');
+const solo = computed(() => selectedPreset.value === 'solo');
+const host = ref<HTMLElement | null>(null);
+const fallback = ref(false);
+let scene: CorridorScene | null = null;
+
+function draw(e: DepthCombatEngine, dt: number) {
+  const view = computeViewTransform(e);
+  rendererRef.value?.render(e, view, dt);
+  scene?.render(e, dt, view);
+}
 const enemySpeedScale = ref(1.0);
 const pistolBaseSpreadPx = ref(22);
 const parryWindowSec = ref(0.28);
@@ -58,7 +75,8 @@ const tickCounter = ref(0);
 let rafId: number | null = null;
 let lastMs = 0;
 
-function buildWeaponMods(): WeaponModMap {
+function buildWeaponMods(): Partial<WeaponModMap> {
+  if (solo.value) return {};
   return {
     pistol: {
       focusTimeMult: modLaser.value ? 0.68 : 1,
@@ -85,9 +103,16 @@ function initEngine() {
   controls.reset();
   const preset = WAVE_PRESETS[selectedPreset.value] ?? WAVE_PRESETS.stress_v3;
   engineRef.value = new DepthCombatEngine({
-    tactical: {},
+    tactical: solo.value ? { terrain: 'open' } : {},
+    guaranteeFirstLegStagger: solo.value,
+    ...(solo.value && {
+      runState: { availableWeapons: ['pistol'] },
+      canEvacuate: false,
+      archetypes: { infected: { ...DEFAULT_ENEMY_ARCHETYPES.infected, windupDuration: 0.5 } },
+    }),
     wave: preset.wave,
     tuning: {
+      ...(solo.value && { inputBufferSec: 0.3 }),
       enemySpeedScale: enemySpeedScale.value,
       pistolBaseSpreadPx: pistolBaseSpreadPx.value,
       parryWindowSec: parryWindowSec.value,
@@ -97,11 +122,35 @@ function initEngine() {
     },
     weaponMods: buildWeaponMods(),
     seed: `combat-lab:${selectedPreset.value}`,
-    medicalItems: [
+    medicalItems: solo.value ? [] : [
       { id: 'first_aid_spray', name: '急救喷雾', healAmount: 60, count: 2 },
     ],
   });
+  const renderer = rendererRef.value;
+  fallback.value = false;
+  if (renderer && host.value) {
+    if (!solo.value) {
+      scene?.dispose();
+      scene = null;
+    } else if (!scene) {
+      try {
+        scene = new CorridorScene(host.value, true);
+        scene.setPs1Filter(true);
+      } catch (error) {
+        scene?.dispose();
+        scene = null;
+        console.warn('3D 廊道初始化失败', error);
+        fallback.value = true;
+      }
+    }
+    scene?.resetLighting();
+    renderer.setEnvironmentMode(scene ? '3d' : '2d');
+    renderer.hasArt = id => scene?.hasArt(id) ?? false;
+    renderer.compactHud = solo.value;
+    renderer.drawForeground = solo.value ? createForeground() : undefined;
+  }
   matchStatus.value = 'PLAYING';
+  lastMs = performance.now();
 }
 
 function syncTuning() {
@@ -142,7 +191,7 @@ function tick(now: number) {
     const dt = Math.min(0.05, Math.max(0.001, (now - lastMs) / 1000));
     lastMs = now;
     e.update(dt);
-    r.render(e);
+    draw(e, dt);
     matchStatus.value = e.matchStatus;
     tickCounter.value = (tickCounter.value + 1) % 100000;
   }
@@ -162,8 +211,10 @@ function onMouseDown(ev: MouseEvent) {
   const e = engineRef.value;
   if (!e) return;
   updateMouse(ev);
-  if (ev.button === 0) e.pressFire();
-  else if (ev.button === 2) controls.aim('mouse', true);
+  if (ev.button === 0) {
+    e.pressFire();
+    if (solo.value) draw(e, 0);
+  } else if (ev.button === 2) controls.aim('mouse', true);
 }
 
 function onMouseUp(ev: MouseEvent) {
@@ -172,8 +223,13 @@ function onMouseUp(ev: MouseEvent) {
 
 function onKeyDown(e: KeyboardEvent) {
   if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented) return;
-  const target = e.target as HTMLElement | null;
+  const target = e.target instanceof HTMLElement ? e.target : null;
   if (target?.matches('input,textarea,select,[contenteditable=true]')) return;
+  if (solo.value && ['Digit2', 'KeyQ', 'KeyH', 'KeyC'].includes(e.code)) return;
+  if (solo.value && e.code === 'KeyT' && !e.repeat) {
+    initEngine();
+    return;
+  }
   if (e.code === 'Space' && target?.matches('button')) return;
   if (!e.repeat && controls.key(e.code, true)) e.preventDefault();
 }
@@ -185,6 +241,11 @@ function onKeyUp(e: KeyboardEvent) {
 function blurEl(ev: Event) {
   (ev.target as HTMLElement | null)?.blur();
 }
+
+const elapsed = computed(() => {
+  void tickCounter.value;
+  return (engineRef.value?.time ?? 0).toFixed(1);
+});
 
 const tokenOwner = computed(() => {
   void tickCounter.value;
@@ -200,7 +261,14 @@ onMounted(() => {
   Object.assign(window, {
     render_game_to_text: () => {
       const e = engineRef.value;
-      return JSON.stringify(e && { status:e.matchStatus, x:e.x, hp:e.player.hp,
+      const target = e?.enemies[0];
+      const arch = e && target && e.getArchetype(target.archetypeId);
+      const zones = e && target && arch && Object.entries(e.getHitboxes(arch)).map(([name, box]) => {
+        const rect = getPartScreenRect(getEnemyScreenRect(target, arch), box, target.depth, name as keyof typeof target.poiseAccum | 'TORSO');
+        return [name, rect.x + rect.w / 2, rect.y + rect.h / 2];
+      });
+      return JSON.stringify(e && { zones, stats:e.stats, state:target?.state, depth:target?.depth,
+        time:e.time, player:e.player.state, kick:!!e.getMeleeCandidate(), scene:!!scene, status:e.matchStatus, x:e.x, hp:e.player.hp,
         axis:'metres from centre, positive right', covers:e.covers, hidden:e.hidden,
         dodge:e.dodgeTime, cooldown:e.cooldown, facing:e.player.facing, enemies:e.enemies.length });
     },
@@ -209,16 +277,18 @@ onMounted(() => {
       if (!e) return;
       const n = Math.ceil(ms / (1000/60));
       for (let i=0; i<n; i++) e.update(ms / 1000 / n);
-      rendererRef.value?.render(e);
+      draw(e, ms / 1000);
+      matchStatus.value = e.matchStatus;
+      tickCounter.value++;
       lastMs = performance.now();
     },
   });
   window.addEventListener('blur', controls.reset);
   document.addEventListener('visibilitychange', controls.reset);
-  initEngine();
   if (canvasEl.value) {
     rendererRef.value = new WhiteboxRenderer(canvasEl.value);
   }
+  initEngine();
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('mouseup', onMouseUp, true);
@@ -228,6 +298,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  scene?.dispose();
   Reflect.deleteProperty(window, 'advanceTime');
   Reflect.deleteProperty(window, 'render_game_to_text');
   window.removeEventListener('blur', controls.reset);
@@ -252,13 +323,14 @@ onUnmounted(() => {
           补满血弹刀
         </button>
         <button type="button" class="lab-btn primary" @click="initEngine">
-          重置当前波次
+          {{ solo ? '重新交锋 [T]' : '重置当前波次' }}
         </button>
       </div>
     </header>
 
     <main class="lab-main">
       <div class="lab-canvas-wrap">
+        <div ref="host" class="lab-scene" />
         <canvas
           ref="canvasEl"
           :width="VIEWPORT.width"
@@ -283,10 +355,12 @@ onUnmounted(() => {
               {{ p.label }}
             </option>
           </select>
-          <div class="lab-stat">当前出手目标：<strong>{{ tokenOwner }}</strong></div>
+          <div v-if="fallback" class="lab-stat">WebGL 不可用，已切换白盒</div>
+          <div v-if="solo" class="lab-stat">交锋 {{ elapsed }} s · {{ engineRef?.stats.meleeExecutions }} 次踢击 · {{ engineRef?.stats.parries }} 次刀反</div>
+          <div v-else class="lab-stat">当前出手目标：<strong>{{ tokenOwner }}</strong></div>
         </section>
 
-        <section class="lab-card">
+        <section v-if="!solo" class="lab-card">
           <h3>手提箱配件模拟（实时生效）</h3>
           <label class="lab-chk">
             <input v-model="modLaser" type="checkbox" @change="blurEl" />
@@ -410,7 +484,23 @@ onUnmounted(() => {
   background: #05080d;
 }
 
+.lab-scene {
+  position: absolute;
+  inset: 0;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+.lab-scene.pixelated::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse, transparent 32%, #030508bf 98%),
+    repeating-linear-gradient(0deg, #120d0810 0 1px, transparent 1px 3px);
+}
+
 .lab-canvas {
+  position: relative;
   display: block;
   width: 100%;
   height: auto;
