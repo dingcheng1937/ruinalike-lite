@@ -1,0 +1,654 @@
+{
+  "title": "Ruinalike Lite Combat Lab Presets",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "number",
+      "const": 1
+    },
+    "defaultPreset": {
+      "type": "string",
+      "minLength": 1
+    },
+    "presets": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "seed": {
+            "type": "string",
+            "minLength": 1
+          },
+          "wave": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "archetypeId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "slot": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4
+                },
+                "depth": {
+                  "type": "number",
+                  "minimum": 5,
+                  "maximum": 100
+                },
+                "anchor": {
+                  "type": "string",
+                  "enum": [
+                    "FLOOR",
+                    "CEILING",
+                    "LEFT_WALL",
+                    "RIGHT_WALL"
+                  ]
+                },
+                "cover": {
+                  "type": "object",
+                  "properties": {
+                    "hp": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "peekIntervalSec": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "peekDurationSec": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "hp"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "archetypeId",
+                "slot",
+                "depth"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "tactical": {
+            "type": "object",
+            "properties": {
+              "terrain": {
+                "type": "string",
+                "enum": [
+                  "normal",
+                  "open",
+                  "volatile",
+                  "fortified"
+                ]
+              },
+              "startingCover": {
+                "type": "boolean"
+              },
+              "portable": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          },
+          "guaranteeFirstLegStagger": {
+            "type": "boolean"
+          },
+          "temporaryLegStagger": {
+            "type": "boolean"
+          },
+          "primaryMeleeKnockback": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "shoulderAim": {
+            "type": "boolean"
+          },
+          "meleeReach": {
+            "type": "object",
+            "properties": {
+              "depth": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "lateral": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "depth",
+              "lateral"
+            ],
+            "additionalProperties": false
+          },
+          "canEvacuate": {
+            "type": "boolean"
+          },
+          "runState": {
+            "type": "object",
+            "properties": {
+              "availableWeapons": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "pistol",
+                    "shotgun"
+                  ]
+                }
+              },
+              "maxHp": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "hp": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "knifeDurability": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "ammo": {
+                "type": "object",
+                "properties": {
+                  "pistol": {
+                    "type": "object",
+                    "properties": {
+                      "mag": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "reserve": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "mag",
+                      "reserve"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "shotgun": {
+                    "type": "object",
+                    "properties": {
+                      "mag": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "reserve": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "mag",
+                      "reserve"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "archetypes": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "maxHp": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "poiseMax": {
+                  "type": "object",
+                  "properties": {
+                    "HEAD": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "LEGS": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "WEAPON_ARM": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "HEAD",
+                    "LEGS",
+                    "WEAPON_ARM"
+                  ],
+                  "additionalProperties": false
+                },
+                "moveSpeed": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "attackRangeDepth": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "attackDamage": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "windupDuration": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "activeDuration": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "recoveryDuration": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "isRanged": {
+                  "type": "boolean"
+                },
+                "defaultAnchor": {
+                  "type": "string",
+                  "enum": [
+                    "FLOOR",
+                    "CEILING",
+                    "LEFT_WALL",
+                    "RIGHT_WALL"
+                  ]
+                },
+                "canLatch": {
+                  "type": "boolean"
+                },
+                "isBoss": {
+                  "type": "boolean"
+                },
+                "cancelGaugeMax": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "bodyColor": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "accentColor": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "widthBase": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "heightBase": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "hitboxes": {
+                  "type": "object",
+                  "properties": {
+                    "HEAD": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "w": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1
+                        },
+                        "h": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y",
+                        "w",
+                        "h"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "TORSO": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "w": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1
+                        },
+                        "h": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y",
+                        "w",
+                        "h"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "WEAPON_ARM": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "w": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1
+                        },
+                        "h": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y",
+                        "w",
+                        "h"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "LEGS": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "w": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1
+                        },
+                        "h": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y",
+                        "w",
+                        "h"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "HEAD",
+                    "TORSO",
+                    "WEAPON_ARM",
+                    "LEGS"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "tuning": {
+            "type": "object",
+            "properties": {
+              "enemyHpScale": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "enemySpeedScale": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "pistolBaseSpreadPx": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "parryWindowSec": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "evacDurationSec": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "retreatPullSpeed": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "focusTimeSec": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "inputBufferSec": {
+                "type": "number",
+                "minimum": 0
+              },
+              "attackTokenCooldownSec": {
+                "type": "number",
+                "minimum": 0
+              },
+              "alwaysAimTrackpad": {
+                "type": "boolean"
+              },
+              "showHitboxes": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          },
+          "railIntro": {
+            "type": "object",
+            "properties": {
+              "durationSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 8
+              },
+              "prompt": {
+                "type": "string",
+                "minLength": 1
+              },
+              "targets": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "ammo_pistol",
+                        "ammo_shotgun",
+                        "knife_kit",
+                        "med_herb"
+                      ]
+                    },
+                    "amount": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "appearAtSec": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "durationSec": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "xNorm": {
+                      "type": "number",
+                      "minimum": 0.1,
+                      "maximum": 0.9
+                    },
+                    "yNorm": {
+                      "type": "number",
+                      "minimum": 0.15,
+                      "maximum": 0.85
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "kind",
+                    "amount",
+                    "appearAtSec",
+                    "durationSec",
+                    "xNorm",
+                    "yNorm"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "durationSec",
+              "targets"
+            ],
+            "additionalProperties": false
+          },
+          "medicalItems": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "healAmount": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "count": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "healAmount",
+                "count"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "seed",
+          "wave"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "defaultPreset",
+    "presets"
+  ],
+  "additionalProperties": false
+}

@@ -18,6 +18,7 @@ import {
   getDepthTier,
   getEnemyCoverRect,
   getEnemyScreenRect,
+  getPartScreenRect,
   KNIFE_SPEC,
   MELEE_SPEC,
   PART_MULTIPLIERS,
@@ -42,6 +43,7 @@ import type {
   CombatProjectile,
   CombatEnemy,
   CombatLogItem,
+  CombatDebugEvent,
   DepthCombatStats,
   DepthCombatResult,
   DepthCombatInitOptions,
@@ -75,6 +77,10 @@ export class DepthCombatEngine {
   medicalItems: CombatMedicalItem[];
   inventoryDelta: Record<string, number>;
   logs: CombatLogItem[];
+  debugEvents: CombatDebugEvent[] = [];
+  viewNoiseX = 0;
+  viewNoiseY = 0;
+  private viewRng: () => number;
 
   time: number;
   hitstop: number;
@@ -276,6 +282,9 @@ export class DepthCombatEngine {
     this.logs = [];
     this.uidCounter = 1;
     this.nextRand = createMulberry32(opts.seed ?? 'depth-combat-v3');
+    this.viewRng = createMulberry32(`${opts.seed ?? 'depth-combat-v3'}-view`);
+    this.viewNoiseX = this.viewRng() - 0.5;
+    this.viewNoiseY = this.viewRng() - 0.5;
     this.time = 0;
     this.hitstop = 0;
     this.screenShake = 0;
@@ -437,6 +446,30 @@ export class DepthCombatEngine {
       tone,
     });
     if (this.logs.length > 16) this.logs.pop();
+  }
+
+  private recordDebugEvent(event: Omit<CombatDebugEvent, 'time'>): void {
+    const round = (value: number) => Math.round(value * 1000) / 1000;
+    const range = event.range
+      ? {
+          x: round(event.range.x),
+          y: round(event.range.y),
+          w: round(event.range.w),
+          h: round(event.range.h),
+          depth: round(event.range.depth),
+          lateral: round(event.range.lateral),
+        }
+      : undefined;
+    this.debugEvents.push({
+      ...event,
+      time: round(this.time),
+      x: event.x === undefined ? undefined : round(event.x),
+      y: event.y === undefined ? undefined : round(event.y),
+      depth: event.depth === undefined ? undefined : round(event.depth),
+      lateral: event.lateral === undefined ? undefined : round(event.lateral),
+      range,
+    });
+    if (this.debugEvents.length > 64) this.debugEvents.shift();
   }
 
   getArchetype(id: string): DepthEnemyArchetypeDef {
@@ -736,6 +769,11 @@ export class DepthCombatEngine {
     this.player.state = 'RELOADING';
     this.player.stateTimer = spec.reloadTime;
     this.player.focus = 0;
+    this.recordDebugEvent({
+      type: 'RELOAD',
+      text: `开始换弹 ${spec.shortName}`,
+      weapon: this.player.weaponId,
+    });
     this.log('换弹', `正在为${spec.shortName}装填...`);
   }
 
@@ -861,6 +899,13 @@ export class DepthCombatEngine {
     }
     wState.mag--;
     this.stats.shotsFired++;
+    this.recordDebugEvent({
+      type: 'SHOT',
+      text: `发射 ${spec.shortName}`,
+      weapon: this.player.weaponId,
+      x: this.input.mouseX,
+      y: this.input.mouseY,
+    });
 
     if (barrier) {
       this.breakCover(barrier, this.player.weaponId === 'shotgun' ? 60 : 25);
@@ -1094,6 +1139,20 @@ export class DepthCombatEngine {
       const hitPart = partAt(bx, by, eRect, hitboxes, enemy.depth);
       if (hitPart) {
         this.stats.shotsHit++;
+        const partRect = getPartScreenRect(eRect, hitboxes[hitPart], enemy.depth, hitPart);
+        const lateral = (enemy.worldX ?? this.x) - this.x;
+        this.recordDebugEvent({
+          type: 'HIT',
+          text: `命中 ${arch.name} ${PART_MULTIPLIERS[hitPart].label}`,
+          targetUid: enemy.uid,
+          part: hitPart,
+          weapon: this.player.weaponId,
+          x: bx,
+          y: by,
+          depth: enemy.depth,
+          lateral,
+          range: { ...partRect, depth: enemy.depth, lateral },
+        });
         this.applyBulletHit(enemy, arch, hitPart, spec, focusVal, bx, by);
 
         if (spec.splashAdjDmg > 0 && enemy.depth <= DEPTH_TIERS.MID_MAX) {
@@ -1214,6 +1273,16 @@ export class DepthCombatEngine {
         triggeredStagger = true;
         this.releaseAttackTokenIfOwned(enemy.uid);
         this.stats.staggers++;
+        this.recordDebugEvent({
+          type: 'STAGGER',
+          text: `${arch.name} ${PART_MULTIPLIERS[part].label}破韧`,
+          targetUid: enemy.uid,
+          part,
+          x: bx,
+          y: by,
+          depth: enemy.depth,
+          lateral: (enemy.worldX ?? this.x) - this.x,
+        });
         this.hitstop = 0.045;
 
         const hint = !this.initialOptions.meleeReach || this.inMeleeReach(enemy) ? ' [E]' : '';
@@ -1289,6 +1358,15 @@ export class DepthCombatEngine {
     enemy.poiseAccum = { HEAD: 0, LEGS: 0, WEAPON_ARM: 0 };
 
     const rect = this.screenRect(enemy);
+    this.recordDebugEvent({
+      type: 'PARRY',
+      text: `完美弹反 ${arch.name}`,
+      targetUid: enemy.uid,
+      x: rect.centerX,
+      y: rect.y + rect.h * 0.4,
+      depth: enemy.depth,
+      lateral: (enemy.worldX ?? this.x) - this.x,
+    });
     this.addEffect('flash', { color: 'rgba(64, 240, 255, 0.35)', duration: 0.24 });
     this.addEffect('ring', {
       x: rect.centerX,
@@ -1355,6 +1433,8 @@ export class DepthCombatEngine {
     }
 
     this.time += dt;
+    this.viewNoiseX = this.viewRng() - 0.5;
+    this.viewNoiseY = this.viewRng() - 0.5;
     this.hitMarker = Math.max(0, this.hitMarker - dt);
     this.screenShake = Math.max(0, this.screenShake - dt * 28);
     this.player.recoilOffsetY = Math.max(0, this.player.recoilOffsetY - dt * 84);
@@ -1550,6 +1630,15 @@ export class DepthCombatEngine {
       target.hp -= MELEE_SPEC.primaryDmg;
       target.hitFlash = 0.25;
       hitCount++;
+      this.recordDebugEvent({
+        type: 'MELEE',
+        text: `回旋踢命中 ${arch.name}`,
+        targetUid: target.uid,
+        x: rect.centerX,
+        y: rect.y + rect.h * 0.45,
+        depth: target.depth,
+        lateral: (target.worldX ?? this.x) - this.x,
+      });
 
       this.addEffect('ring', {
         x: rect.centerX,

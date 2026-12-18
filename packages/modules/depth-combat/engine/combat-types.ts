@@ -167,6 +167,20 @@ export interface CombatLogItem {
   tone: string;
 }
 
+export interface CombatDebugEvent {
+  time: number;
+  type: 'SHOT' | 'HIT' | 'STAGGER' | 'RELOAD' | 'MELEE' | 'PARRY';
+  text: string;
+  targetUid?: string;
+  part?: BodyPartName;
+  weapon?: DepthWeaponId;
+  x?: number;
+  y?: number;
+  depth?: number;
+  lateral?: number;
+  range?: { x: number; y: number; w: number; h: number; depth: number; lateral: number };
+}
+
 export interface DepthCombatStats {
   shotsFired: number;
   shotsHit: number;

@@ -2,54 +2,32 @@
 import { pointerToAim } from '@modules/depth-combat/engine/aim';
 import { combatControls } from '@modules/depth-combat/engine/controls';
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
-import type { DepthWaveUnit } from '@schema/combat';
-import { DepthCombatEngine, type MatchStatus } from '@modules/depth-combat/engine/combat-engine';
+import { CombatLabDebugEventSchema, type CombatLabCatalog } from '@schema/combat-lab';
+import {
+  DepthCombatEngine,
+  type DepthCombatInitOptions,
+  type MatchStatus,
+} from '@modules/depth-combat/engine/combat-engine';
 import { CorridorScene } from '@modules/depth-combat/renderer/corridor-scene';
 import { computeViewTransform } from '@modules/depth-combat/renderer/view-transform';
 import { createForeground } from './foreground';
-import { DEFAULT_ENEMY_ARCHETYPES, getPartScreenRect, DEFAULT_INITIAL_WAVE, VIEWPORT } from '@modules/depth-combat/engine/config';
+import { getPartScreenRect, VIEWPORT } from '@modules/depth-combat/engine/config';
 import { WhiteboxRenderer } from '@modules/depth-combat/renderer/whitebox-renderer';
 import type { WeaponModMap } from '@modules/grid-case/engine/case-board';
+import { parseCombatLabCatalog, presetToEngineOptions, resolveCombatLabPreset } from './load-presets';
+import presetsRaw from './presets.yaml?raw';
 
-const WAVE_PRESETS: Record<string, { label: string; wave: DepthWaveUnit[] }> = {
-  solo: {
-    label: '15 秒交锋 · 单怪廊道',
-    wave: [{ archetypeId: 'infected', slot: 2, depth: 50 }],
-  },
-  stress_v3: {
-    label: 'v3 压力波次 (3 感染者+投掷手+重甲狂徒)',
-    wave: DEFAULT_INITIAL_WAVE,
-  },
-  entry_guard: {
-    label: '高窗守卫 (2 感染者)',
-    wave: [
-      { archetypeId: 'infected', slot: 1, depth: 56 },
-      { archetypeId: 'infected', slot: 3, depth: 74 },
-    ],
-  },
-  office_guard: {
-    label: '办公室门口 (2 感染者+1 投掷手)',
-    wave: [
-      { archetypeId: 'infected', slot: 1, depth: 52 },
-      { archetypeId: 'infected', slot: 3, depth: 66 },
-      { archetypeId: 'thrower', slot: 4, depth: 86 },
-    ],
-  },
-  store_guard: {
-    label: '保管室重甲守卫 (感染者+重甲狂徒)',
-    wave: [
-      { archetypeId: 'infected', slot: 1, depth: 58 },
-      { archetypeId: 'brute', slot: 2, depth: 76 },
-    ],
-  },
-};
+const labCatalog: CombatLabCatalog = parseCombatLabCatalog(presetsRaw);
+const WAVE_PRESETS = labCatalog.presets;
 
 const canvasEl = ref<HTMLCanvasElement | null>(null);
 const engineRef = shallowRef<DepthCombatEngine | null>(null);
 const rendererRef = shallowRef<WhiteboxRenderer | null>(null);
 
-const selectedPreset = ref<string>('solo');
-const solo = computed(() => selectedPreset.value === 'solo');
+const selectedPreset = ref<string>(labCatalog.defaultPreset);
+const activePreset = computed(() => resolveCombatLabPreset(labCatalog, selectedPreset.value));
+const solo = computed(() => activePreset.value.id === 'solo');
+const currentSeed = ref(activePreset.value.seed);
 const host = ref<HTMLElement | null>(null);
 const fallback = ref(false);
 let scene: CorridorScene | null = null;
@@ -97,26 +75,9 @@ function buildWeaponMods(): Partial<WeaponModMap> {
   };
 }
 
-const controls = combatControls(() => engineRef.value);
-
-function initEngine() {
-  resetInput();
-  const preset = WAVE_PRESETS[selectedPreset.value] ?? WAVE_PRESETS.stress_v3;
-  engineRef.value = new DepthCombatEngine({
-    tactical: solo.value ? { terrain: 'open' } : {},
-    guaranteeFirstLegStagger: solo.value,
-    temporaryLegStagger: solo.value,
-    ...(solo.value && {
-      runState: { availableWeapons: ['pistol'] },
-      canEvacuate: false,
-      primaryMeleeKnockback: 10,
-      shoulderAim: true,
-      meleeReach: { depth: 15, lateral: 0.65 },
-      archetypes: { infected: { ...DEFAULT_ENEMY_ARCHETYPES.infected, attackRangeDepth: 9, windupDuration: 0.5 } },
-    }),
-    wave: preset.wave,
+function buildInitOptions(): DepthCombatInitOptions {
+  return presetToEngineOptions(activePreset.value, {
     tuning: {
-      ...(solo.value && { inputBufferSec: 0.3 }),
       enemySpeedScale: enemySpeedScale.value,
       pistolBaseSpreadPx: pistolBaseSpreadPx.value,
       parryWindowSec: parryWindowSec.value,
@@ -125,11 +86,15 @@ function initEngine() {
       showHitboxes: showHitboxes.value,
     },
     weaponMods: buildWeaponMods(),
-    seed: `combat-lab:${selectedPreset.value}`,
-    medicalItems: solo.value ? [] : [
-      { id: 'first_aid_spray', name: '急救喷雾', healAmount: 60, count: 2 },
-    ],
   });
+}
+
+const controls = combatControls(() => engineRef.value);
+
+function initEngine() {
+  resetInput();
+  currentSeed.value = activePreset.value.seed;
+  engineRef.value = new DepthCombatEngine(buildInitOptions());
   const renderer = rendererRef.value;
   fallback.value = false;
   if (renderer && host.value) {
@@ -291,20 +256,83 @@ const logs = computed(() => {
   return engineRef.value?.logs.slice(0, 10) ?? [];
 });
 
+const lastDebugHit = computed(() => {
+  void tickCounter.value;
+  const events = engineRef.value?.debugEvents ?? [];
+  return events.slice().reverse().find((event) => event.type === 'HIT') ?? null;
+});
+
+const debugHitText = computed(() => {
+  const hit = lastDebugHit.value;
+  if (!hit) return '尚未命中';
+  const x = hit.x === undefined ? '—' : hit.x.toFixed(1);
+  const y = hit.y === undefined ? '—' : hit.y.toFixed(1);
+  return `命中点 ${x}, ${y} · 纵深 ${hit.depth ?? '—'} · 横向 ${hit.lateral ?? '—'}`;
+});
+
+const debugRangeText = computed(() => {
+  const range = lastDebugHit.value?.range;
+  if (!range) return '暂无判定框';
+  return `判定框 ${range.x.toFixed(0)}, ${range.y.toFixed(0)} · ${range.w.toFixed(0)} × ${range.h.toFixed(0)} px`;
+});
+
 onMounted(() => {
   Object.assign(window, {
     render_game_to_text: () => {
       const e = engineRef.value;
-      const target = e?.enemies[0];
-      const arch = e && target && e.getArchetype(target.archetypeId);
-      const zones = e && target && arch && Object.entries(e.getHitboxes(arch)).map(([name, box]) => {
-        const rect = getPartScreenRect(e.screenRect(target), box, target.depth, name as keyof typeof target.poiseAccum | 'TORSO');
-        return [name, rect.x + rect.w / 2, rect.y + rect.h / 2];
+      if (!e) return JSON.stringify({ ready: false, presetId: activePreset.value.id });
+      const target = e.enemies[0];
+      const arch = target ? e.getArchetype(target.archetypeId) : null;
+      const zones = target && arch
+        ? Object.entries(e.getHitboxes(arch)).map(([name, box]) => {
+            const rect = getPartScreenRect(
+              e.screenRect(target),
+              box,
+              target.depth,
+              name as keyof typeof target.poiseAccum | 'TORSO',
+            );
+            return [name, rect.x + rect.w / 2, rect.y + rect.h / 2];
+          })
+        : [];
+      const events = CombatLabDebugEventSchema.array().parse(e.debugEvents);
+      const view = e.aimView;
+      return JSON.stringify({
+        schemaVersion: 1,
+        presetId: activePreset.value.id,
+        seed: currentSeed.value,
+        zones,
+        aim: view
+          ? { yaw: view.yaw, pitch: view.pitch, raised: view.raised, zoom: view.zoom, motion: view.motion }
+          : null,
+        sighted: e.sighted,
+        stats: e.stats,
+        state: target?.state ?? null,
+        depth: target?.depth ?? null,
+        time: e.time,
+        player: e.player.state,
+        kick: !!e.getMeleeCandidate(),
+        scene: !!scene,
+        status: e.matchStatus,
+        x: e.x,
+        hp: e.player.hp,
+        axis: 'metres from centre, positive right',
+        covers: e.covers,
+        hidden: e.hidden,
+        dodge: e.dodgeTime,
+        cooldown: e.cooldown,
+        facing: e.player.facing,
+        enemies: e.enemies.length,
+        debug: {
+          tokenOwner: e.activeAttackTokenUid,
+          enemyStateTimer: target?.stateTimer ?? null,
+          poiseAccum: target?.poiseAccum ?? null,
+          lateral: target ? (target.worldX ?? e.x) - e.x : null,
+          rect: target ? e.screenRect(target) : null,
+          hitEvents: events,
+          lastHit: events.slice().reverse().find((event) => event.type === 'HIT') ?? null,
+          viewNoise: { x: e.viewNoiseX, y: e.viewNoiseY },
+        },
       });
-      return JSON.stringify(e && { zones, aim:e.aimView, sighted:e.sighted, stats:e.stats, state:target?.state, depth:target?.depth,
-        time:e.time, player:e.player.state, kick:!!e.getMeleeCandidate(), scene:!!scene, status:e.matchStatus, x:e.x, hp:e.player.hp,
-        axis:'metres from centre, positive right', covers:e.covers, hidden:e.hidden,
-        dodge:e.dodgeTime, cooldown:e.cooldown, facing:e.player.facing, enemies:e.enemies.length });
     },
     advanceTime: (ms: number) => {
       const e = engineRef.value;
@@ -396,6 +424,15 @@ onUnmounted(() => {
           <div v-if="fallback" class="lab-stat">WebGL 不可用，已切换白盒</div>
           <div v-if="solo" class="lab-stat">交锋 {{ elapsed }} s · {{ engineRef?.stats.meleeExecutions }} 次踢击 · {{ engineRef?.stats.parries }} 次刀反</div>
           <div v-else class="lab-stat">当前出手目标：<strong>{{ tokenOwner }}</strong></div>
+        </section>
+
+        <section v-if="solo" class="lab-card">
+          <h3>命中与判定调试</h3>
+          <div class="lab-stat">预设 {{ activePreset.label }} · 种子 {{ currentSeed }}</div>
+          <div class="lab-stat">事件 {{ engineRef?.debugEvents.length ?? 0 }} · 最近命中 {{ lastDebugHit?.part ?? '—' }}</div>
+          <div class="lab-stat">{{ debugHitText }}</div>
+          <div class="lab-stat">{{ debugRangeText }}</div>
+          <div class="lab-stat">攻击令牌 {{ tokenOwner }} · 起手计时 {{ engineRef?.enemies[0]?.stateTimer.toFixed(2) ?? '—' }}s</div>
         </section>
 
         <section v-if="!solo" class="lab-card">

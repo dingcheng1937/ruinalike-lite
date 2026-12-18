@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { test } from 'node:test';
+import { CombatLabDebugEventSchema } from '../packages/schema/combat-lab.ts';
 import { DepthCombatEngine } from '../packages/modules/depth-combat/engine/combat-engine.ts';
 import {
   DEFAULT_ENEMY_ARCHETYPES,
@@ -8,6 +10,12 @@ import {
   getPartScreenRect,
   getPerspectiveScale,
 } from '../packages/modules/depth-combat/engine/config.ts';
+import { computeViewTransform } from '../packages/modules/depth-combat/renderer/view-transform.ts';
+import {
+  parseCombatLabCatalog,
+  presetToEngineOptions,
+  resolveCombatLabPreset,
+} from '../tools/combat-lab/load-presets.ts';
 
 test('DepthCombat geometry computes monotonic perspective scale and depth tiers', () => {
   assert.equal(getDepthTier(20), 'CLOSE');
@@ -744,4 +752,84 @@ test('kick needs stagger, depth and lateral alignment, enemy cannot wind up befo
   game.leftHeld = true;
   for (let i=0; i<60; i++) game.update(1/60);
   assert.equal(game.stats.damageTaken, 0);
+});
+
+const presetsUrl = new URL('../tools/combat-lab/presets.yaml', import.meta.url);
+
+function loadSoloPreset() {
+  const catalog = parseCombatLabCatalog(fs.readFileSync(presetsUrl, 'utf8'));
+  return resolveCombatLabPreset(catalog, 'solo');
+}
+
+test('combat lab presets are schema-backed and solo boundaries stay fixed', () => {
+  const solo = loadSoloPreset();
+  assert.equal(solo.id, 'solo');
+  assert.equal(solo.seed, 'combat-lab:solo');
+  assert.deepEqual(solo.runState?.availableWeapons, ['pistol']);
+  assert.equal(solo.tactical?.terrain, 'open');
+  assert.equal(solo.meleeReach?.depth, 15);
+  assert.equal(solo.meleeReach?.lateral, 0.65);
+  assert.equal(solo.archetypes?.infected?.attackRangeDepth, 9);
+  assert.equal(solo.archetypes?.infected?.windupDuration, 0.5);
+  assert.equal(solo.tuning?.inputBufferSec, 0.3);
+
+  const options = presetToEngineOptions(solo);
+  const engine = new DepthCombatEngine(options);
+  assert.deepEqual(engine.player.availableWeapons, ['pistol']);
+  assert.equal(engine.enemies[0].depth, 50);
+});
+
+test('seeded combat lab runs emit identical debug events with hit facts', () => {
+  const solo = loadSoloPreset();
+  const run = (seed: string) => {
+    const game = new DepthCombatEngine(presetToEngineOptions(solo, {
+      seed,
+      tuning: { pistolBaseSpreadPx: 0, inputBufferSec: 0.3, focusTimeSec: 0.2 },
+    }));
+    const enemy = game.enemies[0];
+    const view = game.aimView!;
+    game.setAimHeld(true);
+    game.rightHeld = true;
+    for (let i = 0; i < 20; i++) game.update(1 / 60);
+    const boxes = game.getHitboxes(game.getArchetype('infected'));
+    for (let i = 0; i < 5; i++) {
+      const rect = getPartScreenRect(game.screenRect(enemy), boxes.LEGS, enemy.depth, 'LEGS');
+      view.turn(
+        (rect.x + rect.w / 2 - 480) / 1.47,
+        (rect.y + rect.h / 2 - 290) / 1.47,
+      );
+    }
+    game.pressFire();
+    for (let i = 0; i < 20; i++) game.update(1 / 60);
+    game.pressReload();
+    for (let i = 0; i < 5; i++) game.update(1 / 60);
+    return game.debugEvents;
+  };
+
+  const first = run('combat-lab:solo');
+  const second = run('combat-lab:solo');
+  assert.deepEqual(first, second);
+  for (const event of first) CombatLabDebugEventSchema.parse(event);
+  assert.ok(first.some((event) => event.type === 'SHOT'));
+  const hit = first.find((event) => event.type === 'HIT' && event.part === 'LEGS');
+  assert.ok(hit);
+  assert.ok(hit.range);
+  assert.ok(hit.depth !== undefined && hit.lateral !== undefined);
+  assert.ok(first.some((event) => event.type === 'STAGGER'));
+  assert.ok(first.some((event) => event.type === 'RELOAD'));
+});
+
+test('view transform shake is derived from seeded engine noise', () => {
+  const create = () => new DepthCombatEngine({
+    seed: 'view-noise-test',
+    wave: [{ archetypeId: 'infected', slot: 2, depth: 50 }],
+  });
+  const first = create();
+  const second = create();
+  first.screenShake = 9;
+  second.screenShake = 9;
+  const firstView = computeViewTransform(first);
+  const secondView = computeViewTransform(second);
+  assert.deepEqual(firstView, secondView);
+  assert.ok(Number.isFinite(firstView.shakeX) && Number.isFinite(firstView.shakeY));
 });

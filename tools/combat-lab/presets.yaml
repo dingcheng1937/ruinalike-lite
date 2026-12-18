@@ -1,0 +1,144 @@
+schemaVersion: 1
+defaultPreset: solo
+presets:
+  solo:
+    id: solo
+    label: 15 秒交锋 · 单怪廊道
+    seed: combat-lab:solo
+    tactical:
+      terrain: open
+    wave:
+      - archetypeId: infected
+        slot: 2
+        depth: 50
+    guaranteeFirstLegStagger: true
+    temporaryLegStagger: true
+    primaryMeleeKnockback: 10
+    shoulderAim: true
+    meleeReach:
+      depth: 15
+      lateral: 0.65
+    canEvacuate: false
+    runState:
+      availableWeapons:
+        - pistol
+    tuning:
+      enemySpeedScale: 1
+      pistolBaseSpreadPx: 22
+      parryWindowSec: 0.28
+      attackTokenCooldownSec: 0.85
+      inputBufferSec: 0.3
+      alwaysAimTrackpad: false
+      showHitboxes: false
+    archetypes:
+      infected:
+        attackRangeDepth: 9
+        windupDuration: 0.5
+  stress_v3:
+    id: stress_v3
+    label: v3 压力波次 (3 感染者+投掷手+重甲狂徒)
+    seed: combat-lab:stress_v3
+    tactical: {}
+    wave:
+      - archetypeId: infected
+        slot: 1
+        depth: 56
+      - archetypeId: infected
+        slot: 3
+        depth: 68
+      - archetypeId: infected
+        slot: 0
+        depth: 82
+      - archetypeId: thrower
+        slot: 4
+        depth: 88
+      - archetypeId: brute
+        slot: 2
+        depth: 94
+    tuning:
+      enemySpeedScale: 1
+      pistolBaseSpreadPx: 22
+      parryWindowSec: 0.28
+      attackTokenCooldownSec: 0.85
+      alwaysAimTrackpad: false
+      showHitboxes: false
+    medicalItems:
+      - id: first_aid_spray
+        name: 急救喷雾
+        healAmount: 60
+        count: 2
+  entry_guard:
+    id: entry_guard
+    label: 高窗守卫 (2 感染者)
+    seed: combat-lab:entry_guard
+    tactical: {}
+    wave:
+      - archetypeId: infected
+        slot: 1
+        depth: 56
+      - archetypeId: infected
+        slot: 3
+        depth: 74
+    tuning:
+      enemySpeedScale: 1
+      pistolBaseSpreadPx: 22
+      parryWindowSec: 0.28
+      attackTokenCooldownSec: 0.85
+      alwaysAimTrackpad: false
+      showHitboxes: false
+    medicalItems:
+      - id: first_aid_spray
+        name: 急救喷雾
+        healAmount: 60
+        count: 2
+  office_guard:
+    id: office_guard
+    label: 办公室门口 (2 感染者+1 投掷手)
+    seed: combat-lab:office_guard
+    tactical: {}
+    wave:
+      - archetypeId: infected
+        slot: 1
+        depth: 52
+      - archetypeId: infected
+        slot: 3
+        depth: 66
+      - archetypeId: thrower
+        slot: 4
+        depth: 86
+    tuning:
+      enemySpeedScale: 1
+      pistolBaseSpreadPx: 22
+      parryWindowSec: 0.28
+      attackTokenCooldownSec: 0.85
+      alwaysAimTrackpad: false
+      showHitboxes: false
+    medicalItems:
+      - id: first_aid_spray
+        name: 急救喷雾
+        healAmount: 60
+        count: 2
+  store_guard:
+    id: store_guard
+    label: 保管室重甲守卫 (感染者+重甲狂徒)
+    seed: combat-lab:store_guard
+    tactical: {}
+    wave:
+      - archetypeId: infected
+        slot: 1
+        depth: 58
+      - archetypeId: brute
+        slot: 2
+        depth: 76
+    tuning:
+      enemySpeedScale: 1
+      pistolBaseSpreadPx: 22
+      parryWindowSec: 0.28
+      attackTokenCooldownSec: 0.85
+      alwaysAimTrackpad: false
+      showHitboxes: false
+    medicalItems:
+      - id: first_aid_spray
+        name: 急救喷雾
+        healAmount: 60
+        count: 2
