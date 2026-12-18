@@ -116,7 +116,6 @@ export const LocationDefSchema = z.object({
   atmosphere: z.enum(['rain', 'dark', 'flicker', 'safe']).optional(),
   pos: CoordTupleSchema,
   mapRoomSize: z.tuple([z.number().positive(), z.number().positive()]).optional(),
-  mapExitPin: PinTupleSchema.optional(),
   fogRadius: CoordTupleSchema.optional(),
   critical: z.boolean().optional(),
   pinStyle: z.enum(['safe', 'enemy', 'treasure', 'boss', 'exit']).optional(),

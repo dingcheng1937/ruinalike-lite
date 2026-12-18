@@ -279,6 +279,25 @@
           "isRanged": {
             "type": "boolean"
           },
+          "defaultAnchor": {
+            "type": "string",
+            "enum": [
+              "FLOOR",
+              "CEILING",
+              "LEFT_WALL",
+              "RIGHT_WALL"
+            ]
+          },
+          "canLatch": {
+            "type": "boolean"
+          },
+          "isBoss": {
+            "type": "boolean"
+          },
+          "cancelGaugeMax": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
           "bodyColor": {
             "type": "string",
             "minLength": 1
@@ -487,6 +506,84 @@
           "canEvacuate": {
             "type": "boolean"
           },
+          "railIntro": {
+            "type": "object",
+            "properties": {
+              "durationSec": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 8
+              },
+              "prompt": {
+                "type": "string",
+                "minLength": 1
+              },
+              "targets": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "ammo_pistol",
+                        "ammo_shotgun",
+                        "knife_kit",
+                        "med_herb"
+                      ]
+                    },
+                    "amount": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "appearAtSec": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "durationSec": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "xNorm": {
+                      "type": "number",
+                      "minimum": 0.1,
+                      "maximum": 0.9
+                    },
+                    "yNorm": {
+                      "type": "number",
+                      "minimum": 0.15,
+                      "maximum": 0.85
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "kind",
+                    "amount",
+                    "appearAtSec",
+                    "durationSec",
+                    "xNorm",
+                    "yNorm"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "durationSec",
+              "targets"
+            ],
+            "additionalProperties": false
+          },
           "wave": {
             "minItems": 1,
             "type": "array",
@@ -506,6 +603,40 @@
                   "type": "number",
                   "minimum": 5,
                   "maximum": 100
+                },
+                "anchor": {
+                  "type": "string",
+                  "enum": [
+                    "FLOOR",
+                    "CEILING",
+                    "LEFT_WALL",
+                    "RIGHT_WALL"
+                  ]
+                },
+                "cover": {
+                  "type": "object",
+                  "properties": {
+                    "hp": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "peekIntervalSec": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "peekDurationSec": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "hp"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [

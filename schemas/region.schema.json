@@ -476,24 +476,6 @@
             "minItems": 2,
             "maxItems": 2
           },
-          "mapExitPin": {
-            "type": "array",
-            "prefixItems": [
-              {
-                "type": "number",
-                "minimum": 0,
-                "maximum": 100
-              },
-              {
-                "type": "number",
-                "minimum": 0,
-                "maximum": 100
-              }
-            ],
-            "items": false,
-            "minItems": 2,
-            "maxItems": 2
-          },
           "fogRadius": {
             "type": "array",
             "prefixItems": [

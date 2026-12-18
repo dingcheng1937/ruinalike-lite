@@ -654,12 +654,6 @@ button:disabled {
   opacity: 0;
 }
 
-.scene-map-exit {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  white-space: nowrap;
-}
-
 .iso-scene-pins-layer {
   position: absolute;
   inset: 0;

@@ -2,6 +2,39 @@ import { z } from 'zod';
 
 export const DepthWeaponIdSchema = z.enum(['pistol', 'shotgun']);
 
+export const DepthEnemyAnchorSchema = z.enum(['FLOOR', 'CEILING', 'LEFT_WALL', 'RIGHT_WALL']);
+
+export const DepthRailTargetKindSchema = z.enum([
+  'ammo_pistol',
+  'ammo_shotgun',
+  'knife_kit',
+  'med_herb',
+]);
+
+export const DepthRailTargetDefSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  kind: DepthRailTargetKindSchema,
+  amount: z.number().positive(),
+  appearAtSec: z.number().nonnegative(),
+  durationSec: z.number().positive(),
+  xNorm: z.number().min(0.1).max(0.9),
+  yNorm: z.number().min(0.15).max(0.85),
+});
+
+export const DepthRailIntroDefSchema = z.object({
+  durationSec: z.number().positive().max(8),
+  prompt: z.string().min(1).optional(),
+  targets: z.array(DepthRailTargetDefSchema).default([]),
+});
+
+export const DepthCoverDefSchema = z.object({
+  hp: z.number().positive(),
+  label: z.string().min(1).optional(),
+  peekIntervalSec: z.number().positive().optional(),
+  peekDurationSec: z.number().positive().optional(),
+});
+
 export const DepthWeaponDefSchema = z.object({
   id: DepthWeaponIdSchema,
   name: z.string().min(1),
@@ -48,6 +81,10 @@ export const DepthEnemyArchetypeDefSchema = z.object({
   activeDuration: z.number().positive(),
   recoveryDuration: z.number().positive(),
   isRanged: z.boolean(),
+  defaultAnchor: DepthEnemyAnchorSchema.optional(),
+  canLatch: z.boolean().optional(),
+  isBoss: z.boolean().optional(),
+  cancelGaugeMax: z.number().positive().optional(),
   bodyColor: z.string().min(1),
   accentColor: z.string().min(1),
   widthBase: z.number().positive(),
@@ -66,6 +103,8 @@ export const DepthWaveUnitSchema = z.object({
   archetypeId: z.string().min(1),
   slot: z.number().int().min(0).max(4),
   depth: z.number().min(5).max(100),
+  anchor: DepthEnemyAnchorSchema.optional(),
+  cover: DepthCoverDefSchema.optional(),
 });
 
 export const DepthEncounterDefSchema = z.object({
@@ -75,6 +114,7 @@ export const DepthEncounterDefSchema = z.object({
   backdrop: z.string().min(1).optional(),
   seed: z.string().min(1).optional(),
   canEvacuate: z.boolean().optional(),
+  railIntro: DepthRailIntroDefSchema.optional(),
   wave: z.array(DepthWaveUnitSchema).min(1),
   winKnot: z.string().min(1),
   fleeKnot: z.string().min(1).optional(),
@@ -113,6 +153,11 @@ export const DepthCombatCatalogSchema = z.object({
 });
 
 export type DepthWeaponId = z.infer<typeof DepthWeaponIdSchema>;
+export type DepthEnemyAnchor = z.infer<typeof DepthEnemyAnchorSchema>;
+export type DepthRailTargetKind = z.infer<typeof DepthRailTargetKindSchema>;
+export type DepthRailTargetDef = z.infer<typeof DepthRailTargetDefSchema>;
+export type DepthRailIntroDef = z.infer<typeof DepthRailIntroDefSchema>;
+export type DepthCoverDef = z.infer<typeof DepthCoverDefSchema>;
 export type DepthWeaponDef = z.infer<typeof DepthWeaponDefSchema>;
 export type DepthHitboxRect = z.infer<typeof DepthHitboxRectSchema>;
 export type DepthEnemyArchetypeDef = z.infer<typeof DepthEnemyArchetypeDefSchema>;
