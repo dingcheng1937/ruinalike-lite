@@ -3,7 +3,10 @@ import type { PersistedEnemySnapshot } from './combat-types.ts';
 
 export const labels = { head: '头', body: '躯干', legs: '腿', hand: '持械手' };
 export type Part = keyof typeof labels;
-export interface Order { enemy: string; part: Part }
+export interface Order {
+  enemy: string;
+  part: Part;
+}
 export interface Grip {
   uid: string;
   name: string;
@@ -15,7 +18,7 @@ export interface Grip {
   damage: number;
   progress: number;
   active: boolean;
-  kind?:'knife'|'shot'|'spread';
+  kind?: 'knife' | 'shot' | 'spread';
   shots: number;
   delay: number;
   status: string;
@@ -23,49 +26,95 @@ export interface Grip {
 export function spawn(enc: DepthEncounterDef, saved?: PersistedEnemySnapshot[] | null) {
   return enc.wave.flatMap((unit, index) => {
     const uid = 'E' + (index + 1);
-    const prev = saved?.find(e => e.uid === uid);
+    const prev = saved?.find((e) => e.uid === uid);
     if (saved && !prev) return [];
     const spec = enc.track!.enemies[unit.archetypeId];
-    return [{uid, unit, spec, index, distance: unit.distance ?? unit.depth / 10,
-      hp: prev?.hp ?? spec.hp, stance: spec.stance, slow: 0, down: 0, rest: 0, charge: 0}];
+    return [
+      {
+        uid,
+        unit,
+        spec,
+        index,
+        distance: unit.distance ?? unit.depth / 10,
+        hp: prev?.hp ?? spec.hp,
+        stance: spec.stance,
+        slow: 0,
+        down: 0,
+        rest: 0,
+        charge: 0,
+      },
+    ];
   });
 }
 export type Foe = ReturnType<typeof spawn>[number];
 
-export function describe(s:Omit<Strike,'seq'|'time'>){
-  const who=s.kind==='hurt'?s.enemy+s.source+' → 你':s.source+' → '+s.enemy+(s.part?labels[s.part]:'');
-  return who+' −'+s.hp+'（余 '+s.left+'）'+(s.stance?' 架势 −'+s.stance:'')+' '+s.effects.join(' ');
+export function describe(s: Omit<Strike, 'seq' | 'time'>) {
+  const who =
+    s.kind === 'hurt'
+      ? s.enemy + s.source + ' → 你'
+      : s.source + ' → ' + s.enemy + (s.part ? labels[s.part] : '');
+  return (
+    who +
+    ' −' +
+    s.hp +
+    '（余 ' +
+    s.left +
+    '）' +
+    (s.stance ? ' 架势 −' + s.stance : '') +
+    ' ' +
+    s.effects.join(' ')
+  );
 }
 export interface Strike {
-  seq:number; time:number; enemy:string; source:string; weapon?:string; part?:Part;
-  kind:'shot'|'spread'|'knife'|'kick'|'hurt'; hp:number; stance:number; left:number; effects:string[];
+  seq: number;
+  time: number;
+  enemy: string;
+  source: string;
+  weapon?: string;
+  part?: Part;
+  kind: 'shot' | 'spread' | 'knife' | 'kick' | 'hurt';
+  hp: number;
+  stance: number;
+  left: number;
+  effects: string[];
 }
 export class Track {
-  strikes:Strike[]=[];
-  private sequence=0;
-  lessons=new Set<string>();
-  teaching=false;
-  known(e:Foe){
-    const anatomy=e.spec.anatomy??(Object.keys(labels) as Part[]).map(part=>({part,x:.5,y:.4,lesson:undefined}));
-    return anatomy.filter(a=>(a.part!=='hand'||e.spec.ranged)&&
-      (!this.teaching||!a.lesson||this.lessons.has(e.unit.archetypeId+'/'+a.lesson)));
+  strikes: Strike[] = [];
+  private sequence = 0;
+  lessons = new Set<string>();
+  teaching = false;
+  known(e: Foe) {
+    const anatomy =
+      e.spec.anatomy ??
+      (Object.keys(labels) as Part[]).map((part) => ({ part, x: 0.5, y: 0.4, lesson: undefined }));
+    return anatomy.filter(
+      (a) =>
+        (a.part !== 'hand' || e.spec.ranged) &&
+        (!this.teaching || !a.lesson || this.lessons.has(e.unit.archetypeId + '/' + a.lesson)),
+    );
   }
-  learn(e:Foe,lesson:string){
-    if(e.spec.anatomy?.some(a=>a.lesson===lesson))this.lessons.add(e.unit.archetypeId+'/'+lesson);
+  learn(e: Foe, lesson: string) {
+    if (e.spec.anatomy?.some((a) => a.lesson === lesson))
+      this.lessons.add(e.unit.archetypeId + '/' + lesson);
   }
-  resetKnowledge(teaching:boolean){
-    this.teaching=teaching;
+  resetKnowledge(teaching: boolean) {
+    this.teaching = teaching;
     this.lessons.clear();
-    for(const g of this.guns)g.intercept=undefined;
-    const valid=(o:Order)=>this.living.some(e=>e.uid===o.enemy&&this.known(e).some(a=>a.part===o.part));
-    if(!valid(this.focus))this.focus.part='body';
-    for(const g of this.guns)if(g.order&&!valid(g.order))g.order=undefined;
-    this.history=[];
-    this.strikes=this.strikes.filter(s=>!s.part||this.foes.some(e=>e.uid===s.enemy&&this.known(e).some(a=>a.part===s.part)));
+    for (const g of this.guns) g.intercept = undefined;
+    const valid = (o: Order) =>
+      this.living.some((e) => e.uid === o.enemy && this.known(e).some((a) => a.part === o.part));
+    if (!valid(this.focus)) this.focus.part = 'body';
+    for (const g of this.guns) if (g.order && !valid(g.order)) g.order = undefined;
+    this.history = [];
+    this.strikes = this.strikes.filter(
+      (s) =>
+        !s.part ||
+        this.foes.some((e) => e.uid === s.enemy && this.known(e).some((a) => a.part === s.part)),
+    );
   }
-  record(event:Omit<Strike,'seq'|'time'>){
-    this.strikes.unshift({...event,seq:++this.sequence,time:this.time});
-    if(this.strikes.length>150)this.strikes.pop();
+  record(event: Omit<Strike, 'seq' | 'time'>) {
+    this.strikes.unshift({ ...event, seq: ++this.sequence, time: this.time });
+    if (this.strikes.length > 150) this.strikes.pop();
     this.log(describe(event));
   }
   rules: TrackRules;
@@ -91,70 +140,88 @@ export class Track {
     this.focus = { enemy: this.living[0]?.uid ?? '', part: 'body' };
   }
   get living() {
-    return this.foes.filter(e => e.hp > 0).sort((a,b) => a.distance-b.distance || a.index-b.index);
+    return this.foes
+      .filter((e) => e.hp > 0)
+      .sort((a, b) => a.distance - b.distance || a.index - b.index);
   }
   log(message: string) {
-    this.history.unshift((this.time/1000).toFixed(2) + '  ' + message);
+    this.history.unshift((this.time / 1000).toFixed(2) + '  ' + message);
     if (this.history.length > 300) this.history.pop();
   }
-  eta(g:Grip){
-    return Math.max(0,g.cooldown-g.progress)+g.delay||10;
+  eta(g: Grip) {
+    return Math.max(0, g.cooldown - g.progress) + g.delay || 10;
   }
-  blockReason(g:Grip,e:Foe):string{
-    if(!e.hp||!e.charge||!e.spec.ranged||!this.known(e).some(a=>a.part==='hand'))return '不可打断';
-    if(this.outcome||this.fleeing)return '停火';
-    if(g.waiting)return "待选敌";
-    if(!g.active)return '未握持';
-    if(e.distance>g.range)return '超距';
-    if(this.eta(g)>=e.spec.windup-e.charge)return '敌先结算';
+  blockReason(g: Grip, e: Foe): string {
+    if (!e.hp || !e.charge || !e.spec.ranged || !this.known(e).some((a) => a.part === 'hand'))
+      return '不可打断';
+    if (this.outcome || this.fleeing) return '停火';
+    if (g.waiting) return '待选敌';
+    if (!g.active) return '未握持';
+    if (e.distance > g.range) return '超距';
+    if (this.eta(g) >= e.spec.windup - e.charge) return '敌先结算';
     return '';
   }
-  intercept(e:Foe,g:Grip){
-    if(!this.guns.includes(g)||!this.foes.includes(e)||this.blockReason(g,e))return;
-    for(const other of this.guns)if(other.intercept===e.uid)other.intercept=undefined;
-    g.intercept=e.uid;
-    this.log('#'+(this.guns.indexOf(g)+1)+' 下一发打断 '+e.uid+' · 随后归队');
+  intercept(e: Foe, g: Grip) {
+    if (!this.guns.includes(g) || !this.foes.includes(e) || this.blockReason(g, e)) return;
+    for (const other of this.guns) if (other.intercept === e.uid) other.intercept = undefined;
+    g.intercept = e.uid;
+    this.log('#' + (this.guns.indexOf(g) + 1) + ' 下一发打断 ' + e.uid + ' · 随后归队');
   }
-  current(g:Grip):Order{
-    return g.intercept?{enemy:g.intercept,part:'hand'}:g.order??this.focus;
+  current(g: Grip): Order {
+    return g.intercept ? { enemy: g.intercept, part: 'hand' } : (g.order ?? this.focus);
   }
   aim(enemy: string, part: Part, uid?: string) {
-    const foe = this.foes.find(e => e.uid === enemy && e.hp);
-    if (!foe || !this.known(foe).some(a=>a.part===part) || this.outcome) return;
-    const gun = this.guns.find(g => g.uid === uid);
-    if(uid&&!gun)return;
-    if (gun) {gun.waiting=false;gun.intercept=undefined;gun.order = { enemy, part };}
-    else {
+    const foe = this.foes.find((e) => e.uid === enemy && e.hp);
+    if (!foe || !this.known(foe).some((a) => a.part === part) || this.outcome) return;
+    const gun = this.guns.find((g) => g.uid === uid);
+    if (uid && !gun) return;
+    if (gun) {
+      gun.waiting = false;
+      gun.intercept = undefined;
+      gun.order = { enemy, part };
+    } else {
       this.focus = { enemy, part };
-      for(const g of this.guns)if(g.active&&!g.order)g.waiting=false;
+      for (const g of this.guns) if (g.active && !g.order) g.waiting = false;
     }
-    this.log((gun ? gun.name+' '+(this.guns.indexOf(gun)+1) : '集火') + ' → ' + enemy + ' · ' + labels[part]);
+    this.log(
+      (gun ? gun.name + ' ' + (this.guns.indexOf(gun) + 1) : '集火') +
+        ' → ' +
+        enemy +
+        ' · ' +
+        labels[part],
+    );
   }
   rally() {
-    for (const g of this.guns) {g.order = undefined;g.intercept=undefined;}
+    for (const g of this.guns) {
+      g.order = undefined;
+      g.intercept = undefined;
+    }
     this.log('全员集火');
   }
   toggle() {
     if (this.outcome) return;
     this.paused = !this.paused;
-    this.log(!this.started?'开始交战':this.paused?'战术暂停':'继续交战');
+    this.log(!this.started ? '开始交战' : this.paused ? '战术暂停' : '继续交战');
     this.started = true;
   }
   withdraw() {
     if (!this.fleeing && !this.outcome) {
-      for(const g of this.guns)g.intercept=undefined;
+      for (const g of this.guns) g.intercept = undefined;
       this.fleeing = 3000;
       this.log('撤离倒计时');
     }
   }
   removeDead() {
     const living = this.living;
-    if (!living.length) { this.outcome = 'victory'; return; }
-    if (!living.some(e => e.uid === this.focus.enemy)) {
+    if (!living.length) {
+      this.outcome = 'victory';
+      return;
+    }
+    if (!living.some((e) => e.uid === this.focus.enemy)) {
       this.focus = { enemy: living[0].uid, part: 'body' };
     }
     for (const g of this.guns) {
-      if (g.order && !living.some(e => e.uid === g.order?.enemy)) g.order = undefined;
+      if (g.order && !living.some((e) => e.uid === g.order?.enemy)) g.order = undefined;
     }
   }
   push(e: Foe, meters: number) {
@@ -163,9 +230,9 @@ export class Track {
   }
   hit(g: Grip, e: Foe, part: Part) {
     const p = this.rules.parts;
-    if(!this.known(e).some(a=>a.part===part))return;
-    const before={hp:e.hp,stance:e.stance};
-    const effects:string[]=[];
+    if (!this.known(e).some((a) => a.part === part)) return;
+    const before = { hp: e.hp, stance: e.stance };
+    const effects: string[] = [];
     let damage = g.damage;
     let stagger = 10;
     if (part === 'legs') {
@@ -181,7 +248,7 @@ export class Track {
       stagger = 0;
       if (e.charge > 0) {
         e.charge = 0;
-        e.rest = e.spec.interruptRest??e.spec.rest;
+        e.rest = e.spec.interruptRest ?? e.spec.rest;
         this.interrupts++;
         effects.push('打断');
       }
@@ -196,71 +263,104 @@ export class Track {
         effects.push('跪倒');
       }
     }
-    if(g.intercept){
-      g.intercept=undefined;
-      g.order=undefined;
+    if (g.intercept) {
+      g.intercept = undefined;
+      g.order = undefined;
       effects.push('归队');
     }
-    this.afterHit(g,e,part,effects);
-    this.reportHit(e,before,effects,g,part);
+    this.afterHit(g, e, part, effects);
+    this.reportHit(e, before, effects, g, part);
   }
-  afterHit(_g:Grip,_e:Foe,_p:Part,_effects:string[]){}
-  reportHit(e:Foe,before:{hp:number;stance:number},effects:string[],g?:Grip,part?:Part){
-    if(!e.hp){
-      effects.splice(0,effects.length,'击杀');
-      const released=this.guns.flatMap((gun,i)=>gun.order?.enemy===e.uid?[i+1]:[]);
-      const retarget=this.focus.enemy===e.uid;
+  afterHit(_g: Grip, _e: Foe, _p: Part, _effects: string[]) {}
+  reportHit(
+    e: Foe,
+    before: { hp: number; stance: number },
+    effects: string[],
+    g?: Grip,
+    part?: Part,
+  ) {
+    if (!e.hp) {
+      effects.splice(0, effects.length, '击杀');
+      const released = this.guns.flatMap((gun, i) => (gun.order?.enemy === e.uid ? [i + 1] : []));
+      const retarget = this.focus.enemy === e.uid;
       this.removeDead();
-      if(!this.outcome){
-        if(retarget)effects.push('转火 '+this.focus.enemy);
-        if(released.length)effects.push('#'+released.join('/')+' 归队');
+      if (!this.outcome) {
+        if (retarget) effects.push('转火 ' + this.focus.enemy);
+        if (released.length) effects.push('#' + released.join('/') + ' 归队');
       }
     }
-    this.record({enemy:e.uid,source:g?'#'+(this.guns.indexOf(g)+1)+g.name:'踢击',weapon:g?.uid,part,
-      kind:!g?'kick':g.kind??'shot',hp:before.hp-e.hp,stance:before.stance-e.stance,left:e.hp,effects});
+    this.record({
+      enemy: e.uid,
+      source: g ? '#' + (this.guns.indexOf(g) + 1) + g.name : '踢击',
+      weapon: g?.uid,
+      part,
+      kind: !g ? 'kick' : (g.kind ?? 'shot'),
+      hp: before.hp - e.hp,
+      stance: before.stance - e.stance,
+      left: e.hp,
+      effects,
+    });
   }
   advanceEnemy(e: Foe) {
     if (!e.hp) return;
     const s = e.spec;
-    const speed = s.speed * (e.slow ? 1-this.rules.parts.legSlow : 1);
-    e.slow = Math.max(0,e.slow-10);
+    const speed = s.speed * (e.slow ? 1 - this.rules.parts.legSlow : 1);
+    e.slow = Math.max(0, e.slow - 10);
     if (e.down) {
-      e.down = Math.max(0,e.down-10);
+      e.down = Math.max(0, e.down - 10);
       if (!e.down) e.stance = s.stance;
-    } else if (e.rest) e.rest = Math.max(0,e.rest-10);
+    } else if (e.rest) e.rest = Math.max(0, e.rest - 10);
     else if (e.distance > s.range) {
-      e.distance = Math.max(s.range, Math.round((e.distance-speed/100)*1e6)/1e6);
+      e.distance = Math.max(s.range, Math.round((e.distance - speed / 100) * 1e6) / 1e6);
     } else if ((e.charge += 10) >= s.windup) {
       e.charge = 0;
       e.rest = s.rest;
-      const loss=Math.min(this.hp,s.damage);
+      const loss = Math.min(this.hp, s.damage);
       this.damageTaken += loss;
-      this.hp = Math.max(0,this.hp-s.damage);
-      this.record({enemy:e.uid,source:s.ranged?'飞斧':'扑击',kind:'hurt',hp:loss,stance:0,left:this.hp,effects:[]});
+      this.hp = Math.max(0, this.hp - s.damage);
+      this.record({
+        enemy: e.uid,
+        source: s.ranged ? '飞斧' : '扑击',
+        kind: 'hurt',
+        hp: loss,
+        stance: 0,
+        left: this.hp,
+        effects: [],
+      });
       if (!this.hp) this.outcome = 'defeated';
     }
   }
   tickPlayer() {}
-  prepareShot(_gun: Grip) { return true; }
+  prepareShot(_gun: Grip) {
+    return true;
+  }
   tickGun(g: Grip) {
-    if(g.intercept){
-      const target=this.living.find(e=>e.uid===g.intercept);
-      if(!target||!target.charge||!g.active||this.fleeing)g.intercept=undefined;
+    if (g.intercept) {
+      const target = this.living.find((e) => e.uid === g.intercept);
+      if (!target || !target.charge || !g.active || this.fleeing) g.intercept = undefined;
     }
     if (!g.active || this.fleeing || g.waiting) return;
-    if (g.delay > 0) { g.delay -= 10; g.status = '换握'; return; }
+    if (g.delay > 0) {
+      g.delay -= 10;
+      g.status = '换握';
+      return;
+    }
     g.progress = Math.min(g.progress + 10, g.cooldown);
     g.status = '充能';
     if (g.progress < g.cooldown) return;
     const order = this.current(g);
-    const e = this.foes.find(f => f.uid === order.enemy && f.hp);
-    if (!e || e.distance > g.range) { g.status = '等接近'; return; }
-    if(!this.known(e).some(a=>a.part===order.part))return;
+    const e = this.foes.find((f) => f.uid === order.enemy && f.hp);
+    if (!e || e.distance > g.range) {
+      g.status = '等接近';
+      return;
+    }
+    if (!this.known(e).some((a) => a.part === order.part)) return;
     if (!this.prepareShot(g)) return;
     g.shots++;
     g.progress = 0;
-    this.hit(g,e,order.part);
-    for(const other of this.guns)if(other.intercept===e.uid&&(!e.hp||!e.charge))other.intercept=undefined;
+    this.hit(g, e, order.part);
+    for (const other of this.guns)
+      if (other.intercept === e.uid && (!e.hp || !e.charge)) other.intercept = undefined;
   }
   // Fixed 10 ms ticks keep the same order for browser frames and scripted runs.
   advance(ms: number) {
@@ -275,7 +375,10 @@ export class Track {
       }
       this.tickPlayer();
       if (this.outcome) return;
-      if (this.fleeing && (this.fleeing -= 10) <= 0) { this.outcome = 'evacuated'; return; }
+      if (this.fleeing && (this.fleeing -= 10) <= 0) {
+        this.outcome = 'evacuated';
+        return;
+      }
       for (const g of this.guns) {
         this.tickGun(g);
         if (this.outcome) return;

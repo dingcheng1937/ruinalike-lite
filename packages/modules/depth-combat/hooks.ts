@@ -127,7 +127,7 @@ function resolveHeadlessCombat(
   stepOptions?: HeadlessInteractionResponse['stepOptions'],
 ): DepthCombatResult {
   const outcome = stepOptions?.combatOutcome ?? 'victory';
-  if (req.encounter.track && bundle.gridCase) return playTrack(req,bundle.gridCase,outcome);
+  if (req.encounter.track && bundle.gridCase) return playTrack(req, bundle.gridCase, outcome);
   if (req.encounter.duel) return playDuel(req, outcome);
   throw new Error('无头战斗需要可模拟的规则和对应装备配置');
 }
@@ -148,7 +148,8 @@ export const depthCombatHooks: HeadlessModuleHooks = {
       const persistent = getCombatPersistentState(ctx);
       const maxHp = bundle.combat?.runDefaults?.maxHp ?? 100;
       const curHp = Object.hasOwn(bundle.region.flags ?? {}, 'status.hp')
-        ? ctx.getFlagNumber('status.hp') : maxHp;
+        ? ctx.getFlagNumber('status.hp')
+        : maxHp;
       if (curHp <= 0) {
         ctx.jumpToKnot(enc.loseKnot);
         return;
@@ -162,8 +163,14 @@ export const depthCombatHooks: HeadlessModuleHooks = {
       let suppliesReceived: DepthCombatRequest['suppliesReceived'];
       if (supplies) {
         const pistol = persistent.ammo.pistol;
-        const rounds = Math.max(supplies.pistol ?? 0, (supplies.minimumPistol ?? 0) - pistol.mag - pistol.reserve);
-        const repair = Math.min(supplies.repair ?? 0, Math.max(0, 100 - persistent.knifeDurability));
+        const rounds = Math.max(
+          supplies.pistol ?? 0,
+          (supplies.minimumPistol ?? 0) - pistol.mag - pistol.reserve,
+        );
+        const repair = Math.min(
+          supplies.repair ?? 0,
+          Math.max(0, 100 - persistent.knifeDurability),
+        );
         pistol.reserve += rounds;
         persistent.knifeDurability += repair;
         suppliesReceived = { pistol: rounds, repair };
@@ -174,29 +181,46 @@ export const depthCombatHooks: HeadlessModuleHooks = {
       if (bundle.gridCase) {
         const caseRaw = ctx.getModuleState?.(GRID_CASE_MODULE_ID);
         const board = AttacheCaseBoard.deserialize(caseRaw, bundle.gridCase);
-        if(enc.track) {
+        if (enc.track) {
           board.syncFromExploreInventory(inv);
-          layoutState=board.serialize();
+          layoutState = board.serialize();
         }
-        portable = board.placed.some(item => item.id === 'portable_barrier');
+        portable = board.placed.some((item) => item.id === 'portable_barrier');
         weaponMods = board.computeWeaponMods();
         const placed = board.getPlacedWeapons();
         if (placed.length > 0) availableWeapons = placed;
       }
 
-
       const layout = enc.layoutFlag ? ctx.getFlagNumber(enc.layoutFlag) : 0;
-      const terrain = enc.startingCover ? 'fortified' : (['normal','open','volatile','fortified'] as const)[layout % 4];
+      const terrain = enc.startingCover
+        ? 'fortified'
+        : (['normal', 'open', 'volatile', 'fortified'] as const)[layout % 4];
       const req: DepthCombatRequest = {
-        tactical: { startingCover: enc.startingCover, portable: portable && inv.portable_barrier > 0, covers: encState?.covers, terrain },
+        tactical: {
+          startingCover: enc.startingCover,
+          portable: portable && inv.portable_barrier > 0,
+          covers: encState?.covers,
+          terrain,
+        },
         layout: layoutState,
-        controlBonus: enc.track?.bonusFlags?.reduce((n,id)=>n+Math.max(0,Math.floor(ctx.getFlagNumber(id)||0)),0),
+        controlBonus: enc.track?.bonusFlags?.reduce(
+          (n, id) => n + Math.max(0, Math.floor(ctx.getFlagNumber(id) || 0)),
+          0,
+        ),
         suppliesReceived,
         hasBarrier: Boolean(inv.portable_barrier),
         encounterId,
-        encounter: layout ? { ...enc, seed: (enc.seed ?? encounterId) + '-' + layout,
-          wave: enc.wave.map((unit, i) => ({ ...unit, slot: layout % 2 ? 4 - unit.slot : unit.slot,
-            depth: Math.min(100, unit.depth + (layout + i) % 6) })) } : enc,
+        encounter: layout
+          ? {
+              ...enc,
+              seed: (enc.seed ?? encounterId) + '-' + layout,
+              wave: enc.wave.map((unit, i) => ({
+                ...unit,
+                slot: layout % 2 ? 4 - unit.slot : unit.slot,
+                depth: Math.min(100, unit.depth + ((layout + i) % 6)),
+              })),
+            }
+          : enc,
         playerHp: curHp,
         maxHp,
         knifeDurability: persistent.knifeDurability,
@@ -248,12 +272,12 @@ export const depthCombatHooks: HeadlessModuleHooks = {
 
       if (enc.track && bundle.gridCase && 'layout' in result) {
         // Sync the exact consumed UID, even if another identical item is in storage.
-        const report=result as TrackResult;
-        const board=AttacheCaseBoard.deserialize(report.layout,bundle.gridCase);
-        board.acknowledgeInventory(ctx.getInventory?.()??{});
-        ctx.setModuleState?.(GRID_CASE_MODULE_ID,board.serialize());
-        if(rawResponse && 'outcome' in rawResponse) {
-          await ctx.openInteraction?.(DEPTH_COMBAT_MODULE_ID,{...req,report});
+        const report = result as TrackResult;
+        const board = AttacheCaseBoard.deserialize(report.layout, bundle.gridCase);
+        board.acknowledgeInventory(ctx.getInventory?.() ?? {});
+        ctx.setModuleState?.(GRID_CASE_MODULE_ID, board.serialize());
+        if (rawResponse && 'outcome' in rawResponse) {
+          await ctx.openInteraction?.(DEPTH_COMBAT_MODULE_ID, { ...req, report });
         }
       }
       if (enc.duel && rawResponse && 'outcome' in rawResponse) {
