@@ -1,8 +1,14 @@
+import yaml from 'yaml';
 import art from '@combat-art';
-import type { CombatCollisionCatalog } from '../../../schema/combat-frame.ts';
+import { CombatCollisionCatalogSchema, type CombatCollisionCatalog } from '../../../schema/combat-frame.ts';
 import { SPRITE_POSE_COUNT, resolveEnemySpriteKey } from './sprite-map.ts';
 
 const MASK_SIZE = 16;
+
+export function parseSpriteCollisionCatalog(raw: string | undefined): CombatCollisionCatalog | undefined {
+  if (!raw) return undefined;
+  return CombatCollisionCatalogSchema.parse(yaml.parse(raw));
+}
 
 function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {

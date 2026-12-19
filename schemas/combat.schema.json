@@ -615,6 +615,75 @@
             ],
             "additionalProperties": false
           },
+          "runtimeProfile": {
+            "type": "string",
+            "enum": [
+              "classic",
+              "v2"
+            ]
+          },
+          "runtimeTuning": {
+            "type": "object",
+            "properties": {
+              "enemyHpScale": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "enemySpeedScale": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "pistolBaseSpreadPx": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "parryWindowSec": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "evacDurationSec": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "retreatPullSpeed": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "focusTimeSec": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "inputBufferSec": {
+                "type": "number",
+                "minimum": 0
+              },
+              "attackTokenCooldownSec": {
+                "type": "number",
+                "minimum": 0
+              },
+              "aimSensitivity": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "aimRaiseSec": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "aimLowerSec": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "aimBreathAmplitude": {
+                "type": "number",
+                "minimum": 0
+              },
+              "cameraKickScale": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          },
           "wave": {
             "minItems": 1,
             "type": "array",

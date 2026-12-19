@@ -107,22 +107,6 @@ export const DepthWaveUnitSchema = z.object({
   cover: DepthCoverDefSchema.optional(),
 });
 
-export const DepthEncounterDefSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
-  subtitle: z.string().optional(),
-  backdrop: z.string().min(1).optional(),
-  seed: z.string().min(1).optional(),
-  startingCover: z.boolean().optional(),
-  layoutFlag: z.string().min(1).optional(),
-  canEvacuate: z.boolean().optional(),
-  railIntro: DepthRailIntroDefSchema.optional(),
-  wave: z.array(DepthWaveUnitSchema).min(1),
-  winKnot: z.string().min(1),
-  fleeKnot: z.string().min(1).optional(),
-  loseKnot: z.string().min(1),
-});
-
 export const DepthTuningSchema = z.object({
   enemyHpScale: z.number().positive().optional(),
   enemySpeedScale: z.number().positive().optional(),
@@ -138,6 +122,24 @@ export const DepthTuningSchema = z.object({
   aimLowerSec: z.number().positive().optional(),
   aimBreathAmplitude: z.number().nonnegative().optional(),
   cameraKickScale: z.number().nonnegative().optional(),
+});
+
+export const DepthEncounterDefSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  subtitle: z.string().optional(),
+  backdrop: z.string().min(1).optional(),
+  seed: z.string().min(1).optional(),
+  startingCover: z.boolean().optional(),
+  layoutFlag: z.string().min(1).optional(),
+  canEvacuate: z.boolean().optional(),
+  railIntro: DepthRailIntroDefSchema.optional(),
+  runtimeProfile: z.enum(['classic', 'v2']).optional(),
+  runtimeTuning: DepthTuningSchema.optional(),
+  wave: z.array(DepthWaveUnitSchema).min(1),
+  winKnot: z.string().min(1),
+  fleeKnot: z.string().min(1).optional(),
+  loseKnot: z.string().min(1),
 });
 
 export const DepthCombatRunDefaultsSchema = z.object({

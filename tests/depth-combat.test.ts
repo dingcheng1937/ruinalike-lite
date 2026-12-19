@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
+import yaml from 'yaml';
 import { CombatLabDebugEventSchema } from '../packages/schema/combat-lab.ts';
+import { DepthCombatCatalogSchema } from '../packages/schema/combat.ts';
 import { getCombatAnimationState } from '../packages/modules/depth-combat/engine/animation.ts';
 import { MELEE_CONTACT_PHASE } from '../packages/modules/depth-combat/engine/attack-motion.ts';
 import {
@@ -1081,4 +1083,14 @@ test('engine uses frame collision data for head hits when a catalog is supplied'
   assert.equal(enemy.lastHitPart, 'HEAD');
   const hit = engine.debugEvents.find((event) => event.type === 'HIT');
   assert.equal(hit?.collisionSource, 'frame');
+});
+
+test('formal combat catalog enables v2 only on the short power-room encounter', () => {
+  const catalogPath = new URL('../games/rpd-last-roll/combat.yaml', import.meta.url);
+  const catalog = DepthCombatCatalogSchema.parse(yaml.parse(fs.readFileSync(catalogPath, 'utf8')));
+  assert.equal(catalog.encounters.enc_power.runtimeProfile, 'v2');
+  assert.equal(catalog.encounters.enc_power.runtimeTuning?.inputBufferSec, 0.3);
+  for (const id of ['enc_entry_guard', 'enc_office_guard', 'enc_store_guard']) {
+    assert.equal(catalog.encounters[id].runtimeProfile, undefined);
+  }
 });

@@ -145,6 +145,14 @@ encounters:
     subtitle: 投掷前横移，或在掩体后松开稳瞄避开飞斧
     layoutFlag: maze.store
     canEvacuate: true
+    runtimeProfile: v2
+    runtimeTuning:
+      inputBufferSec: 0.3
+      aimSensitivity: 0.0025
+      aimRaiseSec: 0.18
+      aimLowerSec: 0.22
+      aimBreathAmplitude: 0.35
+      cameraKickScale: 1
     wave:
       - archetypeId: thrower
         slot: 2
