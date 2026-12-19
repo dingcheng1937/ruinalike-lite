@@ -315,3 +315,17 @@ test('F kicks the selected staggered enemy independently of gun focus',()=>{
   assert.equal(b.stamina,65);
   assert.equal(b.ammo.pistol,12);
 });
+
+test('campaign readies just one usable weapon and waits for an explicit target', () => {
+  const b = new BeltFight(enc, trialBoard(catalog, 0), trialLoad(catalog, 0));
+  b.readyWeapon();
+  b.readyWeapon();
+  b.toggle();
+  b.advance(2000);
+  assert.equal(b.used, 1);
+  assert.equal(b.ammo.pistol, 12);
+  b.aim('E1', 'body');
+  b.advance(1500);
+  assert.equal(b.ammo.pistol, 11);
+  assert.equal(b.foes[0].hp, 40);
+});

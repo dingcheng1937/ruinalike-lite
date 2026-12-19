@@ -1163,15 +1163,16 @@ test('engine uses frame collision data for head hits when a catalog is supplied'
   assert.equal(hit?.collisionSource, 'frame');
 });
 
-test('formal combat catalog enables v2 only on the short power-room encounter', () => {
-  const catalogPath = new URL('../games/rpd-last-roll/combat.yaml', import.meta.url);
-  const catalog = DepthCombatCatalogSchema.parse(yaml.parse(fs.readFileSync(catalogPath, 'utf8')));
-  assert.equal(catalog.encounters.enc_power.runtimeProfile, 'v2');
-  assert.equal(catalog.encounters.enc_power.runtimeTuning?.inputBufferSec, 0.3);
-  assert.equal(catalog.encounters.enc_power.startingCover, true);
-  for (const id of ['enc_entry_guard', 'enc_office_guard', 'enc_store_guard']) {
-    assert.equal(catalog.encounters[id].runtimeProfile, undefined);
-  }
+const labDuel = JSON.parse(fs.readFileSync(new URL('../tools/combat-lab/duel.json', import.meta.url), 'utf8'));
+
+test('campaign uses track rules exclusively and rejects mixed modes', () => {
+  const src = yaml.parse(fs.readFileSync(new URL('../games/rpd-last-roll/combat.yaml', import.meta.url), 'utf8'));
+  for (const enc of Object.values(DepthCombatCatalogSchema.parse(src).encounters)) assert.ok(enc.track);
+  src.encounters.enc_power.runtimeProfile = 'v2';
+  assert.equal(DepthCombatCatalogSchema.safeParse(src).success, false);
+  delete src.encounters.enc_power.runtimeProfile;
+  src.encounters.enc_power.duel = labDuel.duel;
+  assert.equal(DepthCombatCatalogSchema.safeParse(src).success, false);
 });
 
 test('headless combat hydrates legacy saves and writes resources once per encounter', async () => {
@@ -1185,6 +1186,7 @@ test('headless combat hydrates legacy saves and writes resources once per encoun
     quests: { quests: {} },
     files: { files: {} },
     combat: catalog,
+    gridCase: yaml.parse(fs.readFileSync(new URL('../games/rpd-last-roll/grid-case.yaml', import.meta.url), 'utf8')),
   } as unknown as GameBundle;
 
   const initial = getCombatPersistentState({
@@ -1195,8 +1197,8 @@ test('headless combat hydrates legacy saves and writes resources once per encoun
   assert.equal(initial.version, 1);
   assert.equal(initial.knifeDurability, 100);
   assert.deepEqual(initial.ammo, {
-    pistol: { mag: 8, reserve: 6 },
-    shotgun: { mag: 3, reserve: 0 },
+    pistol: { mag: 8, reserve: 2 },
+    shotgun: { mag: 1, reserve: 0 },
   });
   assert.deepEqual(initial.encounters, {});
 
@@ -1207,7 +1209,7 @@ test('headless combat hydrates legacy saves and writes resources once per encoun
   assert.equal(legacy.knifeDurability, 73);
   assert.deepEqual(legacy.ammo, {
     pistol: { mag: 5, reserve: 2 },
-    shotgun: { mag: 3, reserve: 0 },
+    shotgun: { mag: 1, reserve: 0 },
   });
   assert.deepEqual(legacy.encounters, {});
 
@@ -1217,25 +1219,9 @@ test('headless combat hydrates legacy saves and writes resources once per encoun
   const requests: DepthCombatRequest[] = [];
   let moduleState: unknown;
   let jumpedTo = '';
-  const responses: unknown[] = [
-    {
-      headless: true,
-      stepOptions: {
-        combatOutcome: 'evacuated',
-        combatDamage: 8,
-        combatAmmoUsed: { pistol: 2 },
-        combatEnemyHpLeft: 61,
-      },
-    },
-    {
-      headless: true,
-      stepOptions: { combatOutcome: 'victory', combatDamage: 12, combatAmmoUsed: { pistol: 3 } },
-    },
-    {
-      headless: true,
-      stepOptions: { combatOutcome: 'victory', combatDamage: 4, combatAmmoUsed: { pistol: 1 } },
-    },
-  ];
+  const responses = ['evacuated', 'victory', 'victory'].map(combatOutcome => ({
+    headless: true, stepOptions: { combatOutcome },
+  }));
   const ctx: HeadlessModuleContext = {
     hasFlag: (path) => Boolean(flags[path]),
     getFlagNumber: (path) => Number(flags[path] ?? 0),
@@ -1273,26 +1259,30 @@ test('headless combat hydrates legacy saves and writes resources once per encoun
   const reachable = () => getCombatPersistentState(ctx);
 
   const combatTag = depthCombatHooks.inkTags!.combat!;
+  await assert.rejects(async () => combatTag('preset:enc_power', {
+    ...ctx, getBundle: () => ({ ...bundle, gridCase: undefined }),
+  }), /缺少手提箱/);
+  assert.equal(requests.length, 0);
   await combatTag('preset:enc_power', ctx);
   assert.equal(requests[0].encounterId, 'enc_power');
-  assert.equal(requests[0].encounter.runtimeProfile, 'v2');
+  assert.ok(requests[0].encounter.track);
   assert.equal(requests[0].playerHp, 100);
-  assert.equal(flags['status.hp'], 100);
+  assert.equal(flags['status.hp'], 75);
   let persisted = reachable();
   assert.equal(persisted.knifeDurability, 100);
-  assert.deepEqual(persisted.ammo, { pistol: { mag: 5, reserve: 6 }, shotgun: { mag: 3, reserve: 0 } });
+  assert.deepEqual(persisted.ammo, { pistol: { mag: 7, reserve: 2 }, shotgun: { mag: 1, reserve: 0 } });
   assert.equal(persisted.encounters.enc_power.cleared, false);
-  assert.equal(persisted.encounters.enc_power.remainingEnemies?.[0].hp, 65);
+  assert.equal(persisted.encounters.enc_power.remainingEnemies?.[0].hp, 55);
   assert.equal(jumpedTo, 'lr_power_flee');
   assert.match(logs.at(-1) ?? '', /成功撤离/);
 
   await combatTag('preset:enc_power', ctx);
-  assert.equal(requests[1].playerHp, 100, 're-entry must carry persisted hp');
-  assert.equal(requests[1].enemiesSnapshot?.[0].hp, 65, 're-entry must carry persisted enemy hp');
-  assert.equal(flags['status.hp'], 100);
+  assert.equal(requests[1].playerHp, 75, 're-entry must carry persisted hp');
+  assert.equal(requests[1].enemiesSnapshot?.[0].hp, 55, 're-entry must carry persisted enemy hp');
+  assert.equal(flags['status.hp'], 75);
   persisted = reachable();
   assert.equal(persisted.knifeDurability, 100);
-  assert.deepEqual(persisted.ammo, { pistol: { mag: 2, reserve: 6 }, shotgun: { mag: 3, reserve: 0 } });
+  assert.deepEqual(persisted.ammo, { pistol: { mag: 3, reserve: 2 }, shotgun: { mag: 1, reserve: 0 } });
   assert.equal(persisted.encounters.enc_power.cleared, true);
   assert.equal(persisted.encounters.enc_power.remainingEnemies, null);
   assert.equal(jumpedTo, 'lr_power_win');
@@ -1307,13 +1297,11 @@ test('headless combat hydrates legacy saves and writes resources once per encoun
 
   await combatTag('preset:enc_entry_guard', ctx);
   assert.equal(requests[2].encounterId, 'enc_entry_guard');
-  assert.equal(requests[2].encounter.runtimeProfile, undefined, 'legacy encounters stay classic in headless');
-  assert.equal(flags['status.hp'], 96);
+  assert.ok(requests[2].encounter.track);
   persisted = reachable();
-  assert.equal(persisted.knifeDurability, 90);
-  assert.deepEqual(persisted.ammo, { pistol: { mag: 1, reserve: 6 }, shotgun: { mag: 3, reserve: 0 } });
   assert.equal(jumpedTo, 'lr_entry_combat_win');
-  assert.equal(depthCombatHooks.externalFunctions!.combat_get_ammo.handler(ctx, 'pistol'), 7);
+  assert.equal(persisted.encounters.enc_entry_guard.cleared, true);
+  assert.ok(Number(depthCombatHooks.externalFunctions!.combat_get_ammo.handler(ctx, 'pistol')) < 7);
   for (const name of ['combat_add_ammo', 'combat_repair_knife', 'combat_reset_run']) {
     assert.equal(depthCombatHooks.externalFunctions![name].lookaheadSafe, false, `${name} must stay non-lookahead-safe`);
   }
@@ -1683,11 +1671,8 @@ test('combat stats summarise weapon ammo, knife durability and evacuation choice
 });
 
 function benchmark(pack: 'fast' | 'shield' | 'bare') {
-  const catalog = DepthCombatCatalogSchema.parse(
-    yaml.parse(fs.readFileSync(new URL('../games/rpd-last-roll/combat.yaml', import.meta.url), 'utf8')),
-  );
   return new Duel({
-    encounterId: 'enc_power', encounter: catalog.encounters.enc_power,
+    encounterId: 'enc_power', encounter: labDuel,
     playerHp: 100, maxHp: 100, knifeDurability: 100, hasBarrier: true,
     ammo: { pistol: {mag: 2, reserve: 3}, shotgun: {mag: 0, reserve: 0} },
     availableWeapons: ['pistol'], enemiesSnapshot: null, medicalItems: [],

@@ -140,224 +140,39 @@ async function clickCaseCell(p, gx, gy, cols = 7, rows = 5) {
   await settle(p, 100);
 }
 
-async function getCombatCanvasTarget(p, enemyIdx = 0, preferredPart = 'TORSO') {
-  return p.evaluate(
-    ({ idx, part }) => {
-      const hook = window.__depthCombatActive;
-      const canvas = document.querySelector('[data-testid="depth-combat-canvas"]');
-      if (!hook || !canvas) return null;
-      const engine = hook.getEngine();
-      if (!engine) return null;
-      const alive = engine.enemies.filter((e) => e.state !== 'DEAD');
-      const target = alive[idx] ?? alive[0];
-      if (!target) return null;
-      const arch = engine.archetypes[target.archetypeId] ?? Object.values(engine.archetypes)[0];
-      const {x: ex, y: ey, w, h: eh} = engine.screenRect(target);
-      const norm = arch.hitboxes?.[part] ?? arch.hitboxes?.TORSO ?? { x: 0.25, y: 0.2, w: 0.5, h: 0.4 };
-      const logicalX = ex + (norm.x + norm.w * 0.5) * w;
-      const logicalY = ey + (norm.y + norm.h * 0.5) * eh;
-      const rect = canvas.getBoundingClientRect();
-      return {
-        enemyId: target.id,
-        hp: target.hp,
-        maxHp: target.maxHp,
-        x: rect.left + (logicalX / 960) * rect.width,
-        y: rect.top + (logicalY / 580) * rect.height,
-        logicalX,
-        logicalY,
-      };
-    },
-    { idx: enemyIdx, part: preferredPart },
-  );
-}
-
-async function resolveCombatVictory(p, reentry, attempts = 0) {
-  await p.getByTestId('depth-combat-modal').waitFor({ state: 'visible', timeout: 5000 });
-  const canvasBox = await p.getByTestId('depth-combat-canvas').boundingBox();
-  assert.ok(canvasBox && canvasBox.width > 300 && canvasBox.height > 200, 'combat canvas rendered');
-
-  for (let round = 0; round < 160; round += 1) {
-    const status = await p.evaluate(() => window.__depthCombatActive?.getEngine()?.matchStatus ?? 'DONE');
-    if (status === 'VICTORY') break;
-    assert.notEqual(status, 'DEFEATED', 'unexpected DEFEAT in victory combat flow');
-
-    const didStep = await p.evaluate(() => {
-      const hook = window.__depthCombatActive;
-      if (!hook) return false;
-      const engine = hook.getEngine();
-      if (!engine || engine.matchStatus !== 'PLAYING') return false;
-
-      const reactStep = () => {
-        if (engine.getMeleeCandidate()) {
-          engine.pressMelee();
-        }
-        const needParry =
-          engine.enemies.some((e) => e.state === 'PARRY_WINDOW') ||
-          engine.projectiles.some((pr) => pr.alive && pr.depth <= 26);
-        if (needParry && engine.player.knifeDurability > 5) {
-          engine.pressGuard();
-          hook.step(0.05);
-          engine.releaseGuard();
-          return;
-        }
-        hook.step(0.05);
-      };
-
-      if (engine.player.hp < 70 && engine.medicalItems.length > 0) {
-        engine.useMedicalItem(engine.medicalItems[0].id);
-      }
-
-      if (engine.getMeleeCandidate()) {
-        engine.pressMelee();
-        for (let i = 0; i < 16 && engine.player.state === 'MELEE_EXECUTION'; i += 1) hook.step(0.05);
-        return true;
-      }
-
-      const alive = engine.enemies.filter((e) => e.state !== 'DEAD');
-      if (alive.length === 0) return false;
-      alive.sort((a, b) => a.depth - b.depth);
-      const target = alive[0];
-
-      // Use shotgun against close/brute threats if available with ammo, else pistol
-      const preferShotgun = target.depth <= 38;
-      const shotgunAmmo =
-        (engine.player.weapons.shotgun?.mag ?? 0) + (engine.player.weapons.shotgun?.reserve ?? 0);
-      const pistolAmmo =
-        (engine.player.weapons.pistol?.mag ?? 0) + (engine.player.weapons.pistol?.reserve ?? 0);
-      if (!pistolAmmo && !shotgunAmmo && engine.sceneState === 'COMBAT_LOCK') {
-        return 'empty';
-      }
-      // Conserve shells until the armoured target is close enough to take full damage.
-      if (target.archetypeId === 'brute' && target.depth > 35 && shotgunAmmo > 0 &&
-          engine.sceneState === 'COMBAT_LOCK' && !engine.latchedEnemyUid) {
-        engine.setAimHeld(false);
-        for (let i=0; i<16 && target.depth>35; i++) reactStep();
-        return true;
-      }
-      if (preferShotgun && shotgunAmmo > 0 && engine.player.weaponId !== 'shotgun') {
-        engine.switchWeapon('shotgun');
-      } else if ((!preferShotgun || shotgunAmmo <= 0) && pistolAmmo > 0 && engine.player.weaponId !== 'pistol') {
-        engine.switchWeapon('pistol');
-      }
-
-      const curWeaponId = engine.player.weaponId;
-      const ammoState = engine.player.weapons[curWeaponId];
-      if (ammoState && ammoState.mag <= 0) {
-        if (ammoState.reserve > 0) {
-          engine.pressReload();
-          for (let i = 0; i < 45 && engine.player.state === 'RELOADING'; i += 1) reactStep();
-          return true;
-        }
-        const alt = engine.player.availableWeapons.find(
-          (w) => (engine.player.weapons[w]?.mag ?? 0) > 0 || (engine.player.weapons[w]?.reserve ?? 0) > 0,
-        );
-        if (alt) engine.switchWeapon(alt);
-      }
-
-      if (engine.sceneState === 'RAIL_MOVE') {
-        const railTargets = engine.getActiveRailTargets?.() ?? [];
-        if (railTargets.length > 0) {
-          engine.setAimHeld(true);
-          engine.setMousePos(railTargets[0].screenX, railTargets[0].screenY);
-          engine.pressFire();
-        }
-        for (let i = 0; i < 6 && engine.sceneState === 'RAIL_MOVE'; i += 1) reactStep();
-        return true;
-      }
-
-      if (engine.latchedEnemyUid) {
-        engine.pressGuard();
-        reactStep();
-        engine.releaseGuard();
-        return true;
-      }
-
-      const arch = engine.archetypes[target.archetypeId] ?? Object.values(engine.archetypes)[0];
-      const anchor = target.anchor ?? arch.defaultAnchor ?? 'FLOOR';
-      const partPoint = (ex, ey, w, eh) => {
-        if (target.coverHp > 0 && target.inCover) {
-          const ch = eh * 0.68;
-          return { x: ex + w * 0.5, y: ey + eh - ch * 0.5 };
-        }
-        const norm = arch.hitboxes?.HEAD ?? arch.hitboxes?.TORSO ?? { x: 0.25, y: 0.2, w: 0.5, h: 0.4 };
-        const normY = anchor === 'CEILING' ? 1 - norm.y - norm.h : norm.y;
-        return { x: ex + (norm.x + norm.w * 0.5) * w, y: ey + (normY + norm.h * 0.5) * eh };
-      };
-
-      engine.setAimHeld(true);
-      if (engine.aimView) {
-        const aimView = engine.aimView;
-        for (let i = 0; i < 12 && aimView.raised < 1 && engine.matchStatus === 'PLAYING'; i += 1) reactStep();
-        const track = () => {
-          for (let i = 0; i < 12; i += 1) {
-            const { x: ex, y: ey, w, h: eh } = engine.screenRect(target);
-            const pt = partPoint(ex, ey, w, eh);
-            if (Math.abs(pt.x - 480) < 1 && Math.abs(pt.y - 290) < 1) break;
-            aimView.turn((pt.x - 480) / 1.47, (pt.y - 290) / 1.47);
-          }
-        };
-        track();
-        for (let i = 0; i < 24 && engine.player.focus < 0.96 && engine.matchStatus === 'PLAYING'; i += 1) {
-          reactStep();
-          track();
-        }
-        track();
-        engine.pressFire();
-        for (let i = 0; i < 8 && engine.player.state === 'FIRE_RECOVERY'; i += 1) reactStep();
-        return true;
-      }
-
-      const { x: ex, y: ey, w, h: eh } = engine.screenRect(target);
-      const { x: lx, y: ly } = partPoint(ex, ey, w, eh);
-      engine.setMousePos(lx, ly);
-      for (let i = 0; i < 14 && engine.player.focus < 0.96; i += 1) reactStep();
-      const now = engine.screenRect(target);
-      engine.setMousePos(lx + now.x - ex, ly + now.y - ey);
-      engine.pressFire();
-      for (let i = 0; i < 8 && engine.player.state === 'FIRE_RECOVERY'; i += 1) reactStep();
-      return true;
-    });
-    if (didStep === 'empty') {
-      assert.ok(reentry && attempts < 3, 'no ammunition after three resupply trips');
-      await p.keyboard.down('KeyW');
-      for (let n=0; n<12; n++) {
-        const facing = await p.evaluate(() => {
-          const e = window.__depthCombatActive.getEngine();
-          if (e.matchStatus !== 'PLAYING') return 'DONE';
-          return e.player.facing === 'FRONT' && e.player.state !== 'TURNING_180' ? 'TURN' : 'WAIT';
-        });
-        if (facing === 'DONE') break;
-        if (facing === 'TURN') await p.keyboard.press('KeyQ');
-        await p.evaluate(() => {
-          const hook = window.__depthCombatActive;
-          for (let i=0; i<15; i++) hook.step(.05);
-        });
-      }
-      await p.keyboard.up('KeyW');
-      const panel = p.getByTestId('depth-combat-result-overlay');
-      await panel.waitFor();
-      assert.match(await panel.innerText(), /EVACUATED|撤离/);
-      await p.getByTestId('depth-combat-confirm-btn').click();
-      await p.getByTestId('depth-combat-modal').waitFor({state:'hidden'});
-      await drainBeatsIfAny(p);
-      const ammo = (await readState(p)).moduleState['depth-combat'].ammo.pistol;
-      assert.equal(ammo.mag + ammo.reserve,4);
-      console.log('Retreated empty, recovered four rounds:',reentry);
-      await clickHotspot(p,reentry);
-      return resolveCombatVictory(p, reentry, attempts+1);
-    }
-    if (!didStep) break;
-    await settle(p, 15);
+async function playEncounter(p, enemy, withdraw = false) {
+  await p.getByTestId('track').waitFor({timeout:5000});
+  const state = () => p.evaluate(() => JSON.parse(window.render_game_to_text()));
+  const advance = ms => p.evaluate(n => window.advanceTime(n), ms);
+  const start = await state();
+  assert.equal(start.guns[0].active, true);
+  assert.equal(start.guns[0].shots, 0);
+  if (!withdraw) await p.keyboard.press('3');
+  await p.getByTestId('enemy-' + enemy).click();
+  if (withdraw) {
+    await advance(1510);
+    await p.getByText('撤离 · 3s',{exact:true}).click();
   }
-
-  console.log('combat summary', await p.evaluate(() => {
-    const e=window.__depthCombatActive.getEngine();
-    return JSON.stringify({state:e.matchStatus, remaining:e.player.weapons, shots:e.stats.shotsFired,
-      hit:e.stats.shotsHit, survivors:e.enemies.filter(x=>x.hp>0).map(x=>[x.archetypeId,x.hp,x.state,x.depth])});
-  }));
-  await p.getByTestId('depth-combat-result-overlay').waitFor({ state: 'visible', timeout: 5000 });
-  const text = await p.getByTestId('depth-combat-result-overlay').innerText();
-  assert.match(text, /CLEAR|肃清/, `expected victory overlay, got: ${text}`);
+  if (enemy === 'E3') {
+    const elapsed = (await state()).time;
+    await advance(Math.max(0, 4100 - elapsed));
+    await p.getByTestId('target-E3-hand').click();
+    await advance(850);
+    assert.equal((await state()).interrupts, 1);
+    await p.getByTestId('target-E3-body').click();
+  }
+  if (start.foes.length === 2) {
+    await saveShot(p, 'store-guard.png');
+    await advance(4300);
+    await p.getByTestId('enemy-E2').click();
+    await p.getByTestId('target-E2-head').click();
+  }
+  await advance(30000);
+  await p.getByTestId('track-report').waitFor({timeout:5000});
+  assert.match(await p.getByTestId('track-report').innerText(), withdraw ? /脱离战斗/ : /威胁已清除/);
+  await saveShot(p,'battle-' + start.foes.length + '-' + enemy + '.png');
+  await p.getByTestId('track-close').click();
+  await drainBeatsIfAny(p);
 }
 
 async function runPowerEncounterRoutes(p) {
@@ -370,41 +185,13 @@ async function runPowerEncounterRoutes(p) {
   await clickHotspot(p, 'lr_lockbox');
   await p.getByTestId('narrative-choice-0').waitFor({ state: 'visible', timeout: 5000 });
   await p.getByTestId('narrative-choice-0').click();
-  await p.getByTestId('depth-combat-modal').waitFor({ state: 'visible', timeout: 5000 });
-  const button = name => p.getByRole('button', {name, exact:true});
-  const tick = ms => p.evaluate(n => window.advanceTime(n), ms);
-  await button('携带路障').click();
-  await saveShot(p, 'lr_power_pack.png');
-  await button('开始交战').click();
-  await tick(3500);
-  await button('继续交战').click();
-  await tick(1000);
-  await saveShot(p, 'lr_power_knee.png');
-  await button('无伤脱身').click();
-  await p.getByTestId('duel-close').waitFor();
-  const afterEvac = await readState(p);
-  const snap = afterEvac.moduleState['depth-combat'].encounters.enc_power;
+  await playEncounter(p, 'E1', true);
+  const snap = (await readState(p)).moduleState['depth-combat'].encounters.enc_power;
   assert.equal(snap.cleared, false);
-  assert.equal(snap.remainingEnemies[0].hp,70);
-  assert.equal(getFlag(afterEvac,'status.hp'),getFlag(before,'status.hp'));
-  await p.getByTestId('duel-close').click();
-  await drainBeatsIfAny(p);
+  assert.equal(snap.remainingEnemies[0].hp, 55);
   await clickHotspot(p, 'lr_lockbox');
   await p.getByTestId('narrative-choice-0').click();
-  await button('开始交战').waitFor();
-  assert.ok(await button('携带路障').isDisabled());
-  await p.getByTestId('aim-hand').click();
-  await button('开始交战').click();
-  await tick(1650);
-  await p.getByTestId('aim-legs').click();
-  await tick(1600);
-  await button('继续交战').click();
-  await tick(1700);
-  await button('免费踢击 −40').click();
-  await p.getByTestId('duel-close').waitFor();
-  await saveShot(p, 'lr_power_win.png');
-  await p.getByTestId('duel-close').click();
-  await drainBeatsIfAny(p);
+  await playEncounter(p, 'E1');
   const afterWin = await readState(p);
   assert.equal(getFlag(afterWin, 'maze.secured'),true);
   assert.equal(afterWin.moduleState['depth-combat'].encounters.enc_power.cleared,true);
@@ -496,116 +283,7 @@ try {
   assert.equal(getFlag(await readState(p), 'unlock.window_open'), true);
 
   await travelTo(p, 'entry');
-  await p.getByTestId('depth-combat-modal').waitFor({ state: 'visible', timeout: 5000 });
-  const classicEntry = await p.evaluate(() => {
-    const engine = window.__depthCombatActive?.getEngine();
-    return engine ? { aimView: Boolean(engine.aimView), catalog: Boolean(engine.collisionCatalog) } : null;
-  });
-  assert.deepEqual(classicEntry, { aimView: false, catalog: false }, 'classic encounters must stay off the v2 path');
-  if (noWebgl) {
-    assert.equal(await p.getByTestId('depth-combat-3d').count(), 0, 'WebGL fallback must stay in 2D mode');
-  }
-
-  // 2b. Verify RAIL_MOVE intro phase and advance to COMBAT_LOCK
-  const railPhaseSeen = await p.evaluate(() => {
-    const hook = window.__depthCombatActive;
-    const eng = hook.getEngine();
-    const wasRail = eng.sceneState === 'RAIL_MOVE';
-    for (let i = 0; i < 80 && eng.sceneState === 'RAIL_MOVE'; i += 1) {
-      hook.step(0.05);
-    }
-    return { wasRail, nowState: eng.sceneState };
-  });
-  assert.equal(railPhaseSeen.wasRail, true, 'expected enc_entry_guard to start in RAIL_MOVE');
-  assert.equal(railPhaseSeen.nowState, 'COMBAT_LOCK', 'expected transition to COMBAT_LOCK');
-
-  const coverResult = await p.evaluate(() => {
-    const hook = window.__depthCombatActive;
-    const eng = hook.getEngine();
-    const hp = eng.player.hp;
-    for (let i=0; i<65 && eng.coverAt(0)?.hp === 90; i++) hook.step(.05);
-    return { before:hp, after:eng.player.hp, cover:eng.coverAt(0)?.hp, hidden:eng.hidden };
-  });
-  assert.equal(coverResult.before, coverResult.after);
-  assert.ok(coverResult.hidden && coverResult.cover === 72, JSON.stringify(coverResult));
-  await saveShot(p, 'lr_block.png');
-  // 3. Fire real DOM pointer aim+shot at enemy, then evacuate via Q+W (persisting partial HP)
-  const tgt = await getCombatCanvasTarget(p, 0, 'TORSO');
-  assert.ok(tgt, 'expected target in enc_entry_guard');
-  await p.mouse.move(tgt.x, tgt.y);
-  await p.mouse.down({ button: 'right' });
-  assert.ok(await p.evaluate(() => window.__depthCombatActive.getEngine().input.aimHeld));
-  await saveShot(p, 'lr_shoulder.png');
-  await p.evaluate(() => {
-    const hook = window.__depthCombatActive;
-    for (let i = 0; i < 14; i += 1) hook.step(0.05);
-  });
-  // The enemy advances during the focus hold and screenshot. Track its current torso.
-  const tracked = await getCombatCanvasTarget(p, 0, 'TORSO');
-  assert.ok(tracked);
-  await p.mouse.click(tracked.x, tracked.y, { button: 'left' });
-  await p.mouse.move(1, 1);
-  await p.mouse.up({ button: 'right' });
-  assert.equal(await p.evaluate(() => window.__depthCombatActive.getEngine().input.aimHeld), false);
-  await p.keyboard.down('KeyD');
-  await p.keyboard.press('Space');
-  await p.keyboard.up('KeyD');
-  await p.evaluate(() => {
-    const hook = window.__depthCombatActive;
-    for (let i = 0; i < 11; i++) hook.step(.05);
-  });
-  const side = await p.evaluate(() => {
-    const e = window.__depthCombatActive.getEngine();
-    return [e.x, e.player.facing];
-  });
-  assert.ok(side[0] > 1.7 && side[1] === 'FRONT');
-  await saveShot(p, 'lr_side.png');
-
-  const afterHitHp = await p.evaluate(() => window.__depthCombatActive.getEngine().enemies[0].hp);
-  assert.ok(afterHitHp < tgt.maxHp, `expected enemy 0 HP < ${tgt.maxHp}, got ${afterHitHp}`);
-
-  await p.evaluate(() => {
-    const hook = window.__depthCombatActive;
-    for (let i = 0; i < 10; i += 1) hook.step(0.05);
-  });
-  // Return to the central barrier before the first axe reaches it.
-  await p.keyboard.down('KeyA');
-  await p.evaluate(() => {
-    const hook = window.__depthCombatActive;
-    for (let i=0; i<18 && hook.getEngine().x > .06; i++) hook.step(.05);
-  });
-  await p.keyboard.up('KeyA');
-  await p.keyboard.press('KeyQ');
-  await p.keyboard.down('KeyW');
-  await p.evaluate(() => {
-    const hook = window.__depthCombatActive;
-    for (let i = 0; i < 190 && hook.getEngine().matchStatus === "PLAYING"; i += 1) hook.step(0.05);
-  });
-  await p.keyboard.up('KeyW');
-
-  await p.getByTestId('depth-combat-result-overlay').waitFor({ state: 'visible', timeout: 5000 });
-  const evacOverlay = await p.getByTestId('depth-combat-result-overlay').innerText();
-  assert.match(evacOverlay, /EVACUATED|撤离/, `expected evacuated overlay, got ${evacOverlay}`);
-  await saveShot(p, 'lr_02_combat_evac.png');
-  await p.getByTestId('depth-combat-confirm-btn').click();
-  await p.getByTestId('depth-combat-modal').waitFor({ state: 'hidden', timeout: 5000 });
-  await drainBeatsIfAny(p);
-
-  const evacState = await readState(p);
-  const persistedSnap = evacState.moduleState?.['depth-combat']?.encounters?.enc_entry_guard?.remainingEnemies;
-  assert.ok(Array.isArray(persistedSnap) && persistedSnap[0].hp === afterHitHp, 'evacuate snapshot HP persisted');
-
-  // 4. Re-engage entry guard, verify persisted partial HP carried over, win & check hazard badges
-  await clickHotspot(p, 'lr_spot_entry_guard');
-  await p.getByTestId('depth-combat-modal').waitFor({ state: 'visible', timeout: 5000 });
-  const resumedHp = await p.evaluate(() => window.__depthCombatActive.getEngine().enemies[0].hp);
-  assert.equal(resumedHp, afterHitHp, 'resumed combat must load persisted partial HP');
-
-  await resolveCombatVictory(p,'lr_spot_entry_guard');
-  await saveShot(p, 'lr_03_combat_win.png');
-  await p.getByTestId('depth-combat-confirm-btn').click();
-  await p.getByTestId('depth-combat-modal').waitFor({ state: 'hidden', timeout: 5000 });
-  await drainBeatsIfAny(p);
+  await playEncounter(p, 'E3');
   assert.equal(getFlag(await readState(p), 'event.entry_cleared'), true);
 
   // Follow visible exits, recording the actual route rather than assuming a fixed seed.
@@ -653,7 +331,7 @@ try {
   await clickCaseCell(p, 1, 3);
 
   const modsText = await p.locator('.grid-case-mods').innerText();
-  assert.match(modsText, /缩圈 ×0\.70/, `expected laser_sight adjacency bonus, got: ${modsText}`);
+  assert.match(modsText, /暂无生效配件/, 'a stored sight must not improve the pistol');
   const afterCraftState = await readState(p);
   assert.equal(afterCraftState.inventory.mixed_herb, 1);
   assert.equal(afterCraftState.inventory.green_herb ?? 0, 0);
@@ -691,7 +369,6 @@ try {
   };
   await p.getByTestId('track').waitFor({timeout:5000});
   await pauseTrack();
-  await p.keyboard.press('1');
   await p.getByTestId('enemy-E1').click();
   const first = await trackState();
   await pauseTrack();
@@ -703,7 +380,6 @@ try {
   assert.equal(withdrawn.remainingEnemies.find(e=>e.uid==='E1').hp,40);
   await clickHotspot(p, 'lr_spot_gate_office_combat');
   await pauseTrack();
-  await p.keyboard.press('1');
   await p.keyboard.press('3');
   await p.getByTestId('enemy-E1').click();
   const second = await trackState();
@@ -746,16 +422,14 @@ try {
 
   await clickHotspot(p, 'lr_exit_office_gate');
   await travelTo(p, 'gate');
+  console.log('Fork HP', getFlag(await readState(p),'status.hp'));
   await clickHotspot(p, 'lr_exit_gate_maint');
   await p.getByTestId('iso-hazard-badge-r_gate_maint').waitFor({ state: 'visible', timeout: 5000 });
   await saveShot(p, 'lr_05_map_fork.png');
 
   // 7. Defeat store brute -> Store (106 locker) -> Darkroom (develop film) -> Hall -> Save/Reload -> Extract
   await clickHotspot(p, 'lr_spot_gate_store_combat');
-  await resolveCombatVictory(p,'lr_spot_gate_store_combat');
-  await p.getByTestId('depth-combat-confirm-btn').click();
-  await p.getByTestId('depth-combat-modal').waitFor({ state: 'hidden', timeout: 5000 });
-  await drainBeatsIfAny(p);
+  await playEncounter(p, 'E1');
 
   await travelTo(p, 'store');
   await clickHotspot(p, 'lr_spot_store_106');
@@ -795,7 +469,7 @@ try {
   assert.equal(finalState.quests?.lr_mission?.completed, true);
   await saveShot(p, 'lr_06_extract.png');
 
-  // 8. Tactical duel: shield, safe escape and re-entry
+  // 8. Power room withdrawal and re-entry
   const powerContext = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
   const powerPage = await powerContext.newPage();
   attachListeners(powerPage);
