@@ -36,4 +36,8 @@ assert.ok(!css.includes('url(') && !js.includes('import('), 'Unexpected external
 const result = html.replace(script[0], () => '<script type="module">' + js.replace(/<\/script/gi, '<\\/script') + '</script>')
   .replace(style[0], () => '<style>' + css + '</style>');
 fs.writeFileSync(path.join(base,'offline.html'), result);
+if (process.argv.includes('--duel')) {
+  assert.ok(result.includes('</head>'));
+  fs.writeFileSync(path.join(base,'duel.html'), result.replace('</head>', '<meta name="duel-practice"></head>'));
+}
 console.log('PASS portable HTML', Buffer.byteLength(result));
