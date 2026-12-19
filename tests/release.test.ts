@@ -63,6 +63,34 @@ test('auditReleaseBundle passes clean bundle and catches dev, disabled-module, a
   }
 });
 
+test('auditReleaseBundle enforces bundle and combat art budgets', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruinalike-budget-'));
+  try {
+    fs.mkdirSync(path.join(tmpDir, 'assets'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpDir, 'index.html'),
+      '<!doctype html><html><body><script type="module" src="./assets/app.js"></script></body></html>',
+      'utf8',
+    );
+    fs.writeFileSync(path.join(tmpDir, 'assets/app.js'), 'console.log("budget probe");', 'utf8');
+    fs.writeFileSync(path.join(tmpDir, 'assets/hero.png'), Buffer.alloc(200, 1));
+
+    const res = auditReleaseBundle({
+      distDir: tmpDir,
+      gamesRoot,
+      gameDirName: 'rpd-last-roll',
+      enabledModules: ['depth-combat'],
+      maxBundleBytes: 150,
+      maxCombatArtBytes: 100,
+    });
+    assert.equal(res.ok, false);
+    assert.ok(res.violations.some((violation) => violation.includes('发布包体积')));
+    assert.ok(res.violations.some((violation) => violation.includes('战斗精灵资源')));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test('createZipFromDir produces valid PK zip archive', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruinalike-zip-'));
   try {

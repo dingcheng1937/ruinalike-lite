@@ -13,6 +13,8 @@ export interface BundleAuditOptions {
   gamesRoot: string;
   gameDirName: string;
   enabledModules: string[];
+  maxBundleBytes?: number;
+  maxCombatArtBytes?: number;
 }
 
 export interface BundleAuditResult {
@@ -37,6 +39,9 @@ const MODULE_MARKERS: Record<string, string[]> = {
   'grid-case': ['grid-case-modal', 'TACTICAL ATTACHE CASE'],
   'depth-combat': ['depth-combat-modal', 'DEPTH COMBAT', 'settings-combat-input-', 'depth-combat-hud-slot'],
 };
+
+const DEFAULT_MAX_BUNDLE_BYTES = 4 * 1024 * 1024;
+const DEFAULT_MAX_COMBAT_ART_BYTES = 1536 * 1024;
 
 function listRelFiles(dir: string, relBase = ''): string[] {
   if (!fs.existsSync(dir)) return [];
@@ -130,6 +135,20 @@ export function auditReleaseBundle(options: BundleAuditOptions): BundleAuditResu
           `检测到跨游戏素材泄漏: 产物中包含属于 "${entry.name}" 的资源 "${relAsset}"`,
         );
       }
+    }
+  }
+
+  const maxBundleBytes = options.maxBundleBytes ?? DEFAULT_MAX_BUNDLE_BYTES;
+  if (totalBytes > maxBundleBytes) {
+    violations.push(`发布包体积 ${totalBytes} 字节超过预算 ${maxBundleBytes} 字节`);
+  }
+  if (enabledSet.has('depth-combat')) {
+    const combatArtBytes = files
+      .filter((entry) => /assets\/.*\.(png|jpe?g|webp)$/i.test(entry.path))
+      .reduce((sum, entry) => sum + entry.bytes, 0);
+    const maxCombatArtBytes = options.maxCombatArtBytes ?? DEFAULT_MAX_COMBAT_ART_BYTES;
+    if (combatArtBytes > maxCombatArtBytes) {
+      violations.push(`战斗精灵资源 ${combatArtBytes} 字节超过预算 ${maxCombatArtBytes} 字节`);
     }
   }
 

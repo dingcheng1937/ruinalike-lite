@@ -10,7 +10,9 @@ import type {
 } from '../../../schema/combat.ts';
 import type { CombatCollisionCatalog } from '../../../schema/combat-frame.ts';
 import { findFrameCollision, isFrameOccluded, rayHitsWall, resolveFrameHit } from './collision.ts';
+import { appendDebugEvent } from './debug.ts';
 import { resolveCombatPose } from './pose.ts';
+import { exportCombatResult } from './result.ts';
 import type { WeaponModMap } from '../../grid-case/engine/case-board.ts';
 import {
   DEFAULT_ENEMY_ARCHETYPES,
@@ -454,27 +456,7 @@ export class DepthCombatEngine {
   }
 
   private recordDebugEvent(event: Omit<CombatDebugEvent, 'time'>): void {
-    const round = (value: number) => Math.round(value * 1000) / 1000;
-    const range = event.range
-      ? {
-          x: round(event.range.x),
-          y: round(event.range.y),
-          w: round(event.range.w),
-          h: round(event.range.h),
-          depth: round(event.range.depth),
-          lateral: round(event.range.lateral),
-        }
-      : undefined;
-    this.debugEvents.push({
-      ...event,
-      time: round(this.time),
-      x: event.x === undefined ? undefined : round(event.x),
-      y: event.y === undefined ? undefined : round(event.y),
-      depth: event.depth === undefined ? undefined : round(event.depth),
-      lateral: event.lateral === undefined ? undefined : round(event.lateral),
-      range,
-    });
-    if (this.debugEvents.length > 64) this.debugEvents.shift();
+    appendDebugEvent(this.debugEvents, event, this.time);
   }
 
   getArchetype(id: string): DepthEnemyArchetypeDef {
@@ -2147,39 +2129,6 @@ export class DepthCombatEngine {
   }
 
   exportResult(): DepthCombatResult {
-    const outcome =
-      this.matchStatus === 'VICTORY'
-        ? 'victory'
-        : this.matchStatus === 'EVACUATED'
-          ? 'evacuated'
-          : 'defeated';
-
-    const remainingEnemies: PersistedEnemySnapshot[] = this.enemies
-      .filter((e) => e.state !== 'DEAD' && e.hp > 0)
-      .map((e) => ({
-        uid: e.uid,
-        archetypeId: e.archetypeId,
-        slot: e.slot,
-        depth: e.depth,
-        hp: e.hp,
-        maxHp: e.maxHp,
-        anchor: e.anchor,
-        crippledLegs: e.crippledLegs,
-        disarmed: e.disarmed,
-      }));
-
-    return {
-      outcome,
-      covers: this.covers.map(c => ({ ...c })),
-      nextHp: this.player.hp,
-      nextKnifeDurability: this.player.knifeDurability,
-      nextAmmo: {
-        pistol: { ...this.player.weapons.pistol },
-        shotgun: { ...this.player.weapons.shotgun },
-      },
-      remainingEnemies,
-      inventoryDelta: { ...this.inventoryDelta },
-      stats: { ...this.stats },
-    };
+    return exportCombatResult(this);
   }
 }
