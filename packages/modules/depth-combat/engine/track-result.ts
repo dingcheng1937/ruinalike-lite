@@ -50,6 +50,7 @@ export function settleTrack(b:BeltFight,req:DepthCombatRequest):TrackResult {
 export function playTrack(req:DepthCombatRequest,catalog:GridCaseCatalog,goal:DepthCombatResult['outcome']) {
   const board=AttacheCaseBoard.deserialize(req.layout,catalog);
   const b=new BeltFight(req.encounter,board,trackLoad(req));
+  b.equipDefault();
   if(goal==='defeated')for(const g of b.guns)g.active=false;
   b.toggle();
   if(goal==='evacuated'){b.advance(1500);b.withdraw();}

@@ -60,7 +60,7 @@ export class BeltFight extends Track {
   ammo:Loadout['ammo'];
   knife:number;
   board:AttacheCaseBoard;
-  private held = new Set<string>();
+
   constructor(enc:DepthEncounterDef,board:AttacheCaseBoard,load:Loadout) {
     super(enc,weapons(board),load.saved);
     this.board=board;
@@ -70,9 +70,15 @@ export class BeltFight extends Track {
     this.cap=this.rules.control+load.bonus;
     this.ammo={...load.ammo};
     this.knife=load.knife;
-    for (const g of this.guns) {
-      if (g.cost+this.used<=this.cap && (g.ammo?this.ammo[g.ammo]:this.knife)>0) g.active=true;
+    this.focus={enemy:'',part:'body'};
+    for(const g of this.guns)g.waiting=true;
+  }
+  // Headless walkthroughs must issue the same initial commands as a player.
+  equipDefault(){
+    for(const g of this.guns){
+      if(g.cost+this.used<=this.cap&&(g.ammo?this.ammo[g.ammo]:this.knife)>0)this.hold(g.uid);
     }
+    if(this.living.length)this.aim(this.living[0].uid,'body');
   }
   get used() { return this.guns.reduce((n,g)=>n+(g.active?g.cost:0),0); }
   hold(uid:string) {
@@ -81,7 +87,9 @@ export class BeltFight extends Track {
     if (!g.active) {
       if (!g.ammo && !this.knife) return this.log('刀具已损坏');
       if (this.used+g.cost>this.cap) return this.log('还缺 '+(this.used+g.cost-this.cap)+' 点控制力');
-      if (this.started && !this.paused) g.delay=350;
+      if(this.started&&this.focus.enemy)g.delay=350;
+      g.waiting=true;
+      g.order=undefined;
     }
     g.intercept=undefined;
     g.active=!g.active;
@@ -91,18 +99,11 @@ export class BeltFight extends Track {
     const reason=super.blockReason(g,e);
     if(reason)return reason;
     if(g.ammo){
-      const shared=this.guns.filter(other=>other.active&&other.ammo===g.ammo&&
+      const shared=this.guns.filter(other=>other.active&&!other.waiting&&other.ammo===g.ammo&&
         (this.eta(other)<this.eta(g)||this.eta(other)===this.eta(g)&&this.guns.indexOf(other)<this.guns.indexOf(g)));
       if(this.ammo[g.ammo]<=shared.length)return '余弹不足';
     }else if(!this.knife||this.stamina<g.stamina)return '刀具或体力不足';
     return '';
-  }
-  override toggle() {
-    if (!this.paused) this.held = new Set(this.guns.filter(g=>g.active).map(g=>g.uid));
-    else if (this.started) {
-      for (const g of this.guns) if (g.active && !this.held.has(g.uid)) g.delay=350;
-    }
-    super.toggle();
   }
   get supplies() {
     return this.board.placed.filter(i=>this.board.inBelt(i) && !this.consumed.includes(i.uid) &&
@@ -111,16 +112,23 @@ export class BeltFight extends Track {
   get regen() {
     return this.rules.regen+Math.max(0,...this.supplies.map(i=>this.board.getDef(i)?.beltEffect?.regen??0));
   }
-  orderAction(id:string) {
+  kickReason(target:string){
+    const e=this.living.find(f=>f.uid===target);
+    if(!e)return '先选择敌人';
+    if(!e.down&&e.distance>this.rules.kick.range)return '超出近踢范围';
+    if(this.kickWait)return '踢击冷却中';
+    if(this.stamina<this.rules.kick.cost)return '体力不足';
+    return '';
+  }
+  orderAction(id:string,target=this.focus.enemy) {
     if (!this.started || this.outcome) return;
-    if (this.pending?.id===id && this.pending.target===this.focus.enemy) {
+    if (this.pending?.id===id && this.pending.target===target) {
       this.pending=undefined;
       return;
     }
     if(id==='kick'){
-      const e=this.living.find(e=>e.uid===this.focus.enemy);
-      if(!e||e.distance>this.rules.kick.range)return this.log('踢击超距 · 需靠近至 '+this.rules.kick.range+'m');
-      if(this.kickWait||this.stamina<this.rules.kick.cost)return this.log('冷却中或体力不足');
+      const reason=this.kickReason(target);
+      if(reason)return this.log(reason);
     }else{
       const item=this.supplies.find(i=>i.uid===id);
       if(!item)return this.log('物品不可用');
@@ -128,8 +136,8 @@ export class BeltFight extends Track {
       if(def.healAmount?this.hp>=this.maxHp:this.stamina>=this.rules.stamina)return this.log('已满 · 未消耗');
     }
     const replaced=!!this.pending;
-    this.pending={id,target:this.focus.enemy};
-    if(this.paused)this.log((replaced?'已替换 · ':'')+(id==='kick'?'预选踢击 '+this.focus.enemy:'预选腰带物品'));
+    this.pending={id,target};
+    if(this.paused)this.log((replaced?'已替换 · ':'')+(id==='kick'?'预选踢击 '+target:'预选腰带物品'));
   }
   override tickPlayer() {
     this.stamina=Math.min(this.rules.stamina,Math.round((this.stamina+this.regen/100)*10000)/10000);
@@ -140,8 +148,8 @@ export class BeltFight extends Track {
     if(action.id==='kick'){
       const e=this.living.find(f=>f.uid===action.target);
       const k=this.rules.kick;
-      if(!e || e.distance>k.range)return this.log('踢击取消 · 目标不在范围内');
-      if(this.kickWait || this.stamina<k.cost)return this.log('踢击取消 · 冷却或体力不足');
+      if(!e || this.kickReason(action.target))return this.log('踢击取消 · '+this.kickReason(action.target));
+
       this.kicks++;
       this.kickWait=k.cooldown;
       this.stamina-=k.cost;

@@ -56,7 +56,9 @@ test('track: time partition leaves command replay unchanged',()=>{
 
 const catalog=GridCaseCatalogSchema.parse(read('grid-case'));
 function trial(index:number){
-  return new BeltFight(enc,trialBoard(catalog,index),trialLoad(catalog,index));
+  const b=new BeltFight(enc,trialBoard(catalog,index),trialLoad(catalog,index));
+  b.equipDefault();
+  return b;
 }
 test('belt: rotated footprint, star eligibility, storage and tray',()=>{
   const b=trialBoard(catalog,1);
@@ -93,13 +95,15 @@ test('belt: grip cap, frozen charge and swap delay survive repeated pause',()=>{
   b.toggle();
   b.hold(long.uid);
   b.hold(short.uid);
+  b.aim("E1","body");
   b.toggle();
   b.advance(100);
   b.toggle();
   b.hold(short.uid);
   b.hold(short.uid);
+  b.aim("E1","body");
   b.toggle();
-  b.advance(250);
+  b.advance(350);
   assert.equal(short.progress,0);
   assert.equal(long.progress,810);
   b.advance(10);
@@ -281,4 +285,33 @@ test('same-tick axe wins and hidden hands cannot be queued',()=>{
   assert.equal(g.intercept,undefined);
   b.withdraw();
   assert.equal(b.guns[1].intercept,undefined);
+});
+
+test('weapons wait for both activation and explicit target',()=>{
+  const b=new BeltFight(enc,trialBoard(catalog,0),trialLoad(catalog,0));
+  b.toggle();
+  b.advance(500);
+  assert.equal(b.used,0);
+  assert.equal(b.foes[0].distance,5.5);
+  b.hold(b.guns[0].uid);
+  b.advance(1600);
+  assert.equal(b.guns[0].progress,0);
+  assert.equal(b.ammo.pistol,12);
+  b.aim('E2','body');
+  b.advance(1500);
+  assert.equal(b.foes[1].hp,40);
+  assert.equal(b.foes[0].hp,60);
+  assert.equal(b.ammo.pistol,11);
+});
+
+test('F kicks the selected staggered enemy independently of gun focus',()=>{
+  const b=trial(0);
+  b.foes[1].down=1600;
+  b.toggle();
+  b.orderAction('kick','E2');
+  b.advance(10);
+  assert.equal(b.foes[1].hp,25);
+  assert.equal(b.focus.enemy,'E1');
+  assert.equal(b.stamina,65);
+  assert.equal(b.ammo.pistol,12);
 });

@@ -9,6 +9,7 @@ export interface Grip {
   name: string;
   order?: Order;
   intercept?: string;
+  waiting?: boolean;
   cooldown: number;
   range: number;
   damage: number;
@@ -102,6 +103,7 @@ export class Track {
   blockReason(g:Grip,e:Foe):string{
     if(!e.hp||!e.charge||!e.spec.ranged||!this.known(e).some(a=>a.part==='hand'))return '不可打断';
     if(this.outcome||this.fleeing)return '停火';
+    if(g.waiting)return "待选敌";
     if(!g.active)return '未握持';
     if(e.distance>g.range)return '超距';
     if(this.eta(g)>=e.spec.windup-e.charge)return '敌先结算';
@@ -121,8 +123,11 @@ export class Track {
     if (!foe || !this.known(foe).some(a=>a.part===part) || this.outcome) return;
     const gun = this.guns.find(g => g.uid === uid);
     if(uid&&!gun)return;
-    if (gun) {gun.intercept=undefined;gun.order = { enemy, part };}
-    else this.focus = { enemy, part };
+    if (gun) {gun.waiting=false;gun.intercept=undefined;gun.order = { enemy, part };}
+    else {
+      this.focus = { enemy, part };
+      for(const g of this.guns)if(g.active&&!g.order)g.waiting=false;
+    }
     this.log((gun ? gun.name+' '+(this.guns.indexOf(gun)+1) : '集火') + ' → ' + enemy + ' · ' + labels[part]);
   }
   rally() {
@@ -242,7 +247,7 @@ export class Track {
       const target=this.living.find(e=>e.uid===g.intercept);
       if(!target||!target.charge||!g.active||this.fleeing)g.intercept=undefined;
     }
-    if (!g.active || this.fleeing) return;
+    if (!g.active || this.fleeing || g.waiting) return;
     if (g.delay > 0) { g.delay -= 10; g.status = '换握'; return; }
     g.progress = Math.min(g.progress + 10, g.cooldown);
     g.status = '充能';
