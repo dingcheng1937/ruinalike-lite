@@ -56,6 +56,15 @@ encounters:
   enc_office_guard:
     id: enc_office_guard
     name: 西侧办公室外廊守卫
+    track:
+      control: 2
+      stamina: 100
+      regen: 8
+      kick: { cost: 35, range: 2, cooldown: 3000, push: 3, damage: 10, downDamage: 35 }
+      parts: { headRange: 5, near: 1.5, far: 0.8, legSlow: 0.4, slowMs: 2000, kneeMs: 2500, handDamage: 5 }
+      enemies:
+        infected: { name: 感染者, hp: 60, stance: 40, range: 1.5, speed: 1, damage: 15, windup: 1000, rest: 1500, ranged: false }
+        thrower: { name: 投掷手, hp: 75, stance: 50, range: 8, speed: 1, damage: 25, windup: 2000, rest: 2000, ranged: true }
     subtitle: 投掷手会躲在铁柜后探头（可轰碎掩体或打断持械手缴械）；留意左侧墙面伏兵
     backdrop: img/lr_scene_office.jpg
     layoutFlag: maze.office
@@ -85,13 +94,16 @@ encounters:
       - archetypeId: infected
         slot: 1
         depth: 56
+        distance: 6
       - archetypeId: infected
         slot: 0
         depth: 70
+        distance: 9
         anchor: LEFT_WALL
       - archetypeId: thrower
         slot: 4
         depth: 74
+        distance: 11
         cover:
           hp: 45
           label: 翻倒铁柜

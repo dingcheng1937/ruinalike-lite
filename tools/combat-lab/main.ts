@@ -2,4 +2,6 @@ import { createApp } from 'vue';
 import App from './App.vue';
 import './styles.css';
 
-createApp(App).mount('#combat-lab-app');
+import TrackDemo from './TrackDemo.vue';
+
+createApp(location.search.includes('track') ? TrackDemo : App).mount('#combat-lab-app');

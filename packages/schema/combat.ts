@@ -100,6 +100,7 @@ export const DepthEnemyArchetypeDefSchema = z.object({
 });
 
 export const DepthWaveUnitSchema = z.object({
+  distance: z.number().positive().optional(),
   archetypeId: z.string().min(1),
   slot: z.number().int().min(0).max(4),
   depth: z.number().min(5).max(100),
@@ -130,12 +131,27 @@ const DuelPartsSchema = z.object({
   legs: z.tuple([z.number().int().positive(), z.number().int().nonnegative()]),
 });
 
+const positive = z.number().positive();
+const count = positive.int();
+export const TrackRulesSchema = z.object({
+  control: count, stamina: count, regen: positive,
+  kick: z.object({ cost: count, range: positive, cooldown: count, push: positive, damage: count, downDamage: count }),
+  parts: z.object({ headRange: positive, near: positive, far: positive, legSlow: positive.max(1),
+    slowMs: count, kneeMs: count, handDamage: count }),
+  enemies: z.record(z.string(), z.object({
+    name: z.string().min(1), hp: count, stance: count, range: positive, speed: positive,
+    damage: count, windup: count, rest: count, ranged: z.boolean(),
+  })),
+});
+export type TrackRules = z.infer<typeof TrackRulesSchema>;
+
 export const DepthEncounterDefSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   subtitle: z.string().optional(),
   backdrop: z.string().min(1).optional(),
   seed: z.string().min(1).optional(),
+  track: TrackRulesSchema.optional(),
   duel: z.object({
     enemy: z.string().min(1),
     hp: z.number().int().positive(),
