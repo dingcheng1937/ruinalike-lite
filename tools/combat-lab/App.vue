@@ -323,6 +323,7 @@ onMounted(() => {
         facing: e.player.facing,
         enemies: e.enemies.length,
         debug: {
+          aimHeld: e.input.aimHeld,
           tokenOwner: e.activeAttackTokenUid,
           enemyStateTimer: target?.stateTimer ?? null,
           poiseAccum: target?.poiseAccum ?? null,

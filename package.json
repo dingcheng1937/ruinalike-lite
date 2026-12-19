@@ -25,6 +25,7 @@
     "test:e2e": "node --experimental-strip-types tests/e2e/rpd-prologue.mjs",
     "test:e2e:demo": "node --experimental-strip-types tests/e2e/rpd-demo.mjs",
     "test:e2e:last-roll": "node --experimental-strip-types tests/e2e/rpd-last-roll.mjs",
+    "test:e2e:combat-lab": "node --experimental-strip-types tests/e2e/combat-lab.mjs",
     "verify:manual": "pwsh -NoProfile -ExecutionPolicy Bypass -File tools/manual-verify/start.ps1",
     "demo:3d": "node tools/launch/run-demo.mjs",
     "workbench": "vite --config tools/workbench/vite.config.ts --host 127.0.0.1",

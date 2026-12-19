@@ -29,3 +29,11 @@ jobs:
           TEST_FIXTURE=1 GAME=rpd-demo pnpm exec vite build
           pnpm test:e2e:demo -- --production
           pnpm release -- --game rpd-last-roll
+      - name: Combat lab browser regression
+        run: pnpm test:e2e:combat-lab -- --capture-report
+      - name: Upload combat lab regression artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: combat-lab-regression
+          path: artifacts/combat-lab

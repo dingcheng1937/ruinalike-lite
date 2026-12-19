@@ -13,6 +13,7 @@ docs/visual-verification-assets/
 docs/manual-assets/
 walkthrough.md
 screenshots/
+artifacts/
 
 # 工具生成的本地报告与临时数据
 docs/rpd-prologue-asset-gaps.md
