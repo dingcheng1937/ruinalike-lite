@@ -176,6 +176,9 @@ onMounted(() => {
           logCount: store.log.length,
           moduleState: store.moduleState,
         }),
+        setFlag: (path: string, value: string | number | boolean | null) =>
+          store.debugSetFlag(path, value),
+        teleport: (locId: string) => store.debugTeleport(locId),
       },
     });
   }

@@ -144,6 +144,7 @@ encounters:
     name: 配电室伏兵
     subtitle: 投掷前横移，或在掩体后松开稳瞄避开飞斧
     layoutFlag: maze.store
+    startingCover: true
     canEvacuate: true
     runtimeProfile: v2
     runtimeTuning:

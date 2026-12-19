@@ -274,21 +274,41 @@ async function resolveCombatVictory(p, reentry, attempts = 0) {
 
       const arch = engine.archetypes[target.archetypeId] ?? Object.values(engine.archetypes)[0];
       const anchor = target.anchor ?? arch.defaultAnchor ?? 'FLOOR';
-      const {x: ex, y: ey, w, h: eh} = engine.screenRect(target);
-      let lx;
-      let ly;
-      if (target.coverHp > 0 && target.inCover) {
-        const ch = eh * 0.68;
-        lx = ex + w * 0.5;
-        ly = ey + eh - ch * 0.5;
-      } else {
+      const partPoint = (ex, ey, w, eh) => {
+        if (target.coverHp > 0 && target.inCover) {
+          const ch = eh * 0.68;
+          return { x: ex + w * 0.5, y: ey + eh - ch * 0.5 };
+        }
         const norm = arch.hitboxes?.HEAD ?? arch.hitboxes?.TORSO ?? { x: 0.25, y: 0.2, w: 0.5, h: 0.4 };
         const normY = anchor === 'CEILING' ? 1 - norm.y - norm.h : norm.y;
-        lx = ex + (norm.x + norm.w * 0.5) * w;
-        ly = ey + (normY + norm.h * 0.5) * eh;
-      }
+        return { x: ex + (norm.x + norm.w * 0.5) * w, y: ey + (normY + norm.h * 0.5) * eh };
+      };
 
       engine.setAimHeld(true);
+      if (engine.aimView) {
+        const aimView = engine.aimView;
+        for (let i = 0; i < 12 && aimView.raised < 1 && engine.matchStatus === 'PLAYING'; i += 1) reactStep();
+        const track = () => {
+          for (let i = 0; i < 12; i += 1) {
+            const { x: ex, y: ey, w, h: eh } = engine.screenRect(target);
+            const pt = partPoint(ex, ey, w, eh);
+            if (Math.abs(pt.x - 480) < 1 && Math.abs(pt.y - 290) < 1) break;
+            aimView.turn((pt.x - 480) / 1.47, (pt.y - 290) / 1.47);
+          }
+        };
+        track();
+        for (let i = 0; i < 24 && engine.player.focus < 0.96 && engine.matchStatus === 'PLAYING'; i += 1) {
+          reactStep();
+          track();
+        }
+        track();
+        engine.pressFire();
+        for (let i = 0; i < 8 && engine.player.state === 'FIRE_RECOVERY'; i += 1) reactStep();
+        return true;
+      }
+
+      const { x: ex, y: ey, w, h: eh } = engine.screenRect(target);
+      const { x: lx, y: ly } = partPoint(ex, ey, w, eh);
       engine.setMousePos(lx, ly);
       for (let i = 0; i < 14 && engine.player.focus < 0.96; i += 1) reactStep();
       const now = engine.screenRect(target);
@@ -338,6 +358,149 @@ async function resolveCombatVictory(p, reentry, attempts = 0) {
   await p.getByTestId('depth-combat-result-overlay').waitFor({ state: 'visible', timeout: 5000 });
   const text = await p.getByTestId('depth-combat-result-overlay').innerText();
   assert.match(text, /CLEAR|肃清/, `expected victory overlay, got: ${text}`);
+}
+
+async function waitForCombatEngine(p) {
+  for (let i = 0; i < 80; i += 1) {
+    if (await p.evaluate(() => Boolean(window.__depthCombatActive?.getEngine()))) return;
+    await settle(p, 50);
+  }
+  throw new Error('combat engine never became available');
+}
+
+async function evacuateCurrentCombat(p) {
+  const result = await p.evaluate(() => {
+    const hook = window.__depthCombatActive;
+    const engine = hook.getEngine();
+    const snapshot = {
+      hp: engine.player.hp,
+      knife: engine.player.knifeDurability,
+      ammo: {
+        pistol: { ...engine.player.weapons.pistol },
+        shotgun: { ...engine.player.weapons.shotgun },
+      },
+    };
+    engine.pressTurn180();
+    engine.setRetreatHeld(true);
+    for (let i = 0; i < 260 && engine.matchStatus === 'PLAYING'; i += 1) hook.step(0.05);
+    engine.setRetreatHeld(false);
+    return { ...snapshot, status: engine.matchStatus };
+  });
+  assert.equal(result.status, 'EVACUATED', 'cover route must evacuate');
+  const overlay = p.getByTestId('depth-combat-result-overlay');
+  await overlay.waitFor({ state: 'visible', timeout: 5000 });
+  assert.match(await overlay.innerText(), /EVACUATED|撤离/);
+  await p.getByTestId('depth-combat-confirm-btn').click();
+  await p.getByTestId('depth-combat-modal').waitFor({ state: 'hidden', timeout: 5000 });
+  await drainBeatsIfAny(p);
+  return result;
+}
+
+async function runPowerEncounterRoutes(p) {
+  await drainBeatsIfAny(p);
+  await p.evaluate(() => window.__ruinalikeLite?.setFlag?.('maze.guarded', true));
+  const before = await readState(p);
+  assert.equal(getFlag(before, 'maze.guarded'), true, 'switchroom needs the guarded maze flag for enc_power');
+  assert.notEqual(getFlag(before, 'maze.secured'), true, 'enc_power must not be secured yet');
+
+  await clickHotspot(p, 'lr_lockbox');
+  await p.getByTestId('narrative-choice-0').waitFor({ state: 'visible', timeout: 5000 });
+  await p.getByTestId('narrative-choice-0').click();
+  await p.getByTestId('depth-combat-modal').waitFor({ state: 'visible', timeout: 5000 });
+  await waitForCombatEngine(p);
+
+  const v2 = await p.evaluate(() => {
+    const engine = window.__depthCombatActive?.getEngine();
+    if (!engine) return null;
+    return {
+      aimView: Boolean(engine.aimView),
+      collisionFrames: engine.collisionCatalog?.frames?.length ?? 0,
+      covers: engine.covers.length,
+      sceneState: engine.sceneState,
+      hidden: engine.hidden,
+      hp: engine.player.hp,
+      knife: engine.player.knifeDurability,
+      magSize: engine.getActiveWeaponSpec().magSize,
+    };
+  });
+  assert.ok(v2, 'enc_power modal must expose an engine');
+  assert.equal(v2.aimView, true, 'v2 encounter must enable over-shoulder aim');
+  assert.ok(v2.collisionFrames >= 5, `v2 encounter must load frame collision data, got ${v2.collisionFrames}`);
+  assert.ok(v2.covers >= 1, 'enc_power must start with cover');
+  assert.equal(v2.sceneState, 'COMBAT_LOCK');
+  assert.equal(v2.hidden, true, 'player must hide behind cover before aiming');
+  await saveShot(p, 'lr_power_cover.png');
+
+  await p.keyboard.press('KeyR');
+  const reload = await p.evaluate(() => {
+    const hook = window.__depthCombatActive;
+    const engine = hook.getEngine();
+    const before = { mag: engine.player.weapons.pistol.mag, reserve: engine.player.weapons.pistol.reserve };
+    const wasReloading = engine.player.state === 'RELOADING';
+    const hiddenDuringReload = engine.hidden;
+    for (let i = 0; i < 60 && engine.player.state === 'RELOADING'; i += 1) hook.step(0.05);
+    return {
+      wasReloading,
+      hiddenDuringReload,
+      hiddenAfter: engine.hidden,
+      state: engine.player.state,
+      before,
+      after: { mag: engine.player.weapons.pistol.mag, reserve: engine.player.weapons.pistol.reserve },
+      magSize: engine.getActiveWeaponSpec().magSize,
+    };
+  });
+  assert.equal(reload.wasReloading, true, 'R must start a reload behind cover');
+  assert.equal(reload.hiddenDuringReload, true, 'player must stay hidden while reloading in cover');
+  assert.equal(reload.hiddenAfter, true, 'player must stay hidden after reload completes');
+  const loaded = Math.min(reload.magSize - reload.before.mag, reload.before.reserve);
+  assert.ok(loaded > 0, 'expected spare ammo before reload');
+  assert.equal(reload.after.mag, reload.before.mag + loaded);
+  assert.equal(reload.after.reserve, reload.before.reserve - loaded);
+  await saveShot(p, 'lr_power_reload.png');
+
+  const evac = await evacuateCurrentCombat(p);
+  const afterEvac = await readState(p);
+  const evacCombat = afterEvac.moduleState?.['depth-combat'];
+  const evacSnap = evacCombat?.encounters?.enc_power;
+  assert.notEqual(getFlag(afterEvac, 'maze.secured'), true, 'evacuation must not mark the power room secured');
+  assert.ok(evacSnap && Array.isArray(evacSnap.remainingEnemies) && evacSnap.remainingEnemies.length === 1);
+  assert.equal(evacSnap.cleared, false);
+  assert.equal(getFlag(afterEvac, 'status.hp'), Math.max(0, Math.round(evac.hp)));
+  assert.equal(evacCombat.knifeDurability, Math.max(0, Math.round(evac.knife)));
+  assert.deepEqual(evacCombat.ammo, evac.ammo);
+  await saveShot(p, 'lr_power_evac.png');
+
+  await clickHotspot(p, 'lr_lockbox');
+  await p.getByTestId('narrative-choice-0').waitFor({ state: 'visible', timeout: 5000 });
+  await p.getByTestId('narrative-choice-0').click();
+  await p.getByTestId('depth-combat-modal').waitFor({ state: 'visible', timeout: 5000 });
+  await waitForCombatEngine(p);
+  const resumed = await p.evaluate(() => {
+    const engine = window.__depthCombatActive.getEngine();
+    return {
+      aimView: Boolean(engine.aimView),
+      enemyHp: engine.enemies[0]?.hp ?? null,
+      remaining: engine.enemies.length,
+    };
+  });
+  assert.equal(resumed.aimView, true);
+  assert.equal(resumed.remaining, 1);
+  assert.equal(resumed.enemyHp, evacSnap.remainingEnemies[0].hp, 're-entry must restore persisted enemy hp');
+
+  await resolveCombatVictory(p, 'lr_lockbox');
+  await saveShot(p, 'lr_power_win.png');
+  await p.getByTestId('depth-combat-confirm-btn').click();
+  await p.getByTestId('depth-combat-modal').waitFor({ state: 'hidden', timeout: 5000 });
+  await drainBeatsIfAny(p);
+  const afterWin = await readState(p);
+  assert.equal(getFlag(afterWin, 'maze.secured'), true, 'victory must mark the power room secured');
+  assert.equal(afterWin.moduleState?.['depth-combat']?.encounters?.enc_power?.cleared, true);
+  return {
+    hpBefore: v2.hp,
+    hpAfterEvac: evac.hp,
+    hpAfterWin: getFlag(afterWin, 'status.hp'),
+    reload: { before: reload.before, after: reload.after },
+  };
 }
 
 const port = await findFreePort();
@@ -426,6 +589,11 @@ try {
 
   await travelTo(p, 'entry');
   await p.getByTestId('depth-combat-modal').waitFor({ state: 'visible', timeout: 5000 });
+  const classicEntry = await p.evaluate(() => {
+    const engine = window.__depthCombatActive?.getEngine();
+    return engine ? { aimView: Boolean(engine.aimView), catalog: Boolean(engine.collisionCatalog) } : null;
+  });
+  assert.deepEqual(classicEntry, { aimView: false, catalog: false }, 'classic encounters must stay off the v2 path');
   if (noWebgl) {
     assert.equal(await p.getByTestId('depth-combat-3d').count(), 0, 'WebGL fallback must stay in 2D mode');
   }
@@ -656,8 +824,30 @@ try {
   assert.equal(finalState.quests?.lr_mission?.completed, true);
   await saveShot(p, 'lr_06_extract.png');
 
+  // 8. Pilot v2 encounter: enc_power in an isolated fresh session (victory + cover reload/evac routes)
+  const powerContext = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
+  const powerPage = await powerContext.newPage();
+  attachListeners(powerPage);
+  await powerPage.goto(baseUrl);
+  await powerPage.getByTestId('btn-start-game').click();
+  await powerPage.getByTestId('iso-world-stage').waitFor({ state: 'visible' });
+  await drainBeatsIfAny(powerPage);
+  await powerPage.evaluate(() => {
+    const hook = window.__ruinalikeLite;
+    hook.setFlag('event.entry_cleared', true);
+    hook.setFlag('maze.guarded', true);
+    hook.setFlag('maze.secured', false);
+    hook.setFlag('reveal.switchroom', true);
+    hook.teleport('switchroom');
+  });
+  await settle(powerPage, 200);
+  await drainBeatsIfAny(powerPage);
+  const powerResult = await runPowerEncounterRoutes(powerPage);
+  await powerContext.close();
+  console.log('Power encounter routes:', JSON.stringify(powerResult));
+
   assert.deepEqual(pageErrors, [], `browser errors observed: ${pageErrors.join('\n')}`);
-  console.log(`[rpd-last-roll ${mode}] PASS: full loop, evacuate snapshot, grid-case mods & craft, save/load, and photo extract verified (0 errors)`);
+  console.log(`[rpd-last-roll ${mode}] PASS: full loop, evacuate snapshot, grid-case mods & craft, save/load, photo extract, and enc_power v2 routes verified (0 errors)`);
 } finally {
   for (const b of browsers) {
     await b.close().catch(() => {});

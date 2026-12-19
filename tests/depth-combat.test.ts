@@ -4,6 +4,14 @@ import { test } from 'node:test';
 import yaml from 'yaml';
 import { CombatLabDebugEventSchema } from '../packages/schema/combat-lab.ts';
 import { DepthCombatCatalogSchema } from '../packages/schema/combat.ts';
+import type { HeadlessModuleContext } from '../packages/core/engine/module-hooks.ts';
+import type { GameBundle } from '../packages/core/engine/types.ts';
+import {
+  DEPTH_COMBAT_MODULE_ID,
+  depthCombatHooks,
+  getCombatPersistentState,
+  type DepthCombatRequest,
+} from '../packages/modules/depth-combat/hooks.ts';
 import { getCombatAnimationState } from '../packages/modules/depth-combat/engine/animation.ts';
 import { MELEE_CONTACT_PHASE } from '../packages/modules/depth-combat/engine/attack-motion.ts';
 import {
@@ -1148,8 +1156,154 @@ test('formal combat catalog enables v2 only on the short power-room encounter', 
   const catalog = DepthCombatCatalogSchema.parse(yaml.parse(fs.readFileSync(catalogPath, 'utf8')));
   assert.equal(catalog.encounters.enc_power.runtimeProfile, 'v2');
   assert.equal(catalog.encounters.enc_power.runtimeTuning?.inputBufferSec, 0.3);
+  assert.equal(catalog.encounters.enc_power.startingCover, true);
   for (const id of ['enc_entry_guard', 'enc_office_guard', 'enc_store_guard']) {
     assert.equal(catalog.encounters[id].runtimeProfile, undefined);
+  }
+});
+
+test('headless combat hydrates legacy saves and writes resources once per encounter', async () => {
+  const catalog = DepthCombatCatalogSchema.parse(
+    yaml.parse(fs.readFileSync(new URL('../games/rpd-last-roll/combat.yaml', import.meta.url), 'utf8')),
+  );
+  const bundle = {
+    manifest: { id: 'rpd-last-roll' },
+    region: { flags: { 'status.hp': 100 }, locations: [], roads: [] },
+    items: { items: {} },
+    quests: { quests: {} },
+    files: { files: {} },
+    combat: catalog,
+  } as unknown as GameBundle;
+
+  const initial = getCombatPersistentState({
+    getBundle: () => bundle,
+    getModuleState: () => undefined,
+  });
+  assert.deepEqual(Object.keys(initial).sort(), ['ammo', 'encounters', 'knifeDurability', 'version']);
+  assert.equal(initial.version, 1);
+  assert.equal(initial.knifeDurability, 100);
+  assert.deepEqual(initial.ammo, {
+    pistol: { mag: 8, reserve: 6 },
+    shotgun: { mag: 3, reserve: 0 },
+  });
+  assert.deepEqual(initial.encounters, {});
+
+  const legacy = getCombatPersistentState({
+    getBundle: () => bundle,
+    getModuleState: () => ({ version: 1, knifeDurability: 73, ammo: { pistol: { mag: 5, reserve: 2 } } }),
+  });
+  assert.equal(legacy.knifeDurability, 73);
+  assert.deepEqual(legacy.ammo, {
+    pistol: { mag: 5, reserve: 2 },
+    shotgun: { mag: 3, reserve: 0 },
+  });
+  assert.deepEqual(legacy.encounters, {});
+
+  const flags: Record<string, string | number | boolean | null> = { 'status.hp': 100 };
+  const inventory: Record<string, number> = {};
+  const logs: string[] = [];
+  const requests: DepthCombatRequest[] = [];
+  let moduleState: unknown;
+  let jumpedTo = '';
+  const responses: unknown[] = [
+    {
+      headless: true,
+      stepOptions: {
+        combatOutcome: 'evacuated',
+        combatDamage: 8,
+        combatAmmoUsed: { pistol: 2 },
+        combatEnemyHpLeft: 61,
+      },
+    },
+    {
+      headless: true,
+      stepOptions: { combatOutcome: 'victory', combatDamage: 12, combatAmmoUsed: { pistol: 3 } },
+    },
+    {
+      headless: true,
+      stepOptions: { combatOutcome: 'victory', combatDamage: 4, combatAmmoUsed: { pistol: 1 } },
+    },
+  ];
+  const ctx: HeadlessModuleContext = {
+    hasFlag: (path) => Boolean(flags[path]),
+    getFlagNumber: (path) => Number(flags[path] ?? 0),
+    setFlag: (path, val) => {
+      flags[path] = val;
+    },
+    addFlag: (path, delta) => {
+      flags[path] = Number(flags[path] ?? 0) + delta;
+    },
+    hasItem: (id, count = 1) => (inventory[id] ?? 0) >= count,
+    addItem: (id, count = 1) => {
+      inventory[id] = (inventory[id] ?? 0) + count;
+    },
+    removeItem: (id, count = 1) => {
+      inventory[id] = Math.max(0, (inventory[id] ?? 0) - count);
+    },
+    openPuzzle: async () => false,
+    jumpToKnot: (knotName) => {
+      jumpedTo = knotName;
+    },
+    getBundle: () => bundle,
+    getInventory: () => inventory,
+    openInteraction: async <TResult,>(_channel: string, payload: unknown): Promise<TResult> => {
+      requests.push(payload as DepthCombatRequest);
+      return responses.shift() as TResult;
+    },
+    getModuleState: (id) => (id === DEPTH_COMBAT_MODULE_ID ? moduleState : undefined),
+    setModuleState: (id, state) => {
+      if (id === DEPTH_COMBAT_MODULE_ID) moduleState = state;
+    },
+    appendSystemLog: (text) => {
+      logs.push(text);
+    },
+  };
+  const reachable = () => getCombatPersistentState(ctx);
+
+  const combatTag = depthCombatHooks.inkTags!.combat!;
+  await combatTag('preset:enc_power', ctx);
+  assert.equal(requests[0].encounterId, 'enc_power');
+  assert.equal(requests[0].encounter.runtimeProfile, 'v2');
+  assert.equal(requests[0].playerHp, 100);
+  assert.equal(flags['status.hp'], 92);
+  let persisted = reachable();
+  assert.equal(persisted.knifeDurability, 95);
+  assert.deepEqual(persisted.ammo, { pistol: { mag: 6, reserve: 6 }, shotgun: { mag: 3, reserve: 0 } });
+  assert.equal(persisted.encounters.enc_power.cleared, false);
+  assert.equal(persisted.encounters.enc_power.remainingEnemies?.[0].hp, 61);
+  assert.equal(jumpedTo, 'lr_power_flee');
+  assert.match(logs.at(-1) ?? '', /成功撤离/);
+
+  await combatTag('preset:enc_power', ctx);
+  assert.equal(requests[1].playerHp, 92, 're-entry must carry persisted hp');
+  assert.equal(requests[1].enemiesSnapshot?.[0].hp, 61, 're-entry must carry persisted enemy hp');
+  assert.equal(flags['status.hp'], 80);
+  persisted = reachable();
+  assert.equal(persisted.knifeDurability, 85);
+  assert.deepEqual(persisted.ammo, { pistol: { mag: 3, reserve: 6 }, shotgun: { mag: 3, reserve: 0 } });
+  assert.equal(persisted.encounters.enc_power.cleared, true);
+  assert.equal(persisted.encounters.enc_power.remainingEnemies, null);
+  assert.equal(jumpedTo, 'lr_power_win');
+  assert.equal(
+    depthCombatHooks.externalFunctions!.combat_is_cleared.handler(ctx, 'enc_power'),
+    true,
+  );
+  assert.equal(
+    depthCombatHooks.externalFunctions!.combat_remaining_enemies.handler(ctx, 'enc_power'),
+    0,
+  );
+
+  await combatTag('preset:enc_entry_guard', ctx);
+  assert.equal(requests[2].encounterId, 'enc_entry_guard');
+  assert.equal(requests[2].encounter.runtimeProfile, undefined, 'legacy encounters stay classic in headless');
+  assert.equal(flags['status.hp'], 76);
+  persisted = reachable();
+  assert.equal(persisted.knifeDurability, 75);
+  assert.deepEqual(persisted.ammo, { pistol: { mag: 2, reserve: 6 }, shotgun: { mag: 3, reserve: 0 } });
+  assert.equal(jumpedTo, 'lr_entry_combat_win');
+  assert.equal(depthCombatHooks.externalFunctions!.combat_get_ammo.handler(ctx, 'pistol'), 8);
+  for (const name of ['combat_add_ammo', 'combat_repair_knife', 'combat_reset_run']) {
+    assert.equal(depthCombatHooks.externalFunctions![name].lookaheadSafe, false, `${name} must stay non-lookahead-safe`);
   }
 });
 

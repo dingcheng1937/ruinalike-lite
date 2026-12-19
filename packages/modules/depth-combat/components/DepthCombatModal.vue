@@ -124,6 +124,7 @@ watch(
       wave: payload.encounter.wave,
       railIntro: payload.encounter.railIntro,
       tactical: payload.tactical,
+      shoulderAim: isV2,
       enemiesSnapshot: payload.enemiesSnapshot,
       weapons: combatCfg?.weapons,
       archetypes: combatCfg?.archetypes,
