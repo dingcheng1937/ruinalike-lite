@@ -65,7 +65,7 @@ export class Track {
     const gun = this.guns.find(g => g.uid === uid);
     if (gun) gun.order = { enemy, part };
     else this.focus = { enemy, part };
-    this.log((gun?.name ?? '集火') + ' → ' + enemy + ' · ' + labels[part]);
+    this.log((gun ? gun.name+' '+(this.guns.indexOf(gun)+1) : '集火') + ' → ' + enemy + ' · ' + labels[part]);
   }
   rally() {
     for (const g of this.guns) g.order = undefined;
@@ -74,6 +74,7 @@ export class Track {
   toggle() {
     if (this.outcome) return;
     this.paused = !this.paused;
+    this.log(!this.started?'开始交战':this.paused?'战术暂停':'继续交战');
     this.started = true;
   }
   withdraw() {

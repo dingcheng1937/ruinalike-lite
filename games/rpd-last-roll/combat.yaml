@@ -65,14 +65,14 @@ encounters:
       enemies:
         infected: { name: 感染者, hp: 60, stance: 40, range: 1.5, speed: 1, damage: 15, windup: 1000, rest: 1500, ranged: false }
         thrower: { name: 投掷手, hp: 75, stance: 50, range: 8, speed: 1, damage: 25, windup: 2000, rest: 2000, ranged: true }
-    subtitle: 投掷手会躲在铁柜后探头（可轰碎掩体或打断持械手缴械）；留意左侧墙面伏兵
+    subtitle: 先压制两名感染者，注意后排飞斧。空格暂停，点选武器可单独指派。
     backdrop: img/lr_scene_office.jpg
     layoutFlag: maze.office
     seed: lr-office-guard
     canEvacuate: true
     railIntro:
       durationSec: 3.0
-      prompt: 突进外廊 · 快枪击碎闪光补给与磨刀盒！
+      prompt: 首次进入外廊自动回收弹药与磨刀盒。
       targets:
         - id: rail_office_ammo
           label: 9mm 弹药盒

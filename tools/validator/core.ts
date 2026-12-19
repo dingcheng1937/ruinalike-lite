@@ -1284,6 +1284,18 @@ export function validateSingleGame(
       });
     }
     for (const [encId, enc] of Object.entries(combatData.encounters)) {
+      if (enc.track) {
+        if (!gridCaseData?.config.beltRows || !enabledModules.has('grid-case')) {
+          addDiag({ severity:'error', code:'MODULE_REQUIRED', file:'combat.yaml',
+            message: `战术遭遇 ${encId} 需要启用带快捷腰带的 grid-case` });
+        }
+        for (const unit of enc.wave) {
+          if (!enc.track.enemies[unit.archetypeId] || unit.distance === undefined) {
+            addDiag({ severity:'error', code:'INVALID_TRACK_WAVE', file:'combat.yaml',
+              message: `战术遭遇 ${encId} 缺少 ${unit.archetypeId} 的战斗参数或入场距离` });
+          }
+        }
+      }
       if (enc.backdrop) {
         checkAsset(
           enc.backdrop,

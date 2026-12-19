@@ -134,6 +134,7 @@ const DuelPartsSchema = z.object({
 const positive = z.number().positive();
 const count = positive.int();
 export const TrackRulesSchema = z.object({
+  bonusFlags: z.array(z.string().min(1)).optional(),
   control: count, stamina: count, regen: positive,
   kick: z.object({ cost: count, range: positive, cooldown: count, push: positive, damage: count, downDamage: count }),
   parts: z.object({ headRange: positive, near: positive, far: positive, legSlow: positive.max(1),

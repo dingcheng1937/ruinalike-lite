@@ -14,8 +14,12 @@ onMounted(() => {
   } catch { scene?.dispose(); scene = undefined; }
 });
 onUnmounted(() => scene?.dispose());
+function assigned(e:Foe) {
+  const g=props.fight.guns.find(g=>g.uid===props.selected);
+  return g && (g.order??props.fight.focus).enemy===e.uid;
+}
 function x(e:Foe) {
-  return [21,50,79][e.index] ?? 50;
+  return (e.index+.5)*100/props.fight.foes.length;
 }
 function height(e:Foe) { return 92/(1+Math.max(0,e.distance-1.5)*0.115); }
 function state(e:Foe) {
@@ -30,25 +34,26 @@ function lock(e:Foe, part:Part) {
   <div class="field" :data-frame="revision">
     <div ref="host" class="hall"></div>
     <div class="actors">
-      <div v-for="e in fight.living" :key="e.uid" class="actor"
+      <div v-for="e in fight.living" :key="e.uid" class="actor" :class="{linked:assigned(e)}"
         :style="{left:x(e)+'%', height:height(e)+'%',bottom:(43-height(e)*.44)+'%',zIndex:Math.max(1,100-Math.round(e.distance*4)),
         backgroundImage:'url('+art.default+')', backgroundPosition:(e.down?75:e.charge||e.spec.ranged?25:0)+'% bottom'}">
         <b :class="{danger:e.charge}">{{ e.uid }} · {{ e.distance.toFixed(1) }}m</b>
+        <div class="anchor" v-if="assigned(e)">已指派</div>
       </div>
     </div>
     <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-      <line v-for="(e,i) in fight.living" :key="e.uid" :x1="x(e)" :y1="57-height(e)*.1" :x2="(i+.5)*100/fight.living.length" y2="100" />
+      <line v-for="(e,i) in fight.living" :key="e.uid" :class="{linked:assigned(e)}" :x1="x(e)" :y1="57-height(e)*.1" :x2="(i+.5)*100/fight.living.length" y2="100" />
     </svg>
     <div class="targets">
       <section v-for="e in fight.living" :key="e.uid" :class="{focused:fight.focus.enemy===e.uid}">
-        <div class="line"><b>{{ e.uid }} {{ e.spec.name }} · {{ e.hp }} HP</b>
+        <div class="line"><b>{{ e.uid }} {{ e.spec.name }} · {{ e.hp }} HP · 架势 {{e.stance}}</b>
           <span :class="{danger:e.charge}">{{ state(e) }} {{ ((e.down||e.rest||(e.charge?e.spec.windup-e.charge:0))/1000 || e.distance).toFixed(1) }}{{e.down||e.rest||e.charge?'s':'m'}}</span></div>
         <div class="bars"><i :style="{width:e.hp/e.spec.hp*100+'%'}"></i></div>
         <div class="bars stance"><i :style="{width:e.stance/e.spec.stance*100+'%'}"></i></div>
         <div class="bars attack"><i :style="{width:e.charge/e.spec.windup*100+'%'}"></i></div>
         <div class="parts">
           <template v-for="(name,part) in labels" :key="part">
-            <button v-if="part!=='hand'||e.spec.ranged" :data-testid="'target-'+e.uid+'-'+part"
+            <button :title="({head:'五米内高伤害，远距离降低',body:'稳定伤害，近距离霰弹击退',legs:'减速并削减 20 架势',hand:'蓄力时可打断飞斧'})[part]" v-if="part!=='hand'||e.spec.ranged" :data-testid="'target-'+e.uid+'-'+part"
               :class="{on:lock(e,part),focus:fight.focus.enemy===e.uid&&fight.focus.part===part,danger:part==='hand'&&e.charge}"
               @click="emit('aim',e.uid,part)">{{name}}<small v-if="lock(e,part)"> ×{{lock(e,part)}}</small></button>
           </template>
@@ -62,6 +67,11 @@ function lock(e:Foe, part:Part) {
 .hall,.actors,svg{position:absolute;inset:0 0 94px;width:100%;height:calc(100% - 94px);pointer-events:none}
 .hall{filter:brightness(.49) saturate(.72)}.hall:after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse,#18222333,#05101499)}
 .actor{position:absolute;transform:translateX(-50%);aspect-ratio:160/300;background-size:500% 100%;filter:drop-shadow(0 6px 5px #03070899)}
+.actor.linked{filter:drop-shadow(0 0 6px #f6c476aa)}
+.anchor{position:absolute;bottom:0;left:50%;transform:translateX(-50%);color:#10191e;font-size:12px;background:#f1d092;white-space:nowrap;padding:2px 6px}
+line.linked{stroke:#ffd886;stroke-width:.3}
+.hall:empty{background:conic-gradient(from 0deg at 50% 48%,#172126 0 66deg,#425257 66deg 114deg,#24333a 114deg 246deg,#425257 246deg 294deg,#172126 294deg)}
+.hall:empty:before{content:"";position:absolute;inset:35% 40%;background:#081014;box-shadow:0 0 0 8px #172126,0 0 0 42px #14202077,0 0 0 48px #162324}
 .actor b{position:absolute;left:50%;top:0;white-space:nowrap;transform:translateX(-50%);background:#10191de6;padding:3px 7px;border-left:2px solid #cbb88d;color:#fff8de;font:12px monospace}
 svg{z-index:105}line{stroke:#eee3ba88;stroke-width:.13;stroke-dasharray:1 1}
 .targets{position:absolute;bottom:0;display:flex;gap:6px;width:100%;height:94px;z-index:110}

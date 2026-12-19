@@ -265,7 +265,26 @@ try {
       await travel('gate', 'glass_gate');
     }
     await spot('gate_office_combat');
-    await fight('office');
+    await click('gun-0');
+    await click('target-E3-body');
+    await click('target-E1-head');
+    await click('track-toggle');
+    await wait(3200);
+    await key('Space');
+    await click('gun-0');
+    await click('target-E3-hand');
+    await shot('office');
+    await key('Space');
+    await wait(1700);
+    await key('Space');
+    await click('gun-0');
+    await click('target-E3-body');
+    await click('target-E2-head');
+    await key('Space');
+    await id('track-close').waitFor({timeout:12000});
+    assert.match(await id('track-report').innerText(),/办公室通路已打开/);
+    await click('track-close');
+    await settle();
     await travel('office');
     await spot('office_record');
     await click('iso-scene-open-map');

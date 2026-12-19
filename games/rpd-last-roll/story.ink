@@ -250,7 +250,7 @@ EXTERNAL combat_repair_knife(amount)
 { combat_get_ammo("pistol") == 0 && combat_get_ammo("shotgun") == 0:
     ~ combat_add_ammo("pistol", 4)
     # speaker: claire
-    从退路搜出应急手枪弹 4 发。重新交战时先按 R 装填。
+    从退路搜出应急手枪弹 4 发。重新交战前可以调整腰带。
 }
 # speaker: claire
 # mood: alert

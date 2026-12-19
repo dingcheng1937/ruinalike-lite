@@ -60,7 +60,6 @@ steps:
   - label: 在办公室外廊击退门口守卫
     hotspot: lr_spot_gate_office_combat
     combatOutcome: victory
-    combatDamage: 10
     assert:
       location: gate
       flags:
@@ -190,7 +189,7 @@ segments:
             event.run_completed: true
 
   - id: seg_evacuate_persist
-    title: 分段 2：Q+W 转身撤离保留敌人残血，再战完成清剿
+    title: 分段 2：腰带射击后撤离，保留敌人残血并再战清剿
     initialState:
       location: gate
       visited: [hall, reception, south, ops, entry, service_corridor, gate]
@@ -202,22 +201,19 @@ segments:
       - label: 挑战办公室门前守卫并主动撤离（保留敌人残血 40 HP）
         hotspot: lr_spot_gate_office_combat
         combatOutcome: evacuated
-        combatDamage: 10
-        combatEnemyHpLeft: 40
         assert:
           location: gate
           flags:
             event.office_cleared: false
-            status.hp: 90
+            status.hp: 100
       - label: 再度切入办公室迎战击败残血守卫
         hotspot: lr_spot_gate_office_combat
         combatOutcome: victory
-        combatDamage: 5
         assert:
           location: gate
           flags:
             event.office_cleared: true
-            status.hp: 85
+            status.hp: 100
 
   - id: seg_quick_extract
     title: 分段 3：保底只交接《封锁记录》稳妥撤离

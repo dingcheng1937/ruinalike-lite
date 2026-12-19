@@ -5,6 +5,7 @@ import yaml from 'yaml';
 import { DepthCombatCatalogSchema } from '../packages/schema/combat.ts';
 import { BeltFight,trialBoard,trialLoad } from '../packages/modules/depth-combat/engine/belt.ts';
 import { GridCaseCatalogSchema } from '../packages/schema/grid-case.ts';
+import { settleTrack } from '../packages/modules/depth-combat/engine/track-result.ts';
 import { Track } from '../packages/modules/depth-combat/engine/track.ts';
 
 const read = (name:string) => yaml.parse(fs.readFileSync(new URL('../games/rpd-last-roll/'+name+'.yaml',import.meta.url),'utf8'));
@@ -103,4 +104,104 @@ test('belt: grip cap, frozen charge and swap delay survive repeated pause',()=>{
   assert.equal(long.progress,810);
   b.advance(10);
   assert.equal(short.progress,10);
+});
+
+test('melee waits at full cooldown for stamina, then spends only on impact',()=>{
+  const b=trial(1);
+  b.foes[0].distance=2;
+  b.stamina=0;
+  b.toggle();
+  b.advance(990);
+  const blade=b.guns[1];
+  assert.deepEqual([blade.progress,blade.status,blade.shots,b.knife],[800,'缺体力',0,100]);
+  b.advance(10);
+  assert.deepEqual([blade.shots,b.knife,b.energyWait,b.stamina],[1,99,200,0]);
+});
+
+test('paused kick is reversible, checks reach and preserves remaining knockdown',()=>{
+  const b=trial(1);
+  const target=b.foes[0];
+  b.toggle();
+  b.toggle();
+  b.orderAction('kick');
+  b.orderAction('kick');
+  assert.equal(b.pending,undefined);
+  b.orderAction('kick');
+  b.advance(5000);
+  assert.equal(b.stamina,100);
+  b.toggle();
+  b.advance(10);
+  assert.equal(b.kicks,0);
+  target.distance=2;
+  target.down=1500;
+  b.orderAction('kick');
+  b.advance(10);
+  assert.deepEqual([b.kicks,target.down,target.distance,target.hp,b.stamina],[1,1490,5,25,65]);
+  b.orderAction('kick');
+  b.advance(10);
+  assert.equal(b.kicks,1);
+});
+
+test('drink changes regen once, empty belt slot cannot be reused',()=>{
+  const b=trial(1);
+  b.stamina=10;
+  const drink=b.supplies.find(i=>i.id==='training_drink')!;
+  b.toggle();
+  assert.equal(b.regen,12);
+  b.orderAction(drink.uid);
+  b.advance(10);
+  assert.equal(b.regen,8);
+  assert.equal(b.stamina,45.12);
+  b.orderAction(drink.uid);
+  b.advance(10);
+  assert.deepEqual(b.consumed,[drink.uid]);
+});
+
+test('a melee blade cannot spend the same stamina as a kick',()=>{
+  const b=trial(1);
+  b.stamina=35;
+  b.foes[0].distance=b.foes[1].distance=1.5;
+  b.aim('E2','head',b.guns[1].uid);
+  b.guns[1].progress=800;
+  b.toggle();
+  b.orderAction('kick');
+  b.advance(10);
+  assert.equal(b.guns[1].status,'缺体力');
+  assert.equal(b.knife,100);
+  assert.equal(b.kicks,1);
+});
+
+test('settlement removes only the consumed instance and keeps stored duplicates',()=>{
+  const b=trial(1);
+  const spare=b.board.addItemToTray('green_herb')[0];
+  const herb=b.supplies.find(i=>i.id==='green_herb')!;
+  b.hp=50;
+  b.toggle();
+  b.orderAction(herb.uid);
+  b.withdraw();
+  b.advance(3000);
+  const r=settleTrack(b,{
+    encounter:enc,encounterId:enc.id,playerHp:50,maxHp:100,knifeDurability:100,
+    availableWeapons:['pistol'],medicalItems:[],enemiesSnapshot:null,
+    ammo:{pistol:{mag:5,reserve:7},shotgun:{mag:3,reserve:2}},
+  });
+  assert.deepEqual(r.inventoryDelta,{green_herb:-1});
+  assert.equal(r.nextHp,80);
+  assert.ok(!r.layout.placed.some(i=>i.uid===herb.uid));
+  assert.ok(r.layout.tray.some(i=>i.uid===spare.uid));
+  assert.equal(r.remainingEnemies.length,3);
+});
+
+test('enemy damage precedes queued healing and automatic fire at equal time',()=>{
+  const b=trial(1);
+  b.hp=15;
+  b.foes[0].distance=1.5;
+  b.foes[0].charge=990;
+  b.guns[0].progress=b.guns[0].cooldown;
+  b.toggle();
+  b.orderAction(b.supplies.find(i=>i.id==='green_herb')!.uid);
+  b.advance(10);
+  assert.equal(b.outcome,'defeated');
+  assert.equal(b.consumed.length,0);
+  assert.equal(b.ammo.pistol,12);
 });

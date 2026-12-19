@@ -530,6 +530,13 @@
           "track": {
             "type": "object",
             "properties": {
+              "bonusFlags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
               "control": {
                 "type": "integer",
                 "exclusiveMinimum": 0,

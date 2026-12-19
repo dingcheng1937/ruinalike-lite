@@ -2,7 +2,7 @@ import type { DepthEncounterDef, DepthWeaponId } from '../../../schema/combat.ts
 import type { GridCaseCatalog } from '../../../schema/grid-case.ts';
 import { AttacheCaseBoard } from '../../grid-case/engine/case-board.ts';
 import type { PersistedEnemySnapshot } from './combat-types.ts';
-import { Track, type Grip } from './track.ts';
+import { Track, type Grip, type Foe, type Part } from './track.ts';
 
 export interface Loadout {
   hp:number;
@@ -49,6 +49,12 @@ export function weapons(board:AttacheCaseBoard):BeltWeapon[] {
 
 export class BeltFight extends Track {
   declare guns:BeltWeapon[];
+  stamina:number;
+  energyWait=0;
+  kicks=0;
+  kickWait=0;
+  pending?:{id:string;target:string};
+  consumed:string[]=[];
   cap:number;
   ammo:Loadout['ammo'];
   knife:number;
@@ -57,6 +63,7 @@ export class BeltFight extends Track {
   constructor(enc:DepthEncounterDef,board:AttacheCaseBoard,load:Loadout) {
     super(enc,weapons(board),load.saved);
     this.board=board;
+    this.stamina=this.rules.stamina;
     this.hp=load.hp;
     this.maxHp=load.maxHp;
     this.cap=this.rules.control+load.bonus;
@@ -85,12 +92,68 @@ export class BeltFight extends Track {
     }
     super.toggle();
   }
+  get supplies() {
+    return this.board.placed.filter(i=>this.board.inBelt(i) && !this.consumed.includes(i.uid) &&
+      (this.board.getDef(i)?.healAmount || this.board.getDef(i)?.beltEffect?.restore));
+  }
+  get regen() {
+    return this.rules.regen+Math.max(0,...this.supplies.map(i=>this.board.getDef(i)?.beltEffect?.regen??0));
+  }
+  orderAction(id:string) {
+    if (!this.started || this.outcome) return;
+    if (this.pending?.id===id && this.pending.target===this.focus.enemy) {
+      this.pending=undefined;
+      return;
+    }
+    this.pending={id,target:this.focus.enemy};
+    if(this.paused)this.log(id==='kick'?'预选踢击 '+this.focus.enemy:'预选腰带物品');
+  }
+  override tickPlayer() {
+    this.stamina=Math.min(this.rules.stamina,Math.round((this.stamina+this.regen/100)*10000)/10000);
+    this.kickWait=Math.max(0,this.kickWait-10);
+    const action=this.pending;
+    if(!action)return;
+    this.pending=undefined;
+    if(action.id==='kick'){
+      const e=this.living.find(f=>f.uid===action.target);
+      const k=this.rules.kick;
+      if(!e || e.distance>k.range)return this.log('踢击取消 · 目标不在范围内');
+      if(this.kickWait || this.stamina<k.cost)return this.log('踢击取消 · 冷却或体力不足');
+      this.kicks++;
+      this.kickWait=k.cooldown;
+      this.stamina-=k.cost;
+      e.hp=Math.max(0,e.hp-(e.down?k.downDamage:k.damage));
+      this.push(e,k.push);
+      this.log('踢退 '+e.uid+' · '+k.push+'m');
+      this.removeDead();
+      return;
+    }
+    const item=this.supplies.find(i=>i.uid===action.id);
+    if(!item)return;
+    const def=this.board.getDef(item)!;
+    if(def.healAmount && this.hp<this.maxHp)this.hp=Math.min(this.maxHp,this.hp+def.healAmount);
+    else if(def.beltEffect?.restore && this.stamina<this.rules.stamina)
+      this.stamina=Math.min(this.rules.stamina,this.stamina+def.beltEffect.restore);
+    else return this.log('已满 · 未消耗');
+    this.consumed.push(item.uid);
+    this.log('使用 '+def.name);
+  }
+  override hit(g:BeltWeapon,e:Foe,part:Part) {
+    super.hit(g,e,part);
+    if(g.push && e.hp && part==='body' && e.distance<=4)this.push(e,g.push);
+  }
+  override tickGun(g:BeltWeapon) {
+    if (this.fleeing) {g.status='撤离'; return;}
+    super.tickGun(g);
+  }
   override prepareShot(g:BeltWeapon) {
     if (g.ammo) {
       if (!this.ammo[g.ammo]) {g.status='缺弹';return false;}
       this.ammo[g.ammo]--;
     } else {
       if (!this.knife) { g.active=false; return false; }
+      if (this.stamina<g.stamina) {g.status='缺体力';this.energyWait+=10;return false;}
+      this.stamina-=g.stamina;
       if (!--this.knife) g.active=false;
     }
     g.fired=this.time;

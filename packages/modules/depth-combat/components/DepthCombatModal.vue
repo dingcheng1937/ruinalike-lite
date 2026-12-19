@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import BeltPanel from './BeltPanel.vue';
+import { settleTrack,trackLoad } from '../engine/track-result';
 import DuelPanel from './DuelPanel.vue';
 import { createCombatInputHost } from '../adapter/input';
 import { renderCombatFrame } from '../adapter/render';
@@ -14,6 +16,7 @@ import { WhiteboxRenderer } from '../renderer/whitebox-renderer';
 import { collisionRaw } from '@combat-art';
 
 const store = useGameStore();
+const debugTrack=__RUINALIKE_TEST_HOOK__;
 const settings = useSettingsStore();
 const glHostEl = ref<HTMLDivElement | null>(null);
 const canvasEl = ref<HTMLCanvasElement | null>(null);
@@ -28,6 +31,9 @@ const req = computed(() =>
 );
 
 // The offline practice page owns an isolated request, never the campaign store.
+const labEncounter = document.querySelector('meta[name="track-practice"]')
+  ? Object.values(store.bundle.combat?.encounters ?? {}).find(enc => enc.track)
+  : undefined;
 const practice = document.querySelector('meta[name="duel-practice"]')
   ? Object.values(store.bundle.combat?.encounters ?? {}).find(enc => enc.duel)
   : undefined;
@@ -71,7 +77,7 @@ function markTutorialSeen(): void {
 const input = createCombatInputHost({
   getEngine: () => engineRef.value,
   getCanvas: () => canvasEl.value,
-  isActive: () => isOpen.value && !req.value?.encounter.duel,
+  isActive: () => isOpen.value && !req.value?.encounter.duel && !req.value?.encounter.track,
 });
 const updateMousePos = input.onMouseMove;
 const onCanvasMouseDown = input.onMouseDown;
@@ -119,7 +125,7 @@ watch(
     resultReveal.value = false;
     corridorRef.value?.dispose();
     corridorRef.value = null;
-    if (!open || !payload || payload.encounter.duel) {
+    if (!open || !payload || payload.encounter.duel || payload.encounter.track) {
       engineRef.value = null;
       rendererRef.value = null;
       return;
@@ -338,7 +344,22 @@ onUnmounted(() => {
 
 <template>
   <Teleport to="body">
-    <DuelPanel v-if="training" :key="training.receipt ? 'score' : 'practice'" :req="training" practice
+    <BeltPanel v-if="labEncounter && store.bundle.gridCase" :enc="labEncounter" :catalog="store.bundle.gridCase" />
+    <div v-else-if="req?.report" class="track-report" data-testid="track-report">
+      <article>
+        <small>{{req.encounter.name}}　 /　 战损清单</small>
+        <h2>{{ {victory:'办公室通路已打开',defeated:'重伤倒地',evacuated:'已撤回外廊'}[req.report.outcome] }}</h2>
+        <p>生命 {{req.playerHp}} → {{req.report.nextHp}}　·　刀具耐久 {{req.knifeDurability}} → {{req.report.nextKnifeDurability}}</p>
+        <p>手枪弹 −{{req.report.stats.pistolShots}}　余 {{req.report.nextAmmo.pistol.mag+req.report.nextAmmo.pistol.reserve}}　·　霰弹 −{{req.report.stats.shotgunShots}}　余 {{req.report.nextAmmo.shotgun.mag+req.report.nextAmmo.shotgun.reserve}}</p>
+        <p>用药 {{req.report.stats.healsUsed}}　·　踢击 {{req.report.summary.kicks}}　·　打断 {{req.report.summary.interrupts}}　·　用时 {{(req.report.summary.elapsed/1000).toFixed(1)}}s</p>
+        <p v-if="req.report.outcome==='evacuated'">残敌 {{req.report.remainingEnemies.map(e=>e.uid+' · '+e.hp+' HP').join(' / ')}}</p>
+        <button data-testid="track-close" @click="store.resolveModuleInteraction(true)">返回现场</button>
+      </article>
+    </div>
+    <BeltPanel v-else-if="req?.encounter.track && store.bundle.gridCase" :enc="req.encounter" :catalog="store.bundle.gridCase"
+      :load="trackLoad(req)" :initial="req.layout" :supplied="req.suppliesReceived" :debug="debugTrack"
+      @finish="store.resolveModuleInteraction(settleTrack($event,req!))" />
+    <DuelPanel v-else-if="training" :key="training.receipt ? 'score' : 'practice'" :req="training" practice
       @finish="training = { ...training, receipt: $event }" />
     <DuelPanel v-else-if="req?.encounter.duel" :key="req.receipt ? 'bill' : 'fight'" :req="req" />
     <div
@@ -527,6 +548,11 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.track-report{position:fixed;z-index:10010;inset:0;display:grid;place-items:center;background:#070e11ee;color:#e8ede9;font:16px/1.6 system-ui}
+.track-report article{background:#152227;border:1px solid #4a6668;padding:36px;max-width:95vw}
+.track-report small{color:#edcb8d}
+.track-report button{border:0;padding:12px 24px;color:#10241d;background:#addeca;cursor:pointer}
+
 .depth-combat-backdrop {
   position: fixed;
   inset: 0;
