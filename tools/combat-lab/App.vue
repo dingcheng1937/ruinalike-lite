@@ -276,6 +276,15 @@ const debugRangeText = computed(() => {
   return `判定框 ${range.x.toFixed(0)}, ${range.y.toFixed(0)} · ${range.w.toFixed(0)} × ${range.h.toFixed(0)} px`;
 });
 
+const debugFootText = computed(() => {
+  void tickCounter.value;
+  const e = engineRef.value;
+  const target = e?.enemies[0];
+  if (!e || !target) return '脚底锚点 —';
+  const rect = e.screenRect(target);
+  return `脚底锚点 ${rect.centerX.toFixed(0)}, ${rect.footY.toFixed(0)} · 纵深 ${target.depth.toFixed(1)}`;
+});
+
 onMounted(() => {
   Object.assign(window, {
     render_game_to_text: () => {
@@ -433,6 +442,7 @@ onUnmounted(() => {
           <div class="lab-stat">事件 {{ engineRef?.debugEvents.length ?? 0 }} · 最近命中 {{ lastDebugHit?.part ?? '—' }}</div>
           <div class="lab-stat">{{ debugHitText }}</div>
           <div class="lab-stat">{{ debugRangeText }}</div>
+          <div class="lab-stat">{{ debugFootText }}</div>
           <div class="lab-stat">攻击令牌 {{ tokenOwner }} · 起手计时 {{ engineRef?.enemies[0]?.stateTimer.toFixed(2) ?? '—' }}s</div>
         </section>
 

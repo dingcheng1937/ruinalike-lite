@@ -8,13 +8,15 @@ import type {
   DepthWeaponDef,
   DepthWeaponId,
 } from '../../../schema/combat.ts';
+import {
+  depthT,
+  perspectivePixels,
+  projectWorldX,
+  tacticalGroundAnchorY,
+  VIEWPORT,
+} from './projection.ts';
 
-export const VIEWPORT = {
-  width: 960,
-  height: 580,
-  horizonY: 225,
-  floorBottomY: 545,
-} as const;
+export { VIEWPORT } from './projection.ts';
 
 export const DEPTH_TIERS = {
   CLOSE_MAX: 25,
@@ -282,12 +284,12 @@ export function getEnemyScreenRect(
 ): EnemyScreenRect {
   const anchor: DepthEnemyAnchor = enemy.anchor ?? archetype.defaultAnchor ?? 'FLOOR';
   const tactical = enemy.worldX !== undefined && enemy.cameraX !== undefined;
-  const pixels = (290 / Math.tan(31 * Math.PI / 180)) / (2.05 + enemy.depth * .1);
-  const projected = 480 + ((enemy.worldX ?? 0) - (enemy.cameraX ?? 0)) * pixels;
+  const pixels = perspectivePixels(enemy.depth);
+  const projected = projectWorldX(enemy.worldX ?? 0, enemy.cameraX ?? 0, enemy.depth);
   const scale = tactical && anchor === 'FLOOR' ? pixels * 1.84 / 310 : getPerspectiveScale(enemy.depth);
   const w = archetype.widthBase * scale;
   const h = archetype.heightBase * scale;
-  const t = Math.pow(1 - Math.max(0, Math.min(100, enemy.depth)) / 100, 1.28);
+  const t = depthT(enemy.depth);
 
   if (anchor === 'CEILING') {
     const slotNorm = (enemy.slot - 2) / 2;
@@ -332,7 +334,7 @@ export function getEnemyScreenRect(
   const lean = attackLean(enemy.state, enemy.stateTimer ?? 0,
     enemy.windupTotal ?? archetype.windupDuration, archetype.activeDuration, archetype.recoveryDuration);
   const centerX = (tactical ? projected : VIEWPORT.width * 0.5 + slotNorm * spreadHalfW) + w * lean;
-  const footY = tactical ? 290 + 1.62 * pixels : VIEWPORT.horizonY + 65 + t * (VIEWPORT.floorBottomY - (VIEWPORT.horizonY + 65));
+  const footY = tactical ? tacticalGroundAnchorY(enemy.depth) : VIEWPORT.horizonY + 65 + t * (VIEWPORT.floorBottomY - (VIEWPORT.horizonY + 65));
 
   let heightMult = 1.0;
   let yShift = 0;

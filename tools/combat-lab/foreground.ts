@@ -109,6 +109,14 @@ export function createForeground() {
       ctx.fillRect(0, 0, 960, 580);
       ctx.restore();
     }
+    if (enemy && e.tuning.showHitboxes) {
+      const rect = e.screenRect(enemy);
+      ctx.save();
+      ctx.fillStyle = '#ffd166';
+      ctx.fillRect(rect.centerX - 10, rect.footY - 2, 20, 4);
+      ctx.fillRect(rect.centerX - 2, rect.footY - 8, 4, 16);
+      ctx.restore();
+    }
     if (enemy && e.canParry(enemy) && e.player.knifeDurability > 0) {
       ctx.save();
       ctx.fillStyle = '#89f9f2';

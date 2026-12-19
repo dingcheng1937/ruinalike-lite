@@ -15,6 +15,13 @@ import {
   MELEE_SPEC,
 } from '../packages/modules/depth-combat/engine/config.ts';
 import { computeViewTransform } from '../packages/modules/depth-combat/renderer/view-transform.ts';
+import { projectCameraLocalToScreen } from '../packages/modules/depth-combat/renderer/corridor-projection.ts';
+import {
+  groundAnchorY,
+  screenRectToCameraLocal,
+  shoulderProjectRect,
+  tacticalGroundAnchorY,
+} from '../packages/modules/depth-combat/engine/projection.ts';
 import {
   parseCombatLabCatalog,
   presetToEngineOptions,
@@ -884,4 +891,42 @@ test('reload animation is independent and melee damage lands on the visual conta
   }
   assert.ok(contactFrame >= 0);
   assert.equal(game.stats.meleeExecutions, 1);
+});
+
+test('shared projection keeps ground anchors and camera-local placement in sync', () => {
+  assert.equal(groundAnchorY(0), 545);
+  assert.equal(groundAnchorY(100), 290);
+  assert.ok(groundAnchorY(20) > groundAnchorY(60));
+
+  const enemy = {
+    depth: 50,
+    slot: 2,
+    state: 'APPROACH',
+    worldX: 0,
+    cameraX: 0.62,
+  };
+  const rect = getEnemyScreenRect(enemy, DEFAULT_ENEMY_ARCHETYPES.infected);
+  assert.equal(rect.footY, tacticalGroundAnchorY(50));
+
+  const identity = shoulderProjectRect(rect, { yaw: 0, pitch: 0, zoom: 1 });
+  for (const key of ['x', 'y', 'w', 'h', 'centerX', 'footY', 'scale'] as const) {
+    assert.ok(Math.abs(identity[key] - rect[key]) < 1e-6, `${key} should stay unchanged`);
+  }
+  assert.equal(identity.anchor, rect.anchor);
+
+  const placement = screenRectToCameraLocal(
+    {
+      centerX: identity.centerX,
+      centerY: identity.y + identity.h / 2,
+      footY: identity.footY,
+      widthPx: identity.w,
+      heightPx: identity.h,
+    },
+    enemy.depth,
+    'FLOOR',
+    { height: 1.62, fovDeg: 62, zMax: 44, corridorHalfWidth: 2.6 },
+  );
+  const roundTrip = projectCameraLocalToScreen(placement.localX, placement.localY, placement.depth);
+  assert.ok(Math.abs(roundTrip.x - identity.centerX) < 0.001);
+  assert.ok(Math.abs(roundTrip.y - (identity.y + identity.h / 2)) < 0.001);
 });

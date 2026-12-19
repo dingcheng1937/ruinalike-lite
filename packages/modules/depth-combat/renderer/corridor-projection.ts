@@ -1,4 +1,5 @@
 import { VIEWPORT } from '../engine/config.ts';
+import { focalPx, screenRectToCameraLocal } from '../engine/projection.ts';
 import type { DepthEnemyAnchor } from '../../../schema/combat.ts';
 
 /**
@@ -42,12 +43,7 @@ export interface BillboardPlacement {
 }
 
 export function corridorFocalPx(): number {
-  const halfFov = (CORRIDOR_CAMERA.fovDeg * Math.PI) / 360;
-  return VIEWPORT.height * 0.5 / Math.tan(halfFov);
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
+  return focalPx(CORRIDOR_CAMERA.fovDeg);
 }
 
 /**
@@ -60,40 +56,18 @@ export function computeBillboardPlacement(
   engineDepth: number,
   anchor: DepthEnemyAnchor = 'FLOOR',
 ): BillboardPlacement {
-  const fpx = corridorFocalPx();
-  const halfW = VIEWPORT.width * 0.5;
-  const halfH = VIEWPORT.height * 0.5;
-  const clampedDepth = clamp(engineDepth, 0, 100);
-  const t = Math.pow(1 - clampedDepth / 100, 1.28);
-  // Mirrors the engine's ground line (footY = horizon + 255 * t) so floor
-  // enemies always stand on the same floor line as the 3D corridor.
-  let depth = clamp((fpx * CORRIDOR_CAMERA.height) / Math.max(0.001, 255 * t), 2.4, CORRIDOR_CAMERA.zMax);
-
-  if (anchor === 'CEILING') {
-    const maxByHeight = (3.15 * fpx) / Math.max(1, halfH - rect.centerY);
-    depth = Math.min(depth, Math.max(2.4, maxByHeight));
-  } else if (anchor === 'LEFT_WALL' || anchor === 'RIGHT_WALL') {
-    const maxByWidth = (CORRIDOR_CAMERA.corridorHalfWidth - 0.15) * fpx / Math.max(1, Math.abs(rect.centerX - halfW));
-    depth = Math.min(depth, Math.max(2.4, maxByWidth));
-  } else {
-    // Keep far floor enemies inside practical light range; the sprite is still
-    // screen-locked because its world size is derived from the same depth.
-    depth = Math.min(depth, CORRIDOR_CAMERA.zMax);
-  }
-
-  const localX = ((rect.centerX - halfW) * depth) / fpx;
-  const localY = ((halfH - rect.centerY) * depth) / fpx;
-  const floorLocalY = ((halfH - rect.footY) * depth) / fpx;
-
-  return {
-    localX,
-    localY,
-    depth,
-    focalPx: fpx,
-    width: (rect.widthPx * depth) / fpx,
-    height: (rect.heightPx * depth) / fpx,
-    floorLocalY,
-  };
+  return screenRectToCameraLocal(
+    {
+      centerX: rect.centerX,
+      centerY: rect.centerY,
+      footY: rect.footY,
+      widthPx: rect.widthPx,
+      heightPx: rect.heightPx,
+    },
+    engineDepth,
+    anchor,
+    CORRIDOR_CAMERA,
+  );
 }
 
 /** Project a camera-local point back to logical 960x580 screen coordinates. */
