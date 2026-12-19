@@ -97,6 +97,7 @@ flags:
   event.maint_crossed: false
   event.entry_cleared: false
   event.office_cleared: false
+  event.scarcity_trial: false
   event.store_cleared: false
   event.store_bypassed: false
   event.record_taken: false

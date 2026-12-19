@@ -372,6 +372,18 @@ EXTERNAL combat_repair_knife(amount)
 }
 ~ set_flag("event.record_taken", true)
 ~ add_item("lockdown_record", 1)
+{ has_flag("event.scarcity_trial"):
+    ~ unlock_file("file_lockdown_record")
+    # speaker: claire
+    记录到手了。弹药盒是空的。手枪还剩 {combat_get_ammo("pistol")} 发，霰弹 {combat_get_ammo("shotgun")} 发，生命 {get_hp()}。
+    打开东墙的黑桃门就能回大厅交记录。追胶卷得回岔口，穿过保管室去找 106 号柜。
+    { get_hp() <= 20:
+        维修通道会扣 20 点生命，至少要有 21 点才能进去。走正门就得对付重甲守卫。
+    - else:
+        正门有重甲守卫。绕维修通道能避战，穿过去还剩 {get_hp() - 20} 点生命。
+    }
+    -> DONE
+}
 ~ add_item("shotgun_choke", 1)
 ~ combat_add_ammo("shotgun", 3)
 ~ unlock_file("file_lockdown_record")

@@ -671,6 +671,14 @@ try {
   while (!route.includes('gate')) await nextRoom();
   assert.equal(route.length, 5);
   console.log('West wing:',route.join(' -> '));
+  if(process.env.RUINALIKE_GATE_SAVE){
+    await p.getByTestId('btn-open-save').click();
+    await p.getByTestId('save-slot-slot-1').click();
+    await p.getByTestId('save-modal-close').click();
+    const checkpoint=await p.evaluate(()=>localStorage.getItem('ruinalike-lite:rpd_last_roll:saves:v2:slot-1'));
+    assert.ok(checkpoint);
+    fs.writeFileSync(process.env.RUINALIKE_GATE_SAVE,checkpoint);
+  }
   await clickHotspot(p, 'lr_spot_gate_office_combat');
   const trackState = () => p.evaluate(() => JSON.parse(window.render_game_to_text()));
   const runUntil = ms => p.evaluate(t => {
