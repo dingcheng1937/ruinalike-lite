@@ -14,6 +14,7 @@ function yamlPlugin(): Plugin {
   return {
     name: 'ruinalike-yaml',
     transform(code, id) {
+      if (id.includes('?raw')) return null;
       const cleanId = id.split('?')[0];
       if (!cleanId.endsWith('.yaml') && !cleanId.endsWith('.yml')) return null;
       const parsed = yaml.load(code) ?? {};

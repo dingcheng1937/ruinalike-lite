@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { pointerToAim } from '@modules/depth-combat/engine/aim';
-import { combatControls } from '@modules/depth-combat/engine/controls';
+import { createCombatInputHost } from '@modules/depth-combat/adapter/input';
+import { renderCombatFrame } from '@modules/depth-combat/adapter/render';
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { CombatLabDebugEventSchema, type CombatLabCatalog } from '@schema/combat-lab';
 import {
@@ -9,7 +9,6 @@ import {
   type MatchStatus,
 } from '@modules/depth-combat/engine/combat-engine';
 import { CorridorScene } from '@modules/depth-combat/renderer/corridor-scene';
-import { computeViewTransform } from '@modules/depth-combat/renderer/view-transform';
 import { createForeground } from './foreground';
 import { getPartScreenRect, VIEWPORT } from '@modules/depth-combat/engine/config';
 import { WhiteboxRenderer } from '@modules/depth-combat/renderer/whitebox-renderer';
@@ -47,9 +46,8 @@ const fallback = ref(false);
 let scene: CorridorScene | null = null;
 
 function draw(e: DepthCombatEngine, dt: number) {
-  const view = computeViewTransform(e);
-  rendererRef.value?.render(e, view, dt);
-  scene?.render(e, dt, view);
+  const renderer = rendererRef.value;
+  if (renderer) renderCombatFrame(e, renderer, scene, dt);
 }
 const enemySpeedScale = ref(1.0);
 const pistolBaseSpreadPx = ref(22);
@@ -104,7 +102,20 @@ function buildInitOptions(): DepthCombatInitOptions {
   });
 }
 
-const controls = combatControls(() => engineRef.value);
+const input = createCombatInputHost({
+  getEngine: () => engineRef.value,
+  getCanvas: () => canvasEl.value,
+  allowPointerLock: true,
+  onRestart: () => { if (solo.value) initEngine(); },
+  onFire: () => { const e = engineRef.value; if (e && solo.value) draw(e, 0); },
+  blockCodes: () => solo.value ? ['ShiftLeft', 'ShiftRight', 'Digit2', 'KeyQ', 'KeyH', 'KeyC'] : [],
+});
+const updateMouse = input.onMouseMove;
+const onMouseDown = input.onMouseDown;
+const onMouseUp = input.onMouseUp;
+const onKeyDown = input.onKeyDown;
+const onKeyUp = input.onKeyUp;
+const resetInput = input.reset;
 
 function initEngine() {
   resetInput();
@@ -188,73 +199,10 @@ function tick(now: number) {
   rafId = window.requestAnimationFrame(tick);
 }
 
-function updateMouse(ev: MouseEvent) {
-  const canvas = canvasEl.value;
-  const e = engineRef.value;
-  if (!canvas || !e) return;
-  if (e.aimView) {
-    if (ev.type === 'mousemove' && e.sighted) e.aimView.turn(ev.movementX, ev.movementY);
-    return;
-  }
-  const rect = canvas.getBoundingClientRect();
-  const aim = pointerToAim(ev.clientX, ev.clientY, rect);
-  e.setMousePos(aim.x, aim.y);
-}
-
-function onMouseDown(ev: MouseEvent) {
-  const e = engineRef.value;
-  if (!e) return;
-  updateMouse(ev);
-  if (ev.button === 0) {
-    e.pressFire();
-    if (solo.value) draw(e, 0);
-  } else if (ev.button === 2 && e.matchStatus === 'PLAYING') {
-    controls.aim('mouse', true);
-    if (solo.value) {
-      // Dragging still works when the browser denies pointer lock.
-      try { void Promise.resolve(canvasEl.value?.requestPointerLock?.()).catch(() => {}); }
-      catch { /* Embedded browser without pointer lock support. */ }
-    }
-  }
-}
-
-function releasePointer() {
-  if (document.pointerLockElement === canvasEl.value && canvasEl.value) document.exitPointerLock();
-}
-
-function resetInput() {
-  controls.reset();
-  releasePointer();
-}
-
 function onLockChange() {
   if (!solo.value) return;
-  if (!document.pointerLockElement) controls.aim('mouse', false);
-  else if (!engineRef.value?.input.aimHeld) releasePointer();
-}
-
-function onMouseUp(ev: MouseEvent) {
-  if (ev.button === 2) {
-    controls.aim('mouse', false);
-    releasePointer();
-  }
-}
-
-function onKeyDown(e: KeyboardEvent) {
-  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented) return;
-  const target = e.target instanceof HTMLElement ? e.target : null;
-  if (target?.matches('input,textarea,select,[contenteditable=true]')) return;
-  if (solo.value && ['ShiftLeft', 'ShiftRight', 'Digit2', 'KeyQ', 'KeyH', 'KeyC'].includes(e.code)) return;
-  if (solo.value && e.code === 'KeyT' && !e.repeat) {
-    initEngine();
-    return;
-  }
-  if (e.code === 'Space' && target?.matches('button')) return;
-  if (!e.repeat && controls.key(e.code, true)) e.preventDefault();
-}
-
-function onKeyUp(e: KeyboardEvent) {
-  controls.key(e.code, false);
+  if (!document.pointerLockElement) input.controls.aim('mouse', false);
+  else if (!engineRef.value?.input.aimHeld) input.releasePointer();
 }
 
 function blurEl(ev: Event) {
@@ -381,8 +329,7 @@ onMounted(() => {
     },
   });
   document.addEventListener('pointerlockchange', onLockChange);
-  window.addEventListener('blur', resetInput);
-  document.addEventListener('visibilitychange', resetInput);
+  input.install();
   if (canvasEl.value) {
     rendererRef.value = new WhiteboxRenderer(canvasEl.value);
   }
@@ -391,27 +338,17 @@ onMounted(() => {
     activeCollisionCatalog = catalog;
     if (engineRef.value) engineRef.value.collisionCatalog = catalog;
   });
-  window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', onKeyUp);
-  window.addEventListener('mouseup', onMouseUp, true);
-  window.addEventListener('pointercancel', resetInput);
   lastMs = performance.now();
   rafId = window.requestAnimationFrame(tick);
 });
 
 onUnmounted(() => {
-  resetInput();
+  input.dispose();
   scene?.dispose();
   Reflect.deleteProperty(window, 'advanceTime');
   Reflect.deleteProperty(window, 'render_game_to_text');
   document.removeEventListener('pointerlockchange', onLockChange);
-  window.removeEventListener('blur', resetInput);
-  document.removeEventListener('visibilitychange', resetInput);
   if (rafId !== null) window.cancelAnimationFrame(rafId);
-  window.removeEventListener('keydown', onKeyDown);
-  window.removeEventListener('keyup', onKeyUp);
-  window.removeEventListener('mouseup', onMouseUp, true);
-  window.removeEventListener('pointercancel', resetInput);
 });
 </script>
 

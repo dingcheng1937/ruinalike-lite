@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { pointerToAim } from '../engine/aim';
-import { combatControls } from '@modules/depth-combat/engine/controls';
+import { createCombatInputHost } from '../adapter/input';
+import { renderCombatFrame } from '../adapter/render';
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { resolveAsset, useGameStore } from '@core/stores/game';
 import { useSettingsStore } from '@core/stores/settings';
@@ -8,8 +8,9 @@ import { DepthCombatEngine, type MatchStatus } from '../engine/combat-engine';
 import { VIEWPORT } from '../engine/config';
 import { DEPTH_COMBAT_MODULE_ID, type DepthCombatRequest } from '../hooks';
 import { CorridorScene } from '../renderer/corridor-scene';
-import { computeViewTransform } from '../renderer/view-transform';
+import { loadSpriteCollisionCatalog, parseSpriteCollisionCatalog } from '../renderer/sprite-collision';
 import { WhiteboxRenderer } from '../renderer/whitebox-renderer';
+import { collisionRaw } from '@combat-art';
 
 const store = useGameStore();
 const settings = useSettingsStore();
@@ -54,10 +55,16 @@ function markTutorialSeen(): void {
   }
 }
 
-const controls = combatControls(() => engineRef.value);
+const input = createCombatInputHost({
+  getEngine: () => engineRef.value,
+  getCanvas: () => canvasEl.value,
+  isActive: () => isOpen.value,
+});
+const updateMousePos = input.onMouseMove;
+const onCanvasMouseDown = input.onMouseDown;
 
 function stopLoop() {
-  controls.reset();
+  input.reset();
   if (rafId !== null) {
     window.cancelAnimationFrame(rafId);
     rafId = null;
@@ -79,9 +86,7 @@ function tick(nowMs: number) {
 
   engine.update(dt);
   if (engine.player.focus >= 0.9) didAim.value = true;
-  const view = computeViewTransform(engine);
-  renderer.render(engine, view);
-  corridorRef.value?.render(engine, dt, view);
+  renderCombatFrame(engine, renderer, corridorRef.value, dt);
   matchStatus.value = engine.matchStatus;
   uiTick.value = (uiTick.value + 1) % 100000;
   if (tutorialVisible.value && tutorialItems.value.every((item) => item.done)) {
@@ -110,6 +115,11 @@ watch(
     didAim.value = false;
     tutorialVisible.value = !isTutorialSeen();
     const combatCfg = store.bundle.combat;
+    const isV2 = payload.encounter.runtimeProfile === 'v2';
+    const parsedCollision = isV2 ? parseSpriteCollisionCatalog(collisionRaw) : undefined;
+    const collisionCatalog = parsedCollision
+      ? await loadSpriteCollisionCatalog(parsedCollision)
+      : undefined;
     const engine = new DepthCombatEngine({
       wave: payload.encounter.wave,
       railIntro: payload.encounter.railIntro,
@@ -119,9 +129,11 @@ watch(
       archetypes: combatCfg?.archetypes,
       tuning: {
         ...combatCfg?.tuning,
+        ...(isV2 ? payload.encounter.runtimeTuning : {}),
         alwaysAimTrackpad: settings.combatInputScheme === 'trackpad',
         showHitboxes: showHitboxes.value,
       },
+      collisionCatalog,
       seed: payload.encounter.seed ?? `${store.gameId}:${payload.encounterId}`,
       canEvacuate: payload.encounter.canEvacuate ?? true,
       runState: {
@@ -177,9 +189,7 @@ watch(
           step: (dt: number) => {
             engineRef.value?.update(dt);
             if (engineRef.value && rendererRef.value) {
-              const view = computeViewTransform(engineRef.value);
-              rendererRef.value.render(engineRef.value, view);
-              corridorRef.value?.render(engineRef.value, dt, view);
+              renderCombatFrame(engineRef.value, rendererRef.value, corridorRef.value, dt);
               matchStatus.value = engineRef.value.matchStatus;
             }
           },
@@ -196,7 +206,7 @@ watch(
 watch(
   () => settings.combatInputScheme,
   (val) => {
-    controls.reset();
+    input.reset();
     if (engineRef.value) engineRef.value.tuning.alwaysAimTrackpad = val === 'trackpad';
   },
 );
@@ -237,48 +247,6 @@ watch(matchStatus, (status) => {
     resultReveal.value = true;
   }, delay);
 });
-
-function updateMousePos(e: MouseEvent) {
-  const canvas = canvasEl.value;
-  const engine = engineRef.value;
-  if (!canvas || !engine) return;
-  const rect = canvas.getBoundingClientRect();
-  const aim = pointerToAim(e.clientX, e.clientY, rect);
-  engine.setMousePos(aim.x, aim.y);
-}
-
-function onCanvasMouseDown(e: MouseEvent) {
-  const engine = engineRef.value;
-  if (!engine) return;
-  (document.activeElement as HTMLElement | null)?.blur();
-  if (e.buttons & 2) controls.aim("mouse", true);
-  updateMousePos(e);
-  if (e.button === 0) {
-    engine.pressFire();
-  } else if (e.button === 2) {
-    controls.aim('mouse', true);
-  }
-}
-
-function onWindowMouseUp(e: MouseEvent) {
-  if (!isOpen.value || !engineRef.value) return;
-  if (e.button === 2) {
-    controls.aim('mouse', false);
-  }
-}
-
-function onWindowKeyDown(e: KeyboardEvent) {
-  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented) return;
-  const target = e.target as HTMLElement | null;
-  if (target?.matches('input:not([type=checkbox]),textarea,select,[contenteditable=true]')) return;
-  if (e.code === 'Space' && target?.matches('button,input')) return;
-  if (e.code === 'Space' && isOpen.value) e.preventDefault();
-  if (!e.repeat && controls.key(e.code, true)) e.preventDefault();
-}
-
-function onWindowKeyUp(e: KeyboardEvent) {
-  controls.key(e.code, false);
-}
 
 const outcomeLabel = computed(() => {
   if (matchStatus.value === 'VICTORY') return '威胁已肃清 · 胜利';
@@ -339,17 +307,11 @@ function confirmFinish() {
 }
 
 onMounted(() => {
-  window.addEventListener('blur', controls.reset);
-  document.addEventListener('visibilitychange', controls.reset);
-  window.addEventListener('keydown', onWindowKeyDown);
-  window.addEventListener('keyup', onWindowKeyUp);
-  window.addEventListener('mouseup', onWindowMouseUp, true);
-  window.addEventListener('pointercancel', controls.reset);
+  input.install();
 });
 
 onUnmounted(() => {
-  window.removeEventListener('blur', controls.reset);
-  document.removeEventListener('visibilitychange', controls.reset);
+  input.dispose();
   stopLoop();
   corridorRef.value?.dispose();
   corridorRef.value = null;
@@ -357,10 +319,6 @@ onUnmounted(() => {
     window.clearTimeout(resultTimer);
     resultTimer = undefined;
   }
-  window.removeEventListener('keydown', onWindowKeyDown);
-  window.removeEventListener('keyup', onWindowKeyUp);
-  window.removeEventListener('mouseup', onWindowMouseUp, true);
-  window.removeEventListener('pointercancel', controls.reset);
 });
 </script>
 
