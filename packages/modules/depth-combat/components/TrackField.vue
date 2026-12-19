@@ -47,12 +47,12 @@ function style(e:Foe){
 }
 function orders(e:Foe){
   const b=props.fight;
-  return b.guns.flatMap((g,i)=>g.active&&(g.order??b.focus).enemy===e.uid?
-    [(g.order?'◇':'◆')+(i+1)+labels[(g.order??b.focus).part]]:[]).join(' ');
+  return b.guns.flatMap((g,i)=>g.active&&b.current(g).enemy===e.uid?
+    [(g.intercept?'↗':g.order?'◇':'◆')+(i+1)+labels[b.current(g).part]]:[]).join(' ');
 }
 function target(e:Foe,uid:string){
   const g=props.fight.guns.find(g=>g.uid===uid);
-  return g&&(g.order??props.fight.focus).enemy===e.uid;
+  return g&&props.fight.current(g).enemy===e.uid;
 }
 function state(e:Foe){
   const t=e.down||e.rest||(e.charge?e.spec.windup-e.charge:0);

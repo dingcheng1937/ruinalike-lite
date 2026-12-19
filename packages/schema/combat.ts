@@ -141,7 +141,7 @@ export const TrackRulesSchema = z.object({
     slowMs: count, kneeMs: count, handDamage: count }),
   enemies: z.record(z.string(), z.object({
     name: z.string().min(1), hp: count, stance: count, range: positive, speed: positive,
-    damage: count, windup: count, rest: count, ranged: z.boolean(),
+    damage: count, windup: count, rest: count, ranged: z.boolean(), interruptRest: count.optional(),
     anatomy: z.array(z.object({
       part:z.enum(['body','head','legs','hand']),
       x:z.number().min(0).max(1), y:z.number().min(0).max(1),

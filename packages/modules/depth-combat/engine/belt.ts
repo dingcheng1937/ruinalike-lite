@@ -83,8 +83,19 @@ export class BeltFight extends Track {
       if (this.used+g.cost>this.cap) return this.log('还缺 '+(this.used+g.cost-this.cap)+' 点控制力');
       if (this.started && !this.paused) g.delay=350;
     }
+    g.intercept=undefined;
     g.active=!g.active;
     this.log(g.name+(g.active?' 已握持':' 已挂起'));
+  }
+  override blockReason(g:BeltWeapon,e:Foe){
+    const reason=super.blockReason(g,e);
+    if(reason)return reason;
+    if(g.ammo){
+      const shared=this.guns.filter(other=>other.active&&other.ammo===g.ammo&&
+        (this.eta(other)<this.eta(g)||this.eta(other)===this.eta(g)&&this.guns.indexOf(other)<this.guns.indexOf(g)));
+      if(this.ammo[g.ammo]<=shared.length)return '余弹不足';
+    }else if(!this.knife||this.stamina<g.stamina)return '刀具或体力不足';
+    return '';
   }
   override toggle() {
     if (!this.paused) this.held = new Set(this.guns.filter(g=>g.active).map(g=>g.uid));

@@ -8,6 +8,7 @@ export interface Grip {
   uid: string;
   name: string;
   order?: Order;
+  intercept?: string;
   cooldown: number;
   range: number;
   damage: number;
@@ -54,6 +55,7 @@ export class Track {
   resetKnowledge(teaching:boolean){
     this.teaching=teaching;
     this.lessons.clear();
+    for(const g of this.guns)g.intercept=undefined;
     const valid=(o:Order)=>this.living.some(e=>e.uid===o.enemy&&this.known(e).some(a=>a.part===o.part));
     if(!valid(this.focus))this.focus.part='body';
     for(const g of this.guns)if(g.order&&!valid(g.order))g.order=undefined;
@@ -94,17 +96,37 @@ export class Track {
     this.history.unshift((this.time/1000).toFixed(2) + '  ' + message);
     if (this.history.length > 300) this.history.pop();
   }
+  eta(g:Grip){
+    return Math.max(0,g.cooldown-g.progress)+g.delay||10;
+  }
+  blockReason(g:Grip,e:Foe):string{
+    if(!e.hp||!e.charge||!e.spec.ranged||!this.known(e).some(a=>a.part==='hand'))return '不可打断';
+    if(this.outcome||this.fleeing)return '停火';
+    if(!g.active)return '未握持';
+    if(e.distance>g.range)return '超距';
+    if(this.eta(g)>=e.spec.windup-e.charge)return '敌先结算';
+    return '';
+  }
+  intercept(e:Foe,g:Grip){
+    if(!this.guns.includes(g)||!this.foes.includes(e)||this.blockReason(g,e))return;
+    for(const other of this.guns)if(other.intercept===e.uid)other.intercept=undefined;
+    g.intercept=e.uid;
+    this.log('#'+(this.guns.indexOf(g)+1)+' 下一发打断 '+e.uid+' · 随后归队');
+  }
+  current(g:Grip):Order{
+    return g.intercept?{enemy:g.intercept,part:'hand'}:g.order??this.focus;
+  }
   aim(enemy: string, part: Part, uid?: string) {
     const foe = this.foes.find(e => e.uid === enemy && e.hp);
     if (!foe || !this.known(foe).some(a=>a.part===part) || this.outcome) return;
     const gun = this.guns.find(g => g.uid === uid);
     if(uid&&!gun)return;
-    if (gun) gun.order = { enemy, part };
+    if (gun) {gun.intercept=undefined;gun.order = { enemy, part };}
     else this.focus = { enemy, part };
     this.log((gun ? gun.name+' '+(this.guns.indexOf(gun)+1) : '集火') + ' → ' + enemy + ' · ' + labels[part]);
   }
   rally() {
-    for (const g of this.guns) g.order = undefined;
+    for (const g of this.guns) {g.order = undefined;g.intercept=undefined;}
     this.log('全员集火');
   }
   toggle() {
@@ -115,6 +137,7 @@ export class Track {
   }
   withdraw() {
     if (!this.fleeing && !this.outcome) {
+      for(const g of this.guns)g.intercept=undefined;
       this.fleeing = 3000;
       this.log('撤离倒计时');
     }
@@ -153,7 +176,7 @@ export class Track {
       stagger = 0;
       if (e.charge > 0) {
         e.charge = 0;
-        e.rest = e.spec.rest;
+        e.rest = e.spec.interruptRest??e.spec.rest;
         this.interrupts++;
         effects.push('打断');
       }
@@ -167,6 +190,11 @@ export class Track {
         this.knees++;
         effects.push('跪倒');
       }
+    }
+    if(g.intercept){
+      g.intercept=undefined;
+      g.order=undefined;
+      effects.push('归队');
     }
     this.afterHit(g,e,part,effects);
     this.reportHit(e,before,effects,g,part);
@@ -210,12 +238,16 @@ export class Track {
   tickPlayer() {}
   prepareShot(_gun: Grip) { return true; }
   tickGun(g: Grip) {
+    if(g.intercept){
+      const target=this.living.find(e=>e.uid===g.intercept);
+      if(!target||!target.charge||!g.active||this.fleeing)g.intercept=undefined;
+    }
     if (!g.active || this.fleeing) return;
     if (g.delay > 0) { g.delay -= 10; g.status = '换握'; return; }
     g.progress = Math.min(g.progress + 10, g.cooldown);
     g.status = '充能';
     if (g.progress < g.cooldown) return;
-    const order = g.order ?? this.focus;
+    const order = this.current(g);
     const e = this.foes.find(f => f.uid === order.enemy && f.hp);
     if (!e || e.distance > g.range) { g.status = '等接近'; return; }
     if(!this.known(e).some(a=>a.part===order.part))return;
@@ -223,6 +255,7 @@ export class Track {
     g.shots++;
     g.progress = 0;
     this.hit(g,e,order.part);
+    for(const other of this.guns)if(other.intercept===e.uid&&(!e.hp||!e.charge))other.intercept=undefined;
   }
   // Fixed 10 ms ticks keep the same order for browser frames and scripted runs.
   advance(ms: number) {

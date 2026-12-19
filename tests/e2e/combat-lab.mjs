@@ -497,6 +497,19 @@ try {
   await page.goto(url+'?track', {waitUntil:'networkidle'});
   const state=()=>page.evaluate(()=>JSON.parse(window.render_game_to_text()));
   const click=id=>page.getByTestId(id).click();
+  await click('track-toggle');
+  await page.evaluate(()=>{
+    window.advanceTime(3500-JSON.parse(window.render_game_to_text()).time);
+    document.querySelector('[data-testid="track-toggle"]').click();
+  });
+  await click('interrupt-1');
+  assert.equal((await state()).guns[1].intercept,'E3');
+  await click('track-toggle');
+  await page.evaluate(()=>window.advanceTime(6000));
+  assert.equal((await state()).outcome,'victory');
+  assert.equal((await state()).ammo.pistol,1);
+  assert.equal((await state()).hp,100);
+  await page.getByText('重新整备',{exact:true}).click();
   const second=await page.getByTestId('grid-case-canvas').boundingBox();
   await page.mouse.click(second.x+154*second.width/420,second.y+42*second.height/308);
   await page.getByText('教学演示',{exact:true}).click();

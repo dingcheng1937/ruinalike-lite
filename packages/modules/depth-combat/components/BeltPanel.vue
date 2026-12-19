@@ -73,7 +73,7 @@ function retry(){
 }
 function join(){
   const g=gun();
-  if(g)g.order=undefined;
+  if(g){g.order=undefined;g.intercept=undefined;}
   selected.value='';
   rev.value++;
 }
@@ -140,12 +140,17 @@ function detail(){
     return def.name+' · '+reason;
   }
   if(!g)return b.fleeing?'撤离中 · 武器停火':'点敌人观察，再点亮起的部位集火';
-  const order=g.order??b.focus;
-  return '#'+(b.guns.indexOf(g)+1)+' '+g.name+' · '+g.cost+'点 · '+g.range+'m · '+g.cooldown/1000+'s · '+(g.order?'独立 ':'集火 ')+order.enemy+labels[order.part];
+  const order=b.current(g);
+  return '#'+(b.guns.indexOf(g)+1)+' '+g.name+' · '+g.cost+'点 · '+g.range+'m · '+g.cooldown/1000+'s · '+(g.intercept?'单发 ':g.order?'独立 ':'集火 ')+order.enemy+labels[order.part];
 }
+function threats(){
+  const b=fight.value;
+  return b.living.filter(e=>e.charge&&e.spec.ranged&&b.known(e).some(a=>a.part==='hand'));
+}
+function seconds(ms:number){return (ms/1000).toFixed(2)+'s'}
 function tiles(b:BeltFight) {
   const states=Object.fromEntries(b.guns.map((g,i)=>[g.uid,{active:g.active,fraction:g.progress/g.cooldown,
-    badge:'#'+(i+1)+(g.order?'◇':'◆')+(g.order??b.focus).enemy+labels[(g.order??b.focus).part],
+    badge:'#'+(i+1)+(g.intercept?'↗':g.order?'◇':'◆')+b.current(g).enemy+labels[b.current(g).part],
     text:b.fleeing?'撤离':!g.ammo&&!b.knife?'已损坏':!g.active?'挂起':g.ammo&&!b.ammo[g.ammo]?'缺弹':g.status==='充能'?Math.floor(g.progress/g.cooldown*100)+'%':g.status,
     warning:g.active&&['缺弹','缺体力'].includes(g.status),flash:!reduced&&b.time-g.fired<160}]));
   for (const item of b.board.placed) {
@@ -203,6 +208,17 @@ onUnmounted(()=>{
       </header>
       <main>
         <TrackField :fight="fight" :revision="rev" :selected="selected" :hover="hover" :observed="observed" @observe="observed=$event" @aim="aim"/>
+        <aside v-for="e in threats()" :key="e.uid" class="race">
+          <b>{{e.uid}} 飞斧 {{seconds(e.spec.windup-e.charge)}}</b>
+          <template v-for="(g,i) in fight.guns" :key="g.uid">
+            <button v-if="g.active" :data-testid="'interrupt-'+i" :class="{gold:g.intercept===e.uid}"
+              :disabled="!g.intercept&&!!fight.blockReason(g,e)"
+              title="只改下一发，命中后回到集火。再次点击可取消。"
+              @click="g.intercept===e.uid?g.intercept=undefined:fight.intercept(e,g);selected='';hint='';rev++">
+              #{{i+1}} {{seconds(fight.eta(g))}} · {{g.intercept===e.uid?'取消单发':fight.blockReason(g,e)||'单发打断'}}
+            </button>
+          </template>
+        </aside>
         <footer>
           <div class="row"><b>{{observed?'观察 '+observed:'点击敌人观察'}}　{{gun()?'指派 #'+(fight.guns.indexOf(gun()!)+1):'◆ 集火 '+fight.focus.enemy+labels[fight.focus.part]}}</b>
           <button v-if="lab" @click="training(!fight.teaching)">{{fight.teaching?'全部已知':'教学演示'}}</button>
@@ -302,6 +318,9 @@ p{margin:8px 0}
 header{grid-column:1/-1}
 main{position:relative;display:grid;grid-template-rows:1fr auto;min-height:0}
 footer{padding:8px 14px;background:#0c171a;border-top:1px solid #495e60}
+.race{position:absolute;bottom:86px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:5px;white-space:nowrap;background:#211811f5;border:1px solid #b97846;border-radius:6px;padding:6px;z-index:125}
+.race b{color:#ffa57e;font-variant-numeric:tabular-nums}.race button{font-variant-numeric:tabular-nums;padding:6px}
+.race button:not(:disabled){border-color:#a9ddbd;color:#acf5d8}
 .feed{margin-top:5px;color:#bfdfda;height:1.5em}
 .log{position:absolute;inset:10% 8% 18%;background:#071215f5;z-index:130;padding:15px;overflow:auto}
 .console{display:flex;flex-direction:column;justify-content:space-between;border-left:1px solid #485356;padding:10px 0}

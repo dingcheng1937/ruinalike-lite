@@ -249,3 +249,36 @@ test('invalid replacement preserves paused order and execution rechecks range',(
   f.toggle();f.advance(10);
   assert.equal(f.kicks,0);
 });
+
+test('single intercept trades one bullet for the first axe and automatically rejoins',()=>{
+  const b=trial(0);
+  const e=b.foes[2],g=b.guns[1];
+  b.toggle();b.advance(3500);b.toggle();
+  assert.equal(b.eta(g),1000);
+  assert.equal(e.spec.windup-e.charge,1500);
+  b.intercept(e,g);
+  assert.equal(b.current(g).part,'hand');
+  b.toggle();b.advance(1000);
+  assert.equal(b.interrupts,1);
+  assert.equal(b.current(g),b.focus);
+  b.advance(6000);
+  assert.deepEqual([b.outcome,b.time,b.hp,b.ammo.pistol],['victory',9000,100,1]);
+});
+test('same-tick axe wins and hidden hands cannot be queued',()=>{
+  const b=trial(0),e=b.foes[2],g=b.guns[0];
+  b.toggle();b.advance(3500);
+  g.progress=0;
+  assert.equal(b.blockReason(g,e),'敌先结算');
+  b.intercept(e,g);
+  assert.equal(g.intercept,undefined);
+  g.progress=1000;
+  b.resetKnowledge(true);
+  b.intercept(e,g);
+  assert.equal(g.intercept,undefined);
+  b.resetKnowledge(false);
+  b.intercept(e,g);
+  b.intercept(e,b.guns[1]);
+  assert.equal(g.intercept,undefined);
+  b.withdraw();
+  assert.equal(b.guns[1].intercept,undefined);
+});
