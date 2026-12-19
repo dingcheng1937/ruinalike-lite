@@ -124,12 +124,35 @@ export const DepthTuningSchema = z.object({
   cameraKickScale: z.number().nonnegative().optional(),
 });
 
+const DuelPartsSchema = z.object({
+  hand: z.tuple([z.number().int().positive(), z.number().int().nonnegative()]),
+  body: z.tuple([z.number().int().positive(), z.number().int().nonnegative()]),
+  legs: z.tuple([z.number().int().positive(), z.number().int().nonnegative()]),
+});
+
 export const DepthEncounterDefSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   subtitle: z.string().optional(),
   backdrop: z.string().min(1).optional(),
   seed: z.string().min(1).optional(),
+  duel: z.object({
+    enemy: z.string().min(1),
+    hp: z.number().int().positive(),
+    stance: z.number().int().positive(),
+    windup: z.number().int().positive(),
+    rest: z.number().int().positive(),
+    damage: z.number().int().positive(),
+    cooldown: z.number().int().positive(),
+    fast: z.number().int().positive(),
+    kick: z.number().int().positive(),
+    shotgun: z.object({
+      cooldown: z.number().int().positive(),
+      fast: z.number().int().positive(),
+      parts: DuelPartsSchema,
+    }).optional(),
+    parts: DuelPartsSchema,
+  }).optional(),
   startingCover: z.boolean().optional(),
   layoutFlag: z.string().min(1).optional(),
   canEvacuate: z.boolean().optional(),

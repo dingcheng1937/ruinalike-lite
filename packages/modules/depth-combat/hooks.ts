@@ -1,3 +1,4 @@
+import { playDuel } from './engine/duel.ts';
 import type { HeadlessModuleContext, HeadlessModuleHooks } from '../../core/engine/module-hooks.ts';
 import type { DepthEncounterDef, DepthWeaponId, GameBundle } from '../../core/engine/types.ts';
 import { AttacheCaseBoard, type WeaponModMap } from '../grid-case/engine/case-board.ts';
@@ -27,6 +28,8 @@ export interface DepthCombatPersistentState {
 }
 
 export interface DepthCombatRequest {
+  hasBarrier?: boolean;
+  receipt?: DepthCombatResult;
   tactical?: Tactics;
   encounterId: string;
   encounter: DepthEncounterDef;
@@ -122,6 +125,7 @@ function resolveHeadlessCombat(
   stepOptions?: HeadlessInteractionResponse['stepOptions'],
 ): DepthCombatResult {
   const outcome = stepOptions?.combatOutcome ?? 'victory';
+  if (req.encounter.duel) return playDuel(req, outcome);
   const dmg = stepOptions?.combatDamage ?? (outcome === 'victory' ? 12 : outcome === 'evacuated' ? 8 : req.playerHp);
   const nextHp = outcome === 'defeated' ? 0 : Math.max(1, req.playerHp - dmg);
 
@@ -245,6 +249,7 @@ export const depthCombatHooks: HeadlessModuleHooks = {
       const terrain = enc.startingCover ? 'fortified' : (['normal','open','volatile','fortified'] as const)[layout % 4];
       const req: DepthCombatRequest = {
         tactical: { startingCover: enc.startingCover, portable: portable && inv.portable_barrier > 0, covers: encState?.covers, terrain },
+        hasBarrier: Boolean(inv.portable_barrier),
         encounterId,
         encounter: layout ? { ...enc, seed: (enc.seed ?? encounterId) + '-' + layout,
           wave: enc.wave.map((unit, i) => ({ ...unit, slot: layout % 2 ? 4 - unit.slot : unit.slot,
@@ -297,6 +302,10 @@ export const depthCombatHooks: HeadlessModuleHooks = {
       ctx.appendSystemLog?.(
         `【战斗结算】${enc.name}：${label}，剩余体力 ${Math.max(0, Math.round(result.nextHp))}/${maxHp}`,
       );
+
+      if (enc.duel && rawResponse && 'outcome' in rawResponse) {
+        await ctx.openInteraction?.(DEPTH_COMBAT_MODULE_ID, { ...req, receipt: result });
+      }
 
       // 2. Visual cues & outcome knot jump
       if (result.outcome === 'defeated') {
