@@ -94,6 +94,29 @@ export const CombatLabCatalogSchema = z
     }
   });
 
+export const CombatLabSceneSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  presetId: z.string().min(1),
+  tacticalVariable: z.enum(['none', 'cover', 'rail']).default('none'),
+});
+
+export const CombatLabScenesCatalogSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    defaultScene: z.string().min(1),
+    scenes: z.array(CombatLabSceneSchema).min(1),
+  })
+  .superRefine((catalog, ctx) => {
+    if (!catalog.scenes.some((scene) => scene.id === catalog.defaultScene)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['defaultScene'],
+        message: `默认场景 ${catalog.defaultScene} 不存在`,
+      });
+    }
+  });
+
 export const CombatLabDebugRangeSchema = z.object({
   x: z.number(),
   y: z.number(),
@@ -127,4 +150,6 @@ export type CombatLabRunState = z.infer<typeof CombatLabRunStateSchema>;
 export type CombatLabMedicalItem = z.infer<typeof CombatLabMedicalItemSchema>;
 export type CombatLabPreset = z.infer<typeof CombatLabPresetSchema>;
 export type CombatLabCatalog = z.infer<typeof CombatLabCatalogSchema>;
+export type CombatLabScene = z.infer<typeof CombatLabSceneSchema>;
+export type CombatLabScenesCatalog = z.infer<typeof CombatLabScenesCatalogSchema>;
 export type CombatLabDebugEvent = z.infer<typeof CombatLabDebugEventSchema>;

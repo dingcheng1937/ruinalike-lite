@@ -18,13 +18,16 @@ import type { WeaponModMap } from '@modules/grid-case/engine/case-board';
 import {
   parseCombatCollisionCatalog,
   parseCombatLabCatalog,
+  parseCombatLabScenes,
   presetToEngineOptions,
   resolveCombatLabPreset,
 } from './load-presets';
 import presetsRaw from './presets.yaml?raw';
+import scenesRaw from './scenes.yaml?raw';
 import collisionRaw from './frame-collision.yaml?raw';
 
 const labCatalog: CombatLabCatalog = parseCombatLabCatalog(presetsRaw);
+const scenesCatalog = parseCombatLabScenes(scenesRaw);
 const WAVE_PRESETS = labCatalog.presets;
 const collisionCatalog = parseCombatCollisionCatalog(collisionRaw);
 let activeCollisionCatalog = collisionCatalog;
@@ -34,7 +37,9 @@ const engineRef = shallowRef<DepthCombatEngine | null>(null);
 const rendererRef = shallowRef<WhiteboxRenderer | null>(null);
 
 const selectedPreset = ref<string>(labCatalog.defaultPreset);
+const selectedScene = ref<string>(scenesCatalog.defaultScene);
 const activePreset = computed(() => resolveCombatLabPreset(labCatalog, selectedPreset.value));
+const activeScene = computed(() => scenesCatalog.scenes.find((scene) => scene.id === selectedScene.value) ?? scenesCatalog.scenes[0]);
 const solo = computed(() => activePreset.value.id === 'solo');
 const currentSeed = ref(activePreset.value.seed);
 const host = ref<HTMLElement | null>(null);
@@ -160,6 +165,11 @@ watch(
 );
 
 watch(selectedPreset, () => {
+  initEngine();
+});
+
+watch(selectedScene, () => {
+  selectedPreset.value = activeScene.value.presetId;
   initEngine();
 });
 
@@ -321,6 +331,8 @@ onMounted(() => {
       return JSON.stringify({
         schemaVersion: 1,
         presetId: activePreset.value.id,
+        sceneId: selectedScene.value,
+        tacticalVariable: activeScene.value.tacticalVariable,
         seed: currentSeed.value,
         zones,
         aim: view
@@ -443,6 +455,11 @@ onUnmounted(() => {
       <aside class="lab-sidebar">
         <section class="lab-card">
           <h3>波次预设与敌人出手节奏</h3>
+          <select v-model="selectedScene" class="lab-select" data-testid="combat-lab-scene-select" @change="blurEl">
+            <option v-for="scene in scenesCatalog.scenes" :key="scene.id" :value="scene.id">
+              {{ scene.label }}
+            </option>
+          </select>
           <select v-model="selectedPreset" class="lab-select" @change="blurEl">
             <option v-for="(p, id) in WAVE_PRESETS" :key="id" :value="id">
               {{ p.label }}

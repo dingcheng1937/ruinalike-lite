@@ -1963,6 +1963,26 @@ export class DepthCombatEngine {
         }
       }
     }
+    this.separateEnemyLanes();
+  }
+
+  private separateEnemyLanes(): void {
+    const floor = this.enemies.filter((e) =>
+      e.state !== 'DEAD' && e.worldX !== undefined && e.anchor === 'FLOOR',
+    );
+    for (let i = 0; i < floor.length; i += 1) {
+      for (let j = i + 1; j < floor.length; j += 1) {
+        const a = floor[i];
+        const b = floor[j];
+        if (Math.abs(a.depth - b.depth) >= 8) continue;
+        const gap = Math.abs(a.worldX! - b.worldX!);
+        if (gap >= 0.74) continue;
+        const direction = a.worldX! <= b.worldX! ? -1 : 1;
+        const push = (0.74 - gap) / 2;
+        a.worldX = Math.max(-2, Math.min(2, a.worldX! + direction * push));
+        b.worldX = Math.max(-2, Math.min(2, b.worldX! - direction * push));
+      }
+    }
   }
 
   private resolveEnemyMeleeHit(enemy: CombatEnemy, arch: DepthEnemyArchetypeDef): void {

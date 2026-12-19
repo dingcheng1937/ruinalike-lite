@@ -33,6 +33,7 @@ import {
 import {
   parseCombatCollisionCatalog,
   parseCombatLabCatalog,
+  parseCombatLabScenes,
   presetToEngineOptions,
   resolveCombatLabPreset,
 } from '../tools/combat-lab/load-presets.ts';
@@ -974,6 +975,86 @@ test('frame collision rejects wall-blocked and depth-occluded shots', () => {
   const rect = { x: 100, y: 100, w: 100, h: 200, centerX: 150, footY: 300, scale: 1, anchor: 'FLOOR' as const };
   assert.equal(isFrameOccluded(50, 150, 129, [{ rect, depth: 20, frame }]), true);
   assert.equal(isFrameOccluded(50, 150, 129, [{ rect, depth: 60, frame }]), false);
+});
+
+const scenesUrl = new URL('../tools/combat-lab/scenes.yaml', import.meta.url);
+
+function loadLabCatalog() {
+  return parseCombatLabCatalog(fs.readFileSync(presetsUrl, 'utf8'));
+}
+
+test('combat lab scenes expose three resettable encounters and a tactical variable', () => {
+  const scenes = parseCombatLabScenes(fs.readFileSync(scenesUrl, 'utf8'));
+  const catalog = loadLabCatalog();
+  assert.deepEqual(scenes.scenes.map((scene) => scene.id), [
+    'solo_baseline',
+    'dual_infected',
+    'mixed_threat',
+  ]);
+  for (const scene of scenes.scenes) {
+    const preset = resolveCombatLabPreset(catalog, scene.presetId);
+    assert.ok(preset.wave.length >= 1);
+  }
+  const mixed = resolveCombatLabPreset(catalog, 'infected_thrower');
+  assert.equal(mixed.wave.length, 2);
+  assert.ok(mixed.railIntro);
+  assert.equal(mixed.canEvacuate, true);
+});
+
+test('dual infected scene serialises windups and keeps lanes separated', () => {
+  const catalog = loadLabCatalog();
+  const preset = resolveCombatLabPreset(catalog, 'dual_infected');
+  const engine = new DepthCombatEngine(presetToEngineOptions(preset));
+  for (let i = 0; i < 240; i += 1) {
+    engine.update(0.05);
+    const attackers = engine.enemies.filter((e) =>
+      ['WINDUP', 'PARRY_WINDOW', 'ATTACK_ACTIVE'].includes(e.state));
+    assert.ok(attackers.length <= 1, 'attack token must serialise melee windups');
+    const active = engine.enemies.filter((e) => e.worldX !== undefined && e.state === 'APPROACH');
+    for (let a = 0; a < active.length; a += 1) {
+      for (let b = a + 1; b < active.length; b += 1) {
+        if (Math.abs(active[a].depth - active[b].depth) >= 8) continue;
+        const gap = Math.abs(active[a].worldX! - active[b].worldX!);
+        assert.ok(gap >= 0.7, 'enemies at similar depth must not overlap in a lane');
+      }
+    }
+  }
+});
+
+test('mixed encounter supports precision stagger and cover evacuation outcomes', () => {
+  const catalog = loadLabCatalog();
+  const preset = resolveCombatLabPreset(catalog, 'infected_thrower');
+  const options = presetToEngineOptions(preset);
+
+  const precision = new DepthCombatEngine({
+    ...options,
+    tuning: { ...options.tuning, pistolBaseSpreadPx: 0, focusTimeSec: 0.2 },
+  });
+  const target = precision.enemies[0];
+  const view = precision.aimView!;
+  precision.setAimHeld(true);
+  for (let i = 0; i < 20; i++) precision.update(1 / 60);
+  const boxes = precision.getHitboxes(precision.getArchetype(target.archetypeId));
+  for (let i = 0; i < 5; i++) {
+    const rect = getPartScreenRect(precision.screenRect(target), boxes.LEGS, target.depth, 'LEGS');
+    view.turn((rect.x + rect.w / 2 - 480) / 1.47, (rect.y + rect.h / 2 - 290) / 1.47);
+  }
+  precision.pressFire();
+  for (let i = 0; i < 10; i++) precision.update(1 / 60);
+  assert.ok(['STAGGER_KNEE', 'FLINCH'].includes(target.state), 'precision route should stagger the lead threat');
+
+  const evacuate = new DepthCombatEngine(options);
+  for (let i = 0; i < 60; i++) evacuate.update(0.05);
+  const cover = evacuate.covers[0];
+  if (cover) evacuate.x = cover.x;
+  evacuate.player.weapons.pistol.mag = 3;
+  evacuate.pressReload();
+  assert.equal(evacuate.player.state, 'RELOADING');
+  assert.equal(evacuate.hidden, true, 'cover route should stay hidden while reloading');
+  evacuate.pressTurn180();
+  evacuate.input.retreatHeld = true;
+  for (let i = 0; i < 90; i++) evacuate.update(0.05);
+  assert.equal(evacuate.matchStatus, 'EVACUATED');
 });
 
 test('engine uses frame collision data for head hits when a catalog is supplied', () => {

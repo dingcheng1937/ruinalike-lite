@@ -1,0 +1,15 @@
+schemaVersion: 1
+defaultScene: solo_baseline
+scenes:
+  - id: solo_baseline
+    label: 单怪基线
+    presetId: solo
+    tacticalVariable: none
+  - id: dual_infected
+    label: 双普通敌人
+    presetId: dual_infected
+    tacticalVariable: none
+  - id: mixed_threat
+    label: 普通敌人 + 远程威胁
+    presetId: infected_thrower
+    tacticalVariable: rail

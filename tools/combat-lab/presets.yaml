@@ -142,3 +142,74 @@ presets:
         name: 急救喷雾
         healAmount: 60
         count: 2
+  dual_infected:
+    id: dual_infected
+    label: 双怪遭遇 · 两名普通感染者
+    seed: combat-lab:dual_infected
+    tactical: {}
+    wave:
+      - archetypeId: infected
+        slot: 1
+        depth: 58
+      - archetypeId: infected
+        slot: 3
+        depth: 64
+    shoulderAim: true
+    meleeReach:
+      depth: 15
+      lateral: 0.65
+    canEvacuate: true
+    tuning:
+      enemySpeedScale: 1
+      pistolBaseSpreadPx: 22
+      parryWindowSec: 0.28
+      attackTokenCooldownSec: 0.85
+      alwaysAimTrackpad: false
+      showHitboxes: false
+    medicalItems:
+      - id: first_aid_spray
+        name: 急救喷雾
+        healAmount: 60
+        count: 2
+  infected_thrower:
+    id: infected_thrower
+    label: 混合遭遇 · 普通感染者 + 远程投掷手
+    seed: combat-lab:infected_thrower
+    tactical:
+      startingCover: true
+    wave:
+      - archetypeId: infected
+        slot: 1
+        depth: 58
+      - archetypeId: thrower
+        slot: 4
+        depth: 72
+    shoulderAim: true
+    meleeReach:
+      depth: 15
+      lateral: 0.65
+    canEvacuate: true
+    railIntro:
+      durationSec: 2.4
+      prompt: 掩体后的弹药盒 · 快枪补给
+      targets:
+        - id: rail_mixed_ammo
+          label: 手枪弹盒
+          kind: ammo_pistol
+          amount: 2
+          appearAtSec: 0.4
+          durationSec: 1.6
+          xNorm: 0.3
+          yNorm: 0.55
+    tuning:
+      enemySpeedScale: 1
+      pistolBaseSpreadPx: 22
+      parryWindowSec: 0.28
+      attackTokenCooldownSec: 0.85
+      alwaysAimTrackpad: false
+      showHitboxes: false
+    medicalItems:
+      - id: first_aid_spray
+        name: 急救喷雾
+        healAmount: 60
+        count: 2

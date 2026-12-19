@@ -2,9 +2,11 @@ import yaml from 'yaml';
 import { CombatCollisionCatalogSchema, type CombatCollisionCatalog } from '../../packages/schema/combat-frame.ts';
 import {
   CombatLabCatalogSchema,
+  CombatLabScenesCatalogSchema,
   type CombatLabCatalog,
   type CombatLabPreset,
   type CombatLabRunState,
+  type CombatLabScenesCatalog,
 } from '../../packages/schema/combat-lab.ts';
 import type { DepthEnemyArchetypeDef, DepthWeaponId } from '../../packages/schema/combat.ts';
 import type { DepthCombatInitOptions } from '../../packages/modules/depth-combat/engine/combat-engine.ts';
@@ -29,6 +31,10 @@ export function parseCombatLabCatalog(raw: string): CombatLabCatalog {
 
 export function parseCombatCollisionCatalog(raw: string): CombatCollisionCatalog {
   return CombatCollisionCatalogSchema.parse(yaml.parse(raw));
+}
+
+export function parseCombatLabScenes(raw: string): CombatLabScenesCatalog {
+  return CombatLabScenesCatalogSchema.parse(yaml.parse(raw));
 }
 
 export function resolveCombatLabPreset(catalog: CombatLabCatalog, id: string): CombatLabPreset {
