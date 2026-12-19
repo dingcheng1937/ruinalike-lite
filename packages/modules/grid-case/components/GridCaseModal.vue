@@ -52,6 +52,11 @@ const weaponMods = computed(() => {
   return board.value.computeWeaponMods();
 });
 
+const beltLabels = computed(() => {
+  void revision.value;
+  return board.value.beltLinks().map(link => link.label);
+});
+
 const recipes = computed(() => {
   void revision.value;
   return board.value.listRecipes(true);
@@ -334,6 +339,7 @@ onUnmounted(() => {
           <div class="grid-case-left">
             <CaseCanvas
               :board="board"
+              :belt="board.beltRows > 0"
               :revision="revision"
               :picking="picking"
               :selected-uid="selectedUid"
@@ -397,7 +403,14 @@ onUnmounted(() => {
               </button>
             </div>
 
-            <div class="grid-case-panel">
+            <div v-if="board.beltRows" class="grid-case-panel">
+              <h4>战斗腰带 · 金框内可用</h4>
+              <div class="grid-case-mods">
+                <div>武器、药品和配件需完整放入金框。下方只作储存。</div>
+                <div class="grid-case-hover-name">{{ beltLabels.join(' · ') || '暂无生效配件 · 把星标对准腰带上的武器' }}</div>
+              </div>
+            </div>
+            <div v-else class="grid-case-panel">
               <h4>邻接改装增益（★ 接线生效）</h4>
               <div class="grid-case-mods">
                 <div class="grid-case-hover-name">{{ [...weaponMods.pistol.activeLabels, ...weaponMods.shotgun.activeLabels].join(' · ') || '旋转配件，让 ★ 落在对应枪械上' }}</div>

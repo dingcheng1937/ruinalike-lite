@@ -7,7 +7,7 @@ import TrackField from './TrackField.vue';
 import { describe,labels,type Part } from '../engine/track';
 import { BeltFight,trialBoard,trialLoad,type Loadout } from '../engine/belt';
 
-const props=defineProps<{enc:DepthEncounterDef; catalog:GridCaseCatalog; initial?:SerializedCaseState; supplied?:boolean; load?:Loadout; debug?:boolean}>();
+const props=defineProps<{enc:DepthEncounterDef; catalog:GridCaseCatalog; initial?:SerializedCaseState; supplied?:{pistol:number;repair:number}; load?:Loadout; debug?:boolean}>();
 const emit=defineEmits<{finish:[fight:BeltFight]}>();
 const lab=!props.load;
 const preset=ref(0);
@@ -51,6 +51,7 @@ function create(board?:AttacheCaseBoard) {
   return markRaw(new BeltFight(props.enc,grid,props.load??trialLoad(props.catalog,preset.value)));
 }
 const fight=shallowRef(create());
+if (!lab) fight.value.readyWeapon();
 fight.value.toggle();
 function reset(index:number,keep=false) {
   preset.value=index;
@@ -197,7 +198,7 @@ function detail(){
   }
   if(!b.used)return '点腰带武器或按 1–9 激活，再点敌人';
   if(b.guns.some(g=>g.active&&g.waiting))return '武器就绪 · 点敌人开始攻击';
-  if(!g)return b.fleeing?'撤离中 · 武器停火':'点敌人观察，再点亮起的部位集火';
+  if(!g)return b.fleeing?'撤离中 · 武器停火':'点部位切换集火位置 · F 踢击 · 空格暂停';
   const order=b.current(g);
   return '#'+(b.guns.indexOf(g)+1)+' '+g.name+' · '+g.cost+'点 · '+g.range+'m · '+g.cooldown/1000+'s · '+(g.intercept?'单发 ':g.order?'独立 ':'集火 ')+order.enemy+labels[order.part];
 }
@@ -259,7 +260,7 @@ onUnmounted(()=>{
     <div class="deck" :inert="!!fight.outcome&&!report">
       <header>
         <b>{{lab?'战术实验室':enc.name}}</b>
-        <span v-if="supplied&&preparing()">首次回收 · 手枪弹 +2　刀具修复 +25（上限 100）</span>
+        <span v-if="supplied&&preparing()">首次补给 · 手枪弹 +{{supplied.pistol}}<template v-if="supplied.repair">　刀具修复 +{{supplied.repair}}</template></span>
         <nav v-if="lab&&preparing()"><button v-for="(t,i) in catalog.trials" :key="i" :class="{gold:preset===i}" @click="reset(i)">{{t.label}}</button></nav>
         <nav aria-label="战斗速度"><button v-for="v in [.25,.5,1,2]" :key="v" :data-testid="'speed-'+v" :class="{gold:speed===v}" @click="speed=v">{{v}}×</button></nav>
         <span>{{(fight.time/1000).toFixed(1)}} s　{{!fight.started?'整备中':fight.paused?'战术暂停':'交战中'}}</span>
@@ -340,7 +341,7 @@ onUnmounted(()=>{
         </div>
       </div>
       <div v-if="report && fight.outcome && lab" class="end"><div>
-        <h2>{{ {victory:'外廊肃清',defeated:'重伤倒地',evacuated:'撤离成功'}[fight.outcome] }}</h2>
+        <h2>{{ {victory:'威胁已清除',defeated:'重伤倒地',evacuated:'撤离成功'}[fight.outcome] }}</h2>
         <p>{{(fight.time/1000).toFixed(2)}} 秒　受伤 {{fight.damageTaken}}　打断 {{fight.interrupts}} 次</p>
         <p>消耗手枪弹 {{trialLoad(catalog,preset).ammo.pistol-fight.ammo.pistol}}　霰弹 {{trialLoad(catalog,preset).ammo.shotgun-fight.ammo.shotgun}}　踢击 {{fight.kicks}}　缺体等待 {{(fight.energyWait/1000).toFixed(2)}}s</p>
         <div class="history"><p v-for="(line,i) in fight.history" :key="i">{{line}}</p></div>

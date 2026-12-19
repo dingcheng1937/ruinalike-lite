@@ -17,10 +17,14 @@ function move(event:PointerEvent){
   pointer.x=(event.clientX-box.left)/box.width;
   pointer.y=(event.clientY-box.top)/box.height;
 }
+function laneOffset(e:Foe) {
+  const count = Math.max(...props.fight.foes.map(foe => foe.index + 1));
+  return (e.index - (count - 1) / 2) / Math.max(3, count);
+}
 function pos(e:Foe){
   const d=e.distance;
   const h=3.95/(d+3.5);
-  const lane=(e.index+.5)/Math.max(3,...props.fight.foes.map(f=>f.index+1))-.5;
+  const lane=laneOffset(e);
   const walk=!reduced&&!e.down&&!e.rest&&!e.charge&&e.hp>0&&d>e.spec.range;
   const stride=walk?Math.sin(d*6):0;
   return {x:.5+lane*Math.min(1,7.5/(d+3))+stride*h*.022,
@@ -55,7 +59,7 @@ function style(e:Foe){
   const intensity=Math.max(0,1-3*Math.hypot(light.value.x-p.x,light.value.y-p.y-p.h*.4));
   return {left:pct(p.x),top:pct(p.y),height:pct(p.h),zIndex:100-Math.round(e.distance*2),
     transform:'translateX(-50%) scale('+scale+') rotate('+tilt+'deg)',
-    filter:'brightness('+(hit?2.2:.65+intensity*.65)+')',backgroundImage:'url('+art.default+')',
+    filter:'brightness('+(hit?2.2:.65+intensity*.65)+')',backgroundImage:'url('+(art[e.unit.archetypeId] ?? art.default)+')',
     backgroundPosition:(!e.hp?100:e.down?75:hit?50:e.charge||e.spec.ranged?25:0)+'% bottom'};
 }
 function orders(e:Foe){
@@ -114,8 +118,8 @@ onUnmounted(()=>{cancelAnimationFrame(frame);scene?.dispose()});
     :class="{seen:e.uid===observed}" :aria-label="'观察 '+e.uid+e.spec.name" :data-testid="'sprite-'+e.uid" @click="observe(e.uid)"></button>
   <div class="beam" :style="{background:'radial-gradient(ellipse 30% 39% at '+pct(light.x)+' '+pct(light.y)+',#ffe4ae24,transparent 54%,#02080c70 100%)'}"></div>
   <template v-for="e in visible" :key="e.uid">
-    <svg v-if="e.hp" class="leader"><line :x1="pct(.5+((e.index+.5)/3-.5)*.96)" :y1="pct(Math.max(.016,pos(e).y-.17)+.1)" :x2="pct(pos(e).x)" :y2="pct(pos(e).y+.06)"/></svg>
-    <button v-if="e.hp" class="badge" :data-testid="'enemy-'+e.uid" :style="{left:pct(.5+((e.index+.5)/3-.5)*.96),top:pct(Math.max(.016,pos(e).y-.17))}"
+    <svg v-if="e.hp" class="leader"><line :x1="pct(.5+laneOffset(e)*.96)" :y1="pct(Math.max(.016,pos(e).y-.17)+.1)" :x2="pct(pos(e).x)" :y2="pct(pos(e).y+.06)"/></svg>
+    <button v-if="e.hp" class="badge" :data-testid="'enemy-'+e.uid" :style="{left:pct(.5+laneOffset(e)*.96),top:pct(Math.max(.016,pos(e).y-.17))}"
       :class="{seen:observed===e.uid,preview:target(e,hover),assigned:target(e,selected),danger:e.charge}" @click="observe(e.uid)">
       <strong>{{e.uid}} {{e.spec.name}}</strong>　{{state(e)}}
       <div>生命 {{e.hp}}　架势 {{e.stance}}</div>
