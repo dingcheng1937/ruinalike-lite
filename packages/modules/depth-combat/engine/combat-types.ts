@@ -7,6 +7,7 @@ import type {
   DepthWeaponDef,
   DepthWeaponId,
 } from '../../../schema/combat.ts';
+import type { CombatCollisionCatalog } from '../../../schema/combat-frame.ts';
 import type { WeaponModMap } from '../../grid-case/engine/case-board.ts';
 import type { BodyPartName, ResolvedDepthTuning } from './config.ts';
 
@@ -178,6 +179,9 @@ export interface CombatDebugEvent {
   y?: number;
   depth?: number;
   lateral?: number;
+  u?: number;
+  v?: number;
+  collisionSource?: 'frame' | 'aabb';
   range?: { x: number; y: number; w: number; h: number; depth: number; lateral: number };
 }
 
@@ -236,4 +240,5 @@ export interface DepthCombatInitOptions {
   runState?: Partial<DepthCombatRunInput>;
   weaponMods?: Partial<WeaponModMap>;
   medicalItems?: CombatMedicalItem[];
+  collisionCatalog?: CombatCollisionCatalog;
 }

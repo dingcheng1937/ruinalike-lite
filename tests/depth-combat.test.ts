@@ -4,6 +4,14 @@ import { test } from 'node:test';
 import { CombatLabDebugEventSchema } from '../packages/schema/combat-lab.ts';
 import { getCombatAnimationState } from '../packages/modules/depth-combat/engine/animation.ts';
 import { MELEE_CONTACT_PHASE } from '../packages/modules/depth-combat/engine/attack-motion.ts';
+import {
+  findFrameCollision,
+  isFrameOccluded,
+  rayHitsWall,
+  resolveFrameHit,
+  sampleAlpha,
+} from '../packages/modules/depth-combat/engine/collision.ts';
+import { resolveCombatPose } from '../packages/modules/depth-combat/engine/pose.ts';
 import { DepthCombatEngine } from '../packages/modules/depth-combat/engine/combat-engine.ts';
 import { ShoulderAim } from '../packages/modules/depth-combat/engine/shoulder-aim.ts';
 import {
@@ -23,6 +31,7 @@ import {
   tacticalGroundAnchorY,
 } from '../packages/modules/depth-combat/engine/projection.ts';
 import {
+  parseCombatCollisionCatalog,
   parseCombatLabCatalog,
   presetToEngineOptions,
   resolveCombatLabPreset,
@@ -929,4 +938,66 @@ test('shared projection keeps ground anchors and camera-local placement in sync'
   const roundTrip = projectCameraLocalToScreen(placement.localX, placement.localY, placement.depth);
   assert.ok(Math.abs(roundTrip.x - identity.centerX) < 0.001);
   assert.ok(Math.abs(roundTrip.y - (identity.y + identity.h / 2)) < 0.001);
+});
+
+const collisionUrl = new URL('../tools/combat-lab/frame-collision.yaml', import.meta.url);
+
+function loadCollisionCatalog() {
+  return parseCombatCollisionCatalog(fs.readFileSync(collisionUrl, 'utf8'));
+}
+
+test('frame collision catalog covers five poses with opaque part centres and transparent edges', () => {
+  const catalog = loadCollisionCatalog();
+  assert.deepEqual(catalog.frames.map((frame) => frame.pose), [0, 1, 2, 3, 4]);
+  assert.equal(resolveCombatPose('STAGGER_KNEE'), 3);
+  assert.equal(resolveCombatPose('KNOCKED_DOWN'), 4);
+
+  const frame = findFrameCollision(catalog, 'infected', 0);
+  assert.ok(frame);
+  assert.equal(frame.alphaMask.bits.length, frame.alphaMask.width * frame.alphaMask.height);
+  assert.equal(sampleAlpha(frame.alphaMask, 0.02, 0.02), false);
+  assert.equal(sampleAlpha(frame.alphaMask, 0.5, 0.14), true);
+
+  const rect = { x: 100, y: 100, w: 100, h: 200, centerX: 150, footY: 300, scale: 1, anchor: 'FLOOR' as const };
+  const head = resolveFrameHit(rect, frame, 150, 100 + 0.145 * 200);
+  assert.equal(head?.part, 'HEAD');
+  assert.equal(resolveFrameHit(rect, frame, 102, 102), null);
+});
+
+test('frame collision rejects wall-blocked and depth-occluded shots', () => {
+  const catalog = loadCollisionCatalog();
+  const frame = findFrameCollision(catalog, 'infected', 0)!;
+  const wall = { id: 'test-wall', x1: 300, y1: 0, x2: 300, y2: 580, depth: 10 };
+  assert.equal(rayHitsWall([wall], { x: 480, y: 290 }, { x: 200, y: 200 }, 50), true);
+  assert.equal(rayHitsWall([wall], { x: 480, y: 290 }, { x: 200, y: 200 }, 5), false);
+
+  const rect = { x: 100, y: 100, w: 100, h: 200, centerX: 150, footY: 300, scale: 1, anchor: 'FLOOR' as const };
+  assert.equal(isFrameOccluded(50, 150, 129, [{ rect, depth: 20, frame }]), true);
+  assert.equal(isFrameOccluded(50, 150, 129, [{ rect, depth: 60, frame }]), false);
+});
+
+test('engine uses frame collision data for head hits when a catalog is supplied', () => {
+  const catalog = loadCollisionCatalog();
+  const engine = new DepthCombatEngine({
+    wave: [{ archetypeId: 'infected', slot: 2, depth: 50 }],
+    collisionCatalog: catalog,
+    tuning: { pistolBaseSpreadPx: 0 },
+    seed: 'frame-hit-test',
+  });
+  const enemy = engine.enemies[0];
+  const arch = engine.getArchetype('infected');
+  const rect = getEnemyScreenRect(enemy, arch);
+  const frame = findFrameCollision(catalog, 'infected', 0)!;
+  const head = frame.parts.HEAD;
+  engine.setMousePos(
+    rect.x + (head.x + head.w / 2) * rect.w,
+    rect.y + (head.y + head.h / 2) * rect.h,
+  );
+  engine.setAimHeld(true);
+  for (let i = 0; i < 12; i++) engine.update(0.05);
+  engine.pressFire();
+
+  assert.equal(enemy.lastHitPart, 'HEAD');
+  const hit = engine.debugEvents.find((event) => event.type === 'HIT');
+  assert.equal(hit?.collisionSource, 'frame');
 });

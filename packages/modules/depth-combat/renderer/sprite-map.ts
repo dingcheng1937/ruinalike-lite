@@ -1,4 +1,5 @@
-import type { CombatEnemy, EnemyCombatState } from '../engine/combat-engine.ts';
+import type { CombatEnemy } from '../engine/combat-engine.ts';
+import { resolveCombatPose } from '../engine/pose.ts';
 
 export type BillboardSpriteKey = string;
 
@@ -9,23 +10,8 @@ export function resolveEnemySpriteKey(archetypeId: string, bank: Record<string, 
   return Object.hasOwn(bank, archetypeId) ? archetypeId : 'default';
 }
 
-export function resolveEnemyPose(state: EnemyCombatState): number {
-  switch (state) {
-    case 'WINDUP':
-    case 'PARRY_WINDOW':
-    case 'ATTACK_ACTIVE':
-      return 1;
-    case 'STAGGER_HEAD':
-    case 'STAGGER_PARRIED':
-      return 2;
-    case 'STAGGER_KNEE':
-    case 'GET_UP':
-      return 3;
-    case 'KNOCKED_DOWN':
-      return 4;
-    default:
-      return 0;
-  }
+export function resolveEnemyPose(state: CombatEnemy['state']): number {
+  return resolveCombatPose(state);
 }
 
 /**

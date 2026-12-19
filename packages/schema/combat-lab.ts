@@ -114,6 +114,9 @@ export const CombatLabDebugEventSchema = z.object({
   y: z.number().optional(),
   depth: z.number().optional(),
   lateral: z.number().optional(),
+  u: z.number().optional(),
+  v: z.number().optional(),
+  collisionSource: z.enum(['frame', 'aabb']).optional(),
   range: CombatLabDebugRangeSchema.optional(),
 });
 

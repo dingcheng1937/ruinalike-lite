@@ -1,4 +1,5 @@
 import yaml from 'yaml';
+import { CombatCollisionCatalogSchema, type CombatCollisionCatalog } from '../../packages/schema/combat-frame.ts';
 import {
   CombatLabCatalogSchema,
   type CombatLabCatalog,
@@ -19,10 +20,15 @@ export interface CombatLabOverrides {
   seed?: string;
   tuning?: Partial<ResolvedDepthTuning>;
   weaponMods?: Partial<WeaponModMap>;
+  collisionCatalog?: CombatCollisionCatalog;
 }
 
 export function parseCombatLabCatalog(raw: string): CombatLabCatalog {
   return CombatLabCatalogSchema.parse(yaml.parse(raw));
+}
+
+export function parseCombatCollisionCatalog(raw: string): CombatCollisionCatalog {
+  return CombatCollisionCatalogSchema.parse(yaml.parse(raw));
 }
 
 export function resolveCombatLabPreset(catalog: CombatLabCatalog, id: string): CombatLabPreset {
@@ -78,6 +84,7 @@ export function presetToEngineOptions(
       ? { ...runStateRaw, ammo: toAmmo(runStateRaw.ammo) }
       : undefined,
     weaponMods: overrides.weaponMods,
+    collisionCatalog: overrides.collisionCatalog,
     medicalItems: preset.medicalItems?.map((item) => ({ ...item })),
   };
 }

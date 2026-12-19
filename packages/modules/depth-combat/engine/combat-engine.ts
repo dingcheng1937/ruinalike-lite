@@ -8,6 +8,9 @@ import type {
   DepthWeaponDef,
   DepthWeaponId,
 } from '../../../schema/combat.ts';
+import type { CombatCollisionCatalog } from '../../../schema/combat-frame.ts';
+import { findFrameCollision, isFrameOccluded, rayHitsWall, resolveFrameHit } from './collision.ts';
+import { resolveCombatPose } from './pose.ts';
 import type { WeaponModMap } from '../../grid-case/engine/case-board.ts';
 import {
   DEFAULT_ENEMY_ARCHETYPES,
@@ -72,6 +75,7 @@ export class DepthCombatEngine {
   tuning: ResolvedDepthTuning;
   weaponsCatalog: Record<DepthWeaponId, DepthWeaponDef>;
   archetypes: Record<string, DepthEnemyArchetypeDef>;
+  collisionCatalog?: CombatCollisionCatalog;
   weaponMods: Partial<WeaponModMap>;
   canEvacuate: boolean;
   medicalItems: CombatMedicalItem[];
@@ -259,6 +263,7 @@ export class DepthCombatEngine {
       ...DEFAULT_ENEMY_ARCHETYPES,
       ...opts.archetypes,
     };
+    this.collisionCatalog = opts.collisionCatalog;
     for (const [id, arch] of Object.entries(this.archetypes)) {
       this.archetypes[id] = { ...arch, maxHp: Math.round(arch.maxHp * this.tuning.enemyHpScale) };
     }
@@ -1135,6 +1140,65 @@ export class DepthCombatEngine {
         }
       }
 
+      const frame = findFrameCollision(
+        this.collisionCatalog,
+        enemy.archetypeId,
+        resolveCombatPose(enemy.state),
+      );
+      if (frame) {
+        const frameHit = resolveFrameHit(eRect, frame, bx, by);
+        const walls = this.collisionCatalog?.walls ?? [];
+        const occluders = sorted
+          .filter((other) => other !== enemy && other.depth < enemy.depth)
+          .map((other) => ({
+            rect: this.screenRect(other),
+            depth: other.depth,
+            frame: findFrameCollision(
+              this.collisionCatalog,
+              other.archetypeId,
+              resolveCombatPose(other.state),
+            ),
+          }));
+        const blocked =
+          rayHitsWall(walls, { x: 480, y: 290 }, { x: bx, y: by }, enemy.depth) ||
+          isFrameOccluded(enemy.depth, bx, by, occluders);
+        if (frameHit && !blocked) {
+          this.stats.shotsHit++;
+          const lateral = (enemy.worldX ?? this.x) - this.x;
+          const partRect = getPartScreenRect(eRect, frame.parts[frameHit.part], enemy.depth, frameHit.part);
+          this.recordDebugEvent({
+            type: 'HIT',
+            text: `命中 ${arch.name} ${PART_MULTIPLIERS[frameHit.part].label}`,
+            targetUid: enemy.uid,
+            part: frameHit.part,
+            weapon: this.player.weaponId,
+            x: bx,
+            y: by,
+            depth: enemy.depth,
+            lateral,
+            u: frameHit.u,
+            v: frameHit.v,
+            collisionSource: 'frame',
+            range: { ...partRect, depth: enemy.depth, lateral },
+          });
+          this.applyBulletHit(enemy, arch, frameHit.part, spec, focusVal, bx, by);
+          if (spec.splashAdjDmg > 0 && enemy.depth <= DEPTH_TIERS.MID_MAX) {
+            for (const other of this.enemies) {
+              if (other.uid === enemy.uid || other.state === 'DEAD') continue;
+              if (Math.abs(other.slot - enemy.slot) > 1 || Math.abs(other.depth - enemy.depth) > 22) continue;
+              other.hp -= spec.splashAdjDmg;
+              other.hitFlash = 0.14;
+              other.lastHitPart = 'TORSO';
+              other.lastHitTimer = 0.35;
+              if (other.depth <= DEPTH_TIERS.CLOSE_MAX) this.knockDownEnemy(other, 24);
+              this.checkEnemyDeath(other, this.getArchetype(other.archetypeId));
+            }
+          }
+          return;
+        }
+        continue;
+      }
+
       const hitboxes = this.getHitboxes(arch);
 
       const hitPart = partAt(bx, by, eRect, hitboxes, enemy.depth);
@@ -1152,6 +1216,7 @@ export class DepthCombatEngine {
           y: by,
           depth: enemy.depth,
           lateral,
+          collisionSource: 'aabb',
           range: { ...partRect, depth: enemy.depth, lateral },
         });
         this.applyBulletHit(enemy, arch, hitPart, spec, focusVal, bx, by);

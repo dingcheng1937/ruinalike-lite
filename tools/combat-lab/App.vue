@@ -13,12 +13,21 @@ import { computeViewTransform } from '@modules/depth-combat/renderer/view-transf
 import { createForeground } from './foreground';
 import { getPartScreenRect, VIEWPORT } from '@modules/depth-combat/engine/config';
 import { WhiteboxRenderer } from '@modules/depth-combat/renderer/whitebox-renderer';
+import { loadSpriteCollisionCatalog } from '@modules/depth-combat/renderer/sprite-collision';
 import type { WeaponModMap } from '@modules/grid-case/engine/case-board';
-import { parseCombatLabCatalog, presetToEngineOptions, resolveCombatLabPreset } from './load-presets';
+import {
+  parseCombatCollisionCatalog,
+  parseCombatLabCatalog,
+  presetToEngineOptions,
+  resolveCombatLabPreset,
+} from './load-presets';
 import presetsRaw from './presets.yaml?raw';
+import collisionRaw from './frame-collision.yaml?raw';
 
 const labCatalog: CombatLabCatalog = parseCombatLabCatalog(presetsRaw);
 const WAVE_PRESETS = labCatalog.presets;
+const collisionCatalog = parseCombatCollisionCatalog(collisionRaw);
+let activeCollisionCatalog = collisionCatalog;
 
 const canvasEl = ref<HTMLCanvasElement | null>(null);
 const engineRef = shallowRef<DepthCombatEngine | null>(null);
@@ -77,6 +86,7 @@ function buildWeaponMods(): Partial<WeaponModMap> {
 
 function buildInitOptions(): DepthCombatInitOptions {
   return presetToEngineOptions(activePreset.value, {
+    collisionCatalog: activeCollisionCatalog,
     tuning: {
       enemySpeedScale: enemySpeedScale.value,
       pistolBaseSpreadPx: pistolBaseSpreadPx.value,
@@ -267,7 +277,10 @@ const debugHitText = computed(() => {
   if (!hit) return '尚未命中';
   const x = hit.x === undefined ? '—' : hit.x.toFixed(1);
   const y = hit.y === undefined ? '—' : hit.y.toFixed(1);
-  return `命中点 ${x}, ${y} · 纵深 ${hit.depth ?? '—'} · 横向 ${hit.lateral ?? '—'}`;
+  const uv = hit.u === undefined || hit.v === undefined
+    ? ''
+    : ` · UV ${hit.u.toFixed(2)}, ${hit.v.toFixed(2)}/${hit.collisionSource ?? 'aabb'}`;
+  return `命中点 ${x}, ${y} · 纵深 ${hit.depth ?? '—'} · 横向 ${hit.lateral ?? '—'}${uv}`;
 });
 
 const debugRangeText = computed(() => {
@@ -362,6 +375,10 @@ onMounted(() => {
     rendererRef.value = new WhiteboxRenderer(canvasEl.value);
   }
   initEngine();
+  void loadSpriteCollisionCatalog(collisionCatalog).then((catalog) => {
+    activeCollisionCatalog = catalog;
+    if (engineRef.value) engineRef.value.collisionCatalog = catalog;
+  });
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('mouseup', onMouseUp, true);
