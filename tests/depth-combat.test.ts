@@ -951,22 +951,50 @@ function loadCollisionCatalog() {
   return parseCombatCollisionCatalog(fs.readFileSync(collisionUrl, 'utf8'));
 }
 
-test('frame collision catalog covers five poses with opaque part centres and transparent edges', () => {
+test('frame collision catalog covers five poses with opaque part pixels and transparent edges', () => {
   const catalog = loadCollisionCatalog();
   assert.deepEqual(catalog.frames.map((frame) => frame.pose), [0, 1, 2, 3, 4]);
   assert.equal(resolveCombatPose('STAGGER_KNEE'), 3);
   assert.equal(resolveCombatPose('KNOCKED_DOWN'), 4);
 
-  const frame = findFrameCollision(catalog, 'infected', 0);
-  assert.ok(frame);
-  assert.equal(frame.alphaMask.bits.length, frame.alphaMask.width * frame.alphaMask.height);
-  assert.equal(sampleAlpha(frame.alphaMask, 0.02, 0.02), false);
-  assert.equal(sampleAlpha(frame.alphaMask, 0.5, 0.14), true);
+  const gameCollisionUrl = new URL('../games/rpd-last-roll/combat-art/collision.yaml', import.meta.url);
+  const gameCatalog = parseCombatCollisionCatalog(fs.readFileSync(gameCollisionUrl, 'utf8'));
+  for (const frame of catalog.frames) {
+    const gameFrame = findFrameCollision(gameCatalog, 'infected', frame.pose);
+    assert.ok(gameFrame, `game collision catalog needs pose ${frame.pose}`);
+    assert.deepEqual(gameFrame.parts, frame.parts);
+    assert.deepEqual(gameFrame.alphaMask, frame.alphaMask);
+    assert.equal(frame.alphaMask.width, 16);
+    assert.equal(frame.alphaMask.height, 16);
+    assert.equal(frame.alphaMask.bits.length, 256);
+    assert.equal(sampleAlpha(frame.alphaMask, 0.01, 0.01), false);
 
+    const rect = { x: 100, y: 100, w: 100, h: 200, centerX: 150, footY: 300, scale: 1, anchor: 'FLOOR' as const };
+    for (const part of ['HEAD', 'TORSO', 'WEAPON_ARM', 'LEGS'] as const) {
+      const partBox = frame.parts[part];
+      let opaqueHit = false;
+      for (let gy = 0; gy < frame.alphaMask.height && !opaqueHit; gy += 1) {
+        for (let gx = 0; gx < frame.alphaMask.width && !opaqueHit; gx += 1) {
+          const u = (gx + 0.5) / frame.alphaMask.width;
+          const v = (gy + 0.5) / frame.alphaMask.height;
+          if (u < partBox.x || u > partBox.x + partBox.w || v < partBox.y || v > partBox.y + partBox.h) continue;
+          const hit = resolveFrameHit(rect, frame, 100 + u * 100, 100 + v * 200);
+          if (hit?.part === part) opaqueHit = true;
+        }
+      }
+      assert.ok(opaqueHit, `pose ${frame.pose} ${part} needs an opaque pixel that resolves to that part`);
+    }
+  }
+
+  const standing = findFrameCollision(catalog, 'infected', 0)!;
   const rect = { x: 100, y: 100, w: 100, h: 200, centerX: 150, footY: 300, scale: 1, anchor: 'FLOOR' as const };
-  const head = resolveFrameHit(rect, frame, 150, 100 + 0.145 * 200);
-  assert.equal(head?.part, 'HEAD');
-  assert.equal(resolveFrameHit(rect, frame, 102, 102), null);
+  const head = standing.parts.HEAD;
+  assert.equal(
+    resolveFrameHit(rect, standing, 100 + (head.x + head.w / 2) * 100, 100 + (head.y + head.h / 2) * 200)?.part,
+    'HEAD',
+  );
+  assert.equal(resolveFrameHit(rect, standing, 100 + 0.5 * 100, 100 + 0.82 * 200), null);
+  assert.equal(resolveFrameHit(rect, standing, 102, 102), null);
 });
 
 test('frame collision rejects wall-blocked and depth-occluded shots', () => {
@@ -977,8 +1005,9 @@ test('frame collision rejects wall-blocked and depth-occluded shots', () => {
   assert.equal(rayHitsWall([wall], { x: 480, y: 290 }, { x: 200, y: 200 }, 5), false);
 
   const rect = { x: 100, y: 100, w: 100, h: 200, centerX: 150, footY: 300, scale: 1, anchor: 'FLOOR' as const };
-  assert.equal(isFrameOccluded(50, 150, 129, [{ rect, depth: 20, frame }]), true);
-  assert.equal(isFrameOccluded(50, 150, 129, [{ rect, depth: 60, frame }]), false);
+  assert.equal(isFrameOccluded(50, 155, 166, [{ rect, depth: 20, frame }]), true);
+  assert.equal(isFrameOccluded(50, 155, 166, [{ rect, depth: 60, frame }]), false);
+  assert.equal(isFrameOccluded(50, 102, 102, [{ rect, depth: 20, frame }]), false);
 });
 
 const scenesUrl = new URL('../tools/combat-lab/scenes.yaml', import.meta.url);
@@ -998,6 +1027,14 @@ test('combat lab scenes expose three resettable encounters and a tactical variab
   for (const scene of scenes.scenes) {
     const preset = resolveCombatLabPreset(catalog, scene.presetId);
     assert.ok(preset.wave.length >= 1);
+    assert.ok(scene.routes.length >= 2, `scene ${scene.id} needs two scripted routes`);
+    assert.equal(new Set(scene.routes.map((route) => route.tactic)).size, scene.routes.length);
+    assert.equal(new Set(scene.routes.map((route) => route.id)).size, scene.routes.length);
+  }
+  for (const presetId of ['dual_infected', 'infected_thrower']) {
+    const preset = resolveCombatLabPreset(catalog, presetId);
+    assert.equal(preset.archetypes?.infected?.attackRangeDepth, 9);
+    assert.equal(preset.meleeReach?.depth, 15);
   }
   const mixed = resolveCombatLabPreset(catalog, 'infected_thrower');
   assert.equal(mixed.wave.length, 2);

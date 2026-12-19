@@ -11,6 +11,8 @@ import {
 import { CorridorScene } from '@modules/depth-combat/renderer/corridor-scene';
 import { createForeground } from './foreground';
 import { getPartScreenRect, VIEWPORT } from '@modules/depth-combat/engine/config';
+import { findFrameCollision, resolveFrameHit } from '@modules/depth-combat/engine/collision';
+import { resolveCombatPose } from '@modules/depth-combat/engine/pose';
 import { WhiteboxRenderer } from '@modules/depth-combat/renderer/whitebox-renderer';
 import { loadSpriteCollisionCatalog } from '@modules/depth-combat/renderer/sprite-collision';
 import type { WeaponModMap } from '@modules/grid-case/engine/case-board';
@@ -106,7 +108,7 @@ const input = createCombatInputHost({
   getEngine: () => engineRef.value,
   getCanvas: () => canvasEl.value,
   allowPointerLock: true,
-  onRestart: () => { if (solo.value) initEngine(); },
+  onRestart: () => { initEngine(); },
   onFire: () => { const e = engineRef.value; if (e && solo.value) draw(e, 0); },
   blockCodes: () => solo.value ? ['ShiftLeft', 'ShiftRight', 'Digit2', 'KeyQ', 'KeyH', 'KeyC'] : [],
 });
@@ -263,10 +265,37 @@ onMounted(() => {
       if (!e) return JSON.stringify({ ready: false, presetId: activePreset.value.id });
       const target = e.enemies[0];
       const arch = target ? e.getArchetype(target.archetypeId) : null;
-      const zones = target && arch
+      const targetRect = target ? e.screenRect(target) : null;
+      const targetFrame = target && e.collisionCatalog && targetRect
+        ? findFrameCollision(e.collisionCatalog, target.archetypeId, resolveCombatPose(target.state))
+        : undefined;
+      const zones = target && arch && targetRect
         ? Object.entries(e.getHitboxes(arch)).map(([name, box]) => {
+            if (targetFrame) {
+              const part = name as keyof typeof targetFrame.parts;
+              const partBox = targetFrame.parts[part];
+              let best: [number, number] | null = null;
+              let bestDist = Number.POSITIVE_INFINITY;
+              for (let gy = 0; gy < targetFrame.alphaMask.height; gy += 1) {
+                for (let gx = 0; gx < targetFrame.alphaMask.width; gx += 1) {
+                  const u = (gx + 0.5) / targetFrame.alphaMask.width;
+                  const v = (gy + 0.5) / targetFrame.alphaMask.height;
+                  if (u < partBox.x || u > partBox.x + partBox.w || v < partBox.y || v > partBox.y + partBox.h) continue;
+                  const x = targetRect.x + u * targetRect.w;
+                  const y = targetRect.y + v * targetRect.h;
+                  const hit = resolveFrameHit(targetRect, targetFrame, x, y);
+                  if (!hit || hit.part !== part) continue;
+                  const dist = (u - (partBox.x + partBox.w / 2)) ** 2 + (v - (partBox.y + partBox.h / 2)) ** 2;
+                  if (dist < bestDist) {
+                    bestDist = dist;
+                    best = [x, y];
+                  }
+                }
+              }
+              if (best) return [name, best[0], best[1]];
+            }
             const rect = getPartScreenRect(
-              e.screenRect(target),
+              targetRect,
               box,
               target.depth,
               name as keyof typeof target.poiseAccum | 'TORSO',
@@ -294,9 +323,23 @@ onMounted(() => {
         player: e.player.state,
         kick: !!e.getMeleeCandidate(),
         scene: !!scene,
+        sceneState: e.sceneState,
         status: e.matchStatus,
         x: e.x,
         hp: e.player.hp,
+        knifeDurability: e.player.knifeDurability,
+        ammo: {
+          pistol: { ...e.player.weapons.pistol },
+          shotgun: { ...e.player.weapons.shotgun },
+        },
+        enemyStates: e.enemies.map((enemy) => ({
+          uid: enemy.uid,
+          archetypeId: enemy.archetypeId,
+          state: enemy.state,
+          depth: enemy.depth,
+          hp: enemy.hp,
+          maxHp: enemy.maxHp,
+        })),
         axis: 'metres from centre, positive right',
         covers: e.covers,
         hidden: e.hidden,
@@ -314,6 +357,8 @@ onMounted(() => {
           hitEvents: events,
           lastHit: events.slice().reverse().find((event) => event.type === 'HIT') ?? null,
           viewNoise: { x: e.viewNoiseX, y: e.viewNoiseY },
+          focus: e.player.focus,
+          spreadPx: e.getCurrentSpreadRadiusPx(),
         },
       });
     },
@@ -363,8 +408,8 @@ onUnmounted(() => {
         <button type="button" class="lab-btn" @click="engineRef?.refillSupplies()">
           补满血弹刀
         </button>
-        <button type="button" class="lab-btn primary" @click="initEngine">
-          {{ solo ? '重新交锋 [T]' : '重置当前波次' }}
+        <button type="button" class="lab-btn primary" data-testid="combat-lab-reset" @click="initEngine">
+          {{ solo ? '重新交锋 [T]' : '重置当前波次 [T]' }}
         </button>
       </div>
     </header>

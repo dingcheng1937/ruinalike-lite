@@ -159,6 +159,10 @@ presets:
       depth: 15
       lateral: 0.65
     canEvacuate: true
+    archetypes:
+      infected:
+        attackRangeDepth: 9
+        windupDuration: 0.5
     tuning:
       enemySpeedScale: 1
       pistolBaseSpreadPx: 22
@@ -189,6 +193,10 @@ presets:
       depth: 15
       lateral: 0.65
     canEvacuate: true
+    archetypes:
+      infected:
+        attackRangeDepth: 9
+        windupDuration: 0.5
     railIntro:
       durationSec: 2.4
       prompt: 掩体后的弹药盒 · 快枪补给

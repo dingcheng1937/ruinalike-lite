@@ -5,8 +5,12 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import yaml from 'yaml';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const scenesCatalog = yaml.parse(
+  fs.readFileSync(path.join(root, 'tools', 'combat-lab', 'scenes.yaml'), 'utf8'),
+);
 const captureReport = process.argv.includes('--capture-report');
 const iterations = Number(process.env.COMBAT_LAB_ITERATIONS ?? 10);
 const runId = new Date().toISOString().replace(/[:.]/g, '-');
@@ -70,7 +74,12 @@ function hasEvent(state, type, part) {
 }
 
 function assertEvent(state, type, part) {
-  assert.ok(hasEvent(state, type, part), `missing ${type}${part ? `/${part}` : ''} debug event`);
+  assert.ok(
+    hasEvent(state, type, part),
+    `missing ${type}${part ? `/${part}` : ''} debug event; ` +
+      `enemy=${state.state} depth=${state.depth} player=${state.player} kick=${state.kick} ` +
+      `hits=${JSON.stringify(state.debug.hitEvents.slice(-6))}`,
+  );
 }
 
 function toPage(box, x, y) {
@@ -84,14 +93,20 @@ async function releaseRight(page, mouse) {
   }
 }
 
-async function resetRun(page, mouse) {
+async function resetRun(page, mouse, expectedPreset = 'solo') {
   await releaseRight(page, mouse);
   await page.keyboard.press('t');
   await advance(page, 16);
-  const state = await snapshot(page);
+  const state = await snapshot(page, expectedPreset);
   assert.equal(state.status, 'PLAYING');
   assert.equal(state.debug.hitEvents.length, 0);
   return state;
+}
+
+async function selectScene(page, mouse, sceneId) {
+  await releaseRight(page, mouse);
+  await page.selectOption('[data-testid="combat-lab-scene-select"]', sceneId);
+  await advance(page, 32);
 }
 
 async function holdRight(page, box, mouse) {
@@ -104,14 +119,14 @@ async function holdRight(page, box, mouse) {
   await advance(page, 320);
 }
 
-async function aimAt(page, box, mouse, part) {
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    const state = await snapshot(page);
+async function aimAt(page, box, mouse, part, expectedPreset = 'solo') {
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const state = await snapshot(page, expectedPreset);
     const zone = state.zones.find(([name]) => name === part);
     assert.ok(zone, `missing aim zone ${part}`);
     const dx = zone[1] - 480;
     const dy = zone[2] - 290;
-    if (Math.abs(dx) < 3 && Math.abs(dy) < 3) return state;
+    if (Math.abs(dx) < 1.5 && Math.abs(dy) < 1.5) return state;
     const moveX = dx / 1.47;
     const moveY = dy / 1.47;
     mouse.x += moveX;
@@ -119,7 +134,16 @@ async function aimAt(page, box, mouse, part) {
     const next = toPage(box, mouse.x, mouse.y);
     await page.mouse.move(next.x, next.y);
   }
-  return snapshot(page);
+  return snapshot(page, expectedPreset);
+}
+
+async function focusOnPart(page, box, mouse, part, expectedPreset = 'solo') {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const state = await aimAt(page, box, mouse, part, expectedPreset);
+    if (state.debug.spreadPx <= 0.01) return state;
+    await advance(page, 100);
+  }
+  throw new Error(`aim never focused on ${part}`);
 }
 
 async function fire(page) {
@@ -128,22 +152,31 @@ async function fire(page) {
   await advance(page, 220);
 }
 
-async function waitForDepth(page, maxDepth, limit = 400) {
+async function waitForDepth(page, maxDepth, limit = 400, expectedPreset = 'solo') {
   for (let i = 0; i < limit; i += 1) {
-    const state = await snapshot(page);
+    const state = await snapshot(page, expectedPreset);
     if (state.depth !== null && state.depth <= maxDepth) return state;
     await advance(page, 100);
   }
   throw new Error(`enemy never reached depth <= ${maxDepth}`);
 }
 
-async function waitForKick(page, limit = 120) {
+async function waitForKick(page, limit = 120, expectedPreset = 'solo') {
   for (let i = 0; i < limit; i += 1) {
-    const state = await snapshot(page);
+    const state = await snapshot(page, expectedPreset);
     if (state.kick) return state;
     await advance(page, 50);
   }
   throw new Error('kick candidate never became available');
+}
+
+async function waitForCombatLock(page, expectedPreset, limit = 60) {
+  for (let i = 0; i < limit; i += 1) {
+    const state = await snapshot(page, expectedPreset);
+    if (state.sceneState === 'COMBAT_LOCK') return state;
+    await advance(page, 100);
+  }
+  throw new Error('encounter never left RAIL_MOVE');
 }
 
 async function waitForParry(page, limit = 300) {
@@ -226,27 +259,179 @@ async function sceneResetChecks(page, mouse) {
   ];
   const results = [];
   for (const scene of scenes) {
-    await releaseRight(page, mouse);
-    await page.selectOption('[data-testid="combat-lab-scene-select"]', scene.id);
-    await advance(page, 32);
+    await selectScene(page, mouse, scene.id);
     let state = await snapshot(page, scene.preset);
     assert.equal(state.sceneId, scene.id);
     assert.equal(state.tacticalVariable, scene.variable);
     assert.equal(state.enemies, scene.enemies);
     for (let i = 0; i < iterations; i += 1) {
-      await page.keyboard.press('t');
+      await advance(page, 150);
+      const before = await snapshot(page, scene.preset);
+      assert.ok(before.time > 0.1, `scene ${scene.id} should advance before reset`);
+      if (i === 0) await page.click('[data-testid="combat-lab-reset"]');
+      else await page.keyboard.press('t');
       await advance(page, 16);
       state = await snapshot(page, scene.preset);
       assert.equal(state.status, 'PLAYING');
+      assert.equal(state.sceneId, scene.id);
       assert.equal(state.enemies, scene.enemies);
+      assert.ok(state.time < 0.05, `reset should zero time, got ${state.time}`);
       assert.equal(state.debug.hitEvents.length, 0);
     }
     results.push({ scene: scene.id, resets: iterations, enemies: scene.enemies });
   }
-  await page.selectOption('[data-testid="combat-lab-scene-select"]', 'solo_baseline');
-  await advance(page, 32);
+  await selectScene(page, mouse, 'solo_baseline');
   await snapshot(page, 'solo');
   return results;
+}
+
+function routeSummary(state) {
+  return {
+    status: state.status,
+    sceneState: state.sceneState,
+    hp: state.hp,
+    knifeDurability: state.knifeDurability,
+    ammo: state.ammo,
+    shots: state.stats.shotsFired,
+    pistolShots: state.stats.pistolShots,
+    shotgunShots: state.stats.shotgunShots,
+    knifeSpent: state.stats.knifeSpent,
+    damageTaken: state.stats.damageTaken,
+    evacuated: state.stats.evacuated,
+    parries: state.stats.parries,
+    staggers: state.stats.staggers,
+    meleeExecutions: state.stats.meleeExecutions,
+    hitEvents: state.debug.hitEvents.length,
+  };
+}
+
+async function turnAndEvacuate(page, expectedPreset) {
+  await page.keyboard.press('q');
+  await advance(page, 400);
+  await page.keyboard.down('w');
+  let state = await snapshot(page, expectedPreset);
+  for (let i = 0; i < 60; i += 1) {
+    if (state.status !== 'PLAYING') break;
+    await advance(page, 100);
+    state = await snapshot(page, expectedPreset);
+  }
+  await page.keyboard.up('w');
+  state = await snapshot(page, expectedPreset);
+  assert.equal(state.status, 'EVACUATED');
+  assert.equal(state.stats.evacuated, true);
+  return state;
+}
+
+async function evacuateRoute(page, mouse, scene, events) {
+  await selectScene(page, mouse, scene.id);
+  await resetRun(page, mouse, scene.presetId);
+  await waitForCombatLock(page, scene.presetId);
+  const state = await turnAndEvacuate(page, scene.presetId);
+  events.push(...state.debug.hitEvents);
+  return state;
+}
+
+async function coverEvacRoute(page, box, mouse, scene, events) {
+  await selectScene(page, mouse, scene.id);
+  await resetRun(page, mouse, scene.presetId);
+  let state = await waitForCombatLock(page, scene.presetId);
+  assert.equal(state.hidden, true, 'cover route should start hidden behind cover');
+  await holdRight(page, box, mouse);
+  await fire(page);
+  await releaseRight(page, mouse);
+  await advance(page, 60);
+  await page.keyboard.press('r');
+  await advance(page, 120);
+  state = await snapshot(page, scene.presetId);
+  assert.equal(state.player, 'RELOADING');
+  assertEvent(state, 'RELOAD');
+  await advance(page, 1700);
+  events.push(...state.debug.hitEvents);
+  return turnAndEvacuate(page, scene.presetId);
+}
+
+async function precisionRoute(page, box, mouse, scene, route, events) {
+  await selectScene(page, mouse, scene.id);
+  await resetRun(page, mouse, scene.presetId);
+  if (scene.id === 'mixed_threat') await waitForCombatLock(page, scene.presetId);
+  const part = route.tactic === 'precision_kick' ? 'LEGS' : 'HEAD';
+  await holdRight(page, box, mouse);
+  if (route.tactic === 'precision_kick') {
+    await waitForDepth(page, 15, 300, scene.presetId);
+  }
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    let state = await snapshot(page, scene.presetId);
+    if (state.status !== 'PLAYING') break;
+    if (state.enemyStates.some((enemy) =>
+      enemy.state === 'STAGGER_KNEE' || enemy.state === 'STAGGER_HEAD')) break;
+    await focusOnPart(page, box, mouse, part, scene.presetId);
+    state = await snapshot(page, scene.presetId);
+    if (state.status !== 'PLAYING' || state.player === 'FIRE_RECOVERY') {
+      await advance(page, 120);
+      continue;
+    }
+    await fire(page);
+  }
+  let state = await snapshot(page, scene.presetId);
+  assertEvent(state, 'HIT', part);
+  assertEvent(state, 'STAGGER');
+  events.push(...state.debug.hitEvents);
+  if (route.result === 'kick') {
+    state = await waitForKick(page, 120, scene.presetId);
+    await page.keyboard.press('e');
+    await advance(page, 900);
+    state = await snapshot(page, scene.presetId);
+    assertEvent(state, 'MELEE');
+    assert.ok(state.stats.meleeExecutions >= 1);
+    events.push(...state.debug.hitEvents);
+  } else {
+    await releaseRight(page, mouse);
+  }
+  return state;
+}
+
+async function sceneRoutesChecks(page, box, mouse, events) {
+  const records = [];
+  for (const scene of scenesCatalog.scenes) {
+    for (const route of scene.routes) {
+      let state;
+      if (route.tactic === 'fire_kick') {
+        await selectScene(page, mouse, scene.id);
+        await fireReloadKneelKick(page, box, mouse, 0, events);
+        state = await snapshot(page, scene.presetId);
+      } else if (route.tactic === 'parry_kick') {
+        await selectScene(page, mouse, scene.id);
+        await parryAndKick(page, box, mouse, 0, events);
+        state = await snapshot(page, scene.presetId);
+      } else if (route.tactic === 'precision_kick' || route.tactic === 'precision_stagger') {
+        state = await precisionRoute(page, box, mouse, scene, route, events);
+      } else if (route.tactic === 'cover_evac') {
+        state = await coverEvacRoute(page, box, mouse, scene, events);
+      } else if (route.tactic === 'evacuate') {
+        state = await evacuateRoute(page, mouse, scene, events);
+      } else {
+        throw new Error(`unknown scene route tactic: ${route.tactic}`);
+      }
+      if (route.result === 'kick') {
+        assert.ok(state.stats.meleeExecutions >= 1, `${scene.id}/${route.id} must execute melee`);
+      } else if (route.result === 'stagger') {
+        assert.ok(state.stats.staggers >= 1, `${scene.id}/${route.id} must stagger`);
+      } else {
+        assert.equal(state.status, 'EVACUATED', `${scene.id}/${route.id} must evacuate`);
+        assert.equal(state.stats.evacuated, true);
+      }
+      records.push({
+        scene: scene.id,
+        route: route.id,
+        tactic: route.tactic,
+        expected: route.result,
+        ...routeSummary(state),
+      });
+    }
+  }
+  await selectScene(page, mouse, 'solo_baseline');
+  await snapshot(page, 'solo');
+  return records;
 }
 
 async function focusAndRestart(page, box, mouse) {
@@ -301,6 +486,7 @@ try {
   for (let i = 0; i < iterations; i += 1) {
     results.routes.parry.push(await parryAndKick(page, box, mouse, i, collectedEvents));
   }
+  results.sceneRoutes = await sceneRoutesChecks(page, box, mouse, collectedEvents);
   results.scenes = await sceneResetChecks(page, mouse);
   await focusAndRestart(page, box, mouse);
   results.errors = errors;
@@ -309,7 +495,7 @@ try {
 
   fs.writeFileSync(path.join(runDir, 'summary.json'), `${JSON.stringify(results, null, 2)}\n`);
   fs.writeFileSync(path.join(runDir, 'events.json'), `${JSON.stringify(collectedEvents, null, 2)}\n`);
-  console.log(`PASS combat-lab: ${iterations}/10 fire routes, ${iterations}/10 parry routes, artifacts -> ${runDir}`);
+  console.log(`PASS combat-lab: ${iterations}/10 fire routes, ${iterations}/10 parry routes, ${results.sceneRoutes.length} scene routes, ${results.scenes.length} scenes reset ${iterations}x, artifacts -> ${runDir}`);
 } finally {
   await browser?.close();
   if (server && !server.killed) server.kill('SIGTERM');

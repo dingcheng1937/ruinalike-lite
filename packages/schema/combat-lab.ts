@@ -94,11 +94,26 @@ export const CombatLabCatalogSchema = z
     }
   });
 
+export const CombatLabSceneRouteSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  tactic: z.enum([
+    'fire_kick',
+    'parry_kick',
+    'precision_kick',
+    'precision_stagger',
+    'cover_evac',
+    'evacuate',
+  ]),
+  result: z.enum(['kick', 'stagger', 'evacuated']),
+});
+
 export const CombatLabSceneSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
   presetId: z.string().min(1),
   tacticalVariable: z.enum(['none', 'cover', 'rail']).default('none'),
+  routes: z.array(CombatLabSceneRouteSchema).min(2),
 });
 
 export const CombatLabScenesCatalogSchema = z
@@ -114,6 +129,37 @@ export const CombatLabScenesCatalogSchema = z
         path: ['defaultScene'],
         message: `默认场景 ${catalog.defaultScene} 不存在`,
       });
+    }
+    const sceneIds = new Set<string>();
+    for (const scene of catalog.scenes) {
+      if (sceneIds.has(scene.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['scenes'],
+          message: `场景 id ${scene.id} 重复`,
+        });
+      }
+      sceneIds.add(scene.id);
+      const routeIds = new Set<string>();
+      const tactics = new Set<string>();
+      for (const route of scene.routes) {
+        if (routeIds.has(route.id)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['scenes', scene.id, 'routes'],
+            message: `场景 ${scene.id} 的路线 id ${route.id} 重复`,
+          });
+        }
+        if (tactics.has(route.tactic)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['scenes', scene.id, 'routes'],
+            message: `场景 ${scene.id} 的路线战术 ${route.tactic} 重复`,
+          });
+        }
+        routeIds.add(route.id);
+        tactics.add(route.tactic);
+      }
     }
   });
 
@@ -150,6 +196,7 @@ export type CombatLabRunState = z.infer<typeof CombatLabRunStateSchema>;
 export type CombatLabMedicalItem = z.infer<typeof CombatLabMedicalItemSchema>;
 export type CombatLabPreset = z.infer<typeof CombatLabPresetSchema>;
 export type CombatLabCatalog = z.infer<typeof CombatLabCatalogSchema>;
+export type CombatLabSceneRoute = z.infer<typeof CombatLabSceneRouteSchema>;
 export type CombatLabScene = z.infer<typeof CombatLabSceneSchema>;
 export type CombatLabScenesCatalog = z.infer<typeof CombatLabScenesCatalogSchema>;
 export type CombatLabDebugEvent = z.infer<typeof CombatLabDebugEventSchema>;
