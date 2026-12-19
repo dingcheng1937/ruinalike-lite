@@ -205,3 +205,47 @@ test('enemy damage precedes queued healing and automatic fire at equal time',()=
   assert.equal(b.consumed.length,0);
   assert.equal(b.ammo.pistol,12);
 });
+
+test('knowledge gates orders, shares only across one species and clears stale information',()=>{
+  const f=trial(0);
+  f.resetKnowledge(true);
+  const [a,b,c]=f.foes;
+  f.aim(a.uid,'legs');
+  assert.equal(f.focus.part,'body');
+  f.learn(a,'gait');
+  f.aim(b.uid,'legs');
+  assert.equal(f.focus.part,'legs');
+  f.aim(c.uid,'legs');
+  assert.equal(f.focus.enemy,b.uid);
+  f.aim(a.uid,'legs',f.guns[0].uid);
+  f.toggle();f.advance(1500);
+  f.resetKnowledge(true);
+  assert.equal(f.time,1500);
+  assert.equal(f.focus.part,'body');
+  assert.equal(f.guns[0].order,undefined);
+  assert.equal(f.strikes.length,0);
+  assert.equal(f.history.length,0);
+});
+
+test('simultaneous hits record actual losses and a distinct same-tick retarget',()=>{
+  const f=trial(0);
+  f.foes[0].hp=45;
+  f.toggle();f.advance(3000);
+  assert.deepEqual(f.strikes.map(s=>[s.seq,s.enemy,s.hp,s.time]),[
+    [4,'E2',20,3000],[3,'E1',5,3000],[2,'E1',20,1500],[1,'E1',20,1500]]);
+  assert.ok(f.strikes[1].effects.includes('击杀'));
+  assert.notEqual(f.strikes[0].weapon,f.strikes[1].weapon);
+  f.toggle();f.advance(5000);
+  assert.equal(f.strikes.length,4);
+});
+
+test('invalid replacement preserves paused order and execution rechecks range',()=>{
+  const f=trial(0);
+  f.foes[0].distance=2;
+  f.toggle();f.toggle();f.orderAction('kick');
+  f.orderAction(f.supplies[0].uid);
+  assert.equal(f.pending?.id,'kick');
+  f.foes[0].distance=4;
+  f.toggle();f.advance(10);
+  assert.equal(f.kicks,0);
+});

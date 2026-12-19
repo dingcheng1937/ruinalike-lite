@@ -43,6 +43,7 @@ export function weapons(board:AttacheCaseBoard):BeltWeapon[] {
       if (effect.stamina) gun.stamina=Math.min(gun.stamina,effect.stamina);
       gun.linked = true;
     }
+    gun.kind=!gun.ammo?'knife':gun.push?'spread':'shot';
     return [gun];
   });
 }
@@ -105,8 +106,19 @@ export class BeltFight extends Track {
       this.pending=undefined;
       return;
     }
+    if(id==='kick'){
+      const e=this.living.find(e=>e.uid===this.focus.enemy);
+      if(!e||e.distance>this.rules.kick.range)return this.log('踢击超距 · 需靠近至 '+this.rules.kick.range+'m');
+      if(this.kickWait||this.stamina<this.rules.kick.cost)return this.log('冷却中或体力不足');
+    }else{
+      const item=this.supplies.find(i=>i.uid===id);
+      if(!item)return this.log('物品不可用');
+      const def=this.board.getDef(item)!;
+      if(def.healAmount?this.hp>=this.maxHp:this.stamina>=this.rules.stamina)return this.log('已满 · 未消耗');
+    }
+    const replaced=!!this.pending;
     this.pending={id,target:this.focus.enemy};
-    if(this.paused)this.log(id==='kick'?'预选踢击 '+this.focus.enemy:'预选腰带物品');
+    if(this.paused)this.log((replaced?'已替换 · ':'')+(id==='kick'?'预选踢击 '+this.focus.enemy:'预选腰带物品'));
   }
   override tickPlayer() {
     this.stamina=Math.min(this.rules.stamina,Math.round((this.stamina+this.regen/100)*10000)/10000);
@@ -122,10 +134,10 @@ export class BeltFight extends Track {
       this.kicks++;
       this.kickWait=k.cooldown;
       this.stamina-=k.cost;
+      const before={hp:e.hp,stance:e.stance};
       e.hp=Math.max(0,e.hp-(e.down?k.downDamage:k.damage));
       this.push(e,k.push);
-      this.log('踢退 '+e.uid+' · '+k.push+'m');
-      this.removeDead();
+      this.reportHit(e,before,['击退 '+k.push+'m']);
       return;
     }
     const item=this.supplies.find(i=>i.uid===action.id);
@@ -138,9 +150,11 @@ export class BeltFight extends Track {
     this.consumed.push(item.uid);
     this.log('使用 '+def.name);
   }
-  override hit(g:BeltWeapon,e:Foe,part:Part) {
-    super.hit(g,e,part);
-    if(g.push && e.hp && part==='body' && e.distance<=4)this.push(e,g.push);
+  override afterHit(g:BeltWeapon,e:Foe,part:Part,effects:string[]) {
+    if(g.push && e.hp && part==='body' && e.distance<=4){
+      this.push(e,g.push);
+      effects.push('击退 '+g.push+'m');
+    }
   }
   override tickGun(g:BeltWeapon) {
     if (this.fleeing) {g.status='撤离'; return;}

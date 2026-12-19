@@ -142,6 +142,11 @@ export const TrackRulesSchema = z.object({
   enemies: z.record(z.string(), z.object({
     name: z.string().min(1), hp: count, stance: count, range: positive, speed: positive,
     damage: count, windup: count, rest: count, ranged: z.boolean(),
+    anatomy: z.array(z.object({
+      part:z.enum(['body','head','legs','hand']),
+      x:z.number().min(0).max(1), y:z.number().min(0).max(1),
+      lesson:z.string().min(1).optional(),
+    })).optional(),
   })),
 });
 export type TrackRules = z.infer<typeof TrackRulesSchema>;

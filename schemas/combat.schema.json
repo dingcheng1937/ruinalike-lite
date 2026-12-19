@@ -687,6 +687,43 @@
                     },
                     "ranged": {
                       "type": "boolean"
+                    },
+                    "anatomy": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "part": {
+                            "type": "string",
+                            "enum": [
+                              "body",
+                              "head",
+                              "legs",
+                              "hand"
+                            ]
+                          },
+                          "x": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "y": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "lesson": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "part",
+                          "x",
+                          "y"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [

@@ -63,8 +63,35 @@ encounters:
       kick: { cost: 35, range: 2, cooldown: 3000, push: 3, damage: 10, downDamage: 35 }
       parts: { headRange: 5, near: 1.5, far: 0.8, legSlow: 0.4, slowMs: 2000, kneeMs: 2500, handDamage: 5 }
       enemies:
-        infected: { name: 感染者, hp: 60, stance: 40, range: 1.5, speed: 1, damage: 15, windup: 1000, rest: 1500, ranged: false }
-        thrower: { name: 投掷手, hp: 75, stance: 50, range: 8, speed: 1, damage: 25, windup: 2000, rest: 2000, ranged: true }
+        infected:
+          name: 感染者
+          hp: 60
+          stance: 40
+          range: 1.5
+          speed: 1
+          damage: 15
+          windup: 1000
+          rest: 1500
+          ranged: false
+          anatomy:
+            - { part: body, x: 0.5, y: 0.4 }
+            - { part: legs, x: 0.5, y: 0.76, lesson: gait }
+            - { part: head, x: 0.5, y: 0.16, lesson: vital }
+        thrower:
+          name: 投掷手
+          hp: 75
+          stance: 50
+          range: 8
+          speed: 1
+          damage: 25
+          windup: 2000
+          rest: 2000
+          ranged: true
+          anatomy:
+            - { part: body, x: 0.5, y: 0.4 }
+            - { part: legs, x: 0.5, y: 0.76, lesson: gait }
+            - { part: head, x: 0.53, y: 0.29, lesson: vital }
+            - { part: hand, x: 0.51, y: 0.15, lesson: disarm }
     subtitle: 先压制两名感染者，注意后排飞斧。空格暂停，点选武器可单独指派。
     backdrop: img/lr_scene_office.jpg
     layoutFlag: maze.office
