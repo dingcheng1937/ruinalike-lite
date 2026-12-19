@@ -9,6 +9,7 @@ import { chromium } from 'playwright';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const production = process.argv.includes('--production');
 const captureReport = process.argv.includes('--capture-report');
+const noWebgl = process.argv.includes('--no-webgl');
 const mode = production ? 'production' : 'development';
 const artifactShotsDir = process.env.RUINALIKE_SHOTS ?? path.join(root, 'dist', 'shots');
 
@@ -360,7 +361,10 @@ const attachListeners = (page) => {
 
 try {
   await waitForServer(baseUrl);
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({
+    headless: true,
+    args: noWebgl ? ['--disable-webgl', '--disable-gpu'] : [],
+  });
   browsers.push(browser);
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
   const p = await context.newPage();
@@ -422,6 +426,9 @@ try {
 
   await travelTo(p, 'entry');
   await p.getByTestId('depth-combat-modal').waitFor({ state: 'visible', timeout: 5000 });
+  if (noWebgl) {
+    assert.equal(await p.getByTestId('depth-combat-3d').count(), 0, 'WebGL fallback must stay in 2D mode');
+  }
 
   // 2b. Verify RAIL_MOVE intro phase and advance to COMBAT_LOCK
   const railPhaseSeen = await p.evaluate(() => {

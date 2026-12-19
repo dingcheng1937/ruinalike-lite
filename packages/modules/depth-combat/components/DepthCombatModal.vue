@@ -365,14 +365,16 @@ onUnmounted(() => {
               <span>显示部位判定框</span>
             </label>
             <template v-if="use3d">
-              <label class="depth-combat-chk">
-                <input v-model="litBillboards" type="checkbox" data-testid="depth-combat-lit-toggle" />
-                <span>纸片受光</span>
-              </label>
-              <label class="depth-combat-chk">
-                <input v-model="ps1Filter" type="checkbox" data-testid="depth-combat-ps1-toggle" />
-                <span>PS1 滤镜</span>
-              </label>
+              <div data-testid="depth-combat-3d">
+                <label class="depth-combat-chk">
+                  <input v-model="litBillboards" type="checkbox" data-testid="depth-combat-lit-toggle" />
+                  <span>纸片受光</span>
+                </label>
+                <label class="depth-combat-chk">
+                  <input v-model="ps1Filter" type="checkbox" data-testid="depth-combat-ps1-toggle" />
+                  <span>PS1 滤镜</span>
+                </label>
+              </div>
             </template>
           </div>
         </header>
