@@ -1042,6 +1042,25 @@ test('combat lab scenes expose three resettable encounters and a tactical variab
   assert.equal(mixed.canEvacuate, true);
 });
 
+test('combat lab uses sandbox-local combat art instead of aliasing a game folder', () => {
+  const viteConfig = fs.readFileSync(
+    new URL('../tools/combat-lab/vite.config.ts', import.meta.url),
+    'utf8',
+  );
+  assert.equal(viteConfig.includes('games/'), false, 'sandbox config must not point at a game folder');
+  const manifest = fs.readFileSync(
+    new URL('../tools/combat-lab/combat-art/index.ts', import.meta.url),
+    'utf8',
+  );
+  assert.equal(manifest.includes('games/'), false, 'sandbox art manifest must stay self-contained');
+  for (const asset of [
+    '../tools/combat-lab/combat-art/ganado_sheet_5poses.png',
+    '../tools/combat-lab/combat-art/chainsaw_sheet_5poses.png',
+  ]) {
+    assert.ok(fs.existsSync(new URL(asset, import.meta.url)), `missing sandbox art ${asset}`);
+  }
+});
+
 test('dual infected scene serialises windups and keeps lanes separated', () => {
   const catalog = loadLabCatalog();
   const preset = resolveCombatLabPreset(catalog, 'dual_infected');
