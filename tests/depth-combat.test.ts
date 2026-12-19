@@ -1062,8 +1062,8 @@ test('combat lab uses sandbox-local combat art instead of aliasing a game folder
   );
   assert.equal(manifest.includes('games/'), false, 'sandbox art manifest must stay self-contained');
   for (const asset of [
-    '../tools/combat-lab/combat-art/ganado_sheet_5poses.png',
-    '../tools/combat-lab/combat-art/chainsaw_sheet_5poses.png',
+    '../tools/combat-lab/combat-art/ganado_sheet_5poses.webp',
+    '../tools/combat-lab/combat-art/chainsaw_sheet_5poses.webp',
   ]) {
     assert.ok(fs.existsSync(new URL(asset, import.meta.url)), `missing sandbox art ${asset}`);
   }

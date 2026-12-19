@@ -1,5 +1,5 @@
-import standard from './ganado_sheet_5poses.png?url';
-import heavy from './chainsaw_sheet_5poses.png?url';
+import standard from './ganado_sheet_5poses.webp?url';
+import heavy from './chainsaw_sheet_5poses.webp?url';
 import collisionRaw from './collision.yaml?raw';
 
 export default { default: standard, brute: heavy };
