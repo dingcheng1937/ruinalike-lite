@@ -664,9 +664,6 @@ async function runStepSequence(
     try {
       const interactionOptions: Record<string, unknown> = {};
       if (step.combatOutcome !== undefined) interactionOptions.combatOutcome = step.combatOutcome;
-      if (step.combatDamage !== undefined) interactionOptions.combatDamage = step.combatDamage;
-      if (step.combatAmmoUsed !== undefined) interactionOptions.combatAmmoUsed = step.combatAmmoUsed;
-      if (step.combatEnemyHpLeft !== undefined) interactionOptions.combatEnemyHpLeft = step.combatEnemyHpLeft;
       const hasInteractionOpts = Object.keys(interactionOptions).length > 0;
 
       if (step.hotspot) {

@@ -4,24 +4,13 @@ config:
   rows: 5
   initialUnlockedRect: [0, 0, 6, 3]
 items:
-  portable_barrier:
-    id: portable_barrier
-    exploreItemId: portable_barrier
-    name: 折叠路障
-    type: component
-    description: 战斗时按 C 在当前空槽部署，耐久 80。只可使用一次。
-    shapePattern: |-
-      ▣▣
-      ▣▣
-    icon: img/icons/lr_hip_pouch.webp
-    glyph: "▤"
   sls_pistol:
     id: sls_pistol
     grip: { label: 手枪, cost: 1, cooldown: 1500, range: 12, damage: 20, stamina: 0 }
     name: 银鹰手枪 (9mm)
     type: weapon
     weaponId: pistol
-    description: 克莱尔随身制式 9mm 手枪，稳瞄精度极高，适合精准点射弱点。
+    description: 射程 12 米，适合打断投掷和近距离瞄准头部。
     shapePattern: |-
       ▣▣
       ▣▣
@@ -33,7 +22,7 @@ items:
     name: M870 泵动霰弹枪
     type: weapon
     weaponId: shotgun
-    description: 近距离拥有惊人掀翻力与邻槽溅射，弹药珍贵。
+    description: 四米内命中躯干可击退目标，占用两点控制力。
     shapePattern: |-
       ▣▣▣
       ▣▣▣
@@ -44,7 +33,7 @@ items:
     grip: { label: 短刀, cost: 1, cooldown: 800, range: 2, damage: 20, stamina: 16 }
     name: 制式战术小刀
     type: key
-    description: 格挡与精防弹反的核心防身武器。
+    description: 近身攻击消耗体力和耐久，节省弹药。
     shapePattern: |-
       ▣
       ▣
@@ -52,10 +41,11 @@ items:
     glyph: "🗡"
   laser_sight:
     id: laser_sight
+    beltEffect: { cooldown: 1300 }
     name: 激光瞄具
     type: attachment
     exploreItemId: laser_sight
-    description: 邻接手枪（★ 接线）可令稳瞄缩圈速度 +30%、散布 -25%。
+    description: 在腰带上让星标指向手枪，射击间隔缩短至 1.3 秒。
     shapePattern: "▣☆"
     icon: img/icons/lr_laser_sight.webp
     glyph: "◎"
@@ -64,14 +54,14 @@ items:
       targetIds: [sls_pistol]
       focusTimeMult: 0.7
       spreadMult: 0.75
-      description: 银鹰手枪缩圈 -30% · 散布 -25%
+      description: 在腰带上让星标指向手枪，射击间隔缩短至 1.3 秒。
   speed_loader:
     id: speed_loader
     beltEffect: { cooldown: 1200 }
     name: 快速装弹器
     type: attachment
     exploreItemId: speed_loader
-    description: 邻接手枪（★ 接线）可令换弹耗时 -35%、弹匣容量 +4。
+    description: 在腰带上让星标指向手枪，射击间隔缩短至 1.2 秒。
     shapePattern: "▣☆"
     icon: img/icons/lr_speed_loader.webp
     glyph: "↺"
@@ -80,13 +70,14 @@ items:
       targetIds: [sls_pistol]
       reloadTimeMult: 0.65
       magBonus: 4
-      description: 银鹰手枪换弹 -35% · 弹容 +4
+      description: 在腰带上让星标指向手枪，射击间隔缩短至 1.2 秒。
   shotgun_choke:
     id: shotgun_choke
+    beltEffect: { cooldown: 2000 }
     name: 霰弹收束器
     type: attachment
     exploreItemId: shotgun_choke
-    description: 邻接霰弹枪（★ 接线）可收紧散布 30% 并提升 15% 伤害。
+    description: 在腰带上让星标指向霰弹枪，射击间隔缩短至 2 秒。
     shapePattern: "▣☆"
     icon: img/icons/lr_shotgun_choke.webp
     glyph: "⊕"
@@ -95,7 +86,7 @@ items:
       targetIds: [m870_shotgun]
       spreadMult: 0.7
       dmgMult: 1.15
-      description: M870 散布 -30% · 伤害 +15%
+      description: 霰弹枪射击间隔缩短至 2 秒
   hip_pouch:
     id: hip_pouch
     name: 警用扩展腰包

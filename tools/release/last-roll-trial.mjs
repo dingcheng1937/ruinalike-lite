@@ -11,7 +11,6 @@ assert.ok(!data.flags.event.office_cleared);
 const grid=data.moduleState['grid-case'];
 const battle=data.moduleState['depth-combat'];
 assert.ok(!battle.encounters.enc_office_guard);
-data.flags.event.scarcity_trial=true;
 data.flags.status.hp=45;
 snapshot.statusSummary='体力 45/100';
 battle.ammo={pistol:{mag:8,reserve:2},shotgun:{mag:0,reserve:0}};

@@ -158,6 +158,11 @@ export const DepthEncounterDefSchema = z.object({
   backdrop: z.string().min(1).optional(),
   seed: z.string().min(1).optional(),
   track: TrackRulesSchema.optional(),
+  supplies: z.object({
+    pistol: count.optional(),
+    minimumPistol: count.optional(),
+    repair: count.optional(),
+  }).optional(),
   duel: z.object({
     enemy: z.string().min(1),
     hp: z.number().int().positive(),
@@ -185,7 +190,13 @@ export const DepthEncounterDefSchema = z.object({
   winKnot: z.string().min(1),
   fleeKnot: z.string().min(1).optional(),
   loseKnot: z.string().min(1),
-});
+}).refine(enc => {
+  if (!enc.track && enc.supplies) return false;
+  if (!enc.track && !enc.duel) return true;
+  return !(enc.track && enc.duel) && !enc.runtimeProfile && !enc.runtimeTuning &&
+    !enc.railIntro && enc.startingCover === undefined &&
+    enc.wave.every(unit => !unit.anchor && !unit.cover);
+}, { message: '一次遭遇只能配置一种战斗模式' });
 
 export const DepthCombatRunDefaultsSchema = z.object({
   maxHp: z.number().int().positive(),

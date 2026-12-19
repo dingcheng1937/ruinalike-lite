@@ -17,7 +17,7 @@ export const WalkthroughAssertSchema = z.object({
   hpRange: z.tuple([z.number(), z.number()]).optional(),
 });
 
-export const WalkthroughStepSchema = z.object({
+export const WalkthroughStepSchema = z.strictObject({
   label: z.string().min(1).optional(),
   checkpoint: z.string().min(1).optional(),
   hotspot: z.string().min(1).optional(),
@@ -30,9 +30,6 @@ export const WalkthroughStepSchema = z.object({
   useItem: z.string().min(1).optional(),
   discardItem: z.string().min(1).optional(),
   combatOutcome: z.enum(['victory', 'evacuated', 'defeated']).optional(),
-  combatDamage: z.number().int().nonnegative().optional(),
-  combatAmmoUsed: z.record(z.string(), z.number().int().nonnegative()).optional(),
-  combatEnemyHpLeft: z.number().int().nonnegative().optional(),
   assert: WalkthroughAssertSchema.optional(),
 });
 

@@ -42,14 +42,12 @@ hud:
       trueTone: lit
 flags:
   maze.version: 0
+  maze.entry: 0
   maze.first_service: false
   maze.first_cache: false
   maze.first_power: false
   maze.last_power: false
   maze.detour: false
-  maze.entry: 0
-  maze.office: 0
-  maze.store: 0
   maze.side: false
   maze.east: false
   maze.loop: false
@@ -60,7 +58,6 @@ flags:
   maze.looted: false
   maze.guarded: false
   maze.secured: false
-  maze.kit: false
   visited.switchroom: false
   reveal.switchroom: false
   status.hp: 100
@@ -97,7 +94,6 @@ flags:
   event.maint_crossed: false
   event.entry_cleared: false
   event.office_cleared: false
-  event.scarcity_trial: false
   event.store_cleared: false
   event.store_bypassed: false
   event.record_taken: false
@@ -613,7 +609,7 @@ locations:
         pin: [20, 76]
       - id: lr_lockbox
         text: 应急工程箱
-        hint: 检查封条，取折叠路障或保留体力
+        hint: 检查封条，权衡弹药与体力
         kind: inspect
         repeatable: true
         action: lr_lockbox

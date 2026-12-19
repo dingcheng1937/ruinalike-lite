@@ -1,10 +1,4 @@
 items:
-  portable_barrier:
-    name: 折叠路障
-    description: 放入手提箱占 2×2 格。战斗时按 C 在脚前空槽架设一次，可承受 80 点伤害。
-    icon: img/icons/lr_hip_pouch.webp
-    kind: tool
-    acquireMode: toast
   first_aid_spray:
     name: 急救喷雾
     description: 警用急救喷雾，可在探索或战斗中迅速恢复 +60 HP。
@@ -38,21 +32,21 @@ items:
     useAction: lr_use_mixed_herb
   laser_sight:
     name: 激光瞄具
-    description: 放入手提箱并邻接银鹰手枪（★ 接线），大幅加快缩圈速度并收紧散布。
+    description: 在腰带上让星标指向手枪，射击间隔缩短至 1.3 秒。
     icon: img/icons/lr_laser_sight.webp
     category: gear
     kind: tool
     acquireMode: modal
   speed_loader:
     name: 快速装弹器
-    description: 放入手提箱并邻接银鹰手枪（★ 接线），加快换弹速度并提升弹匣容量。
+    description: 在腰带上让星标指向手枪，射击间隔缩短至 1.2 秒。
     icon: img/icons/lr_speed_loader.webp
     category: gear
     kind: tool
     acquireMode: modal
   shotgun_choke:
     name: 霰弹收束器
-    description: 放入手提箱并邻接 M870 霰弹枪（★ 接线），收紧散布并提高近距伤害。
+    description: 在腰带上让星标指向霰弹枪，射击间隔缩短至 2 秒。
     icon: img/icons/lr_shotgun_choke.webp
     category: gear
     kind: tool

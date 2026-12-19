@@ -756,6 +756,27 @@
             ],
             "additionalProperties": false
           },
+          "supplies": {
+            "type": "object",
+            "properties": {
+              "pistol": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "minimumPistol": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "repair": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "additionalProperties": false
+          },
           "duel": {
             "type": "object",
             "properties": {

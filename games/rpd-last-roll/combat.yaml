@@ -1,62 +1,19 @@
-tuning:
-  enemySpeedScale: 1.65
-  enemyHpScale: 1.15
-  pistolBaseSpreadPx: 19
-  parryWindowSec: 0.3
-  evacDurationSec: 3.0
-  retreatPullSpeed: 18.0
-  focusTimeSec: 0.55
-  inputBufferSec: 0.15
-  attackTokenCooldownSec: 0.55
 runDefaults:
   maxHp: 100
   knifeDurability: 100
   startAmmo:
     pistol:
       mag: 8
-      reserve: 6
+      reserve: 2
     shotgun:
-      mag: 3
+      mag: 1
       reserve: 0
 encounters:
   enc_entry_guard:
     id: enc_entry_guard
     name: 高窗外沿伏击
-    subtitle: 中间铁床能挡飞斧。松开稳瞄停火隐蔽，按 R 换弹。红圈落地前横移。
-    backdrop: img/lr_scene_north.jpg
-    startingCover: true
-    layoutFlag: maze.entry
-    seed: lr-entry-guard
-    canEvacuate: true
-    railIntro:
-      durationSec: 2.8
-      prompt: 翻窗落地推进 · 快枪击碎走廊补给箱！
-      targets:
-        - id: rail_entry_crate
-          label: 警用弹药箱
-          kind: ammo_pistol
-          amount: 2
-          appearAtSec: 0.45
-          durationSec: 2.1
-          xNorm: 0.28
-          yNorm: 0.56
-    wave:
-      - archetypeId: infected
-        slot: 1
-        depth: 58
-      - archetypeId: infected
-        slot: 3
-        depth: 74
-      - archetypeId: thrower
-        slot: 4
-        depth: 70
-    winKnot: lr_entry_combat_win
-    fleeKnot: lr_entry_combat_flee
-    loseKnot: lr_combat_defeat
-  enc_office_guard:
-    id: enc_office_guard
-    name: 西侧办公室外廊守卫
-    track:
+    subtitle: 点选敌人开火，近身时按 F 踢退。空格暂停。
+    track: &corridor
       control: 2
       stamina: 100
       regen: 8
@@ -73,7 +30,7 @@ encounters:
           windup: 1000
           rest: 1500
           ranged: false
-          anatomy:
+          anatomy: &humanoid
             - { part: body, x: 0.5, y: 0.4 }
             - { part: legs, x: 0.5, y: 0.76, lesson: gait }
             - { part: head, x: 0.5, y: 0.16, lesson: vital }
@@ -93,31 +50,33 @@ encounters:
             - { part: legs, x: 0.5, y: 0.76, lesson: gait }
             - { part: head, x: 0.53, y: 0.29, lesson: vital }
             - { part: hand, x: 0.51, y: 0.15, lesson: disarm }
+    backdrop: img/lr_scene_north.jpg
+    canEvacuate: true
+    supplies: { pistol: 2, minimumPistol: 5, repair: 8 }
+    wave:
+      - archetypeId: infected
+        slot: 1
+        depth: 58
+        distance: 8
+      - archetypeId: infected
+        slot: 3
+        depth: 74
+        distance: 11
+      - archetypeId: thrower
+        slot: 4
+        depth: 70
+        distance: 12
+    winKnot: lr_entry_combat_win
+    fleeKnot: lr_entry_combat_flee
+    loseKnot: lr_combat_defeat
+  enc_office_guard:
+    id: enc_office_guard
+    name: 西侧办公室外廊守卫
+    track: *corridor
     subtitle: 先压制两名感染者，注意后排飞斧。空格暂停，点选武器可单独指派。
     backdrop: img/lr_scene_office.jpg
-    layoutFlag: maze.office
-    seed: lr-office-guard
     canEvacuate: true
-    railIntro:
-      durationSec: 3.0
-      prompt: 首次进入外廊自动回收弹药与磨刀盒。
-      targets:
-        - id: rail_office_ammo
-          label: 9mm 弹药盒
-          kind: ammo_pistol
-          amount: 2
-          appearAtSec: 0.35
-          durationSec: 1.65
-          xNorm: 0.72
-          yNorm: 0.44
-        - id: rail_office_knife
-          label: 战术磨刀盒
-          kind: knife_kit
-          amount: 25
-          appearAtSec: 1.25
-          durationSec: 1.55
-          xNorm: 0.26
-          yNorm: 0.62
+    supplies: { pistol: 2, minimumPistol: 5, repair: 25 }
     wave:
       - archetypeId: infected
         slot: 1
@@ -127,55 +86,37 @@ encounters:
         slot: 0
         depth: 70
         distance: 9
-        anchor: LEFT_WALL
       - archetypeId: thrower
         slot: 4
         depth: 74
         distance: 11
-        cover:
-          hp: 45
-          label: 翻倒铁柜
-          peekIntervalSec: 1.7
-          peekDurationSec: 2.1
     winKnot: lr_office_combat_win
     fleeKnot: lr_office_combat_flee
     loseKnot: lr_combat_defeat
   enc_store_guard:
     id: enc_store_guard
     name: 保管室正门重装守卫
-    subtitle: 先清侧墙幼体防视野受阻；重甲狂徒蓄力时射头打空打断槽，或按 A/D + Space 闪避红光
+    subtitle: 先消灭幼体，再打腿使重甲守卫失衡，按 F 追踢。
+    track:
+      control: 2
+      stamina: 100
+      regen: 8
+      kick: { cost: 35, range: 2, cooldown: 3000, push: 3, damage: 10, downDamage: 35 }
+      parts: { headRange: 5, near: 1.5, far: 0.8, legSlow: 0.4, slowMs: 2000, kneeMs: 2500, handDamage: 5 }
+      enemies:
+        latcher: { name: 幼体, hp: 30, stance: 20, range: 1, speed: 1.5, damage: 10, windup: 800, rest: 1300, ranged: false, anatomy: *humanoid }
+        brute: { name: 重甲守卫, hp: 180, stance: 60, range: 2, speed: 0.8, damage: 35, windup: 2000, rest: 2000, ranged: false, anatomy: *humanoid }
     backdrop: img/lr_scene_store.jpg
-    layoutFlag: maze.store
-    seed: lr-store-guard
     canEvacuate: true
-    railIntro:
-      durationSec: 3.2
-      prompt: 逼近保管室正门 · 快枪击碎霰弹盒与应急药包！
-      targets:
-        - id: rail_store_shells
-          label: 壁挂霰弹盒
-          kind: ammo_shotgun
-          amount: 2
-          appearAtSec: 0.4
-          durationSec: 1.7
-          xNorm: 0.74
-          yNorm: 0.38
-        - id: rail_store_herb
-          label: 应急药草箱
-          kind: med_herb
-          amount: 15
-          appearAtSec: 1.35
-          durationSec: 1.65
-          xNorm: 0.24
-          yNorm: 0.58
     wave:
       - archetypeId: latcher
         slot: 4
         depth: 80
-        anchor: RIGHT_WALL
+        distance: 6
       - archetypeId: brute
         slot: 2
         depth: 62
+        distance: 10
     winKnot: lr_store_combat_win
     fleeKnot: lr_store_combat_flee
     loseKnot: lr_combat_defeat
@@ -184,42 +125,13 @@ encounters:
     name: 配电室伏兵
     subtitle: 压制投掷手，取工程箱补给，继续追查胶卷
     backdrop: img/lr_scene_store.jpg
-    duel:
-      enemy: 投掷手
-      hp: 100
-      stance: 60
-      windup: 2000
-      rest: 1500
-      damage: 35
-      cooldown: 2200
-      fast: 1600
-      kick: 40
-      shotgun:
-        cooldown: 3000
-        fast: 2500
-        parts:
-          hand: [10, 0]
-          body: [45, 15]
-          legs: [25, 40]
-      parts:
-        hand: [5, 0]
-        body: [30, 10]
-        legs: [15, 30]
-    layoutFlag: maze.store
-    startingCover: true
+    track: *corridor
     canEvacuate: true
-    runtimeProfile: v2
-    runtimeTuning:
-      inputBufferSec: 0.3
-      aimSensitivity: 0.0025
-      aimRaiseSec: 0.18
-      aimLowerSec: 0.22
-      aimBreathAmplitude: 0.35
-      cameraKickScale: 1
     wave:
       - archetypeId: thrower
         slot: 2
         depth: 75
+        distance: 8
     winKnot: lr_power_win
     fleeKnot: lr_power_flee
     loseKnot: lr_combat_defeat

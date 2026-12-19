@@ -28,12 +28,11 @@ steps:
   - label: 翻入翻窗平台并迎战高窗伏击（真实战斗结算）
     travel: entry
     combatOutcome: victory
-    combatDamage: 12
     assert:
       location: entry
       flags:
         event.entry_cleared: true
-      hpRange: [80, 95]
+      hpRange: [90, 100]
   - label: 走安全后勤通道进入后勤补给间（避开碎玻璃 -15 HP）
     travel: supply_cache
     assert:
@@ -92,7 +91,6 @@ steps:
   - label: 在外廊正面击败保管室重甲狂徒
     hotspot: lr_spot_gate_store_combat
     combatOutcome: victory
-    combatDamage: 18
     assert:
       flags:
         event.store_cleared: true
@@ -318,14 +316,11 @@ segments:
           flags:
             status.hp: 12
             maze.looted: true
-          items:
-            portable_barrier: 1
       - hotspot: lr_lockbox
         assert:
           flags:
             status.hp: 12
-          items:
-            portable_barrier: 1
+            maze.looted: true
   - id: seg_power
     title: 保险丝开启独立捷径
     initialState:
@@ -371,7 +366,7 @@ segments:
       - hotspot: lr_lockbox
         choices: [0]
         assert:
-          items:
-            portable_barrier: 1
+          flags:
+            maze.looted: true
       - travel: supply_cache
       - travel: gate

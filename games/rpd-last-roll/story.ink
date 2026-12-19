@@ -22,12 +22,10 @@ EXTERNAL combat_repair_knife(amount)
 ~ temp layout = RANDOM(1, 96)
 ~ temp route = layout % 6
 ~ set_flag("maze.version", 2)
+~ set_flag("maze.entry", layout)
 { route < 2:
     ~ set_flag("maze.first_service", true)
 }
-~ set_flag("maze.entry", layout)
-~ set_flag("maze.office", 1 + (layout / 4))
-~ set_flag("maze.store", RANDOM(1, 96))
 { route == 2 || route == 3:
     ~ set_flag("maze.first_cache", true)
 }
@@ -217,7 +215,7 @@ EXTERNAL combat_repair_knife(amount)
 }
 # speaker: claire
 # mood: alert
-铁床后面能躲飞斧。两个人正朝我冲过来，得赶在他们拆掉铁床前解决投掷手。
+两个人冲过来了，后面还有个投掷手。点敌人就能开火，打中持械手能打断飞斧。空格暂停，靠近时按 F 踢退。
 # combat: preset:enc_entry_guard
 [COMBAT]
 -> DONE
@@ -249,8 +247,9 @@ EXTERNAL combat_repair_knife(amount)
 === lr_entry_combat_flee ===
 { combat_get_ammo("pistol") == 0 && combat_get_ammo("shotgun") == 0:
     ~ combat_add_ammo("pistol", 4)
+    ~ combat_repair_knife(8)
     # speaker: claire
-    从退路搜出应急手枪弹 4 发。重新交战前可以调整腰带。
+    从退路搜出应急手枪弹 4 发，磨刀恢复 8 点耐久。重新交战前可以调整腰带。
 }
 # speaker: claire
 # mood: alert
@@ -312,7 +311,7 @@ EXTERNAL combat_repair_knife(amount)
 { has_flag("event.record_taken"):
     # speaker: claire
     《封锁记录》已经到手。{has_flag("unlock.spade_shortcut"):回办公室走黑桃门就能撤离。|回办公室拉开黑桃门的应急闩就能撤离。}
-    正门有重甲守卫。红光重击可以用掩体挡一次，没掩体时侧闪或打断持械手。
+    正门有重甲守卫。打腿使它失衡，再用追踢压制。
     {
     - has_flag("event.maint_crossed"):
         维修通道已经清理过，再走不用消耗体力。
@@ -355,8 +354,9 @@ EXTERNAL combat_repair_knife(amount)
 === lr_office_combat_flee ===
 { combat_get_ammo("pistol") == 0 && combat_get_ammo("shotgun") == 0:
     ~ combat_add_ammo("pistol", 4)
+    ~ combat_repair_knife(8)
     # speaker: claire
-    从退路搜出应急手枪弹 4 发。重新交战时先按 R 装填。
+    从退路搜出应急手枪弹 4 发，磨刀恢复 8 点耐久。重新交战时点选目标开火。
 }
 # speaker: claire
 # mood: alert
@@ -372,24 +372,12 @@ EXTERNAL combat_repair_knife(amount)
 }
 ~ set_flag("event.record_taken", true)
 ~ add_item("lockdown_record", 1)
-{ has_flag("event.scarcity_trial"):
-    ~ unlock_file("file_lockdown_record")
-    # speaker: claire
-    记录到手了。弹药盒是空的。手枪还剩 {combat_get_ammo("pistol")} 发，霰弹 {combat_get_ammo("shotgun")} 发，生命 {get_hp()}。
-    打开东墙的黑桃门就能回大厅交记录。追胶卷得回岔口，穿过保管室去找 106 号柜。
-    { get_hp() <= 20:
-        维修通道会扣 20 点生命，至少要有 21 点才能进去。走正门就得对付重甲守卫。
-    - else:
-        正门有重甲守卫。绕维修通道能避战，穿过去还剩 {get_hp() - 20} 点生命。
-    }
-    -> DONE
-}
 ~ add_item("shotgun_choke", 1)
-~ combat_add_ammo("shotgun", 3)
 ~ unlock_file("file_lockdown_record")
 # flash: amber
 # speaker: claire
-《封锁记录》下压着三发霰弹和一枚霰弹收束器。拉开东墙黑桃门就能回大厅交接。要查清 00:10 的事，得带着记录去 106 号柜找胶卷，再到暗房显影。
+《封锁记录》下压着一枚霰弹收束器。拉开东墙黑桃门就能回大厅交接。要查清 00:10 的事，得去保管室 106 号柜取胶卷，再到暗房显影。
+手枪还剩 {combat_get_ammo("pistol")} 发，霰弹 {combat_get_ammo("shotgun")} 发。{get_hp() > 20:绕维修通道能避开正门的重甲守卫，穿过去还剩 {get_hp() - 20} HP。|走维修通道至少要 21 HP。先治疗，或者带记录撤离。}
 -> DONE
 
 === lr_act_office_spade ===
@@ -437,7 +425,7 @@ EXTERNAL combat_repair_knife(amount)
 }
 # speaker: claire
 # mood: alert
-正面压向保管室正门，迎战披甲狂徒与感染者！
+幼体冲过来了！先清掉它，重甲守卫近身时再瞄准头部。
 # combat: preset:enc_store_guard
 [COMBAT]
 -> DONE
@@ -445,18 +433,12 @@ EXTERNAL combat_repair_knife(amount)
 === lr_store_combat_win ===
 ~ set_flag("event.store_cleared", true)
 ~ set_flag("reveal.store", true)
-~ combat_add_ammo("shotgun", 4)
 # speaker: claire
-漂亮！正面击倒了保管室重甲狂徒（缴获霰弹 +4），正门已畅通，可以进去开启 106 号证物柜！
+漂亮！正面击倒了保管室重甲守卫，正门已畅通，可以进去开启 106 号证物柜！
 # returnToMap: store
 -> DONE
 
 === lr_store_combat_flee ===
-{ combat_get_ammo("pistol") == 0 && combat_get_ammo("shotgun") == 0:
-    ~ combat_add_ammo("pistol", 4)
-    # speaker: claire
-    从退路搜出应急手枪弹 4 发。重新交战时先按 R 装填。
-}
 # speaker: claire
 # mood: alert
 顶着重甲压力成功退回外廊掩体（狂徒剩余血量已保留）。若弹药不足但体力尚可，可以点外廊左侧的维修梯（-20 HP）绕开守卫潜入保管室！
@@ -503,7 +485,7 @@ EXTERNAL combat_repair_knife(amount)
 ~ heal_hp(25)
 # shake: heavy
 # flash: red
-# ending: 出击失败 ;; 救援队把你拖出了封锁区。读取交战前的存档，试试先稳瞄头部，或转身撤退，保留已造成的伤势。
+# ending: 出击失败 ;; 救援队把你拖出了封锁区。读取交战前的存档，试试先近距离瞄准头部，或转身撤退，保留已造成的伤势。
 # speaker: claire
 # mood: injured
 防线崩溃重伤倒地，随身出击任务宣告失败（体力剩余 25 HP）。请重开出击或读档再战！
@@ -836,12 +818,8 @@ EXTERNAL combat_repair_knife(amount)
 === lr_lockbox ===
 { has_flag("maze.guarded") && not has_flag("maze.secured"):
     # speaker: claire
-    投掷手守着工程箱。飞斧两秒后落下，损失 35 体力。门边有整备台，也可以绕去黑桃门交记录。
+    投掷手守着工程箱。飞斧蓄力两秒，射击持械手可打断。门边有整备台，也可以绕去黑桃门交记录。
     + [迎战，清除工程箱旁的威胁]
-        { not has_flag("maze.kit"):
-            ~ set_flag("maze.kit", true)
-            ~ add_item("portable_barrier", 1)
-        }
         # combat: preset:enc_power
         先把它引出来！
         -> DONE
@@ -858,7 +836,7 @@ EXTERNAL combat_repair_knife(amount)
     -> DONE
 }
 # speaker: claire
-{not has_flag("maze.kit"):箱内有可折叠路障，占用四格。}{has_flag("maze.trap"):外壳带电，强开要付出 8 体力，夹层还有两发霰弹。|封条没有烧焦，箱底还有四发手枪弹。}
+{has_flag("maze.trap"):外壳带电，强开要付出 8 体力，夹层还有两发霰弹。|封条没有烧焦，箱底还有四发手枪弹。}
 * [取出装备]
     ~ set_flag("maze.looted", true)
     { has_flag("maze.trap"):
@@ -866,9 +844,6 @@ EXTERNAL combat_repair_knife(amount)
         ~ combat_add_ammo("shotgun", 2)
     - else:
         ~ combat_add_ammo("pistol", 4)
-    }
-    { not has_flag("maze.kit"):
-        ~ add_item("portable_barrier", 1)
     }
     补给收好了。
     -> DONE

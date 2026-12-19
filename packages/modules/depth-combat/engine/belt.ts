@@ -73,10 +73,14 @@ export class BeltFight extends Track {
     this.focus={enemy:'',part:'body'};
     for(const g of this.guns)g.waiting=true;
   }
+  readyWeapon() {
+    const gun = this.guns.find(g => g.cost <= this.cap && (g.ammo ? this.ammo[g.ammo] : this.knife) > 0);
+    if (gun && !gun.active) this.hold(gun.uid);
+  }
   // Headless walkthroughs must issue the same initial commands as a player.
   equipDefault(){
     for(const g of this.guns){
-      if(g.cost+this.used<=this.cap&&(g.ammo?this.ammo[g.ammo]:this.knife)>0)this.hold(g.uid);
+      if(!g.active&&g.cost+this.used<=this.cap&&(g.ammo?this.ammo[g.ammo]:this.knife)>0)this.hold(g.uid);
     }
     if(this.living.length)this.aim(this.living[0].uid,'body');
   }

@@ -5,7 +5,6 @@ import type { HeadlessModuleContext, HeadlessModuleHooks } from '../../core/engi
 import type { DepthEncounterDef, DepthWeaponId, GameBundle } from '../../schema/index.ts';
 import { AttacheCaseBoard, type WeaponModMap } from '../../shared/case/engine/case-board.ts';
 import { GRID_CASE_MODULE_ID } from '../../shared/case/id.ts';
-import { DEFAULT_ENEMY_ARCHETYPES } from './engine/config.ts';
 import type {
   CombatMedicalItem,
   Tactics,
@@ -32,7 +31,7 @@ export interface DepthCombatPersistentState {
 export interface DepthCombatRequest {
   layout?: SerializedCaseState;
   controlBonus?: number;
-  suppliesReceived?: boolean;
+  suppliesReceived?: { pistol: number; repair: number };
   report?: TrackResult;
   hasBarrier?: boolean;
   receipt?: DepthCombatResult;
@@ -53,9 +52,6 @@ interface HeadlessInteractionResponse {
   headless: true;
   stepOptions?: {
     combatOutcome?: 'victory' | 'evacuated' | 'defeated';
-    combatDamage?: number;
-    combatAmmoUsed?: Record<string, number>;
-    combatEnemyHpLeft?: number;
   };
 }
 
@@ -133,87 +129,7 @@ function resolveHeadlessCombat(
   const outcome = stepOptions?.combatOutcome ?? 'victory';
   if (req.encounter.track && bundle.gridCase) return playTrack(req,bundle.gridCase,outcome);
   if (req.encounter.duel) return playDuel(req, outcome);
-  const dmg = stepOptions?.combatDamage ?? (outcome === 'victory' ? 12 : outcome === 'evacuated' ? 8 : req.playerHp);
-  const nextHp = outcome === 'defeated' ? 0 : Math.max(1, req.playerHp - dmg);
-
-  const nextAmmo: Record<DepthWeaponId, WeaponAmmoState> = {
-    pistol: { ...req.ammo.pistol },
-    shotgun: { ...req.ammo.shotgun },
-  };
-  const pistolUsed = stepOptions?.combatAmmoUsed?.pistol ?? (outcome === 'victory' ? 4 : 1);
-  const shotgunUsed = stepOptions?.combatAmmoUsed?.shotgun ?? 0;
-
-  const deductAmmo = (wId: DepthWeaponId, used: number) => {
-    let rem = Math.max(0, used);
-    const takeMag = Math.min(nextAmmo[wId].mag, rem);
-    nextAmmo[wId].mag -= takeMag;
-    rem -= takeMag;
-    if (rem > 0) {
-      const takeRes = Math.min(nextAmmo[wId].reserve, rem);
-      nextAmmo[wId].reserve -= takeRes;
-    }
-  };
-  deductAmmo('pistol', pistolUsed);
-  deductAmmo('shotgun', shotgunUsed);
-
-  let remainingEnemies: PersistedEnemySnapshot[] = [];
-  if (outcome === 'evacuated') {
-    if (req.enemiesSnapshot && req.enemiesSnapshot.length > 0) {
-      remainingEnemies = req.enemiesSnapshot.map((e, idx) => ({
-        ...e,
-        hp:
-          idx === 0 && stepOptions?.combatEnemyHpLeft !== undefined
-            ? stepOptions.combatEnemyHpLeft
-            : e.hp,
-      }));
-    } else {
-      remainingEnemies = req.encounter.wave.map((u, idx) => {
-        const arch = bundle.combat?.archetypes?.[u.archetypeId] ?? DEFAULT_ENEMY_ARCHETYPES[u.archetypeId];
-        const archMax = Math.round((arch?.maxHp ?? 100) * (bundle.combat?.tuning?.enemyHpScale ?? 1));
-        return {
-          uid: `E${idx + 1}`,
-          archetypeId: u.archetypeId,
-          slot: u.slot,
-          depth: u.depth,
-          hp:
-            idx === 0 && stepOptions?.combatEnemyHpLeft !== undefined
-              ? stepOptions.combatEnemyHpLeft
-              : archMax,
-          maxHp: archMax,
-        };
-      });
-    }
-  }
-
-  return {
-    outcome,
-    nextHp,
-    nextKnifeDurability: Math.max(0, req.knifeDurability - (outcome === 'victory' ? 10 : 5)),
-    nextAmmo,
-    remainingEnemies,
-    inventoryDelta: {},
-    stats: {
-      shotsFired: pistolUsed + shotgunUsed,
-      shotsHit: pistolUsed + shotgunUsed,
-      weakpointHits: outcome === 'victory' ? 2 : 0,
-      staggers: outcome === 'victory' ? 1 : 0,
-      parries: 0,
-      blocks: 0,
-      meleeExecutions: 0,
-      axesShotDown: 0,
-      kills: outcome === 'victory' ? req.encounter.wave.length : 0,
-      damageTaken: dmg,
-      healsUsed: 0,
-      railTargetsHit: 0,
-      coversDestroyed: 0,
-      bossCancels: 0,
-      latchersCleared: 0,
-      pistolShots: pistolUsed,
-      shotgunShots: shotgunUsed,
-      knifeSpent: outcome === 'victory' ? 10 : 5,
-      evacuated: outcome === 'evacuated',
-    },
-  };
+  throw new Error('无头战斗需要可模拟的规则和对应装备配置');
 }
 
 export const depthCombatHooks: HeadlessModuleHooks = {
@@ -227,7 +143,7 @@ export const depthCombatHooks: HeadlessModuleHooks = {
       const encounterId = trimmed.slice('preset:'.length).trim();
       const bundle = ctx.getBundle?.();
       const enc = bundle?.combat?.encounters?.[encounterId];
-      if (!bundle || !enc) return;
+      if (!bundle || !enc) throw new Error('未知战斗遭遇 ' + encounterId);
 
       const persistent = getCombatPersistentState(ctx);
       const maxHp = bundle.combat?.runDefaults?.maxHp ?? 100;
@@ -241,11 +157,16 @@ export const depthCombatHooks: HeadlessModuleHooks = {
       const encState = persistent.encounters[encounterId];
       const inv = ctx.getInventory?.() ?? {};
       let layoutState: SerializedCaseState | undefined;
-      if(enc.track && !encState){
-        for(const target of enc.railIntro?.targets??[]){
-          if(target.kind==='ammo_pistol')persistent.ammo.pistol.reserve+=target.amount;
-          if(target.kind==='knife_kit')persistent.knifeDurability=Math.min(100,persistent.knifeDurability+target.amount);
-        }
+      if (enc.track && !bundle.gridCase) throw new Error('纵深战斗缺少手提箱配置');
+      const supplies = !encState && enc.track ? enc.supplies : undefined;
+      let suppliesReceived: DepthCombatRequest['suppliesReceived'];
+      if (supplies) {
+        const pistol = persistent.ammo.pistol;
+        const rounds = Math.max(supplies.pistol ?? 0, (supplies.minimumPistol ?? 0) - pistol.mag - pistol.reserve);
+        const repair = Math.min(supplies.repair ?? 0, Math.max(0, 100 - persistent.knifeDurability));
+        pistol.reserve += rounds;
+        persistent.knifeDurability += repair;
+        suppliesReceived = { pistol: rounds, repair };
       }
       let portable = false;
       let weaponMods: Partial<WeaponModMap> | undefined;
@@ -270,7 +191,7 @@ export const depthCombatHooks: HeadlessModuleHooks = {
         tactical: { startingCover: enc.startingCover, portable: portable && inv.portable_barrier > 0, covers: encState?.covers, terrain },
         layout: layoutState,
         controlBonus: enc.track?.bonusFlags?.reduce((n,id)=>n+Math.max(0,Math.floor(ctx.getFlagNumber(id)||0)),0),
-        suppliesReceived: Boolean(enc.track && !encState),
+        suppliesReceived,
         hasBarrier: Boolean(inv.portable_barrier),
         encounterId,
         encounter: layout ? { ...enc, seed: (enc.seed ?? encounterId) + '-' + layout,
