@@ -197,6 +197,10 @@ function resolveHeadlessCombat(
       coversDestroyed: 0,
       bossCancels: 0,
       latchersCleared: 0,
+      pistolShots: pistolUsed,
+      shotgunShots: shotgunUsed,
+      knifeSpent: outcome === 'victory' ? 10 : 5,
+      evacuated: outcome === 'evacuated',
     },
   };
 }

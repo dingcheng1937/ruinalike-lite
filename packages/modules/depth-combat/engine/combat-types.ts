@@ -201,6 +201,10 @@ export interface DepthCombatStats {
   coversDestroyed: number;
   bossCancels: number;
   latchersCleared: number;
+  pistolShots: number;
+  shotgunShots: number;
+  knifeSpent: number;
+  evacuated: boolean;
 }
 
 export interface DepthCombatRunInput {

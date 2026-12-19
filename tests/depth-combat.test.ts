@@ -28,9 +28,11 @@ import { computeViewTransform } from '../packages/modules/depth-combat/renderer/
 import { projectCameraLocalToScreen } from '../packages/modules/depth-combat/renderer/corridor-projection.ts';
 import {
   groundAnchorY,
+  screenRayToWorld,
   screenRectToCameraLocal,
   shoulderProjectRect,
   tacticalGroundAnchorY,
+  worldToScreen,
 } from '../packages/modules/depth-combat/engine/projection.ts';
 import {
   parseCombatCollisionCatalog,
@@ -1093,4 +1095,152 @@ test('formal combat catalog enables v2 only on the short power-room encounter', 
   for (const id of ['enc_entry_guard', 'enc_office_guard', 'enc_store_guard']) {
     assert.equal(catalog.encounters[id].runtimeProfile, undefined);
   }
+});
+
+test('worldToScreen and screenRayToWorld round-trip across depth tiers and camera angles', () => {
+  const cameras = [
+    { yaw: 0, pitch: 0, zoom: 1 },
+    { yaw: -0.5, pitch: 0.25, zoom: 1.12 },
+    { yaw: 0.4, pitch: -0.1, zoom: 1.22 },
+  ];
+  for (const depth of [9, 15, 50, 100]) {
+    for (const worldX of [-1.2, 0, 1.2]) {
+      for (const camera of cameras) {
+        const point = { worldX, cameraX: 0.62, height: 1.1, depth };
+        const screen = worldToScreen(point, camera);
+        const back = screenRayToWorld(screen, camera, depth, point.cameraX);
+        assert.ok(Math.abs(back.worldX - worldX) < 1e-6, `worldX depth ${depth}: ${back.worldX}`);
+        assert.ok(Math.abs(back.height - point.height) < 1e-6, `height depth ${depth}: ${back.height}`);
+      }
+    }
+  }
+
+  const rect = getEnemyScreenRect(
+    { depth: 50, slot: 2, state: 'APPROACH', worldX: 0, cameraX: 0.62 },
+    DEFAULT_ENEMY_ARCHETYPES.infected,
+  );
+  const foot = worldToScreen(
+    { worldX: 0, cameraX: 0.62, height: 0, depth: 50 },
+    { yaw: 0, pitch: 0, zoom: 1 },
+  );
+  assert.ok(Math.abs(foot.x - rect.centerX) < 1e-6);
+  assert.ok(Math.abs(foot.y - rect.footY) < 1e-6);
+});
+
+test('30/60/120 fps steps keep the same frame-collision hit result', () => {
+  const run = (fps: number) => {
+    const game = shoulderDuel(50);
+    const enemy = game.enemies[0];
+    const view = game.aimView!;
+    game.setAimHeld(true);
+    const frames = Math.round(0.2 * fps);
+    for (let i = 0; i < frames; i += 1) game.update(1 / fps);
+    const boxes = game.getHitboxes(game.getArchetype('infected'));
+    for (let i = 0; i < 5; i += 1) {
+      const rect = getPartScreenRect(game.screenRect(enemy), boxes.HEAD, enemy.depth, 'HEAD');
+      view.turn((rect.x + rect.w / 2 - 480) / 1.47, (rect.y + rect.h / 2 - 290) / 1.47);
+    }
+    game.player.focus = 1;
+    game.pressFire();
+    for (let i = 0; i < Math.ceil(0.3 * fps); i += 1) game.update(1 / fps);
+    return { part: enemy.lastHitPart, shots: game.stats.shotsFired, hpLost: enemy.maxHp - enemy.hp };
+  };
+  const results = [30, 60, 120].map(run);
+  for (const result of results) {
+    assert.equal(result.shots, 1);
+    assert.equal(result.part, 'HEAD');
+  }
+  assert.ok(results[0].hpLost > 0);
+  assert.ok(Math.abs(results[0].hpLost - results[2].hpLost) <= 2);
+});
+
+test('non-frame archetypes respect walls, muzzle blockage and cross-wall enemy attacks', () => {
+  const base = loadCollisionCatalog();
+  const wall = { id: 'test-screen-wall', x1: 400, y1: 0, x2: 400, y2: 580, depth: 5 };
+  const blockedCatalog = { ...base, walls: [wall] };
+  const options = {
+    tactical: { terrain: 'open' as const },
+    wave: [{ archetypeId: 'thrower' as const, slot: 0, depth: 60 }],
+    tuning: { pistolBaseSpreadPx: 0, focusTimeSec: 0.1, alwaysAimTrackpad: true },
+    seed: 'wall-shot-test',
+  };
+
+  const aimTorso = (game: DepthCombatEngine) => {
+    const enemy = game.enemies[0];
+    const box = getPartScreenRect(
+      game.screenRect(enemy),
+      DEFAULT_ENEMY_ARCHETYPES.thrower.hitboxes!.TORSO,
+      enemy.depth,
+      'TORSO',
+    );
+    game.setMousePos(box.x + box.w / 2, box.y + box.h / 2);
+  };
+
+  const blocked = new DepthCombatEngine({ ...options, collisionCatalog: blockedCatalog });
+  blocked.setAimHeld(true);
+  for (let i = 0; i < 12; i += 1) blocked.update(0.05);
+  aimTorso(blocked);
+  blocked.pressFire();
+  assert.equal(blocked.stats.shotsFired, 0, 'muzzleBlocked must reject a wall-blocked line of fire');
+  assert.equal(blocked.enemies[0].hp, blocked.enemies[0].maxHp);
+
+  const open = new DepthCombatEngine(options);
+  open.setAimHeld(true);
+  for (let i = 0; i < 12; i += 1) open.update(0.05);
+  aimTorso(open);
+  open.pressFire();
+  assert.equal(open.stats.shotsFired, 1);
+  assert.ok(open.enemies[0].hp < open.enemies[0].maxHp);
+
+  const meleeWall = { id: 'melee-wall', x1: 0, y1: 340, x2: 960, y2: 340, depth: 5 };
+  const meleeCatalog = { ...base, walls: [meleeWall] };
+  const meleeOptions = {
+    tactical: { terrain: 'open' as const },
+    wave: [{ archetypeId: 'infected' as const, slot: 2, depth: 9 }],
+    seed: 'wall-melee-test',
+  };
+  const shielded = new DepthCombatEngine({ ...meleeOptions, collisionCatalog: meleeCatalog });
+  for (let i = 0; i < 80; i += 1) shielded.update(0.05);
+  assert.equal(shielded.player.hp, shielded.player.maxHp);
+  assert.equal(shielded.stats.damageTaken, 0);
+
+  const exposed = new DepthCombatEngine(meleeOptions);
+  for (let i = 0; i < 80; i += 1) exposed.update(0.05);
+  assert.ok(exposed.stats.damageTaken > 0);
+});
+
+test('combat stats summarise weapon ammo, knife durability and evacuation choice', () => {
+  const solo = loadSoloPreset();
+  const game = new DepthCombatEngine(presetToEngineOptions(solo, {
+    tuning: { pistolBaseSpreadPx: 0, inputBufferSec: 0.3, focusTimeSec: 0.2 },
+  }));
+  game.setAimHeld(true);
+  for (let i = 0; i < 12; i += 1) game.update(1 / 60);
+  game.pressFire();
+  assert.equal(game.stats.pistolShots, 1);
+  assert.equal(game.stats.shotgunShots, 0);
+  assert.equal(game.stats.knifeSpent, 0);
+  assert.equal(game.stats.evacuated, false);
+
+  const parry = new DepthCombatEngine({
+    wave: [{ archetypeId: 'infected', slot: 2, depth: 18 }],
+    seed: 'stats-parry',
+  });
+  for (let i = 0; i < 80 && parry.enemies[0].state !== 'PARRY_WINDOW'; i += 1) parry.update(0.05);
+  assert.equal(parry.enemies[0].state, 'PARRY_WINDOW');
+  parry.pressGuard();
+  assert.equal(parry.stats.knifeSpent, 5);
+  assert.equal(parry.player.knifeDurability, 95);
+
+  const evac = new DepthCombatEngine({
+    wave: [{ archetypeId: 'brute', slot: 2, depth: 82 }],
+    seed: 'stats-evac',
+  });
+  evac.pressTurn180();
+  for (let i = 0; i < 8; i += 1) evac.update(0.05);
+  evac.setRetreatHeld(true);
+  for (let i = 0; i < 450 && evac.matchStatus === 'PLAYING'; i += 1) evac.update(0.05);
+  assert.equal(evac.matchStatus, 'EVACUATED');
+  assert.equal(evac.stats.evacuated, true);
+  assert.equal(evac.exportResult().stats.evacuated, true);
 });

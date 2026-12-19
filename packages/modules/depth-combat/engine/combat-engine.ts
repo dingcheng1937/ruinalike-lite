@@ -41,7 +41,6 @@ import type {
   MatchStatus,
   CombatRailTarget,
   WeaponAmmoState,
-  PersistedEnemySnapshot,
   CombatMedicalItem,
   CombatEffect,
   Barrier,
@@ -385,6 +384,10 @@ export class DepthCombatEngine {
       coversDestroyed: 0,
       bossCancels: 0,
       latchersCleared: 0,
+      pistolShots: 0,
+      shotgunShots: 0,
+      knifeSpent: 0,
+      evacuated: false,
     };
 
     this.deployEncounterWave();
@@ -836,7 +839,7 @@ export class DepthCombatEngine {
   // Project the cursor onto the nearest enemy plane, then intersect the
   // muzzle-to-target segment with the player's barrier plane in camera space.
   muzzleBlocked() {
-    if (this.sceneState !== 'COMBAT_LOCK' || !this.covers.length) return false;
+    if (this.sceneState !== 'COMBAT_LOCK') return false;
     const {mouseX, mouseY} = this.input;
     const focal = 290 / Math.tan(31 * Math.PI / 180);
     let depth = 44;
@@ -846,6 +849,11 @@ export class DepthCombatEngine {
       if (mouseX < rect.x || mouseX > rect.x + rect.w || mouseY < rect.y || mouseY > rect.footY) continue;
       depth = Math.min(depth, 1.62 * focal / Math.max(1, rect.footY - 290));
     }
+    const walls = this.collisionCatalog?.walls ?? [];
+    if (walls.length > 0 && rayHitsWall(walls, { x: 480, y: 290 }, { x: mouseX, y: mouseY }, depth)) {
+      return true;
+    }
+    if (!this.covers.length) return false;
     if (depth <= 3.55) return false;
     const t = (3.55 - 2.86) / (depth - 2.86);
     const x = this.x + .25 + t * ((mouseX - 480) * depth / focal + this.shoulder - .25);
@@ -886,6 +894,8 @@ export class DepthCombatEngine {
     }
     wState.mag--;
     this.stats.shotsFired++;
+    if (this.player.weaponId === 'shotgun') this.stats.shotgunShots++;
+    else this.stats.pistolShots++;
     this.recordDebugEvent({
       type: 'SHOT',
       text: `发射 ${spec.shortName}`,
@@ -908,7 +918,6 @@ export class DepthCombatEngine {
     this.player.stateTimer = spec.fireRecovery;
     this.player.focus = this.isAimActive() && spec.pellets === 1 ? focusAtShot * 0.32 : 0;
     this.player.recoilOffsetY = spec.recoilY;
-    this.aimView?.kick(spec.recoilY * this.tuning.cameraKickScale, this.viewRng() * 2 - 1);
 
     const samplePoint = () => {
       const r = spreadRadius * Math.sqrt(this.nextRand());
@@ -930,6 +939,7 @@ export class DepthCombatEngine {
     }
 
     this.resolveShotAt(primaryPt.x, primaryPt.y, spec, focusAtShot);
+    this.aimView?.kick(spec.recoilY * this.tuning.cameraKickScale, this.viewRng() * 2 - 1);
   }
 
   private bufferAction(type: 'FIRE' | 'MELEE' | 'RELOAD' | 'TURN' | 'GUARD'): void {
@@ -1185,6 +1195,26 @@ export class DepthCombatEngine {
 
       const hitPart = partAt(bx, by, eRect, hitboxes, enemy.depth);
       if (hitPart) {
+        if (this.collisionCatalog) {
+          const walls = this.collisionCatalog.walls ?? [];
+          const occluders = sorted
+            .filter((other) => other !== enemy && other.depth < enemy.depth)
+            .map((other) => ({
+              rect: this.screenRect(other),
+              depth: other.depth,
+              frame: findFrameCollision(
+                this.collisionCatalog!,
+                other.archetypeId,
+                resolveCombatPose(other.state),
+              ),
+            }));
+          if (
+            rayHitsWall(walls, { x: 480, y: 290 }, { x: bx, y: by }, enemy.depth) ||
+            isFrameOccluded(enemy.depth, bx, by, occluders)
+          ) {
+            continue;
+          }
+        }
         this.stats.shotsHit++;
         const partRect = getPartScreenRect(eRect, hitboxes[hitPart], enemy.depth, hitPart);
         const lateral = (enemy.worldX ?? this.x) - this.x;
@@ -1429,7 +1459,9 @@ export class DepthCombatEngine {
   }
 
   private consumeKnife(cost: number): void {
+    const before = this.player.knifeDurability;
     this.player.knifeDurability = Math.max(0, this.player.knifeDurability - cost);
+    this.stats.knifeSpent += before - this.player.knifeDurability;
     if (this.player.knifeDurability === 0) {
       this.log('警告', '战术小刀耐久耗尽，已损坏！', 'danger');
     }
@@ -1555,6 +1587,7 @@ export class DepthCombatEngine {
       if (p.evacProgress >= this.tuning.evacDurationSec) {
         p.evacProgress = this.tuning.evacDurationSec;
         this.matchStatus = 'EVACUATED';
+        this.stats.evacuated = true;
         this.log('撤离', '已成功脱离接触并撤离战斗！', 'good');
         return;
       }
@@ -1969,6 +2002,13 @@ export class DepthCombatEngine {
 
   private resolveEnemyMeleeHit(enemy: CombatEnemy, arch: DepthEnemyArchetypeDef): void {
     if (enemy.depth > (this.initialOptions.meleeReach ? arch.attackRangeDepth : DEPTH_TIERS.CLOSE_MAX + 8)) return;
+    const walls = this.collisionCatalog?.walls ?? [];
+    if (walls.length > 0) {
+      const rect = this.screenRect(enemy);
+      if (rayHitsWall(walls, { x: 480, y: 290 }, { x: rect.centerX, y: rect.y + rect.h * 0.45 }, enemy.depth)) {
+        return;
+      }
+    }
     const strike = enemy.strikeX ?? this.x;
     const c = this.coverAt(strike);
     if (c) {
