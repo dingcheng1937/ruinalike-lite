@@ -12,6 +12,7 @@ import { CorridorScene } from '@modules/depth-combat/renderer/corridor-scene';
 import { createForeground } from './foreground';
 import { getPartScreenRect, VIEWPORT } from '@modules/depth-combat/engine/config';
 import { findFrameCollision, resolveFrameHit } from '@modules/depth-combat/engine/collision';
+import { buildCombatDebugOverlay } from '@modules/depth-combat/engine/debug-overlay';
 import { resolveCombatPose } from '@modules/depth-combat/engine/pose';
 import { WhiteboxRenderer } from '@modules/depth-combat/renderer/whitebox-renderer';
 import { loadSpriteCollisionCatalog } from '@modules/depth-combat/renderer/sprite-collision';
@@ -258,6 +259,39 @@ const debugFootText = computed(() => {
   return `脚底锚点 ${rect.centerX.toFixed(0)}, ${rect.footY.toFixed(0)} · 纵深 ${target.depth.toFixed(1)}`;
 });
 
+const debugOverlay = computed(() => {
+  void tickCounter.value;
+  const e = engineRef.value;
+  return e ? buildCombatDebugOverlay(e) : null;
+});
+
+const AIM_ALPHA_LABELS = {
+  opaque: '不透明',
+  transparent: '透明区域',
+  outside: '框外',
+  'no-frame': '无帧数据',
+} as const;
+
+const debugOverlayLines = computed(() => {
+  const overlay = debugOverlay.value;
+  if (!overlay) return ['碰撞调试：等待引擎'];
+  if (overlay.enemies.length === 0) return [`墙段 ${overlay.wallCount} · 暂无可判定目标`];
+  return overlay.enemies.map((enemy) => {
+    const total = enemy.transparentCells + enemy.opaqueCells;
+    const alpha = AIM_ALPHA_LABELS[enemy.aimAlpha];
+    const part = enemy.aimPart ? ` [${enemy.aimPart}]` : '';
+    const block = enemy.wallBlocked
+      ? '⛔ 墙后遮挡'
+      : enemy.occludedBy
+        ? `⛔ 被 ${enemy.occludedBy} 遮挡`
+        : '无遮挡';
+    return (
+      `${enemy.uid} 姿态${enemy.pose}：透明区 ${enemy.transparentCells}/${total} 格 · ` +
+      `准星${alpha}${part} · 墙段 ${overlay.wallCount} · ${block}`
+    );
+  });
+});
+
 onMounted(() => {
   Object.assign(window, {
     render_game_to_text: () => {
@@ -359,6 +393,7 @@ onMounted(() => {
           viewNoise: { x: e.viewNoiseX, y: e.viewNoiseY },
           focus: e.player.focus,
           spreadPx: e.getCurrentSpreadRadiusPx(),
+          overlay: debugOverlay.value,
         },
       });
     },
@@ -452,14 +487,17 @@ onUnmounted(() => {
           <div v-else class="lab-stat">当前出手目标：<strong>{{ tokenOwner }}</strong></div>
         </section>
 
-        <section v-if="solo" class="lab-card">
-          <h3>命中与判定调试</h3>
-          <div class="lab-stat">预设 {{ activePreset.label }} · 种子 {{ currentSeed }}</div>
-          <div class="lab-stat">事件 {{ engineRef?.debugEvents.length ?? 0 }} · 最近命中 {{ lastDebugHit?.part ?? '—' }}</div>
-          <div class="lab-stat">{{ debugHitText }}</div>
-          <div class="lab-stat">{{ debugRangeText }}</div>
-          <div class="lab-stat">{{ debugFootText }}</div>
-          <div class="lab-stat">攻击令牌 {{ tokenOwner }} · 起手计时 {{ engineRef?.enemies[0]?.stateTimer.toFixed(2) ?? '—' }}s</div>
+        <section v-if="solo || showHitboxes" class="lab-card">
+          <h3>{{ solo ? '命中与判定调试' : '碰撞调试（透明区 / 墙后遮挡）' }}</h3>
+          <template v-if="solo">
+            <div class="lab-stat">预设 {{ activePreset.label }} · 种子 {{ currentSeed }}</div>
+            <div class="lab-stat">事件 {{ engineRef?.debugEvents.length ?? 0 }} · 最近命中 {{ lastDebugHit?.part ?? '—' }}</div>
+            <div class="lab-stat">{{ debugHitText }}</div>
+            <div class="lab-stat">{{ debugRangeText }}</div>
+            <div class="lab-stat">{{ debugFootText }}</div>
+            <div class="lab-stat">攻击令牌 {{ tokenOwner }} · 起手计时 {{ engineRef?.enemies[0]?.stateTimer.toFixed(2) ?? '—' }}s</div>
+          </template>
+          <div v-for="(line, index) in debugOverlayLines" :key="index" class="lab-stat">{{ line }}</div>
         </section>
 
         <section v-if="!solo" class="lab-card">

@@ -22,6 +22,7 @@ import {
   sampleAlpha,
 } from '../packages/modules/depth-combat/engine/collision.ts';
 import { resolveCombatPose } from '../packages/modules/depth-combat/engine/pose.ts';
+import { buildCombatDebugOverlay } from '../packages/modules/depth-combat/engine/debug-overlay.ts';
 import { DepthCombatEngine } from '../packages/modules/depth-combat/engine/combat-engine.ts';
 import { ShoulderAim } from '../packages/modules/depth-combat/engine/shoulder-aim.ts';
 import {
@@ -1417,6 +1418,166 @@ test('non-frame archetypes respect walls, muzzle blockage and cross-wall enemy a
   const exposed = new DepthCombatEngine(meleeOptions);
   for (let i = 0; i < 80; i += 1) exposed.update(0.05);
   assert.ok(exposed.stats.damageTaken > 0);
+});
+
+test('debug overlay marks transparent cells, wall blocking and closer-enemy occlusion', () => {
+  const catalog = loadCollisionCatalog();
+  const frame = findFrameCollision(catalog, 'infected', 0)!;
+  let transparentIndex = -1;
+  for (let i = 0; i < frame.alphaMask.bits.length; i += 1) {
+    if (frame.alphaMask.bits[i] === '0') {
+      transparentIndex = i;
+      break;
+    }
+  }
+  assert.ok(transparentIndex >= 0);
+  const gx = transparentIndex % frame.alphaMask.width;
+  const gy = Math.floor(transparentIndex / frame.alphaMask.width);
+  const opts = {
+    tactical: { terrain: 'open' as const },
+    wave: [{ archetypeId: 'infected' as const, slot: 2, depth: 50 }],
+    tuning: { pistolBaseSpreadPx: 0, focusTimeSec: 0.1, enemySpeedScale: 0, alwaysAimTrackpad: true },
+    seed: 'overlay-test',
+  };
+  const wall = { id: 'overlay-wall', x1: 0, y1: 300, x2: 960, y2: 300, depth: 5 };
+  const blocked = new DepthCombatEngine({ ...opts, collisionCatalog: { ...catalog, walls: [wall] } });
+  const enemy = blocked.enemies[0];
+  const rect = blocked.screenRect(enemy);
+  blocked.setMousePos(
+    rect.x + ((gx + 0.5) * rect.w) / frame.alphaMask.width,
+    rect.y + ((gy + 0.5) * rect.h) / frame.alphaMask.height,
+  );
+  const overlay = buildCombatDebugOverlay(blocked);
+  assert.equal(overlay.wallCount, 1);
+  const info = overlay.enemies[0];
+  assert.equal(info.uid, enemy.uid);
+  assert.equal(info.hasFrame, true);
+  assert.equal(info.pose, 0);
+  assert.equal(info.transparentCells + info.opaqueCells, 256);
+  assert.ok(info.transparentCells > 0 && info.opaqueCells > 0);
+  assert.equal(info.aimAlpha, 'transparent');
+  assert.equal(info.aimPart, null);
+  assert.equal(info.wallBlocked, true);
+
+  const open = new DepthCombatEngine({ ...opts, collisionCatalog: catalog });
+  const target = open.enemies[0];
+  const targetRect = open.screenRect(target);
+  const head = frame.parts.HEAD;
+  open.setMousePos(
+    targetRect.x + (head.x + head.w * 0.5) * targetRect.w,
+    targetRect.y + (head.y + head.h * 0.5) * targetRect.h,
+  );
+  const openInfo = buildCombatDebugOverlay(open).enemies.find((entry) => entry.uid === target.uid)!;
+  assert.equal(openInfo.aimAlpha, 'opaque');
+  assert.equal(openInfo.aimPart, 'HEAD');
+  assert.equal(openInfo.wallBlocked, false);
+
+  const stacked = new DepthCombatEngine({
+    ...opts,
+    collisionCatalog: catalog,
+    wave: [
+      { archetypeId: 'infected', slot: 2, depth: 35 },
+      { archetypeId: 'infected', slot: 2, depth: 20 },
+    ],
+  });
+  const [far, near] = stacked.enemies;
+  assert.notEqual(far.slot, undefined);
+  const farInfo = buildCombatDebugOverlay(stacked).enemies.find((entry) => entry.uid === far.uid)!;
+  assert.equal(farInfo.occludedBy, near.uid, 'closer enemy should occlude the far target head ray');
+});
+
+test('mixed encounter can be cleared with weapon-arm/head staggers and a parry without first-leg guarantee', () => {
+  const catalog = loadLabCatalog();
+  const preset = resolveCombatLabPreset(catalog, 'infected_thrower');
+  const options = presetToEngineOptions(preset);
+  assert.equal(options.guaranteeFirstLegStagger, false);
+  const engine = new DepthCombatEngine({
+    ...options,
+    railIntro: undefined,
+    tactical: {},
+    wave: [
+      { archetypeId: 'infected', slot: 1, depth: 44 },
+      { archetypeId: 'thrower', slot: 4, depth: 52 },
+    ],
+    tuning: { ...options.tuning, pistolBaseSpreadPx: 0, focusTimeSec: 0.15, enemySpeedScale: 0 },
+  });
+  const infected = engine.enemies.find((enemy) => enemy.archetypeId === 'infected')!;
+  const thrower = engine.enemies.find((enemy) => enemy.archetypeId === 'thrower')!;
+  const aimPart = (enemy: typeof infected, part: 'HEAD' | 'WEAPON_ARM' | 'LEGS') => {
+    const view = engine.aimView!;
+    const boxes = engine.getHitboxes(engine.getArchetype(enemy.archetypeId));
+    for (let i = 0; i < 8; i += 1) {
+      const partRect = getPartScreenRect(engine.screenRect(enemy), boxes[part], enemy.depth, part);
+      view.turn((partRect.x + partRect.w * 0.5 - 480) / 1.47, (partRect.y + partRect.h * 0.5 - 290) / 1.47);
+    }
+  };
+  const calm = () => {
+    for (let i = 0; i < 12; i += 1) engine.update(1 / 60);
+  };
+  const shoot = (enemy: typeof infected, part: 'HEAD' | 'WEAPON_ARM' | 'LEGS') => {
+    engine.setAimHeld(true);
+    aimPart(enemy, part);
+    calm();
+    aimPart(enemy, part);
+    engine.pressFire();
+    for (let i = 0; i < 14; i += 1) engine.update(1 / 60);
+    aimPart(enemy, part);
+  };
+
+  // Route 1: break the thrower's weapon arm (permanent disarm + STAGGER_HEAD).
+  shoot(thrower, 'WEAPON_ARM');
+  assert.equal(thrower.disarmed, true);
+  assert.equal(thrower.state, 'STAGGER_HEAD');
+  assert.ok(engine.debugEvents.some((event) => event.type === 'STAGGER' && event.part === 'WEAPON_ARM'));
+
+  // Route 2: head stagger on the infected, then a parry and melee execution.
+  shoot(infected, 'HEAD');
+  assert.ok(['STAGGER_HEAD', 'DEAD'].includes(infected.state));
+  assert.ok(engine.debugEvents.some((event) => event.type === 'STAGGER' && event.part === 'HEAD'));
+  assert.equal(
+    engine.debugEvents.some((event) => event.type === 'STAGGER' && event.part === 'LEGS'),
+    false,
+    'first-leg stagger must not be required',
+  );
+
+  if (infected.state !== 'DEAD') {
+    infected.depth = 8;
+    infected.state = 'APPROACH';
+    infected.stateTimer = 0;
+    engine.player.state = 'IDLE_READY';
+    engine.player.focus = 0;
+    engine.setAimHeld(false);
+    for (let i = 0; i < 200 && String(infected.state) !== 'PARRY_WINDOW'; i += 1) engine.update(1 / 60);
+    assert.equal(infected.state, 'PARRY_WINDOW', 'close infected should offer a parry window');
+    engine.pressGuard();
+    assert.equal(infected.state, 'STAGGER_PARRIED');
+    assert.ok(engine.stats.parries >= 1);
+    assert.ok(engine.player.knifeDurability < 100);
+    engine.releaseGuard();
+    assert.ok(engine.getMeleeCandidate(), 'parried infected must be a melee candidate');
+    engine.pressMelee();
+    for (let i = 0; i < 40; i += 1) engine.update(1 / 60);
+    assert.ok(engine.stats.meleeExecutions >= 1);
+  }
+
+  // Clean up both targets with focused headshots; the encounter must reach VICTORY.
+  for (let guard = 0; guard < 12 && engine.matchStatus === 'PLAYING'; guard += 1) {
+    const alive = engine.enemies.find((enemy) => enemy.state !== 'DEAD');
+    if (!alive) break;
+    if (engine.player.state === 'MELEE_EXECUTION') {
+      for (let i = 0; i < 40; i += 1) engine.update(1 / 60);
+      continue;
+    }
+    shoot(alive, 'HEAD');
+  }
+  for (let i = 0; i < 20 && engine.matchStatus === 'PLAYING'; i += 1) engine.update(1 / 60);
+  assert.equal(engine.matchStatus, 'VICTORY');
+  assert.equal(engine.stats.kills, 2);
+  assert.equal(
+    engine.debugEvents.some((event) => event.type === 'STAGGER' && event.part === 'LEGS'),
+    false,
+    'clear must not rely on leg stagger',
+  );
 });
 
 test('combat stats summarise weapon ammo, knife durability and evacuation choice', () => {

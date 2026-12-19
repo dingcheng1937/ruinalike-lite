@@ -9,6 +9,9 @@ import {
   VIEWPORT,
   type BodyPartName,
 } from '../engine/config.ts';
+import { buildCombatDebugOverlay } from '../engine/debug-overlay.ts';
+import { findFrameCollision } from '../engine/collision.ts';
+import { resolveCombatPose } from '../engine/pose.ts';
 import type { DepthCombatEngine } from '../engine/combat-engine.ts';
 
 export interface RenderAccessibilityOptions {
@@ -112,6 +115,8 @@ export class WhiteboxRenderer {
       if (has3d) {
         this.drawEnemies(ctx, engine);
         this.drawProjectiles(ctx, engine);
+        if (engine.tuning.showHitboxes) this.drawCollisionDebug(ctx, engine);
+        this.drawHitUvFeedback(ctx, engine);
         if (engine.sceneState === 'RAIL_MOVE') {
           this.drawRailOverlay(ctx, engine, W, H);
         }
@@ -128,6 +133,8 @@ export class WhiteboxRenderer {
         this.drawFrontCorridor(ctx, W, H);
         this.drawEnemies(ctx, engine);
         this.drawProjectiles(ctx, engine);
+        if (engine.tuning.showHitboxes) this.drawCollisionDebug(ctx, engine);
+        this.drawHitUvFeedback(ctx, engine);
         ctx.restore();
         if (engine.sceneState === 'RAIL_MOVE') {
           this.drawRailOverlay(ctx, engine, W, H);
@@ -1004,6 +1011,111 @@ export class WhiteboxRenderer {
     );
     ctx.textAlign = 'left';
     ctx.restore();
+  }
+
+  private drawHitUvFeedback(ctx: CanvasRenderingContext2D, engine: DepthCombatEngine): void {
+    const events = engine.debugEvents;
+    let hit: (typeof events)[number] | undefined;
+    for (let i = events.length - 1; i >= 0; i -= 1) {
+      const event = events[i];
+      if (event.type === 'HIT' && event.targetUid && event.u !== undefined && event.v !== undefined) {
+        hit = event;
+        break;
+      }
+    }
+    if (!hit || hit.u === undefined || hit.v === undefined) return;
+    const enemy = engine.enemies.find((candidate) => candidate.uid === hit.targetUid);
+    if (!enemy || enemy.lastHitTimer <= 0) return;
+    const rect = engine.screenRect(enemy);
+    const x = rect.x + hit.u * rect.w;
+    const y = rect.y + hit.v * rect.h;
+    const alpha = Math.min(1, enemy.lastHitTimer * 3);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = hit.part ? PART_MULTIPLIERS[hit.part].color : '#fff7ed';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, 8 + (1 - alpha) * 5, 0, Math.PI * 2);
+    ctx.moveTo(x - 11, y);
+    ctx.lineTo(x - 3, y);
+    ctx.moveTo(x + 3, y);
+    ctx.lineTo(x + 11, y);
+    ctx.moveTo(x, y - 11);
+    ctx.lineTo(x, y - 3);
+    ctx.moveTo(x, y + 3);
+    ctx.lineTo(x, y + 11);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawCollisionDebug(ctx: CanvasRenderingContext2D, engine: DepthCombatEngine): void {
+    const overlay = buildCombatDebugOverlay(engine);
+    const catalog = engine.collisionCatalog;
+
+    for (const enemy of engine.enemies) {
+      if (enemy.state === 'DEAD' || enemy.state === 'LATCHED') continue;
+      const frame = findFrameCollision(catalog, enemy.archetypeId, resolveCombatPose(enemy.state));
+      if (!frame) continue;
+      const rect = engine.screenRect(enemy);
+      const cols = frame.alphaMask.width;
+      const rows = frame.alphaMask.height;
+      const cw = rect.w / cols;
+      const ch = rect.h / rows;
+      ctx.save();
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.2)';
+      ctx.beginPath();
+      for (let gy = 0; gy < rows; gy += 1) {
+        for (let gx = 0; gx < cols; gx += 1) {
+          if (frame.alphaMask.bits[gy * cols + gx] === '1') continue;
+          ctx.rect(rect.x + gx * cw, rect.y + gy * ch, cw, ch);
+        }
+      }
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.4)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+      ctx.restore();
+    }
+
+    for (const wall of catalog?.walls ?? []) {
+      ctx.save();
+      ctx.strokeStyle = '#f472b6';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 4]);
+      ctx.beginPath();
+      ctx.moveTo(wall.x1, wall.y1);
+      ctx.lineTo(wall.x2, wall.y2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = 'bold 11px monospace';
+      ctx.fillStyle = '#f9a8d4';
+      ctx.fillText(`墙 d=${wall.depth}`, (wall.x1 + wall.x2) * 0.5 + 6, (wall.y1 + wall.y2) * 0.5 - 4);
+      ctx.restore();
+    }
+
+    for (const info of overlay.enemies) {
+      const enemy = engine.enemies.find((candidate) => candidate.uid === info.uid);
+      if (!enemy) continue;
+      const rect = engine.screenRect(enemy);
+      const tags: string[] = [];
+      if (info.wallBlocked) tags.push('⛔ 墙后遮挡');
+      else if (info.occludedBy) tags.push(`⛔ 被 ${info.occludedBy} 遮挡`);
+      if (info.aimAlpha === 'transparent') tags.push('◌ 透明区');
+      if (tags.length === 0) continue;
+      const label = tags.join(' · ');
+      const y = Math.max(18, rect.y - 58);
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 12px sans-serif';
+      const width = Math.max(108, ctx.measureText(label).width + 16);
+      ctx.fillStyle = 'rgba(4, 8, 14, 0.88)';
+      ctx.fillRect(rect.centerX - width * 0.5, y - 14, width, 20);
+      ctx.strokeStyle = info.wallBlocked ? '#f472b6' : info.occludedBy ? '#fdba74' : '#fca5a5';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(rect.centerX - width * 0.5, y - 14, width, 20);
+      this.strokeLabel(ctx, label, rect.centerX, y, info.wallBlocked ? '#f9a8d4' : '#fca5a5');
+      ctx.restore();
+    }
   }
 
   hasArt?: (id: string) => boolean;

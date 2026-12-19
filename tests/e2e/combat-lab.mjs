@@ -202,6 +202,24 @@ async function fireReloadKneelKick(page, box, mouse, index, events) {
   let state = await snapshot(page);
   assertEvent(state, 'SHOT');
   assertEvent(state, 'HIT', 'TORSO');
+  const torsoHit = state.debug.lastHit;
+  assert.equal(torsoHit?.collisionSource, 'frame');
+  assert.ok(
+    torsoHit.u > 0 && torsoHit.u < 1 && torsoHit.v > 0 && torsoHit.v < 1,
+    'hit event must carry resolved frame UV coordinates',
+  );
+  assert.ok(
+    torsoHit.x >= torsoHit.range.x - 0.05 &&
+      torsoHit.x <= torsoHit.range.x + torsoHit.range.w + 0.05 &&
+      torsoHit.y >= torsoHit.range.y - 0.05 &&
+      torsoHit.y <= torsoHit.range.y + torsoHit.range.h + 0.05,
+    'hit effect point must sit inside the resolved UV part range',
+  );
+  const torsoOverlay = state.debug.overlay?.enemies.find((entry) => entry.uid === torsoHit.targetUid);
+  assert.ok(torsoOverlay?.hasFrame, 'debug overlay must expose the active frame');
+  assert.equal(torsoOverlay.transparentCells + torsoOverlay.opaqueCells, 256);
+  assert.ok(torsoOverlay.transparentCells > 0 && torsoOverlay.opaqueCells > 0);
+  assert.equal(state.debug.overlay.wallCount, 0);
   events.push(...state.debug.hitEvents);
 
   await page.keyboard.press('r');
@@ -375,6 +393,12 @@ async function precisionRoute(page, box, mouse, scene, route, events) {
   let state = await snapshot(page, scene.presetId);
   assertEvent(state, 'HIT', part);
   assertEvent(state, 'STAGGER');
+  const precisionHit = state.debug.lastHit;
+  assert.equal(precisionHit?.collisionSource, 'frame');
+  assert.ok(
+    precisionHit.u > 0 && precisionHit.u < 1 && precisionHit.v > 0 && precisionHit.v < 1,
+    'precision hit must report real UV coordinates',
+  );
   events.push(...state.debug.hitEvents);
   if (route.result === 'kick') {
     state = await waitForKick(page, 120, scene.presetId);

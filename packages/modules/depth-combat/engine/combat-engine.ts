@@ -1158,14 +1158,26 @@ export class DepthCombatEngine {
           this.stats.shotsHit++;
           const lateral = (enemy.worldX ?? this.x) - this.x;
           const partRect = getPartScreenRect(eRect, frame.parts[frameHit.part], enemy.depth, frameHit.part);
+          // The impact effect and hit record use the resolved frame UV point,
+          // never a stale click coordinate or the AABB centre.
+          const hitPoint = {
+            x: eRect.x + frameHit.u * eRect.w,
+            y: eRect.y + frameHit.v * eRect.h,
+          };
+          this.addEffect('spark', {
+            x: hitPoint.x,
+            y: hitPoint.y,
+            duration: 0.22,
+            color: PART_MULTIPLIERS[frameHit.part].color,
+          });
           this.recordDebugEvent({
             type: 'HIT',
             text: `命中 ${arch.name} ${PART_MULTIPLIERS[frameHit.part].label}`,
             targetUid: enemy.uid,
             part: frameHit.part,
             weapon: this.player.weaponId,
-            x: bx,
-            y: by,
+            x: hitPoint.x,
+            y: hitPoint.y,
             depth: enemy.depth,
             lateral,
             u: frameHit.u,
@@ -1173,7 +1185,7 @@ export class DepthCombatEngine {
             collisionSource: 'frame',
             range: { ...partRect, depth: enemy.depth, lateral },
           });
-          this.applyBulletHit(enemy, arch, frameHit.part, spec, focusVal, bx, by);
+          this.applyBulletHit(enemy, arch, frameHit.part, spec, focusVal, hitPoint.x, hitPoint.y);
           if (spec.splashAdjDmg > 0 && enemy.depth <= DEPTH_TIERS.MID_MAX) {
             for (const other of this.enemies) {
               if (other.uid === enemy.uid || other.state === 'DEAD') continue;
