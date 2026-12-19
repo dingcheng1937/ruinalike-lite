@@ -60,6 +60,7 @@ flags:
   maze.looted: false
   maze.guarded: false
   maze.secured: false
+  maze.kit: false
   visited.switchroom: false
   reveal.switchroom: false
   status.hp: 100

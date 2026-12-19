@@ -142,7 +142,29 @@ encounters:
   enc_power:
     id: enc_power
     name: 配电室伏兵
-    subtitle: 投掷前横移，或在掩体后松开稳瞄避开飞斧
+    subtitle: 压制投掷手，取工程箱补给，继续追查胶卷
+    backdrop: img/lr_scene_store.jpg
+    duel:
+      enemy: 投掷手
+      hp: 100
+      stance: 60
+      windup: 2000
+      rest: 1500
+      damage: 35
+      cooldown: 2200
+      fast: 1600
+      kick: 40
+      shotgun:
+        cooldown: 3000
+        fast: 2500
+        parts:
+          hand: [10, 0]
+          body: [45, 15]
+          legs: [25, 40]
+      parts:
+        hand: [5, 0]
+        body: [30, 10]
+        legs: [15, 30]
     layoutFlag: maze.store
     startingCover: true
     canEvacuate: true

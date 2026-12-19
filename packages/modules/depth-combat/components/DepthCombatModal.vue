@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DuelPanel from './DuelPanel.vue';
 import { createCombatInputHost } from '../adapter/input';
 import { renderCombatFrame } from '../adapter/render';
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
@@ -25,6 +26,18 @@ const isOpen = computed(() => store.activeInteraction?.channel === DEPTH_COMBAT_
 const req = computed(() =>
   isOpen.value ? (store.activeInteraction?.payload as DepthCombatRequest | undefined) : undefined,
 );
+
+// The offline practice page owns an isolated request, never the campaign store.
+const practice = document.querySelector('meta[name="duel-practice"]')
+  ? Object.values(store.bundle.combat?.encounters ?? {}).find(enc => enc.duel)
+  : undefined;
+const training = shallowRef<DepthCombatRequest | undefined>(practice && {
+  encounterId: practice.id, encounter: practice, playerHp: 100, maxHp: 100,
+  knifeDurability: 100, hasBarrier: true, availableWeapons: ['pistol'],
+  ammo: { pistol: { mag: 5, reserve: 0 }, shotgun: { mag: 0, reserve: 0 } },
+  medicalItems: [{ id: 'kit', name: '急救药', healAmount: 40, count: 1 }],
+  enemiesSnapshot: null,
+});
 
 const matchStatus = ref<MatchStatus>('PLAYING');
 const showHitboxes = ref(false);
@@ -58,7 +71,7 @@ function markTutorialSeen(): void {
 const input = createCombatInputHost({
   getEngine: () => engineRef.value,
   getCanvas: () => canvasEl.value,
-  isActive: () => isOpen.value,
+  isActive: () => isOpen.value && !req.value?.encounter.duel,
 });
 const updateMousePos = input.onMouseMove;
 const onCanvasMouseDown = input.onMouseDown;
@@ -106,7 +119,7 @@ watch(
     resultReveal.value = false;
     corridorRef.value?.dispose();
     corridorRef.value = null;
-    if (!open || !payload) {
+    if (!open || !payload || payload.encounter.duel) {
       engineRef.value = null;
       rendererRef.value = null;
       return;
@@ -325,8 +338,11 @@ onUnmounted(() => {
 
 <template>
   <Teleport to="body">
+    <DuelPanel v-if="training" :key="training.receipt ? 'score' : 'practice'" :req="training" practice
+      @finish="training = { ...training, receipt: $event }" />
+    <DuelPanel v-else-if="req?.encounter.duel" :key="req.receipt ? 'bill' : 'fight'" :req="req" />
     <div
-      v-if="isOpen && req"
+      v-else-if="isOpen && req"
       class="depth-combat-backdrop"
       data-testid="depth-combat-modal"
     >

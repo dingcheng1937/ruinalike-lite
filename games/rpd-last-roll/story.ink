@@ -824,8 +824,12 @@ EXTERNAL combat_repair_knife(amount)
 === lr_lockbox ===
 { has_flag("maze.guarded") && not has_flag("maze.secured"):
     # speaker: claire
-    电箱后面有东西在动。隔着铁架，能看见一只握斧头的手。
+    投掷手守着工程箱。飞斧两秒后落下，损失 35 体力。门边有整备台，也可以绕去黑桃门交记录。
     + [迎战，清除工程箱旁的威胁]
+        { not has_flag("maze.kit"):
+            ~ set_flag("maze.kit", true)
+            ~ add_item("portable_barrier", 1)
+        }
         # combat: preset:enc_power
         先把它引出来！
         -> DONE
@@ -842,7 +846,7 @@ EXTERNAL combat_repair_knife(amount)
     -> DONE
 }
 # speaker: claire
-箱内有可折叠路障，占用四格。{has_flag("maze.trap"):外壳带电，强开要付出 8 体力，夹层还有两发霰弹。|封条没有烧焦，箱底还有四发手枪弹。}
+{not has_flag("maze.kit"):箱内有可折叠路障，占用四格。}{has_flag("maze.trap"):外壳带电，强开要付出 8 体力，夹层还有两发霰弹。|封条没有烧焦，箱底还有四发手枪弹。}
 * [取出装备]
     ~ set_flag("maze.looted", true)
     { has_flag("maze.trap"):
@@ -851,8 +855,10 @@ EXTERNAL combat_repair_knife(amount)
     - else:
         ~ combat_add_ammo("pistol", 4)
     }
-    ~ add_item("portable_barrier", 1)
-    放进手提箱后，在战斗空槽按 C 架设。
+    { not has_flag("maze.kit"):
+        ~ add_item("portable_barrier", 1)
+    }
+    补给收好了。
     -> DONE
 + [暂时离开]
     先记住位置。

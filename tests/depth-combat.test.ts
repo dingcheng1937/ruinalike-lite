@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Duel } from '../packages/modules/depth-combat/engine/duel.ts';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import yaml from 'yaml';
@@ -1276,22 +1277,22 @@ test('headless combat hydrates legacy saves and writes resources once per encoun
   assert.equal(requests[0].encounterId, 'enc_power');
   assert.equal(requests[0].encounter.runtimeProfile, 'v2');
   assert.equal(requests[0].playerHp, 100);
-  assert.equal(flags['status.hp'], 92);
+  assert.equal(flags['status.hp'], 100);
   let persisted = reachable();
-  assert.equal(persisted.knifeDurability, 95);
-  assert.deepEqual(persisted.ammo, { pistol: { mag: 6, reserve: 6 }, shotgun: { mag: 3, reserve: 0 } });
+  assert.equal(persisted.knifeDurability, 100);
+  assert.deepEqual(persisted.ammo, { pistol: { mag: 5, reserve: 6 }, shotgun: { mag: 3, reserve: 0 } });
   assert.equal(persisted.encounters.enc_power.cleared, false);
-  assert.equal(persisted.encounters.enc_power.remainingEnemies?.[0].hp, 61);
+  assert.equal(persisted.encounters.enc_power.remainingEnemies?.[0].hp, 65);
   assert.equal(jumpedTo, 'lr_power_flee');
   assert.match(logs.at(-1) ?? '', /成功撤离/);
 
   await combatTag('preset:enc_power', ctx);
-  assert.equal(requests[1].playerHp, 92, 're-entry must carry persisted hp');
-  assert.equal(requests[1].enemiesSnapshot?.[0].hp, 61, 're-entry must carry persisted enemy hp');
-  assert.equal(flags['status.hp'], 80);
+  assert.equal(requests[1].playerHp, 100, 're-entry must carry persisted hp');
+  assert.equal(requests[1].enemiesSnapshot?.[0].hp, 65, 're-entry must carry persisted enemy hp');
+  assert.equal(flags['status.hp'], 100);
   persisted = reachable();
-  assert.equal(persisted.knifeDurability, 85);
-  assert.deepEqual(persisted.ammo, { pistol: { mag: 3, reserve: 6 }, shotgun: { mag: 3, reserve: 0 } });
+  assert.equal(persisted.knifeDurability, 100);
+  assert.deepEqual(persisted.ammo, { pistol: { mag: 2, reserve: 6 }, shotgun: { mag: 3, reserve: 0 } });
   assert.equal(persisted.encounters.enc_power.cleared, true);
   assert.equal(persisted.encounters.enc_power.remainingEnemies, null);
   assert.equal(jumpedTo, 'lr_power_win');
@@ -1307,12 +1308,12 @@ test('headless combat hydrates legacy saves and writes resources once per encoun
   await combatTag('preset:enc_entry_guard', ctx);
   assert.equal(requests[2].encounterId, 'enc_entry_guard');
   assert.equal(requests[2].encounter.runtimeProfile, undefined, 'legacy encounters stay classic in headless');
-  assert.equal(flags['status.hp'], 76);
+  assert.equal(flags['status.hp'], 96);
   persisted = reachable();
-  assert.equal(persisted.knifeDurability, 75);
-  assert.deepEqual(persisted.ammo, { pistol: { mag: 2, reserve: 6 }, shotgun: { mag: 3, reserve: 0 } });
+  assert.equal(persisted.knifeDurability, 90);
+  assert.deepEqual(persisted.ammo, { pistol: { mag: 1, reserve: 6 }, shotgun: { mag: 3, reserve: 0 } });
   assert.equal(jumpedTo, 'lr_entry_combat_win');
-  assert.equal(depthCombatHooks.externalFunctions!.combat_get_ammo.handler(ctx, 'pistol'), 8);
+  assert.equal(depthCombatHooks.externalFunctions!.combat_get_ammo.handler(ctx, 'pistol'), 7);
   for (const name of ['combat_add_ammo', 'combat_repair_knife', 'combat_reset_run']) {
     assert.equal(depthCombatHooks.externalFunctions![name].lookaheadSafe, false, `${name} must stay non-lookahead-safe`);
   }
@@ -1679,4 +1680,105 @@ test('combat stats summarise weapon ammo, knife durability and evacuation choice
   assert.equal(evac.matchStatus, 'EVACUATED');
   assert.equal(evac.stats.evacuated, true);
   assert.equal(evac.exportResult().stats.evacuated, true);
+});
+
+function benchmark(pack: 'fast' | 'shield' | 'bare') {
+  const catalog = DepthCombatCatalogSchema.parse(
+    yaml.parse(fs.readFileSync(new URL('../games/rpd-last-roll/combat.yaml', import.meta.url), 'utf8')),
+  );
+  return new Duel({
+    encounterId: 'enc_power', encounter: catalog.encounters.enc_power,
+    playerHp: 100, maxHp: 100, knifeDurability: 100, hasBarrier: true,
+    ammo: { pistol: {mag: 2, reserve: 3}, shotgun: {mag: 0, reserve: 0} },
+    availableWeapons: ['pistol'], enemiesSnapshot: null, medicalItems: [],
+  },pack);
+}
+
+test('duel: same five rounds, three no-damage paths', () => {
+  for (const [pack, bonus, time, ammo] of [
+    ['fast','kick',6400,1], ['shield','kick',6600,2], ['shield','skip',11000,0],
+  ] as const) {
+    const b = benchmark(pack);
+    b.resume();
+    if (pack === 'fast') {
+      b.target = 'hand';
+      assert.equal(b.preview('hand'),'先手打断');
+      b.advance(1600);
+      b.target = 'legs';
+    }
+    b.advance(9999);
+    assert.equal(b.phase,'danger');
+    b.resume();
+    b.advance(9999);
+    assert.equal(b.phase,'knee');
+    b.target = 'body';
+    b.choose(bonus);
+    b.advance(9999);
+    b.resume();
+    b.advance(9999);
+    assert.deepEqual([b.outcome,b.elapsed,b.hp,b.ammo],['victory',time,100,ammo]);
+    assert.equal(b.result().inventoryDelta.portable_barrier,pack === 'shield' ? -1 : undefined);
+  }
+});
+
+test('duel: frozen progress, lethal tie, retreat through rest and empty magazine', () => {
+  const b = benchmark('fast');
+  b.hp = 35;
+  b.target = 'hand';
+  b.resume();
+  b.advance(1000);
+  b.hold = true;
+  b.advance(400);
+  assert.equal(b.progress,1000);
+  b.hold = false;
+  assert.match(b.preview('hand'),/敌先/);
+  b.advance(600);
+  assert.deepEqual([b.outcome,b.ammo],['defeated',5]);
+  const retreat = benchmark('fast');
+  retreat.target = 'hand';
+  retreat.resume();
+  retreat.advance(1600);
+  retreat.leave();
+  retreat.advance(4000);
+  assert.deepEqual([retreat.elapsed,retreat.hp,retreat.outcome],[5100,65,'evacuated']);
+  const empty = benchmark('shield');
+  empty.ammo = 0;
+  empty.leave();
+  empty.advance(3000);
+  assert.deepEqual([empty.shots,empty.blocks,empty.hp],[0,1,100]);
+});
+
+test('duel: preparation spends one resource, including a held immediate shot', () => {
+  for (const action of ['fire', 'heal'] as const) {
+    const b = benchmark('fast');
+    b.request.medicalItems.push({ id: 'herb', name: '草药', healAmount: 40, count: 1 });
+    b.resume();
+    b.advance(3500);
+    assert.equal(b.phase, 'knee');
+    assert.equal(b.hp, 65);
+    b.hold = true;
+    b.target = 'body';
+    b.choose(action);
+    assert.deepEqual([b.ammo,b.hp,b.enemy,b.progress],action === 'fire' ? [2,65,40,0] : [3,100,70,0]);
+    b.leave();
+    b.advance(7000);
+    assert.equal(b.result().inventoryDelta.herb,action === 'heal' ? -1 : undefined);
+  }
+});
+
+test('duel: shotgun is selected before combat and only spends its own ammo', () => {
+  const req = benchmark('fast').request;
+  req.availableWeapons.push('shotgun');
+  req.ammo.shotgun.mag = 3;
+  const b = new Duel(req,'shield','shotgun');
+  b.resume();
+  b.advance(3500);
+  b.resume();
+  b.advance(2500);
+  assert.equal(b.phase,'knee');
+  b.choose('kick');
+  b.target = 'body';
+  b.advance(3000);
+  assert.equal(b.outcome,'victory');
+  assert.deepEqual(b.result().nextAmmo, { pistol: req.ammo.pistol, shotgun: { mag: 0, reserve: 0 } });
 });
