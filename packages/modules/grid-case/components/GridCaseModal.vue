@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useGameStore } from '@core/stores/game';
-import { AttacheCaseBoard, type CaseInstance } from '../engine/case-board';
+import { AttacheCaseBoard, type CaseInstance } from '../../../shared/case/engine/case-board';
 import { GRID_CASE_MODULE_ID } from '../hooks';
-import CaseCanvas from './CaseCanvas.vue';
+import CaseCanvas from '../../../shared/case/components/CaseCanvas.vue';
 
 const store = useGameStore();
 const board = shallowRef<AttacheCaseBoard>(new AttacheCaseBoard(store.bundle.gridCase));

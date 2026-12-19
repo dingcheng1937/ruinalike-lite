@@ -22,7 +22,7 @@ import {
   inMeleeReach,
   reserveSlot as reserveCombatSlot,
 } from './rules.ts';
-import type { WeaponModMap } from '../../grid-case/engine/case-board.ts';
+import type { WeaponModMap } from '../../../shared/case/engine/case-board.ts';
 import {
   DEFAULT_ENEMY_ARCHETYPES,
   DEFAULT_HITBOXES,

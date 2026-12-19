@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useGameStore } from '@core/stores/game';
-import { AttacheCaseBoard } from '../engine/case-board';
+import { AttacheCaseBoard } from '../../../shared/case/engine/case-board';
 import { GRID_CASE_MODULE_ID } from '../hooks';
 
 const store = useGameStore();

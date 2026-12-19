@@ -1,8 +1,9 @@
 import type { HeadlessModuleContext, HeadlessModuleHooks } from '../../core/engine/module-hooks.ts';
 import type { GameBundle } from '../../core/engine/types.ts';
-import { AttacheCaseBoard, type WeaponModMap } from './engine/case-board.ts';
+import { AttacheCaseBoard, type WeaponModMap } from '../../shared/case/engine/case-board.ts';
 
-export const GRID_CASE_MODULE_ID = 'grid-case';
+import { GRID_CASE_MODULE_ID } from '../../shared/case/id.ts';
+export { GRID_CASE_MODULE_ID };
 
 export function loadCaseBoardFromContext(
   ctx: Pick<HeadlessModuleContext, 'getBundle' | 'getModuleState'>,

@@ -8,7 +8,7 @@ import type {
   DepthWeaponId,
 } from '../../../schema/combat.ts';
 import type { CombatCollisionCatalog } from '../../../schema/combat-frame.ts';
-import type { WeaponModMap } from '../../grid-case/engine/case-board.ts';
+import type { WeaponModMap } from '../../../shared/case/engine/case-board.ts';
 import type { BodyPartName, ResolvedDepthTuning } from './config.ts';
 
 export type PlayerFacing = 'FRONT' | 'BACK';

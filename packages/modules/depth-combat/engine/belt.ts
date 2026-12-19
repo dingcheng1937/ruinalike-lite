@@ -1,6 +1,6 @@
 import type { DepthEncounterDef, DepthWeaponId } from '../../../schema/combat.ts';
 import type { GridCaseCatalog } from '../../../schema/grid-case.ts';
-import { AttacheCaseBoard } from '../../grid-case/engine/case-board.ts';
+import { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
 import type { PersistedEnemySnapshot } from './combat-types.ts';
 import { Track, type Grip, type Foe, type Part } from './track.ts';
 

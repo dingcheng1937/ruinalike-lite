@@ -16,7 +16,7 @@ import {
   DEFAULT_WEAPONS,
   type ResolvedDepthTuning,
 } from '../../packages/modules/depth-combat/engine/config.ts';
-import type { WeaponModMap } from '../../packages/modules/grid-case/engine/case-board.ts';
+import type { WeaponModMap } from '../../packages/shared/case/engine/case-board.ts';
 
 export interface CombatLabOverrides {
   seed?: string;

@@ -1,6 +1,6 @@
 import type { DepthCombatRequest } from '../hooks.ts';
 import type { DepthCombatResult } from './combat-types.ts';
-import { AttacheCaseBoard, type SerializedCaseState } from '../../grid-case/engine/case-board.ts';
+import { AttacheCaseBoard, type SerializedCaseState } from '../../../shared/case/engine/case-board.ts';
 import type { GridCaseCatalog } from '../../../schema/grid-case.ts';
 import { BeltFight, type Loadout } from './belt.ts';
 

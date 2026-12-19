@@ -1,10 +1,10 @@
 import { playTrack, type TrackResult } from './engine/track-result.ts';
-import type { SerializedCaseState } from '../grid-case/engine/case-board.ts';
+import type { SerializedCaseState } from '../../shared/case/engine/case-board.ts';
 import { playDuel } from './engine/duel.ts';
 import type { HeadlessModuleContext, HeadlessModuleHooks } from '../../core/engine/module-hooks.ts';
-import type { DepthEncounterDef, DepthWeaponId, GameBundle } from '../../core/engine/types.ts';
-import { AttacheCaseBoard, type WeaponModMap } from '../grid-case/engine/case-board.ts';
-import { GRID_CASE_MODULE_ID } from '../grid-case/hooks.ts';
+import type { DepthEncounterDef, DepthWeaponId, GameBundle } from '../../schema/index.ts';
+import { AttacheCaseBoard, type WeaponModMap } from '../../shared/case/engine/case-board.ts';
+import { GRID_CASE_MODULE_ID } from '../../shared/case/id.ts';
 import { DEFAULT_ENEMY_ARCHETYPES } from './engine/config.ts';
 import type {
   CombatMedicalItem,

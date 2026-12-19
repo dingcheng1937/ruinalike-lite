@@ -16,7 +16,7 @@ import { buildCombatDebugOverlay } from '@modules/depth-combat/engine/debug-over
 import { resolveCombatPose } from '@modules/depth-combat/engine/pose';
 import { WhiteboxRenderer } from '@modules/depth-combat/renderer/whitebox-renderer';
 import { loadSpriteCollisionCatalog } from '@modules/depth-combat/renderer/sprite-collision';
-import type { WeaponModMap } from '@modules/grid-case/engine/case-board';
+import type { WeaponModMap } from '../../packages/shared/case/engine/case-board';
 import {
   parseCombatCollisionCatalog,
   parseCombatLabCatalog,

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref,shallowRef,onMounted,onUnmounted,markRaw } from 'vue';
 import type { DepthEncounterDef, GridCaseCatalog } from '../../../schema/index';
-import CaseCanvas from '../../grid-case/components/CaseCanvas.vue';
-import { AttacheCaseBoard, type CaseInstance, type SerializedCaseState } from '../../grid-case/engine/case-board';
+import CaseCanvas from '../../../shared/case/components/CaseCanvas.vue';
+import { AttacheCaseBoard, type CaseInstance, type SerializedCaseState } from '../../../shared/case/engine/case-board';
 import TrackField from './TrackField.vue';
 import { describe,labels,type Part } from '../engine/track';
 import { BeltFight,trialBoard,trialLoad,type Loadout } from '../engine/belt';

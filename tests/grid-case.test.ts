@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { GridCaseCatalog } from '../packages/schema/index.ts';
-import { AttacheCaseBoard } from '../packages/modules/grid-case/engine/case-board.ts';
-import { CraftTransaction, listAvailableRecipes } from '../packages/modules/grid-case/engine/craft.ts';
-import { LayoutHistory, Occupancy } from '../packages/modules/grid-case/engine/grid.ts';
-import { parseShape, rotateShape, shapeGeometry } from '../packages/modules/grid-case/engine/shape.ts';
+import { AttacheCaseBoard } from '../packages/shared/case/engine/case-board.ts';
+import { CraftTransaction, listAvailableRecipes } from '../packages/shared/case/engine/craft.ts';
+import { LayoutHistory, Occupancy } from '../packages/shared/case/engine/grid.ts';
+import { parseShape, rotateShape, shapeGeometry } from '../packages/shared/case/engine/shape.ts';
 
 const TEST_CATALOG: GridCaseCatalog = {
   config: {
