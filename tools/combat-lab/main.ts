@@ -4,4 +4,6 @@ import './styles.css';
 
 import TrackDemo from './TrackDemo.vue';
 
-createApp(location.search.includes('track') ? TrackDemo : App).mount('#combat-lab-app');
+import DuelDemo from './DuelDemo.vue';
+
+createApp(location.search === '?duel' ? DuelDemo : location.search.includes('track') ? TrackDemo : App).mount('#combat-lab-app');

@@ -440,6 +440,7 @@ onUnmounted(() => {
         <h1>Ruinalike Combat Lab · 纵深战斗独立实验沙盒</h1>
       </div>
       <div class="lab-actions">
+        <a class="lab-btn" href="?duel">投掷手决斗</a>
         <a class="lab-btn" href="?track">实时背包实验室</a>
         <button type="button" class="lab-btn" @click="engineRef?.refillSupplies()">
           补满血弹刀

@@ -8,6 +8,7 @@ const repoRoot = path.resolve(labRoot, '../..');
 
 export default defineConfig({
   root: labRoot,
+  define: { __RUINALIKE_TEST_HOOK__: true },
   plugins: [vue()],
   resolve: {
     alias: {

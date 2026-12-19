@@ -494,6 +494,12 @@ try {
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(`console: ${message.text()}`);
   });
+  await page.goto(url+'?duel', {waitUntil:'networkidle'});
+  await page.getByRole('button', { name: '开始交战' }).click();
+  await page.evaluate(() => window.advanceTime(1700));
+  const duel = await page.evaluate(() => JSON.parse(window.render_game_to_text()));
+  assert.equal(duel.shots, 1);
+  assert.equal(duel.ammo, 4);
   await page.goto(url+'?track', {waitUntil:'networkidle'});
   const state=()=>page.evaluate(()=>JSON.parse(window.render_game_to_text()));
   const click=id=>page.getByTestId(id).click();

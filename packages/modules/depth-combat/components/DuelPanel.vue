@@ -1,18 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
-import { resolveAsset, useGameStore } from '@core/stores/game';
 import art from '@combat-art';
 import type { DepthCombatResult } from '../engine/combat-engine';
 import type { DepthCombatRequest } from '../hooks';
 import { Duel, type Pack, type Part, type Choice } from '../engine/duel';
 
-const props = defineProps<{ req: DepthCombatRequest; practice?: boolean }>();
+const props = defineProps<{ req: DepthCombatRequest; practice?: boolean; backdrop?: string }>();
 const emit = defineEmits<{ finish: [result?: DepthCombatResult] }>();
 function finish(result?: DepthCombatResult) {
-  if (props.practice) emit('finish', result);
-  else store.resolveModuleInteraction(result ?? true);
+  emit('finish', result);
 }
-const store = useGameStore();
+
 const weapons = { pistol: '手枪', shotgun: '霰弹枪' } as const;
 const choices = props.req.availableWeapons.filter(id => id === 'pistol' || props.req.encounter.duel?.shotgun);
 const bill = props.req.receipt;
@@ -84,7 +82,7 @@ onUnmounted(() => {
 
 <template>
   <section class="duel" data-testid="depth-combat-modal" role="dialog" aria-label="战术遭遇" @keydown.stop>
-    <article :style="{backgroundImage: 'linear-gradient(90deg,#091113cf,#10181999 42%,#0e1719f7 68%),url(' + resolveAsset(req.encounter.backdrop ?? '') + ')'}">
+    <article :style="{backgroundImage: 'linear-gradient(90deg,#091113cf,#10181999 42%,#0e1719f7 68%),url(' + (backdrop ?? '') + ')'}">
       <header><span>TACTICAL  /  01　{{ req.encounter.name }}</span><b>{{ bill ? '战损报告' : started ? label : practice ? '独立练习 · 门外整备' : '门外整备' }}</b></header>
       <div v-if="bill" class="receipt">
         <h2>{{ {victory:'威胁解除',evacuated:'撤回门边',defeated:'重伤倒地'}[bill.outcome] }}</h2>

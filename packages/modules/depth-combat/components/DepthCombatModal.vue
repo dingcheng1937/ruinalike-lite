@@ -34,8 +34,9 @@ const req = computed(() =>
 const labEncounter = document.querySelector('meta[name="track-practice"]')
   ? Object.values(store.bundle.combat?.encounters ?? {}).find(enc => enc.track)
   : undefined;
-const practice = document.querySelector('meta[name="duel-practice"]')
-  ? Object.values(store.bundle.combat?.encounters ?? {}).find(enc => enc.duel)
+const practiceData = document.querySelector<HTMLMetaElement>('meta[name="duel-practice"]')?.content;
+const practice = practiceData
+  ? JSON.parse(practiceData) as DepthCombatRequest['encounter']
   : undefined;
 const training = shallowRef<DepthCombatRequest | undefined>(practice && {
   encounterId: practice.id, encounter: practice, playerHp: 100, maxHp: 100,
@@ -366,7 +367,7 @@ onUnmounted(() => {
       @finish="store.resolveModuleInteraction(settleTrack($event,req!))" />
     <DuelPanel v-else-if="training" :key="training.receipt ? 'score' : 'practice'" :req="training" practice
       @finish="training = { ...training, receipt: $event }" />
-    <DuelPanel v-else-if="req?.encounter.duel" :key="req.receipt ? 'bill' : 'fight'" :req="req" />
+    <DuelPanel v-else-if="req?.encounter.duel" :key="req.receipt ? 'bill' : 'fight'" :req="req" :backdrop="resolveAsset(req.encounter.backdrop ?? '')" @finish="store.resolveModuleInteraction($event ?? true)" />
     <div
       v-else-if="isOpen && req"
       class="depth-combat-backdrop"
