@@ -13,6 +13,15 @@ import { findFrameCollision, isFrameOccluded, rayHitsWall, resolveFrameHit } fro
 import { appendDebugEvent } from './debug.ts';
 import { resolveCombatPose } from './pose.ts';
 import { exportCombatResult } from './result.ts';
+import {
+  buildWeaponSpec,
+  canParryTarget,
+  closestEnemyDepth,
+  currentSpreadRadiusPx,
+  effectiveFocusTimeSec,
+  inMeleeReach,
+  reserveSlot as reserveCombatSlot,
+} from './rules.ts';
 import type { WeaponModMap } from '../../grid-case/engine/case-board.ts';
 import {
   DEFAULT_ENEMY_ARCHETYPES,
@@ -531,24 +540,7 @@ export class DepthCombatEngine {
   }
 
   reserveSlot(preferredSlot: number, depth: number, ignoreUid: string | null): number {
-    const isOccupied = (s: number) =>
-      this.enemies.some(
-        (e) =>
-          e.uid !== ignoreUid &&
-          e.state !== 'DEAD' &&
-          e.state !== 'KNOCKED_DOWN' &&
-          e.slot === s &&
-          Math.abs(e.depth - depth) < 11,
-      );
-
-    if (!isOccupied(preferredSlot)) return preferredSlot;
-    for (let offset = 1; offset <= 4; offset++) {
-      const left = preferredSlot - offset;
-      const right = preferredSlot + offset;
-      if (left >= 0 && !isOccupied(left)) return left;
-      if (right <= 4 && !isOccupied(right)) return right;
-    }
-    return preferredSlot;
+    return reserveCombatSlot(this.enemies, preferredSlot, depth, ignoreUid);
   }
 
   refillSupplies(): void {
@@ -565,22 +557,7 @@ export class DepthCombatEngine {
 
   getWeaponSpec(weaponId: DepthWeaponId): DepthWeaponDef {
     const base = this.weaponsCatalog[weaponId] ?? DEFAULT_WEAPONS[weaponId];
-    const mod = this.weaponMods[weaponId];
-    const baseSpread =
-      weaponId === 'pistol' ? this.tuning.pistolBaseSpreadPx : base.baseSpreadPx;
-    const spreadMult = mod?.spreadMult ?? 1;
-    const reloadMult = mod?.reloadTimeMult ?? 1;
-    const dmgMult = mod?.dmgMult ?? 1;
-    const magBonus = mod?.magBonus ?? 0;
-
-    return {
-      ...base,
-      dmg: Math.round(base.dmg * dmgMult),
-      magSize: base.magSize + magBonus,
-      reloadTime: Math.max(0.4, Number((base.reloadTime * reloadMult).toFixed(2))),
-      baseSpreadPx: Math.max(2, Number((baseSpread * spreadMult).toFixed(2))),
-      focusedSpreadPx: Math.max(1.5, Number((base.focusedSpreadPx * spreadMult).toFixed(2))),
-    };
+    return buildWeaponSpec(base, weaponId, this.tuning.pistolBaseSpreadPx, this.weaponMods[weaponId]);
   }
 
   getActiveWeaponSpec(): DepthWeaponDef {
@@ -588,28 +565,32 @@ export class DepthCombatEngine {
   }
 
   getEffectiveFocusTimeSec(): number {
-    const mod = this.weaponMods[this.player.weaponId];
-    return Math.max(0.15, this.tuning.focusTimeSec * (mod?.focusTimeMult ?? 1));
+    return effectiveFocusTimeSec(this.tuning.focusTimeSec, this.weaponMods[this.player.weaponId]);
   }
 
   getCurrentSpreadRadiusPx(): number {
-    const spec = this.getActiveWeaponSpec();
-    const f = this.player.focus;
-    if (spec.pellets === 1 && f >= 0.96) return 0;
-    return spec.baseSpreadPx + (spec.focusedSpreadPx - spec.baseSpreadPx) * f;
+    return currentSpreadRadiusPx(this.getActiveWeaponSpec(), this.player.focus);
   }
 
   inMeleeReach(enemy: CombatEnemy) {
-    const reach = this.initialOptions.meleeReach;
-    return reach ? enemy.depth <= reach.depth && Math.abs((enemy.worldX ?? this.x) - this.x) <= reach.lateral
-      : enemy.depth <= DEPTH_TIERS.MELEE_TRIGGER_MAX_DEPTH;
+    return inMeleeReach(
+      enemy.depth,
+      (enemy.worldX ?? this.x) - this.x,
+      this.initialOptions.meleeReach,
+    );
   }
 
   canParry(enemy: CombatEnemy) {
-    const limit = this.initialOptions.meleeReach
-      ? this.getArchetype(enemy.archetypeId).attackRangeDepth : DEPTH_TIERS.CLOSE_MAX + 6;
-    return !enemy.isSpecialAttack && enemy.state === 'PARRY_WINDOW' && enemy.depth <= limit &&
-      Math.abs((enemy.strikeX ?? this.x) - this.x) <= 0.9 && !this.coverAt(enemy.strikeX ?? this.x);
+    return canParryTarget({
+      isSpecialAttack: enemy.isSpecialAttack,
+      state: enemy.state,
+      depth: enemy.depth,
+      strikeX: enemy.strikeX ?? this.x,
+      playerX: this.x,
+      attackRangeDepth: this.getArchetype(enemy.archetypeId).attackRangeDepth,
+      useReachRange: Boolean(this.initialOptions.meleeReach),
+      covered: Boolean(this.coverAt(enemy.strikeX ?? this.x)),
+    });
   }
 
   getMeleeCandidate(): CombatEnemy | null {
@@ -628,11 +609,7 @@ export class DepthCombatEngine {
   }
 
   getClosestEnemyDepth(): number {
-    let minD = 999;
-    for (const e of this.enemies) {
-      if (e.state !== 'DEAD' && e.depth < minD) minD = e.depth;
-    }
-    return minD;
+    return closestEnemyDepth(this.enemies);
   }
 
   setMousePos(x: number, y: number): void {

@@ -23,10 +23,20 @@ import {
 } from '../packages/modules/depth-combat/engine/collision.ts';
 import { resolveCombatPose } from '../packages/modules/depth-combat/engine/pose.ts';
 import { buildCombatDebugOverlay } from '../packages/modules/depth-combat/engine/debug-overlay.ts';
+import {
+  buildWeaponSpec,
+  canParryTarget,
+  closestEnemyDepth,
+  currentSpreadRadiusPx,
+  effectiveFocusTimeSec,
+  inMeleeReach,
+  reserveSlot,
+} from '../packages/modules/depth-combat/engine/rules.ts';
 import { DepthCombatEngine } from '../packages/modules/depth-combat/engine/combat-engine.ts';
 import { ShoulderAim } from '../packages/modules/depth-combat/engine/shoulder-aim.ts';
 import {
   DEFAULT_ENEMY_ARCHETYPES,
+  DEFAULT_WEAPONS,
   getDepthTier,
   getEnemyScreenRect,
   getPartScreenRect,
@@ -1577,6 +1587,61 @@ test('mixed encounter can be cleared with weapon-arm/head staggers and a parry w
     engine.debugEvents.some((event) => event.type === 'STAGGER' && event.part === 'LEGS'),
     false,
     'clear must not rely on leg stagger',
+  );
+});
+
+test('combat rules module resolves weapon modifiers, slots, reach and parry conditions', () => {
+  const spec = buildWeaponSpec(
+    { ...DEFAULT_WEAPONS.pistol, baseSpreadPx: 30 },
+    'pistol',
+    19,
+    { spreadMult: 0.72, reloadTimeMult: 0.65, magBonus: 4, dmgMult: 1.1, focusTimeMult: 0.68 },
+  );
+  assert.equal(spec.magSize, DEFAULT_WEAPONS.pistol.magSize + 4);
+  assert.equal(spec.baseSpreadPx, 13.68);
+  assert.equal(spec.dmg, Math.round(DEFAULT_WEAPONS.pistol.dmg * 1.1));
+  assert.ok(spec.reloadTime < DEFAULT_WEAPONS.pistol.reloadTime);
+  assert.equal(effectiveFocusTimeSec(0.55, { focusTimeMult: 0.68 }), 0.55 * 0.68);
+  assert.equal(effectiveFocusTimeSec(0.1, undefined), 0.15);
+  assert.equal(currentSpreadRadiusPx(spec, 1), 0);
+  assert.ok(currentSpreadRadiusPx(DEFAULT_WEAPONS.shotgun, 1) > 0);
+  assert.ok(currentSpreadRadiusPx(spec, 0.5) > currentSpreadRadiusPx(spec, 1));
+
+  const enemies = [
+    { uid: 'E1', state: 'APPROACH', slot: 2, depth: 40 },
+    { uid: 'E2', state: 'APPROACH', slot: 1, depth: 42 },
+    { uid: 'E3', state: 'DEAD', slot: 3, depth: 10 },
+  ];
+  assert.equal(reserveSlot(enemies, 2, 41, null), 3);
+  assert.equal(reserveSlot(enemies, 2, 80, null), 2);
+  assert.equal(closestEnemyDepth(enemies), 40);
+  assert.equal(inMeleeReach(12, 0.4, { depth: 15, lateral: 0.65 }), true);
+  assert.equal(inMeleeReach(12, 0.8, { depth: 15, lateral: 0.65 }), false);
+  assert.equal(
+    canParryTarget({
+      isSpecialAttack: false,
+      state: 'PARRY_WINDOW',
+      depth: 9,
+      strikeX: 0.3,
+      playerX: 0,
+      attackRangeDepth: 9,
+      useReachRange: true,
+      covered: false,
+    }),
+    true,
+  );
+  assert.equal(
+    canParryTarget({
+      isSpecialAttack: true,
+      state: 'PARRY_WINDOW',
+      depth: 9,
+      strikeX: 0.3,
+      playerX: 0,
+      attackRangeDepth: 9,
+      useReachRange: true,
+      covered: false,
+    }),
+    false,
   );
 });
 
