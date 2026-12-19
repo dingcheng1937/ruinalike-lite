@@ -1,5 +1,5 @@
 import { ShoulderAim } from './shoulder-aim.ts';
-import { CONTACT_PHASE, phase } from './attack-motion.ts';
+import { CONTACT_PHASE, meleeContactReached, phase } from './attack-motion.ts';
 import { partAt } from './aim.ts';
 import type {
   DepthCoverDef,
@@ -249,8 +249,8 @@ export class DepthCombatEngine {
 
   constructor(opts: DepthCombatInitOptions = {}) {
     this.initialOptions = opts;
-    this.aimView = opts.shoulderAim ? new ShoulderAim() : undefined;
     this.tuning = resolveTuning(opts.tuning);
+    this.aimView = opts.shoulderAim ? new ShoulderAim(this.tuning) : undefined;
     this.weaponsCatalog = {
       pistol: opts.weapons?.pistol ?? DEFAULT_WEAPONS.pistol,
       shotgun: opts.weapons?.shotgun ?? DEFAULT_WEAPONS.shotgun,
@@ -921,6 +921,7 @@ export class DepthCombatEngine {
     this.player.stateTimer = spec.fireRecovery;
     this.player.focus = this.isAimActive() && spec.pellets === 1 ? focusAtShot * 0.32 : 0;
     this.player.recoilOffsetY = spec.recoilY;
+    this.aimView?.kick(spec.recoilY * this.tuning.cameraKickScale, this.viewRng() * 2 - 1);
 
     const samplePoint = () => {
       const r = spreadRadius * Math.sqrt(this.nextRand());
@@ -1592,7 +1593,7 @@ export class DepthCombatEngine {
       case 'MELEE_EXECUTION': {
         p.stateTimer -= dt;
         const elapsed = MELEE_SPEC.duration - p.stateTimer;
-        if (!p.meleeImpacted && elapsed >= MELEE_SPEC.impactTime) {
+        if (!p.meleeImpacted && meleeContactReached(elapsed, MELEE_SPEC.duration)) {
           p.meleeImpacted = true;
           this.executeMeleeImpact();
         }

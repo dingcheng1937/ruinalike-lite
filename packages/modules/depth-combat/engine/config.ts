@@ -36,6 +36,11 @@ export interface ResolvedDepthTuning {
   focusTimeSec: number;
   inputBufferSec: number;
   attackTokenCooldownSec: number;
+  aimSensitivity: number;
+  aimRaiseSec: number;
+  aimLowerSec: number;
+  aimBreathAmplitude: number;
+  cameraKickScale: number;
   alwaysAimTrackpad: boolean;
   showHitboxes: boolean;
 }
@@ -50,6 +55,11 @@ export const TUNING_DEFAULTS: ResolvedDepthTuning = {
   focusTimeSec: 0.55,
   inputBufferSec: 0.15,
   attackTokenCooldownSec: 0.85,
+  aimSensitivity: 0.0025,
+  aimRaiseSec: 0.18,
+  aimLowerSec: 0.22,
+  aimBreathAmplitude: 0.35,
+  cameraKickScale: 1,
   alwaysAimTrackpad: false,
   showHitboxes: false,
 };

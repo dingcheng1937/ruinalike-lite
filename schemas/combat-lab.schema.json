@@ -515,6 +515,26 @@
                 "type": "number",
                 "minimum": 0
               },
+              "aimSensitivity": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "aimRaiseSec": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "aimLowerSec": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "aimBreathAmplitude": {
+                "type": "number",
+                "minimum": 0
+              },
+              "cameraKickScale": {
+                "type": "number",
+                "minimum": 0
+              },
               "alwaysAimTrackpad": {
                 "type": "boolean"
               },

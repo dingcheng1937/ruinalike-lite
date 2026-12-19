@@ -1,5 +1,18 @@
 // Both renderers and the melee resolver sample the same attack clock.
 export const CONTACT_PHASE = 0.42;
+export const MELEE_CONTACT_PHASE = 0.15 / 0.65;
+
+export function meleeSwingPose(elapsed: number, duration: number) {
+  const t = Math.min(1, Math.max(0, elapsed / Math.max(duration, 0.001)));
+  const smooth = (v: number) => v * v * (3 - 2 * v);
+  if (t < MELEE_CONTACT_PHASE) return smooth(t / MELEE_CONTACT_PHASE) * 0.6;
+  if (t < MELEE_CONTACT_PHASE + 0.16) return 1;
+  return 1 - smooth((t - MELEE_CONTACT_PHASE - 0.16) / (1 - MELEE_CONTACT_PHASE - 0.16));
+}
+
+export function meleeContactReached(elapsed: number, duration: number) {
+  return elapsed / Math.max(duration, 0.001) >= MELEE_CONTACT_PHASE;
+}
 
 export function phase(remaining: number, duration: number) {
   return Math.min(1, Math.max(0, 1 - remaining / Math.max(duration, 0.001)));

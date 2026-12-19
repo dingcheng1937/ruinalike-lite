@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { DepthEnemyAnchor } from '../../../schema/combat.ts';
 import type { CombatEnemy, DepthCombatEngine } from '../engine/combat-engine.ts';
+import { getCombatAnimationState } from '../engine/animation.ts';
 import { VIEWPORT } from '../engine/config.ts';
 import {
   computeBillboardPlacement,
@@ -743,34 +744,31 @@ export class CorridorScene {
       this.box(a,0x161922,.25,.15,-.54,.135,.142,.17);
     }
     const p = engine.player;
+    const anim = getCombatAnimationState(engine);
     const lean = engine.dodgeTime * engine.dashDirection;
     const moving = engine.leftHeld !== engine.rightHeld;
     const step = moving ? Math.sin(engine.stride) : 0;
-    const y = (engine.hidden ? -.98 : -.53) + Math.abs(step) * .047;
+    const y = (engine.hidden ? -.98 : -.53) + Math.abs(step) * .047 + anim.breath * .01;
     a.position.y += (y - a.position.y) * Math.min(1, dt * 20);
-    a.position.x = -engine.shoulder + lean * .32;
-    const kick = p.state === 'MELEE_EXECUTION' ? Math.sin(Math.PI * p.stateTimer / .65) : 0;
-    a.position.z = -2.05 - 2.1 * kick;
+    a.position.x = -engine.shoulder + lean * .32 + anim.recoilYaw * .8;
+    const kick = anim.melee.pose;
+    a.position.z = -2.05 - 2.1 * kick + anim.recoil * .08;
     a.position.y += kick * .09;
     a.children[2].rotation.z = .17 + lean + Math.sin(engine.time*8) * .05;
     a.rotation.z = -lean - step * .045;
     a.children[9].rotation.z = step * .5;
     a.children[10].rotation.z = -step * .5;
     // Fade the near silhouette when an enemy moves behind the shoulder.
-    const shoulderX = 480 + a.position.x * 235;
-    const obscured = engine.enemies.some(e => {
-      if (e.state === 'DEAD') return false;
-      const rect = engine.screenRect(e);
-      return Math.abs(rect.centerX - shoulderX) < rect.w / 2 + 78 && rect.footY > 285;
-    });
+    const obscured = anim.shoulderOccluded;
     for (const part of a.children) {
       const mesh = part as THREE.Mesh<THREE.BoxGeometry, THREE.MeshLambertMaterial>;
       mesh.material.opacity = obscured && !engine.hidden ? .38 : 1;
     }
-    a.rotation.y = (480 - engine.input.mouseX) * .00065;
-    a.children[4].rotation.x = p.state === 'GUARDING' ? 1 : (290 - engine.input.mouseY) * .001;
-    a.children[6].visible = p.state !== 'GUARDING';
-    a.children[9].rotation.x = p.state === 'MELEE_EXECUTION' ? 1.4 : 0;
+    a.rotation.y = (480 - engine.input.mouseX) * .00065 + anim.recoilYaw * .6;
+    a.children[4].rotation.x = p.state === 'GUARDING' ? 1 : (290 - engine.input.mouseY) * .001 + anim.recoilPitch * .5;
+    a.children[6].visible = p.state !== 'GUARDING' && anim.reload < .15;
+    a.children[9].rotation.x = p.state === 'MELEE_EXECUTION' ? 1.4 * anim.melee.pose : 0;
+    a.children[10].rotation.x = -anim.reload * .5;
     this.shields.forEach(group => group.visible = false);
     if (p.facing !== 'FRONT' || engine.sceneState !== 'COMBAT_LOCK') return;
     engine.covers.forEach((c, i) => {

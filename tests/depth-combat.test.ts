@@ -2,13 +2,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { CombatLabDebugEventSchema } from '../packages/schema/combat-lab.ts';
+import { getCombatAnimationState } from '../packages/modules/depth-combat/engine/animation.ts';
+import { MELEE_CONTACT_PHASE } from '../packages/modules/depth-combat/engine/attack-motion.ts';
 import { DepthCombatEngine } from '../packages/modules/depth-combat/engine/combat-engine.ts';
+import { ShoulderAim } from '../packages/modules/depth-combat/engine/shoulder-aim.ts';
 import {
   DEFAULT_ENEMY_ARCHETYPES,
   getDepthTier,
   getEnemyScreenRect,
   getPartScreenRect,
   getPerspectiveScale,
+  MELEE_SPEC,
 } from '../packages/modules/depth-combat/engine/config.ts';
 import { computeViewTransform } from '../packages/modules/depth-combat/renderer/view-transform.ts';
 import {
@@ -832,4 +836,52 @@ test('view transform shake is derived from seeded engine noise', () => {
   const secondView = computeViewTransform(second);
   assert.deepEqual(firstView, secondView);
   assert.ok(Number.isFinite(firstView.shakeX) && Number.isFinite(firstView.shakeY));
+});
+
+test('shoulder aim applies sensitivity, recoil kick and deterministic decay', () => {
+  const view = new ShoulderAim({ aimSensitivity: 0.005, aimRaiseSec: 0.1, aimLowerSec: 0.2 });
+  const yaw = view.yaw;
+  view.turn(100, 0);
+  assert.equal(view.yaw, yaw + 0.5);
+  view.kick(10, 1);
+  const kicked = view.recoilPitch;
+  assert.ok(kicked < 0 && view.recoilYaw > 0);
+  for (let i = 0; i < 20; i++) view.update(1 / 60, true);
+  assert.ok(Math.abs(view.recoilPitch) < Math.abs(kicked));
+  assert.equal(view.raised, 1);
+  for (let i = 0; i < 20; i++) view.update(1 / 60, false);
+  assert.equal(view.raised, 0);
+});
+
+test('reload animation is independent and melee damage lands on the visual contact frame', () => {
+  assert.equal(MELEE_CONTACT_PHASE, MELEE_SPEC.impactTime / MELEE_SPEC.duration);
+
+  const reloadGame = shoulderDuel(50);
+  reloadGame.setAimHeld(true);
+  for (let i = 0; i < 14; i++) reloadGame.update(1 / 60);
+  reloadGame.pressFire();
+  for (let i = 0; i < 24; i++) reloadGame.update(1 / 60);
+  reloadGame.pressReload();
+  for (let i = 0; i < 6; i++) reloadGame.update(1 / 60);
+  const reloadAnim = getCombatAnimationState(reloadGame);
+  assert.equal(reloadGame.player.state, 'RELOADING');
+  assert.ok(reloadAnim.reload > 0 && reloadAnim.reload <= 1);
+
+  const game = shoulderDuel(15);
+  const enemy = game.enemies[0];
+  enemy.state = 'STAGGER_KNEE';
+  enemy.stateTimer = 3;
+  game.pressMelee();
+  let contactFrame = -1;
+  for (let i = 0; i < 60; i++) {
+    const anim = getCombatAnimationState(game);
+    if (anim.melee.contact && contactFrame < 0) contactFrame = i;
+    if (game.player.meleeImpacted) {
+      assert.ok(contactFrame >= 0 && i === contactFrame);
+      break;
+    }
+    game.update(1 / 60);
+  }
+  assert.ok(contactFrame >= 0);
+  assert.equal(game.stats.meleeExecutions, 1);
 });

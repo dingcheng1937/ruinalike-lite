@@ -133,6 +133,11 @@ export const DepthTuningSchema = z.object({
   focusTimeSec: z.number().positive().optional(),
   inputBufferSec: z.number().nonnegative().optional(),
   attackTokenCooldownSec: z.number().nonnegative().optional(),
+  aimSensitivity: z.number().positive().optional(),
+  aimRaiseSec: z.number().positive().optional(),
+  aimLowerSec: z.number().positive().optional(),
+  aimBreathAmplitude: z.number().nonnegative().optional(),
+  cameraKickScale: z.number().nonnegative().optional(),
 });
 
 export const DepthCombatRunDefaultsSchema = z.object({

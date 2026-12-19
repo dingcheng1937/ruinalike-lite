@@ -1,5 +1,6 @@
 import type { DepthCombatEngine } from '@modules/depth-combat/engine/combat-engine';
-import { MELEE_SPEC } from '@modules/depth-combat/engine/config';
+import { getCombatAnimationState } from '@modules/depth-combat/engine/animation';
+import { MELEE_CONTACT_PHASE } from '@modules/depth-combat/engine/attack-motion';
 import rangerUrl from './ranger.png?url';
 
 type Context = CanvasRenderingContext2D;
@@ -23,8 +24,8 @@ function drawRanger(ctx: Context, e: DepthCombatEngine, elapsed: number) {
   const p = e.player;
   const enemy = e.enemies[0];
   if (p.state === 'MELEE_EXECUTION' && enemy) {
-    const t = MELEE_SPEC.duration - p.stateTimer;
-    const frame = !p.meleeImpacted ? 3 : t < MELEE_SPEC.impactTime + 0.14 ? 4 : 5;
+    const anim = getCombatAnimationState(e);
+    const frame = anim.melee.phase < MELEE_CONTACT_PHASE ? 3 : anim.melee.pose > 0.98 ? 4 : 5;
     const contact = e.effects.find(fx => fx.type === 'ring' && fx.maxR === 220);
     const rect = e.screenRect(enemy);
     const x = contact?.x ?? rect.centerX;
@@ -35,16 +36,17 @@ function drawRanger(ctx: Context, e: DepthCombatEngine, elapsed: number) {
     pose(ctx, frame, x-285, 514, size, frame === 4 ? angle : 0);
     return;
   }
-  const lift = e.aimView?.raised ?? 0;
+  const anim = getCombatAnimationState(e);
+  const lift = anim.raise;
   const guarding = p.state === 'GUARDING' || (enemy?.state === 'STAGGER_PARRIED' && enemy.hitFlash > 0);
   const aiming = lift > 0.48 && !guarding;
-  const recoil = Math.max(0, 1 - elapsed / 0.23) ** 2;
+  const recoil = anim.recoil;
   const walk = e.leftHeld !== e.rightHeld ? Math.sin(e.stride) : 0;
-  const reload = p.state === 'RELOADING' ? Math.sin(Math.PI * p.stateTimer / e.getActiveWeaponSpec().reloadTime) : 0;
-  const x = 183 - lift*44 + walk*5 - recoil*12;
-  const y = 239 + lift*102 + 3*Math.sin(e.time*2) + 6*Math.abs(walk) + 35*reload;
-  const size = 1.02 + lift*0.61;
-  const angle = -0.18*recoil + reload*0.24;
+  const reload = anim.reload;
+  const x = 183 - lift*44 + walk*5 - recoil*12 + anim.recoilYaw*240;
+  const y = 239 + lift*102 + anim.breath*3 + 6*Math.abs(walk) + 35*reload - anim.recoilPitch*40;
+  const size = 1.02 + lift*0.61 + recoil*0.02;
+  const angle = -0.18*recoil + reload*0.24 + anim.recoilYaw*0.4;
   pose(ctx, guarding ? 2 : aiming ? 1 : 0, x,y,size,angle);
   if (aiming && elapsed < 0.06) {
     ctx.save();
