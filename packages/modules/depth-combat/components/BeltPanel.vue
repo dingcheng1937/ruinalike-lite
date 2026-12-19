@@ -11,6 +11,11 @@ const props=defineProps<{enc:DepthEncounterDef; catalog:GridCaseCatalog; initial
 const emit=defineEmits<{finish:[fight:BeltFight]}>();
 const lab=!props.load;
 const preset=ref(0);
+const speed=ref(.5);
+function preparing(){
+  const b=fight.value;
+  return !b.focus.enemy&&!b.fleeing&&!b.strikes.length&&!b.pending&&!b.consumed.length;
+}
 const rev=ref(0);
 const observed=ref('');
 const records=ref(false);
@@ -46,6 +51,7 @@ function create(board?:AttacheCaseBoard) {
   return markRaw(new BeltFight(props.enc,grid,props.load??trialLoad(props.catalog,preset.value)));
 }
 const fight=shallowRef(create());
+fight.value.toggle();
 function reset(index:number,keep=false) {
   preset.value=index;
   const old=fight.value;
@@ -55,16 +61,19 @@ function reset(index:number,keep=false) {
   clearTimeout(finishTimer);
   if(keep){
     b.focus=old.focus;
+    b.foes=old.foes;b.time=old.time;b.started=true;
+    b.paused=true;
     b.teaching=old.teaching;
     b.lessons=old.lessons;
     for(const g of b.guns){
       const prev=old.guns.find(p=>p.uid===g.uid);
       g.active=prev?.active??false;
       g.order=prev?.order;
+      g.waiting=prev?.waiting??true;
     }
     if(old.guns.some(p=>!b.guns.some(g=>g.uid===p.uid)))b.log('武器离开腰带 · 该指派已解除');
     if(b.guns.some(g=>!old.guns.some(p=>p.uid===g.uid)))b.log('武器已放入腰带 · 请点选握持');
-  }else{observed.value='';edit.value=false}
+  }else{observed.value='';edit.value=false;b.toggle();last=performance.now()}
   selected.value='';hover.value='';pick.value=null;hint.value='';
   rev.value++;
 }
@@ -73,12 +82,13 @@ function retry(){
 }
 function join(){
   const g=gun();
-  if(g){g.order=undefined;g.intercept=undefined;}
+  if(g){g.order=undefined;g.intercept=undefined;g.waiting=!fight.value.focus.enemy;}
   selected.value='';
   rev.value++;
 }
 function changeMode() {
-  if(fight.value.started)return;
+  if(!preparing())return;
+  if(!fight.value.paused)toggle();
   edit.value=!edit.value;
   selected.value='';pick.value=null;rev.value++
 }
@@ -109,21 +119,67 @@ function select(uid:string|null) {
     rev.value++;
     return;
   }
-  selected.value=uid && selected.value!==uid && b.guns.some(g=>g.uid===uid)?uid:'';
+  const g=b.guns.find(g=>g.uid===uid);
+  if(g&&!g.active){
+    b.hold(g.uid);
+    hint.value=g.active?'已激活 · 点敌人开始攻击':b.history[0];
+    selected.value='';
+  }else selected.value=g&&selected.value!==g.uid?g.uid:'';
+  rev.value++;
+}
+function observe(id:string){
+  observed.value=id;
+  const b=fight.value;
+  if(!id||edit.value)return;
+  if(species()?.down){selected.value='';return}
+  const waiting=b.guns.filter(g=>g.active&&g.waiting);
+  if(waiting.length){
+    if(!b.focus.enemy)b.aim(id,'body');
+    else for(const g of waiting){
+      if(b.focus.enemy===id)g.waiting=false;
+      else b.aim(id,'body',g.uid);
+    }
+    selected.value='';
+    hint.value='';
+  }else if(gun()?.active){
+    b.aim(id,'body',selected.value);
+  }
+  rev.value++;
+}
+function kick(){
+  const b=fight.value;
+  if(edit.value)return;
+  hint.value=b.kickReason(observed.value);
+  if(!hint.value)b.orderAction('kick',observed.value);
   rev.value++;
 }
 function aim(id:string,part:Part) {
+  if(edit.value||!fight.value.used){hint.value='先点腰带武器或按数字键激活';return}
+  if(!fight.value.focus.enemy)fight.value.aim(id,'body');
   hint.value="";
   fight.value.aim(id,part,selected.value);
   selected.value='';rev.value++;
 }
 function toggle() {
-  if(edit.value||(!fight.value.started&&!fight.value.used))return;
+  if(edit.value)return;
   records.value=false;hint.value="";fight.value.toggle();
   last=performance.now();rev.value++;
 }
 function key(e:KeyboardEvent) {
   if(fight.value.outcome)return;
+  if(!edit.value&&!e.altKey&&!e.ctrlKey&&!e.metaKey){
+    const digit=/^(?:Digit|Numpad)([1-9])$/.exec(e.code);
+    if(digit||e.code==='KeyF'){
+      e.preventDefault();e.stopPropagation();
+      if(e.repeat)return;
+      if(!digit)kick();
+      else{
+        const g=fight.value.guns[Number(digit[1])-1];
+        if(g)select(g.uid);
+      }
+      return;
+    }
+  }
   if(e.code==='Space'){e.preventDefault();e.stopPropagation();if(!e.repeat)toggle()}
   if(e.code==='Escape'){e.stopPropagation();observed.value='';records.value=false;selected.value='';pick.value=null}
 }
@@ -139,6 +195,8 @@ function detail(){
       effect?.cooldown?'相邻武器冷却 '+effect.cooldown/1000+'s':effect?.stamina?'相邻武器消耗 '+effect.stamina+' 体力':'不可使用';
     return def.name+' · '+reason;
   }
+  if(!b.used)return '点腰带武器或按 1–9 激活，再点敌人';
+  if(b.guns.some(g=>g.active&&g.waiting))return '武器就绪 · 点敌人开始攻击';
   if(!g)return b.fleeing?'撤离中 · 武器停火':'点敌人观察，再点亮起的部位集火';
   const order=b.current(g);
   return '#'+(b.guns.indexOf(g)+1)+' '+g.name+' · '+g.cost+'点 · '+g.range+'m · '+g.cooldown/1000+'s · '+(g.intercept?'单发 ':g.order?'独立 ':'集火 ')+order.enemy+labels[order.part];
@@ -150,8 +208,8 @@ function threats(){
 function seconds(ms:number){return (ms/1000).toFixed(2)+'s'}
 function tiles(b:BeltFight) {
   const states=Object.fromEntries(b.guns.map((g,i)=>[g.uid,{active:g.active,fraction:g.progress/g.cooldown,
-    badge:'#'+(i+1)+(g.intercept?'↗':g.order?'◇':'◆')+b.current(g).enemy+labels[b.current(g).part],
-    text:b.fleeing?'撤离':!g.ammo&&!b.knife?'已损坏':!g.active?'挂起':g.ammo&&!b.ammo[g.ammo]?'缺弹':g.status==='充能'?Math.floor(g.progress/g.cooldown*100)+'%':g.status,
+    badge:'#'+(i+1)+(!g.active?' '+g.name:g.waiting?' 待选敌':(g.intercept?'↗':g.order?'◇':'◆')+b.current(g).enemy+labels[b.current(g).part]),
+    text:b.fleeing?'撤离':!g.ammo&&!b.knife?'已损坏':!g.active?'激活':g.waiting?'待命':g.ammo&&!b.ammo[g.ammo]?'缺弹':g.status==='充能'?Math.floor(g.progress/g.cooldown*100)+'%':g.status,
     warning:g.active&&['缺弹','缺体力'].includes(g.status),flash:!reduced&&b.time-g.fired<160}]));
   for (const item of b.board.placed) {
     if (!b.board.inBelt(item)||states[item.uid]) continue;
@@ -181,12 +239,12 @@ onMounted(()=>{
   last=performance.now();
   timer=window.setInterval(()=>{
     const now=performance.now();
-    if(!document.hidden)step(Math.min(250,now-last));
+    if(!document.hidden)step(Math.min(250,now-last)*speed.value);
     last=now;
   },25);
   if(props.debug){
     host.advanceTime=step;
-    host.render_game_to_text=()=>JSON.stringify({...fight.value,board:undefined,selected:selected.value});
+    host.render_game_to_text=()=>JSON.stringify({...fight.value,speed:speed.value,board:undefined,selected:selected.value});
   }
 });
 onUnmounted(()=>{
@@ -197,17 +255,18 @@ onUnmounted(()=>{
 </script>
 
 <template>
-  <div class="command" data-testid="track" :data-frame="rev" @keydown.stop>
+  <div class="command" data-testid="track" :data-speed="speed" :data-frame="rev" @keydown.stop>
     <div class="deck" :inert="!!fight.outcome&&!report">
       <header>
         <b>{{lab?'战术实验室':enc.name}}</b>
-        <span v-if="supplied&&!fight.started">首次回收 · 手枪弹 +2　刀具修复 +25（上限 100）</span>
-        <nav v-if="lab&&!fight.started"><button v-for="(t,i) in catalog.trials" :key="i" :class="{gold:preset===i}" @click="reset(i)">{{t.label}}</button></nav>
+        <span v-if="supplied&&preparing()">首次回收 · 手枪弹 +2　刀具修复 +25（上限 100）</span>
+        <nav v-if="lab&&preparing()"><button v-for="(t,i) in catalog.trials" :key="i" :class="{gold:preset===i}" @click="reset(i)">{{t.label}}</button></nav>
+        <nav aria-label="战斗速度"><button v-for="v in [.25,.5,1,2]" :key="v" :data-testid="'speed-'+v" :class="{gold:speed===v}" @click="speed=v">{{v}}×</button></nav>
         <span>{{(fight.time/1000).toFixed(1)}} s　{{!fight.started?'整备中':fight.paused?'战术暂停':'交战中'}}</span>
-        <button v-if="lab&&fight.started" @click="retry">重试</button>
+        <button v-if="lab&&!preparing()" @click="retry">重试</button>
       </header>
       <main>
-        <TrackField :fight="fight" :revision="rev" :selected="selected" :hover="hover" :observed="observed" @observe="observed=$event" @aim="aim"/>
+        <TrackField :fight="fight" :revision="rev" :selected="selected" :hover="hover" :observed="observed" @observe="observe" @kick="kick" @aim="aim"/>
         <aside v-for="e in threats()" :key="e.uid" class="race">
           <b>{{e.uid}} 飞斧 {{seconds(e.spec.windup-e.charge)}}</b>
           <template v-for="(g,i) in fight.guns" :key="g.uid">
@@ -220,7 +279,7 @@ onUnmounted(()=>{
           </template>
         </aside>
         <footer>
-          <div class="row"><b>{{observed?'观察 '+observed:'点击敌人观察'}}　{{gun()?'指派 #'+(fight.guns.indexOf(gun()!)+1):'◆ 集火 '+fight.focus.enemy+labels[fight.focus.part]}}</b>
+          <div class="row"><b>{{observed?'观察 '+observed:'点击敌人观察'}}　{{!fight.focus.enemy?'等待指令':gun()?'指派 #'+(fight.guns.indexOf(gun()!)+1):'◆ 集火 '+fight.focus.enemy+labels[fight.focus.part]}}</b>
           <button v-if="lab" @click="training(!fight.teaching)">{{fight.teaching?'全部已知':'教学演示'}}</button>
           <button v-if="lab&&fight.teaching" :disabled="!species()" @click="teach">教官指导</button>
           <button v-if="lab&&fight.teaching" @click="training(true)">重置知识</button>
@@ -238,7 +297,7 @@ onUnmounted(()=>{
           <progress class="energy" :value="fight.stamina" :max="fight.rules.stamina"></progress>
           <p>手枪弹 {{fight.ammo.pistol}}　霰弹 {{fight.ammo.shotgun}}　刀具 {{fight.knife}}</p>
           <div class="row"><b>快捷腰带　{{fight.used}} / {{fight.cap}} 控制点</b>
-            <button v-if="!fight.started" @click="changeMode">{{edit?'完成整理':'整理背包'}}</button>
+            <button v-if="preparing()" @click="changeMode">{{edit?'完成整理':'整理背包'}}</button>
             <button v-else @click="fight.rally();selected='';rev++">全员集火</button></div>
         </div>
         <div class="case" :title="detail()">
@@ -263,8 +322,8 @@ onUnmounted(()=>{
                 <button @click="join">归队</button>
                 <button @click="selected=''">取消选择</button>
               </template>
-              <small v-else>{{fight.used?'金框内可用 · 点击物品使用或选择武器':'请在金框中选择武器握持'}}</small>
-              <button v-if="!fight.started" @click="fight.rally();selected='';rev++">全员集火</button>
+              <small v-else>{{fight.used?'金框内可用 · 点击物品使用或选择武器':'空格暂停 · 金框外物品锁定'}}</small>
+              <button v-if="preparing()" @click="fight.rally();selected='';rev++">全员集火</button>
             </div>
             <div class="row" v-if="fight.pending"><b>待执行 · {{fight.pending.id==='kick'?'踢击 '+fight.pending.target:fight.board.getDef(fight.board.placed.find(i=>i.uid===fight.pending?.id)!)?.name}}</b>
               <button @click="fight.pending=undefined;rev++">取消</button></div>
@@ -272,12 +331,12 @@ onUnmounted(()=>{
           </template>
         </div>
         <div v-if="!edit" class="stats">
-          <button class="primary" :disabled="edit||(!fight.used&&!fight.started)" data-testid="track-toggle" @click="toggle">{{!fight.started?'开始交战':fight.paused?'继续':'暂停'}}　空格</button>
+          <button class="primary" :disabled="edit" data-testid="track-toggle" @click="toggle">{{!fight.started?'开始交战':fight.paused?'继续':'暂停'}}　空格</button>
           <div class="row">
-            <button data-testid="kick" :disabled="!fight.started" @click="fight.orderAction('kick');rev++">{{fight.kickWait?'踢击 '+(fight.kickWait/1000).toFixed(1)+'s':'踢击 −'+fight.rules.kick.cost}}</button>
+            <button data-testid="kick" :disabled="!!fight.kickReason(observed)" @click="kick">F · <span>{{fight.kickWait?'踢击 '+(fight.kickWait/1000).toFixed(1)+'s':'踢击 −'+fight.rules.kick.cost}}</span></button>
             <button :disabled="edit" @click="fight.withdraw();if(!fight.started)fight.toggle();rev++">{{fight.fleeing?'撤离 '+(fight.fleeing/1000).toFixed(1)+'s':'撤离 · 3s'}}</button>
           </div>
-          <small>踢击 {{fight.focus.enemy}} · 2m 内可用 · 跪倒伤害 35</small>
+          <small>{{observed?observed+' · '+(fight.kickReason(observed)||'按 F 踢击'):'先点敌人再按 F'}} · 近踢 2m · 失衡可追踢</small>
         </div>
       </div>
       <div v-if="report && fight.outcome && lab" class="end"><div>

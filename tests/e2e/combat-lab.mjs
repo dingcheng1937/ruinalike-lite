@@ -497,9 +497,18 @@ try {
   await page.goto(url+'?track', {waitUntil:'networkidle'});
   const state=()=>page.evaluate(()=>JSON.parse(window.render_game_to_text()));
   const click=id=>page.getByTestId(id).click();
+  await page.keyboard.press('Space');
+  assert.equal((await state()).speed,.5);
+  assert.equal((await state()).guns.some(g=>g.active),false);
+  await click('speed-1');
+  assert.equal((await state()).speed,1);
+  await page.keyboard.press('1');
+  await page.keyboard.press('2');
+  assert.ok((await state()).guns.every(g=>g.waiting));
+  await click('enemy-E1');
   await click('track-toggle');
   await page.evaluate(()=>{
-    window.advanceTime(3500-JSON.parse(window.render_game_to_text()).time);
+    window.advanceTime(3600-JSON.parse(window.render_game_to_text()).time);
     document.querySelector('[data-testid="track-toggle"]').click();
   });
   await click('interrupt-1');
@@ -510,8 +519,12 @@ try {
   assert.equal((await state()).ammo.pistol,1);
   assert.equal((await state()).hp,100);
   await page.getByText('重新整备',{exact:true}).click();
+  await page.keyboard.press('Space');
+  await page.getByText('整理背包',{exact:true}).click();
+  await page.getByText('完成整理',{exact:true}).click();
   const second=await page.getByTestId('grid-case-canvas').boundingBox();
   await page.mouse.click(second.x+154*second.width/420,second.y+42*second.height/308);
+  await page.keyboard.press('1');
   await page.getByText('教学演示',{exact:true}).click();
   await click('sprite-E1');
   assert.equal(await page.getByTestId('target-E1-legs').count(),0);
@@ -520,11 +533,9 @@ try {
   assert.equal(await page.getByTestId('target-E2-legs').count(),1);
   assert.equal((await state()).focus.enemy,'E1');
   await page.getByText('全部已知',{exact:true}).click();
+  await page.keyboard.press('2');
   await click('enemy-E3');
   await click('target-E3-hand');
-  await page.getByText('整理背包',{exact:true}).click();
-  for(const row of [0,1])await page.mouse.click(second.x+266*second.width/420,second.y+(42+row*56)*second.height/308);
-  await page.getByText('完成整理',{exact:true}).click();
   assert.equal((await state()).guns[1].order.enemy,'E3');
   await click('enemy-E1');
   await click('target-E1-legs');
@@ -537,6 +548,10 @@ try {
   assert.equal(paused.guns[1].order.enemy,'E3');
   await page.evaluate(()=>window.advanceTime(5000));
   assert.equal((await state()).time,paused.time);
+  await click('enemy-E2');
+  await click('finisher-E1');
+  await page.keyboard.press('f');
+  assert.equal((await state()).pending.target,'E1');
   await page.getByText('全员集火',{exact:true}).click();
   assert.equal((await state()).guns[1].order,undefined);
   page.once('dialog',d=>d.accept());

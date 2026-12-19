@@ -4,12 +4,12 @@ import art from '@combat-art';
 import { CorridorScene } from '../renderer/corridor-scene';
 import { labels,type Track,type Foe,type Part,type Strike } from '../engine/track';
 const props=defineProps<{fight:Track;selected:string;hover:string;revision:number;observed:string}>();
-const emit=defineEmits<{aim:[id:string,part:Part];observe:[id:string]}>();
+const emit=defineEmits<{aim:[id:string,part:Part];observe:[id:string];kick:[]}>();
 const host=ref<HTMLElement>();
 const light=ref({x:.5,y:.48});
 const pointer={x:.5,y:.48};
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-const intro=ref(reduced?0:1);
+
 let scene:CorridorScene|undefined, frame=0;
 const pct=(n:number)=>100*n+'%';
 function move(event:PointerEvent){
@@ -18,7 +18,7 @@ function move(event:PointerEvent){
   pointer.y=(event.clientY-box.top)/box.height;
 }
 function pos(e:Foe){
-  const d=e.distance+(props.fight.started?0:intro.value*23);
+  const d=e.distance;
   const h=3.95/(d+3.5);
   const lane=(e.index+.5)/Math.max(3,...props.fight.foes.map(f=>f.index+1))-.5;
   const walk=!reduced&&!e.down&&!e.rest&&!e.charge&&e.hp>0&&d>e.spec.range;
@@ -37,17 +37,30 @@ function point(e:Foe,part?:Part){
 function strikes(e:Foe){
   return props.fight.strikes.filter(s=>s.enemy===e.uid&&props.fight.time-s.time<850);
 }
+function age(s:Strike){return props.fight.time-s.time}
+function origin(s:Strike){
+  const i=props.fight.guns.findIndex(g=>g.uid===s.weapon);
+  return i<0?.5:i%2?.64:.36;
+}
 function style(e:Foe){
   const p=pos(e);
-  const hit=strikes(e).some(s=>s.kind!=='hurt'&&props.fight.time-s.time<130)&&!reduced;
+  const recent=strikes(e)[0];
+  const t=!recent||reduced?1:Math.min(1,age(recent)/330);
+  const pulse=Math.sin(Math.PI*t)*(1-t);
+  const attack=recent?.kind==='hurt';
+  const hit=!attack&&t<.44;
+  const wind=!reduced&&e.charge?Math.pow(e.charge/e.spec.windup,3):0;
+  const tilt=(attack?-10:14)*pulse-wind*5;
+  const scale=1+(attack?.42:-.14)*pulse-wind*.04;
   const intensity=Math.max(0,1-3*Math.hypot(light.value.x-p.x,light.value.y-p.y-p.h*.4));
   return {left:pct(p.x),top:pct(p.y),height:pct(p.h),zIndex:100-Math.round(e.distance*2),
+    transform:'translateX(-50%) scale('+scale+') rotate('+tilt+'deg)',
     filter:'brightness('+(hit?2.2:.65+intensity*.65)+')',backgroundImage:'url('+art.default+')',
     backgroundPosition:(!e.hp?100:e.down?75:hit?50:e.charge||e.spec.ranged?25:0)+'% bottom'};
 }
 function orders(e:Foe){
   const b=props.fight;
-  return b.guns.flatMap((g,i)=>g.active&&b.current(g).enemy===e.uid?
+  return b.guns.flatMap((g,i)=>g.active&&!g.waiting&&b.current(g).enemy===e.uid?
     [(g.intercept?'↗':g.order?'◇':'◆')+(i+1)+labels[b.current(g).part]]:[]).join(' ');
 }
 function target(e:Foe,uid:string){
@@ -70,18 +83,16 @@ const visible=computed(()=>{
 });
 function popup(e:Foe,s:Strike,index:number){
   const p=point(e,s.part);
-  return {left:pct(Math.min(.84,Math.max(.16,p.x))),top:pct(Math.max(.15,Math.min(.69,p.y+.12))+index*.095)};
+  return {marginTop:(reduced?0:-Math.min(22,age(s)*.045))+"px",left:pct(Math.min(.84,Math.max(.16,p.x))),top:pct(Math.max(.15,Math.min(.69,p.y+.12))+index*.095)};
 }
 function observe(id:string){
-  intro.value=0;
   emit('observe',id);
 }
 onMounted(()=>{
   try{scene=new CorridorScene(host.value!,true)}catch{host.value!.replaceChildren()}
-  const start=performance.now();
+
   let previous='';
-  function draw(now:number){
-    if(intro.value)intro.value=props.fight.started?0:Math.max(0,1-(now-start)/1500)**2;
+  function draw(){
     const e=props.fight.living.find(e=>e.uid===props.observed);
     const goal=e?point(e):pointer;
     const l=light.value;
@@ -112,6 +123,9 @@ onUnmounted(()=>{cancelAnimationFrame(frame);scene?.dispose()});
       <b>{{orders(e)}}</b>
       <span v-if="target(e,selected)" class="pin">#{{fight.guns.findIndex(g=>g.uid===selected)+1}}</span>
     </button>
+    <button v-if="e.hp&&e.down" class="finisher" :class="{ready:e.uid===observed}" :data-testid="'finisher-'+e.uid"
+      :style="{left:pct(pos(e).x),top:pct(pos(e).y+pos(e).h*.39)}"
+      @click="observed===e.uid?emit('kick'):observe(e.uid)">F · {{observed===e.uid?'追踢':'选中'}} {{(e.down/1000).toFixed(1)}}s</button>
     <template v-if="e.hp&&observed===e.uid">
       <template v-for="a in fight.known(e)" :key="a.part">
         <svg><line :x1="pct(point(e,a.part).x)" :y1="pct(point(e,a.part).y)" :x2="pct(tag(e,a.part).x)" :y2="pct(tag(e,a.part).y)"/>
@@ -122,12 +136,17 @@ onUnmounted(()=>{cancelAnimationFrame(frame);scene?.dispose()});
       </template>
     </template>
     <template v-for="(s,i) in strikes(e)" :key="s.seq">
-      <svg class="impact" v-if="!reduced&&fight.time-s.time<185">
+      <div v-if="!reduced&&age(s)<340&&s.kind!=='hurt'" class="burst"
+        :style="{left:pct(point(e,s.part).x),top:pct(point(e,s.part).y),opacity:1-age(s)/340}">
+        <i v-for="n in 9" :key="n" :style="{transform:'rotate('+(n*40+s.seq*19)+'deg) translateX('+(5+age(s)*(.12+n%3*.055))+'px)'}"></i>
+      </div>
+      <div v-if="!reduced&&age(s)<150&&(s.kind==='shot'||s.kind==='spread')" class="muzzle" :style="{left:pct(origin(s)),opacity:1-age(s)/150}"></div>
+      <svg class="impact" v-if="!reduced&&age(s)<240" :style="{opacity:1-age(s)/240}">
         <template v-if="s.kind==='knife'||s.kind==='kick'">
-          <circle :cx="pct(point(e,s.part).x)" :cy="pct(point(e,s.part).y)" r="28" style="fill:none;stroke-width:4" v-if="s.kind==='kick'"/>
+          <circle :cx="pct(point(e,s.part).x)" :cy="pct(point(e,s.part).y)" :r="12+age(s)*.34" style="fill:none;stroke-width:4" v-if="s.kind==='kick'"/>
           <line v-else :x1="pct(point(e,s.part).x-.04)" :y1="pct(point(e,s.part).y+.05)" :x2="pct(point(e,s.part).x+.04)" :y2="pct(point(e,s.part).y-.05)"/>
         </template>
-        <line v-else v-for="n in s.kind==='spread'?5:1" :key="n" :class="{red:s.kind==='hurt'}" :x1="pct(.5+i*.08)" y1="100%" :x2="pct(point(e,s.part).x+(s.kind==='spread'?(n-3)*.024:0))" :y2="pct(point(e,s.part).y)"/>
+        <line v-else v-for="n in s.kind==='spread'?5:1" :key="n" :class="{red:s.kind==='hurt'}" :x1="pct(origin(s))" y1="100%" :x2="pct(point(e,s.part).x+(s.kind==='spread'?(n-3)*.024:0))" :y2="pct(point(e,s.part).y)"/>
       </svg>
       <div class="pop" :class="{danger:s.kind==='hurt'}" :style="popup(e,s,i)">
         {{s.source}} {{e.uid}}{{s.part?labels[s.part]:''}} <strong>−{{s.hp}}</strong>
@@ -135,7 +154,7 @@ onUnmounted(()=>{cancelAnimationFrame(frame);scene?.dispose()});
       </div>
     </template>
   </template>
-  <button v-if="intro&&!fight.started" class="skip" @click="intro=0">跳过入场</button>
+  <div v-if="fight.strikes.some(s=>s.kind==='hurt'&&fight.time-s.time<400)" class="injury" :class="{quiet:reduced}"></div>
 </div>
 </template>
 <style scoped>
@@ -144,7 +163,13 @@ onUnmounted(()=>{cancelAnimationFrame(frame);scene?.dispose()});
 .hall:empty{background:conic-gradient(from 0deg at 50% 49%,#111a20 0 62deg,#334448 62deg 118deg,#1c2a30 118deg 242deg,#334448 242deg 298deg,#111a20 298deg)}
 .hall:empty:before{content:"";position:absolute;inset:33% 39%;background:#091013;box-shadow:0 0 0 8px #172126,0 0 0 50px #14202077,0 0 0 55px #162324}
 button{position:absolute;cursor:pointer;color:inherit;font:inherit;border:1px solid #688181;background:#081215ee;border-radius:4px}
-.actor{aspect-ratio:160/300;transform:translateX(-50%);background-size:500% 100%;border:none;background-color:transparent;padding:0}
+.finisher{z-index:118;transform:translate(-50%,-100%);font-weight:800;padding:5px 9px;color:#ffe29b;border-color:#ffd375;white-space:nowrap}
+.finisher.ready{color:#10241d;background:#ffde94;box-shadow:0 0 18px #f8c87a88}
+.burst,.muzzle,.injury{position:absolute;pointer-events:none;z-index:117}
+.burst i{position:absolute;width:14px;height:2px;background:#fff5be;box-shadow:0 0 6px #ffac5e;transform-origin:left}
+.muzzle{width:32%;aspect-ratio:1;bottom:0;transform:translate(-50%,50%);background:radial-gradient(circle,#fff 2%,#ffcf72aa 13%,transparent 65%)}
+.injury{inset:0;box-shadow:inset 0 0 80px 10px #b72013b0}.injury.quiet{box-shadow:inset 0 0 0 3px #eb6045}
+.actor{transform-origin:50% 95%;aspect-ratio:160/300;transform:translateX(-50%);background-size:500% 100%;border:none;background-color:transparent;padding:0}
 .actor:after{content:"";position:absolute;inset:92% 5% -3%;background:radial-gradient(ellipse,#000a,transparent 68%)}
 .actor.seen,.actor:hover{outline:1px solid #9af7de99;background-color:#87fde40c}
 .beam{z-index:101}

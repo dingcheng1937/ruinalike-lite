@@ -265,6 +265,11 @@ try {
       await travel('gate', 'glass_gate');
     }
     await spot('gate_office_combat');
+    await key('Space');
+    await click('speed-1');
+    await key('1');
+    await key('3');
+    await click('enemy-E1');
     const selectPistol=async()=>{
       const rect=await id('grid-case-canvas').boundingBox();
       await p.mouse.click(rect.x+42*rect.width/420,rect.y+42*rect.height/308);
