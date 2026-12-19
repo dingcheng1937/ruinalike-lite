@@ -265,20 +265,29 @@ try {
       await travel('gate', 'glass_gate');
     }
     await spot('gate_office_combat');
-    await click('gun-0');
+    const selectPistol=async()=>{
+      const rect=await id('grid-case-canvas').boundingBox();
+      await p.mouse.click(rect.x+42*rect.width/420,rect.y+42*rect.height/308);
+    };
+    await selectPistol();
+    await click('enemy-E3');
     await click('target-E3-body');
+    await click('enemy-E1');
     await click('target-E1-head');
     await click('track-toggle');
     await wait(3200);
     await key('Space');
-    await click('gun-0');
+    await selectPistol();
+    await click('enemy-E3');
     await click('target-E3-hand');
     await shot('office');
     await key('Space');
     await wait(1700);
     await key('Space');
-    await click('gun-0');
+    await selectPistol();
+    await click('enemy-E3');
     await click('target-E3-body');
+    await click('enemy-E2');
     await click('target-E2-head');
     await key('Space');
     await id('track-close').waitFor({timeout:12000});

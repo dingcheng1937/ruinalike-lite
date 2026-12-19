@@ -818,10 +818,19 @@ export class CorridorScene {
     this.renderer.render(this.scene, this.camera);
   }
 
-  // Fixed camera for tactical combat. Target cards and actors use distance only.
-  renderTrack(): void {
-    this.ambientLight.intensity = 1.65;
-    this.flashlight.intensity = 55;
+  renderTrack(x:number,y:number,flash:number): void {
+    const aspect=this.host.clientWidth/Math.max(1,this.host.clientHeight);
+    if(aspect!==this.camera.aspect){
+      this.camera.aspect=aspect;
+      this.camera.updateProjectionMatrix();
+    }
+    const span=10*Math.tan(this.camera.fov*Math.PI/360);
+    this.flashTarget.position.set((2*x-1)*span*aspect,this.camera.position.y+(1-2*y)*span,-10);
+    this.ambientLight.intensity = 1.1;
+    this.flashlight.angle=.34;
+    this.flashlight.intensity = 24;
+    this.muzzleLight.position.set(0,1,-1);
+    this.muzzleLight.intensity=flash*14;
     this.renderer.render(this.scene, this.camera);
   }
 

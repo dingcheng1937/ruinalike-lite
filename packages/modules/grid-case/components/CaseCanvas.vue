@@ -6,7 +6,7 @@ import { shapeGeometry } from '../engine/shape';
 
 const props = defineProps<{
   board: AttacheCaseBoard;
-  combat?: Record<string, { active:boolean; fraction:number; text:string; warning:boolean; flash:boolean }>;
+  combat?: Record<string, { active:boolean; fraction:number; text:string; badge?:string; warning:boolean; flash:boolean }>;
   belt?: boolean;
   revision: number;
   picking: {
@@ -409,6 +409,7 @@ function draw() {
           ctx.fillStyle='rgba(6,10,16,.52)';
           ctx.fillRect(x,y,CELL,CELL);
         } else if (state) {
+          if(state.flash){ctx.fillStyle='#ffe69b99';ctx.fillRect(x,y,CELL,CELL)}
           ctx.fillStyle=state.flash?'#f9efba88':'#47d2ae52';
           ctx.fillRect(x,y+CELL*(1-state.fraction),CELL,CELL*state.fraction);
         }
@@ -424,6 +425,15 @@ function draw() {
         ctx.fillStyle=state?.warning?'#ff997c':'#d8f7e9';
         ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
         ctx.fillText(text,x+CELL/2,y+12,CELL-6);
+        if(state?.badge){
+          const bottom=Math.max(...cells.map(c=>c.y));
+          const row=cells.filter(c=>c.y===bottom);
+          const left=PAD+Math.min(...row.map(c=>c.x))*CELL;
+          const w=row.length*CELL;
+          const base=PAD+(bottom+1)*CELL;
+          ctx.fillStyle='#071116ed';ctx.fillRect(left+3,base-24,w-6,21);
+          ctx.fillStyle='#ffe09e';ctx.fillText(state.badge,left+w/2,base-14,w-8);
+        }
       }
     }
     ctx.restore();
