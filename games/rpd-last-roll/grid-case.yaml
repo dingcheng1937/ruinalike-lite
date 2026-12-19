@@ -1,4 +1,5 @@
 config:
+  beltRows: 2
   cols: 7
   rows: 5
   initialUnlockedRect: [0, 0, 6, 3]
@@ -16,6 +17,7 @@ items:
     glyph: "▤"
   sls_pistol:
     id: sls_pistol
+    grip: { label: 手枪, cost: 1, cooldown: 1500, range: 12, damage: 20, stamina: 0 }
     name: 银鹰手枪 (9mm)
     type: weapon
     weaponId: pistol
@@ -27,6 +29,7 @@ items:
     glyph: "🔫"
   m870_shotgun:
     id: m870_shotgun
+    grip: { label: 霰弹枪, cost: 2, cooldown: 2400, range: 8, damage: 45, stamina: 0, push: 1 }
     name: M870 泵动霰弹枪
     type: weapon
     weaponId: shotgun
@@ -38,6 +41,7 @@ items:
     glyph: "💥"
   combat_knife:
     id: combat_knife
+    grip: { label: 短刀, cost: 1, cooldown: 800, range: 2, damage: 20, stamina: 16 }
     name: 制式战术小刀
     type: key
     description: 格挡与精防弹反的核心防身武器。
@@ -63,6 +67,7 @@ items:
       description: 银鹰手枪缩圈 -30% · 散布 -25%
   speed_loader:
     id: speed_loader
+    beltEffect: { cooldown: 1200 }
     name: 快速装弹器
     type: attachment
     exploreItemId: speed_loader
@@ -140,6 +145,60 @@ items:
     shapePattern: "▣"
     icon: img/icons/lr_mixed_herb.webp
     glyph: "🧪"
+  training_bracer:
+    id: training_bracer
+    name: 护腕
+    type: attachment
+    description: 星标指向短刀，每击消耗降至 12。
+    shapePattern: "▣☆"
+    adjacencyMod: { targetIds: [combat_knife], description: 短刀减耗 }
+    beltEffect: { stamina: 12 }
+  training_drink:
+    id: training_drink
+    name: 饮料
+    type: medical
+    description: 每秒额外回复 4 体力。喝掉立即回复 35，失去持续效果。
+    shapePattern: "▣"
+    beltEffect: { regen: 4, restore: 35 }
+trials:
+  - label: 双手枪
+    bonus: 0
+    layout:
+      placed:
+        - { id: sls_pistol, x: 0, y: 0 }
+        - { id: sls_pistol, x: 2, y: 0 }
+        - { id: green_herb, x: 4, y: 0 }
+        - { id: training_drink, x: 5, y: 0 }
+      tray: [speed_loader, combat_knife, training_bracer]
+  - label: 手枪与短刀
+    bonus: 0
+    layout:
+      placed:
+        - { id: speed_loader, x: 0, y: 0 }
+        - { id: sls_pistol, x: 1, y: 0 }
+        - { id: training_bracer, x: 3, y: 0 }
+        - { id: combat_knife, x: 4, y: 0 }
+        - { id: training_drink, x: 5, y: 0 }
+        - { id: green_herb, x: 5, y: 1 }
+      tray: []
+  - label: 单霰弹枪
+    bonus: 0
+    layout:
+      placed:
+        - { id: m870_shotgun, x: 0, y: 0 }
+        - { id: green_herb, x: 3, y: 0 }
+        - { id: combat_knife, x: 4, y: 0 }
+      tray: [training_drink]
+  - label: 机械臂
+    bonus: 1
+    layout:
+      placed:
+        - { id: m870_shotgun, x: 0, y: 0 }
+        - { id: training_bracer, x: 3, y: 0 }
+        - { id: combat_knife, x: 4, y: 0 }
+        - { id: training_drink, x: 5, y: 0 }
+        - { id: green_herb, x: 5, y: 1 }
+      tray: []
 recipes:
   - id: craft_mixed_herb
     resultId: mixed_herb

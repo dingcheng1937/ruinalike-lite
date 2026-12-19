@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue';
-import { resolveAsset } from '@core/stores/game';
+
 import type { AttacheCaseBoard, CaseInstance } from '../engine/case-board';
 import { shapeGeometry } from '../engine/shape';
 
 const props = defineProps<{
   board: AttacheCaseBoard;
+  combat?: Record<string, { active:boolean; fraction:number; text:string; warning:boolean; flash:boolean }>;
+  belt?: boolean;
   revision: number;
   picking: {
     mode: 'board' | 'tray' | 'craft';
@@ -47,7 +49,7 @@ const TYPE_COLORS: Record<string, string> = {
 function getItemImage(itemId: string): HTMLImageElement | null {
   const def = props.board.getDef(itemId);
   if (!def?.icon) return null;
-  const src = resolveAsset(def.icon);
+  const src = /^(https?:|data:|blob:|\/)/.test(def.icon) ? def.icon : import.meta.env.BASE_URL + def.icon;
   if (!src) return null;
   let rec = imageCache.get(itemId);
   if (!rec) {
@@ -128,6 +130,11 @@ function onMouseLeave() {
 }
 
 function onMouseDown(e: MouseEvent) {
+  if (props.combat) {
+    const hit = cellFromPointer(e);
+    if (hit && e.button === 0) emit('selectItem',props.board.occupancy.ownerOf(hit.x,hit.y) ?? null);
+    return;
+  }
   if (e.button === 2) {
     e.preventDefault();
     emit('rotateRequest');
@@ -356,7 +363,7 @@ function draw() {
   }
 
   // Adjacency synergy lines
-  for (const link of props.board.getAdjacencyLinks()) {
+  for (const link of props.belt ? props.board.beltLinks() : props.board.getAdjacencyLinks()) {
     const src = props.board.placed.find((p) => p.uid === link.sourceUid);
     const dst = props.board.placed.find((p) => p.uid === link.targetUid);
     if (!src || !dst) continue;
@@ -379,6 +386,46 @@ function draw() {
     ctx.moveTo(sx, sy);
     ctx.lineTo(dx, dy);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  if (props.belt) {
+    ctx.save();
+    const split = PAD + props.board.beltRows * CELL;
+    ctx.fillStyle = 'rgba(0,6,10,.6)';
+    ctx.fillRect(PAD,split,cols*CELL,rows*CELL-props.board.beltRows*CELL);
+    ctx.strokeStyle = '#d6b770';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(PAD,PAD,cols*CELL,split-PAD);
+    for (const inst of props.board.placed) {
+      const state = props.combat?.[inst.uid];
+      const def = props.board.getDef(inst);
+      if (!def) continue;
+      const {cells} = shapeGeometry(def.shapePattern,inst.rotation,inst.x,inst.y);
+      const inBelt = props.board.inBelt(inst);
+      for (const c of cells) {
+        const x=PAD+c.x*CELL, y=PAD+c.y*CELL;
+        if (!inBelt || (props.combat && !state?.active)) {
+          ctx.fillStyle='rgba(6,10,16,.52)';
+          ctx.fillRect(x,y,CELL,CELL);
+        } else if (state) {
+          ctx.fillStyle=state.flash?'#f9efba88':'#47d2ae52';
+          ctx.fillRect(x,y+CELL*(1-state.fraction),CELL,CELL*state.fraction);
+        }
+        if (state?.warning || props.selectedUid===inst.uid) {
+          ctx.strokeStyle=state?.warning?'#fa795c':'#ffdb8c';
+          ctx.strokeRect(x+2,y+2,CELL-4,CELL-4);
+        }
+      }
+      const text = inBelt ? state?.text : '锁定';
+      if (text && cells.length) {
+        const x=PAD+cells[0].x*CELL, y=PAD+cells[0].y*CELL;
+        ctx.fillStyle='#071116ed';ctx.fillRect(x+2,y+2,CELL-4,20);
+        ctx.fillStyle=state?.warning?'#ff997c':'#d8f7e9';
+        ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+        ctx.fillText(text,x+CELL/2,y+12,CELL-6);
+      }
+    }
     ctx.restore();
   }
 

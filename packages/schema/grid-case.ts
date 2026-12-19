@@ -30,6 +30,21 @@ export const CaseItemDefSchema = z.object({
   glyph: z.string().min(1).optional(),
   color: z.string().min(1).optional(),
   exploreItemId: z.string().min(1).optional(),
+  grip: z.object({
+    label: z.string().min(1),
+    cost: z.number().int().positive(),
+    cooldown: z.number().int().positive(),
+    range: z.number().positive(),
+    damage: z.number().int().positive(),
+    stamina: z.number().int().nonnegative(),
+    push: z.number().positive().optional(),
+  }).optional(),
+  beltEffect: z.object({
+    cooldown: z.number().int().positive().optional(),
+    stamina: z.number().int().positive().optional(),
+    regen: z.number().positive().optional(),
+    restore: z.number().positive().optional(),
+  }).optional(),
   weaponId: z.enum(['pistol', 'shotgun']).optional(),
   healAmount: z.number().int().positive().optional(),
   ammoWeaponId: z.enum(['pistol', 'shotgun']).optional(),
@@ -55,6 +70,7 @@ export const CasePlacementSchema = z.object({
 });
 
 export const GridCaseConfigSchema = z.object({
+  beltRows: z.number().int().positive().optional(),
   cols: z.number().int().min(3).max(12),
   rows: z.number().int().min(3).max(10),
   initialUnlockedRect: z.tuple([
@@ -75,6 +91,10 @@ export const GridCaseCatalogSchema = z.object({
   items: z.record(z.string(), CaseItemDefSchema),
   recipes: z.array(CaseRecipeDefSchema).optional(),
   initialLoadout: GridCaseLoadoutSchema,
+  trials: z.array(z.object({
+    label: z.string().min(1), bonus: z.number().int().nonnegative(),
+    layout: GridCaseLoadoutSchema,
+  })).optional(),
 });
 
 export type CaseItemType = z.infer<typeof CaseItemTypeSchema>;

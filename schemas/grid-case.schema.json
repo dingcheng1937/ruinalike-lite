@@ -6,6 +6,11 @@
     "config": {
       "type": "object",
       "properties": {
+        "beltRows": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
         "cols": {
           "type": "integer",
           "minimum": 3,
@@ -102,6 +107,76 @@
           "exploreItemId": {
             "type": "string",
             "minLength": 1
+          },
+          "grip": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "cost": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "cooldown": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "range": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "damage": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "stamina": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "push": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "label",
+              "cost",
+              "cooldown",
+              "range",
+              "damage",
+              "stamina"
+            ],
+            "additionalProperties": false
+          },
+          "beltEffect": {
+            "type": "object",
+            "properties": {
+              "cooldown": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "stamina": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "regen": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "restore": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "additionalProperties": false
           },
           "weaponId": {
             "type": "string",
@@ -284,6 +359,79 @@
         "tray"
       ],
       "additionalProperties": false
+    },
+    "trials": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "bonus": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "layout": {
+            "type": "object",
+            "properties": {
+              "placed": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "x": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "y": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "rotation": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 3
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "x",
+                    "y"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "tray": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "required": [
+              "placed",
+              "tray"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "label",
+          "bonus",
+          "layout"
+        ],
+        "additionalProperties": false
+      }
     }
   },
   "required": [

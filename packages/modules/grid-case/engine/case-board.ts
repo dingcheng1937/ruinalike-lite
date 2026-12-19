@@ -73,12 +73,26 @@ export class AttacheCaseBoard {
   history: LayoutHistory<{ placed: CaseInstance[]; tray: CaseInstance[] }>;
   craftTx: CraftTransaction;
 
+  readonly beltRows: number;
+  inBelt(inst: CaseInstance): boolean {
+    const def = this.getDef(inst);
+    if (!def || !this.placed.some(p => p.uid === inst.uid)) return false;
+    const { cells } = shapeGeometry(def.shapePattern, inst.rotation, inst.x, inst.y);
+    return cells.length > 0 && cells.every(c => c.y < this.beltRows && this.unlockedCells.has(c.x+','+c.y));
+  }
+
+  beltLinks() {
+    const belt = new Set(this.placed.filter(i=>this.inBelt(i)).map(i=>i.uid));
+    return this.getAdjacencyLinks().filter(l=>belt.has(l.sourceUid) && belt.has(l.targetUid));
+  }
+
   constructor(catalog?: GridCaseCatalog) {
     const cfg = catalog?.config ?? {
       cols: 7,
       rows: 5,
       initialUnlockedRect: [0, 0, 6, 4] as [number, number, number, number],
     };
+    this.beltRows = catalog?.config.beltRows ?? 0;
     this.cols = cfg.cols;
     this.rows = cfg.rows;
     this.itemsById = catalog?.items ?? {};

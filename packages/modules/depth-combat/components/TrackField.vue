@@ -15,7 +15,7 @@ onMounted(() => {
 });
 onUnmounted(() => scene?.dispose());
 function x(e:Foe) {
-  return 50 + (e.unit.slot-2) * (16 - Math.min(12,e.distance)*0.54);
+  return [21,50,79][e.index] ?? 50;
 }
 function height(e:Foe) { return 92/(1+Math.max(0,e.distance-1.5)*0.115); }
 function state(e:Foe) {
@@ -32,7 +32,7 @@ function lock(e:Foe, part:Part) {
     <div class="actors">
       <div v-for="e in fight.living" :key="e.uid" class="actor"
         :style="{left:x(e)+'%', height:height(e)+'%',bottom:(43-height(e)*.44)+'%',zIndex:Math.max(1,100-Math.round(e.distance*4)),
-        backgroundImage:'url('+art.default+')', backgroundPosition:(e.down?75:e.charge?25:0)+'% bottom'}">
+        backgroundImage:'url('+art.default+')', backgroundPosition:(e.down?75:e.charge||e.spec.ranged?25:0)+'% bottom'}">
         <b :class="{danger:e.charge}">{{ e.uid }} · {{ e.distance.toFixed(1) }}m</b>
       </div>
     </div>
@@ -60,7 +60,7 @@ function lock(e:Foe, part:Part) {
 <style scoped>
 .field{position:relative;min-height:0;overflow:hidden;background:radial-gradient(ellipse at center,#485459,#101617 60%,#05090b)}
 .hall,.actors,svg{position:absolute;inset:0 0 94px;width:100%;height:calc(100% - 94px);pointer-events:none}
-.hall{filter:brightness(1.32)}
+.hall{filter:brightness(.49) saturate(.72)}.hall:after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse,#18222333,#05101499)}
 .actor{position:absolute;transform:translateX(-50%);aspect-ratio:160/300;background-size:500% 100%;filter:drop-shadow(0 6px 5px #03070899)}
 .actor b{position:absolute;left:50%;top:0;white-space:nowrap;transform:translateX(-50%);background:#10191de6;padding:3px 7px;border-left:2px solid #cbb88d;color:#fff8de;font:12px monospace}
 svg{z-index:105}line{stroke:#eee3ba88;stroke-width:.13;stroke-dasharray:1 1}
