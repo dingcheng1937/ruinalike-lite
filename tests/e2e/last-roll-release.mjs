@@ -145,7 +145,21 @@ try {
   await spot('ops_window');
   await travel('entry');
   await canvas.waitFor();
-  if (route==='empty') {
+  if (route==='evac') {
+    await key('q');
+    await p.keyboard.down('w');
+    await confirm.waitFor({timeout:9000});
+    await p.keyboard.up('w');
+    await shot('retreat');
+    assert.match(await id('depth-combat-result-overlay').innerText(),/撤离/);
+    await confirm.click();
+    await settle();
+    assert.equal(await canvas.isVisible(),false);
+    const stage = await id('iso-scene-stage').isVisible();
+    const mapBtn = await id('map-enter-scene-btn').isVisible();
+    assert.ok(stage || mapBtn, 'exploration must resume after evac confirm');
+    await shot('after-evac');
+  } else if (route==='empty') {
     const box = await canvas.boundingBox();
     const waste = async (count,interval) => {
       for (let i=0;i<count;i++) {

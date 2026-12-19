@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const routes = ['loss'];
+const routes = ['loss', 'evac'];
 
 async function findFreePort() {
   return new Promise((resolve, reject) => {
