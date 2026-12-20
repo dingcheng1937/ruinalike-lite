@@ -10,6 +10,7 @@ export interface Loadout {
   ammo: Record<DepthWeaponId, number>;
   knife: number;
   bonus: number;
+  guard?: { itemId: string; threshold: number };
   saved?: PersistedEnemySnapshot[] | null;
 }
 export interface BeltWeapon extends Grip {
@@ -77,10 +78,12 @@ export class BeltFight extends Track {
   ammo: Loadout['ammo'];
   knife: number;
   board: AttacheCaseBoard;
+  guard?: Loadout['guard'];
 
   constructor(enc: DepthEncounterDef, board: AttacheCaseBoard, load: Loadout) {
     super(enc, weapons(board), load.saved);
     this.board = board;
+    this.guard = load.guard;
     this.stamina = this.rules.stamina;
     this.hp = load.hp;
     this.maxHp = load.maxHp;
@@ -89,6 +92,16 @@ export class BeltFight extends Track {
     this.knife = load.knife;
     this.focus = { enemy: '', part: 'body' };
     for (const g of this.guns) g.waiting = true;
+  }
+  get shields() {
+    return this.board.placed.filter(
+      (i) => i.id === this.guard?.itemId && this.board.inBelt(i) && !this.consumed.includes(i.uid),
+    );
+  }
+  override absorb(damage: number) {
+    if (!this.guard || damage < this.guard.threshold || !this.shields.length) return false;
+    this.consumed.push(this.shields[0].uid);
+    return true;
   }
   readyWeapon() {
     const gun = this.guns.find(

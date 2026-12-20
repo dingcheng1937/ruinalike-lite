@@ -1,0 +1,26 @@
+config: { cols: 7, rows: 3, beltRows: 2, initialUnlockedRect: [0, 0, 7, 3] }
+items:
+  core:
+    id: core
+    type: component
+    shapePattern: ▣
+    name: 机芯
+    description: 可制盾或装弹器。
+  shield:
+    id: shield
+    type: attachment
+    shapePattern: |-
+      ▣
+      ▣
+    name: 护盾
+    description: 整件放入腰带，抵消一次至少 25 点的重击。
+recipes:
+  - { id: shield, resultId: shield, ingredients: [core], label: 合成护盾 }
+  - { id: speed_loader, resultId: speed_loader, ingredients: [core], label: 合成装弹器 }
+initialLoadout:
+  placed:
+    - { id: sls_pistol, x: 1, y: 0 }
+    - { id: m870_shotgun, x: 3, y: 0 }
+    - { id: combat_knife, x: 6, y: 0 }
+    - { id: green_herb, x: 3, y: 2 }
+  tray: []

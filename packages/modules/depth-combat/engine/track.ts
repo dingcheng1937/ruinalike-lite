@@ -301,6 +301,9 @@ export class Track {
       effects,
     });
   }
+  absorb(_damage: number) {
+    return false;
+  }
   advanceEnemy(e: Foe) {
     if (!e.hp) return;
     const s = e.spec;
@@ -315,9 +318,10 @@ export class Track {
     } else if ((e.charge += 10) >= s.windup) {
       e.charge = 0;
       e.rest = s.rest;
-      const loss = Math.min(this.hp, s.damage);
+      const blocked = this.absorb(s.damage);
+      const loss = blocked ? 0 : Math.min(this.hp, s.damage);
       this.damageTaken += loss;
-      this.hp = Math.max(0, this.hp - s.damage);
+      this.hp -= loss;
       this.record({
         enemy: e.uid,
         source: s.ranged ? '飞斧' : '扑击',
@@ -325,7 +329,7 @@ export class Track {
         hp: loss,
         stance: 0,
         left: this.hp,
-        effects: [],
+        effects: blocked ? ['护盾挡下重击'] : [],
       });
       if (!this.hp) this.outcome = 'defeated';
     }

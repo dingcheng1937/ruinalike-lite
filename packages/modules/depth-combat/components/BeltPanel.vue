@@ -362,15 +362,16 @@ function tiles(b: BeltFight) {
         (l) => l.sourceUid === item.uid && b.guns.some((g) => g.uid === l.targetUid && g.linked),
       );
     const use = b.supplies.some((s) => s.uid === item.uid);
+    const shield = b.shields.some((s) => s.uid === item.uid);
     const flash =
       !reduced && !!star && b.guns.some((g) => g.uid === star.targetUid && b.time - g.fired < 160);
     states[item.uid] = {
-      active: !spent && (!!star || use),
+      active: !spent && (!!star || use || shield),
       fraction: 0,
       badge: '',
       warning: false,
       flash,
-      text: spent ? '已用' : star ? '★' : use ? '可用' : '停用',
+      text: spent ? '已用' : shield ? '防重击' : star ? '★' : use ? '可用' : '停用',
     };
   }
   return states;
