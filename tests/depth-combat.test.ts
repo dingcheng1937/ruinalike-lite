@@ -1281,9 +1281,9 @@ test('headless combat hydrates legacy saves and writes resources once per encoun
   assert.equal(requests[1].enemiesSnapshot?.[0].hp, 55, 're-entry must carry persisted enemy hp');
   assert.equal(flags['status.hp'], 100);
   persisted = reachable();
-  // The second parry now breaks stance, so the headless player also executes.
-  assert.equal(persisted.knifeDurability, 98 - 2 - 8);
-  assert.deepEqual(persisted.ammo, { pistol: { mag: 5, reserve: 2 }, shotgun: { mag: 1, reserve: 0 } });
+  // Deflecting the axe costs one guard, without an execution.
+  assert.equal(persisted.knifeDurability, 96);
+  assert.deepEqual(persisted.ammo, { pistol: { mag: 4, reserve: 2 }, shotgun: { mag: 1, reserve: 0 } });
   assert.equal(persisted.encounters.enc_power.cleared, true);
   assert.equal(persisted.encounters.enc_power.remainingEnemies, null);
   assert.equal(jumpedTo, 'lr_power_win');

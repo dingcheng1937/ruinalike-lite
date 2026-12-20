@@ -319,15 +319,17 @@ test('manual draw cancellation, switching and target death discard the shot', ()
     assert.equal(heavy.shots, 0);
   }
 });
-test('continuous real-time retreat gates pursuit independently of retained exit progress', () => {
+test('short retreats retain preparation independently of exit progress', () => {
   const f = fight();
   f.withdraw();
   f.advance(1000 * f.tuning.pace);
   f.release();
-  assert.equal(f.backing, 0);
+  assert.ok(Math.abs(f.backing - 1000) < 1);
+  f.advance(500 * f.tuning.pace);
+  assert.ok(Math.abs(f.backing - 750) < 1);
   assert.ok(f.retreat > 990);
   f.withdraw();
-  f.advance(1990 * f.tuning.pace);
+  f.advance(1240 * f.tuning.pace);
   assert.equal(f.pursuit.size, 0);
   f.toggle();
   f.advance(5000);
@@ -348,4 +350,48 @@ test('perfect parry removes stance, enables execution and leaves front kill posi
   assert.ok(f.execute(e));
   assert.equal(e.distance, f.tuning.contact);
   assert.equal(f.execute(e), false);
+});
+
+test('rage continues after release, re-press cancels recovery and pause freezes it', () => {
+  const f = fight();
+  f.withdraw();
+  f.advance(1440);
+  f.release();
+  assert.equal(f.enraged, true);
+  f.advance(300);
+  assert.ok(f.pursuit.size);
+  const remaining = f.rageRecovery;
+  f.release();
+  f.toggle();
+  f.advance(5000);
+  f.toggle();
+  assert.equal(f.rageRecovery, remaining);
+  f.advance(1130);
+  assert.ok(f.rageRecovery > 0);
+  f.withdraw();
+  assert.equal(f.rageRecovery, 0);
+  f.release();
+  assert.equal(f.rageRecovery, 2000);
+  f.advance(1440);
+  assert.equal(f.enraged, false);
+  assert.equal(f.backing, 0);
+});
+test('parrying a projectile spares its thrower, parrying a contact leap breaks stance', () => {
+  for (const leap of [false, true]) {
+    const f = fight(),
+      e = f.foes.find((x) => x.spec.ranged)!;
+    e.stance = 1;
+    if (leap) f.pursuit.set(e.uid, e.distance);
+    e.charge = f.windup(e) - 50;
+    const melee = f.foes[0];
+    melee.charge = f.windup(melee) - 50;
+    f.defend();
+    f.advance(50);
+    assert.equal(f.stats.parries, 2);
+    assert.equal(f.hp, 100);
+    assert.equal(melee.stance, 16);
+    assert.equal(e.stance, leap ? 0 : 1);
+    assert.equal(!!e.down, leap);
+    if (!leap) assert.equal(e.rest, e.spec.rest);
+  }
 });

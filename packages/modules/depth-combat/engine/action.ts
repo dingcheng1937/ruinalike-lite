@@ -18,6 +18,8 @@ export class ActionFight extends BeltFight {
   retreat = 0;
   readonly chaseDelay = 2000;
   backing = 0;
+  readonly recoveryDuration = 2000;
+  rageRecovery = 0;
   preselected?: Order & { weapon: string };
   rush?: { start: number; target: string; shift: number };
   grace = 0;
@@ -185,6 +187,11 @@ export class ActionFight extends BeltFight {
       this.spend(t.guardCost);
       if (sound && guard === 'perfect') {
         this.stats.parries++;
+        // A thrown weapon cannot transfer a parry back to its owner.
+        if (e.spec.ranged && !this.pursuit.has(e.uid)) {
+          effects.push('完美弹反', '弹开飞斧');
+          return 0;
+        }
         e.rest = Math.max(e.rest, t.stagger);
         const loss = Math.min(e.stance, Math.ceil(e.spec.stance * 0.6));
         e.stance -= loss;
@@ -250,6 +257,7 @@ export class ActionFight extends BeltFight {
     if (!this.canLeave || this.paused || this.outcome || this.fleeing) return;
     this.preselected = undefined;
     this.fleeing = this.tuning.exit - this.retreat;
+    this.rageRecovery = 0;
     this.grace = this.tuning.grace;
     this.pending = undefined;
   }
@@ -262,6 +270,17 @@ export class ActionFight extends BeltFight {
       this.fleeing = this.tuning.exit - this.retreat;
       return this.fleeing < 1e-6;
     }
+    if (this.rageRecovery > 0) {
+      this.rageRecovery -= delta;
+      if (this.rageRecovery <= 1e-6) {
+        this.rageRecovery = 0;
+        this.backing = 0;
+      }
+    } else {
+      // Preparation drains at half the rate it builds, even during exit grace.
+      this.backing = Math.max(0, this.backing - delta / 2);
+      if (this.backing < 1e-6) this.backing = 0;
+    }
     const decay = Math.max(0, delta - this.grace);
     this.grace = Math.max(0, this.grace - delta);
     this.retreat = Math.max(0, this.retreat - decay * this.tuning.decay);
@@ -271,7 +290,7 @@ export class ActionFight extends BeltFight {
     return this.backing + 1e-6 >= this.chaseDelay;
   }
   release() {
-    this.backing = 0;
+    if (this.fleeing && this.enraged) this.rageRecovery = this.recoveryDuration;
     this.fleeing = 0;
   }
   flash(uid: string) {
@@ -308,7 +327,7 @@ export class ActionFight extends BeltFight {
       else e.slow = Math.max(0, e.slow - 10);
       return;
     }
-    if (this.fleeing && !e.charge && !e.down && !e.rest) {
+    if ((this.fleeing || this.enraged) && !e.charge && !e.down && !e.rest) {
       e.slow = Math.max(0, e.slow - 10);
       e.distance = Math.max(
         t.contact,
