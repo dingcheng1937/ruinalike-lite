@@ -6,6 +6,7 @@ import CaseCanvas from '../../../shared/case/components/CaseCanvas.vue';
 import { ActionFight } from '../engine/action';
 import { trialLoad, type Loadout, type BeltWeapon } from '../engine/belt';
 import { labels, type Part } from '../engine/track';
+import { snapshot, type HudIntent } from '../hud';
 import TrackField from './TrackField.vue';
 const props = defineProps<{
   enc: DepthEncounterDef;
@@ -14,6 +15,7 @@ const props = defineProps<{
   supplied?: { pistol: number; repair: number };
   load?: Loadout;
   debug?: boolean;
+  labPreset?: 1 | 2 | 3;
   session?: ActionFight;
 }>();
 const emit = defineEmits<{ finish: [fight: ActionFight] }>();
@@ -47,7 +49,7 @@ function create(kind = 1) {
   b.toggle();
   return b;
 }
-const b = shallowRef(create());
+const b = shallowRef(create(props.labPreset));
 const selected = ref(b.value.guns.find((g) => g.active)?.uid ?? '');
 const pointed = ref('');
 const observed = ref(''),
@@ -128,6 +130,31 @@ function aim(enemy: string, part: Part, once: boolean) {
     f.orderAction(id);
     selected.value = active()[0]?.uid ?? '';
   } else f.log('请先选择快捷栏武器');
+  rev.value++;
+}
+function dispatch(intent: HudIntent) {
+  const f = b.value;
+  if (f.outcome) return;
+  if (intent.type === 'pause') return pause();
+  if (intent.type === 'release') return f.release();
+  if (f.paused) {
+    if (intent.type === 'bind') f.bind(intent.uid, intent.index);
+    if (intent.type === 'blade') f.swapBlade(intent.uid);
+    if (intent.type === 'intel') {
+      const foe = f.living.find((e) => e.uid === intent.enemy);
+      if (foe) f.unlock(foe);
+    }
+  } else {
+    if (intent.type === 'aim') aim(intent.enemy, intent.part, false);
+    if (intent.type === 'cancel') f.preselected = undefined;
+    if (intent.type === 'slot') activate(f.slots[intent.index]);
+    if (intent.type === 'guard') f.defend();
+    if (intent.type === 'withdraw') f.withdraw();
+    if (intent.type === 'execute') {
+      const foe = f.living.find((e) => e.uid === intent.enemy);
+      if (foe) f.execute(foe);
+    }
+  }
   rev.value++;
 }
 function pause() {
@@ -244,7 +271,15 @@ onUnmounted(() => {
 });
 </script>
 <template>
+  <slot
+    v-if="$slots.hud"
+    name="hud"
+    :frame="rev"
+    :state="snapshot(b, selected, name)"
+    :send="dispatch"
+  />
   <div
+    v-else
     class="command"
     data-testid="track"
     :data-frame="rev"

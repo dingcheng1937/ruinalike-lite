@@ -6,4 +6,12 @@ import TrackDemo from './TrackDemo.vue';
 
 import DuelDemo from './DuelDemo.vue';
 
-createApp(location.search === '?duel' ? DuelDemo : location.search.includes('track') ? TrackDemo : App).mount('#combat-lab-app');
+createApp(
+  location.pathname === '/hud-sandbox'
+    ? TrackDemo
+    : location.search === '?duel'
+      ? DuelDemo
+      : location.search.includes('track')
+        ? TrackDemo
+        : App,
+).mount('#combat-lab-app');

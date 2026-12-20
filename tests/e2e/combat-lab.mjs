@@ -500,6 +500,25 @@ try {
   const duel = await page.evaluate(() => JSON.parse(window.render_game_to_text()));
   assert.equal(duel.shots, 1);
   assert.equal(duel.ammo, 4);
+  await page.goto(url+'hud-sandbox',{waitUntil:'networkidle'})
+  await page.getByTestId('hud-E3-hand').click({timeout:3000})
+  assert.match(await page.locator('output').innerText(),/E3.*hand/)
+  await page.setViewportSize({width:900,height:720})
+  const scene=page.getByLabel('场景')
+  await scene.selectOption({label:'满背包'})
+  assert.equal(await page.locator('.board span').count(),35)
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await scene.selectOption({label:'未知精英'})
+  assert.equal(await page.getByTestId('hud-E2-weak').count(),0)
+  await page.setViewportSize({width:1280,height:800})
+  await page.goto(url+'hud-sandbox?live=mixed',{waitUntil:'networkidle'})
+  assert.equal(await page.locator('article').count(),3)
+  await page.goto(url+'hud-sandbox?live',{waitUntil:'networkidle'})
+  await page.getByTestId('hud-E1-legs').click({timeout:3000})
+  await page.evaluate(()=>window.advanceTime(450))
+  const hud=await page.evaluate(()=>JSON.parse(window.render_game_to_text()))
+  assert.equal(hud.guns[0].shots,1)
+  assert.ok(hud.strikes.some(s=>s.enemy==='E1'&&s.part==='legs'))
   await page.goto(url+'?track', {waitUntil:'networkidle'});
   const state=()=>page.evaluate(()=>JSON.parse(window.render_game_to_text()));
   // Body targets move continuously, so click at their current screen position.

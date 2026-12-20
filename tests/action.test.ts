@@ -5,6 +5,7 @@ import { ActionFight } from '../packages/modules/depth-combat/engine/action.ts';
 import { AttacheCaseBoard } from '../packages/shared/case/engine/case-board.ts';
 import { DepthCombatCatalogSchema } from '../packages/schema/combat.ts';
 import { GridCaseCatalogSchema } from '../packages/schema/grid-case.ts';
+import {hudLimits,snapshot} from '../packages/modules/depth-combat/hud.ts';
 const catalog = GridCaseCatalogSchema.parse(readGame('grid-case'));
 const encounters = DepthCombatCatalogSchema.parse(readGame('combat')).encounters;
 class FutureAutoFight extends ActionFight { protected override get allowAuto() { return true; } }
@@ -461,4 +462,20 @@ test('extended projectile window excludes pursuit', () => {
   f.pursuit.set(e.uid, e.distance);
   e.charge = f.windup(e) - 350;
   assert.ok(!f.yellow(e));
+});
+
+test('MVP HUD capacity, detached frames and hidden anatomy', () => {
+  const f=fight(true);
+  const frame=snapshot(f,'',id=>id);
+  assert.deepEqual(frame.enemies[1].parts.map(p=>p.part),['shell']);
+  f.foes[1].hp=0;
+  assert.ok(frame.enemies[1].hp>0);
+  assert.ok(frame.board.cols<=hudLimits.cols && frame.board.rows<=hudLimits.rows);
+  for(const enc of Object.values(encounters)){
+    if(!enc.track) continue;
+    assert.ok(enc.wave.length<=hudLimits.enemies);
+    assert.ok((enc.track.action?.slots??f.tuning.slots)<=hudLimits.slots);
+    for(const spec of Object.values(enc.track.enemies))
+      assert.ok((spec.anatomy?.length??4)<=hudLimits.parts);
+  }
 });
