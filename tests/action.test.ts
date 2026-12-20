@@ -7,10 +7,11 @@ import { DepthCombatCatalogSchema } from '../packages/schema/combat.ts';
 import { GridCaseCatalogSchema } from '../packages/schema/grid-case.ts';
 const catalog = GridCaseCatalogSchema.parse(readGame('grid-case'));
 const encounters = DepthCombatCatalogSchema.parse(readGame('combat')).encounters;
-function fight(elite = false) {
+class FutureAutoFight extends ActionFight { protected override get allowAuto() { return true; } }
+function fight(elite = false, Fight = ActionFight) {
   const board = new AttacheCaseBoard(catalog);
   assert.ok(board.placeFromTray(board.tray[0].uid, 2, 2, 1).ok);
-  const f = new ActionFight(
+  const f = new Fight(
     elite ? encounters.enc_store_guard : encounters.enc_office_guard,
     board,
     { hp: 100, maxHp: 100, knife: 100, ammo: { pistol: 18, shotgun: 3 }, bonus: 0 },
@@ -70,7 +71,7 @@ test('blade swap blocks both actions, pauses cannot skip draw, execution lands a
   assert.equal(f.used, 0);
 });
 test('holstered timers freeze and permanent orders survive draw and one shot override', () => {
-  const f = fight();
+  const f = fight(false, FutureAutoFight);
   const [gun, heavy] = f.guns;
   f.mode(gun);
   f.switchTo(gun.uid);
@@ -128,7 +129,10 @@ test('shared adjacent shield is one runtime instance even after rebind', () => {
   });
   const [a, b] = f.guns;
   f.switchTo(a.uid);
+  f.hold(b.uid);
+  assert.ok(a.active && !b.active);
   f.switchTo(b.uid);
+  assert.ok(!a.active && b.active);
   const layout = board.serialize();
   f.bind(b.uid, 0);
   assert.deepEqual(layout, board.serialize());
@@ -140,7 +144,7 @@ test('shared adjacent shield is one runtime instance even after rebind', () => {
   assert.equal(f.cores.get(ward.uid)?.ready, board.getDef(ward)?.shieldMs);
 });
 test('shell hides anatomy and cannot stagger, consumes one intel and remaps only this enemy', () => {
-  const f = fight(true),
+  const f = fight(true, FutureAutoFight),
     g = f.guns[0],
     e = f.foes[1];
   f.mode(g);
@@ -200,6 +204,8 @@ test('same blade as active attacker and guard spends one durability pool across 
   f.bind(spare.uid, 0);
   f.mode(f.guns[0]);
   const saved = JSON.parse(JSON.stringify(f.memory()));
+  assert.equal(f.guns[0].auto, false);
+  saved.modes[f.guns[0].uid] = true;
   const restored = new ActionFight(encounters.enc_office_guard, f.board, {
     combat: saved,
     hp: 100,
@@ -211,7 +217,7 @@ test('same blade as active attacker and guard spends one durability pool across 
   assert.equal(restored.blade, spare.uid);
   assert.equal(restored.knife, f.tuning.spare - 7);
   assert.equal(restored.slots[0], spare.uid);
-  assert.equal(restored.guns[0].auto, true);
+  assert.equal(restored.guns[0].auto, false);
   restored.swapBlade(blade.uid);
   assert.equal(restored.knife, 100 - f.tuning.bladeCost);
 });

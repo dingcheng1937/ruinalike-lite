@@ -180,14 +180,15 @@ test('mixed fight: same commands at fixed ticks survive pause and different fram
     function until(t: number) {
       while (f.time < t && !f.outcome) f.advance(Math.min(frame, t - f.time - f.carry));
     }
-    f.mode(f.guns[0]);
+
     f.target(f.guns[0].uid,'E1','body')
     until(1430);
     f.toggle();
     f.advance(5000);
     assert.equal(f.time, 1430);
     f.toggle();
-    f.target(f.guns[0].uid,'E2','hand',true)
+    until(1850);
+    f.target(f.guns[0].uid,'E2','hand')
     until(1860);
     assert.equal(f.interrupts, 1);
     assert.equal(f.guns[0].intercept, undefined);

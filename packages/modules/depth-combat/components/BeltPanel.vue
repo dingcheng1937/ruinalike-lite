@@ -110,7 +110,7 @@ function activate(id: string) {
   const f = b.value;
   if (f.paused || f.outcome || !id || f.consumed.includes(id)) return;
   if (gun(id)) {
-    if (!f.switchTo(id, selected.value)) return f.log('无法握持 · 检查控制点或耐久');
+    if (!f.switchTo(id, selected.value)) return f.log('无法握持 · 检查武器状态');
   }
   if (id !== selected.value) f.preselected = undefined;
   selected.value = id;
@@ -159,7 +159,7 @@ function reset(kind: number) {
 function key(e: KeyboardEvent) {
   if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
   const n = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
-  if (!n && !['KeyF', 'KeyS', 'Tab', 'Space', 'Escape', 'KeyR'].includes(e.code)) return;
+  if (!n && !['KeyF', 'KeyS', 'Tab', 'Space', 'Escape'].includes(e.code)) return;
   e.preventDefault();
   e.stopImmediatePropagation();
   if (e.repeat || b.value.outcome) return;
@@ -172,7 +172,6 @@ function key(e: KeyboardEvent) {
     }
     if (e.code === 'Space') f.defend();
     if (e.code === 'KeyS') f.withdraw();
-    if (e.code === 'KeyR' && gun(selected.value)) f.mode(gun(selected.value)!);
     if (n) activate(f.slots[Number(n[1]) - 1]);
   }
   rev.value++;
@@ -355,25 +354,14 @@ onUnmounted(() => {
             b.cores.get(i.uid)!.ready > b.time ? sec(b.cores.get(i.uid)!.ready - b.time) : '就绪'
           }}</small></span
         >
-        <button
-          :class="{ auto: g.auto }"
-          @click="
-            b.mode(g);
-            rev++;
-          "
-        >
-          {{ g.auto ? '自动' : '手动' }}
-        </button>
       </article>
     </section>
     <div class="line">
       <b v-if="warnings().length" class="warn">空格　{{ warning() }}　{{ sec(warnings()[0]) }}</b>
       <span v-else-if="b.blindUntil > b.time">致盲 {{ sec(b.blindUntil - b.time) }}</span>
-      <span v-else
-        >控制 {{ b.used }} / {{ b.cap }}　{{
-          b.fleeing ? '撤离中 · 停火' : selected ? name(selected) + ' · 点部位使用' : '数字键抬枪'
-        }}</span
-      >
+      <span v-else>{{
+        b.fleeing ? '撤离中 · 停火' : selected ? name(selected) + ' · 点部位使用' : '数字键抬枪'
+      }}</span>
       <span class="log">{{
         hint ||
         (b.retreat && !b.fleeing
@@ -429,7 +417,9 @@ onUnmounted(() => {
             : preview(gun(id))
               ? '换下 ' + preview(gun(id))
               : gun(id)
-                ? (gun(id)?.active ? '握持' : '待命') + ' · ' + (gun(id)?.auto ? '自动' : '手动')
+                ? gun(id)?.active
+                  ? '握持'
+                  : '待命'
                 : id
                   ? '使用'
                   : '—'
@@ -534,15 +524,6 @@ onUnmounted(() => {
                 {{ name(i.uid) }} {{ b.durability[i.uid] ?? '' }}</b
               >
               <button
-                v-if="gun(i.uid)"
-                @click="
-                  b.mode(gun(i.uid)!);
-                  rev++;
-                "
-              >
-                {{ gun(i.uid)?.auto ? '自动' : '手动' }}
-              </button>
-              <button
                 v-if="b.durability[i.uid] !== undefined"
                 :disabled="b.blade === i.uid"
                 @click="
@@ -563,7 +544,7 @@ onUnmounted(() => {
             </div>
             <p>{{ b.history[0] }}</p>
             <p>空格单次格挡 · F 冲锋处决 · 换刀后需拔刀 · 恢复瞬间仅普通格挡</p>
-            <p>自动武器右键临时改令，手动武器举枪时可预选，右键取消。闪光弹可在后退时投掷。</p>
+            <p>每次仅握持一把武器。举枪时可预选，右键取消。闪光弹可在后退时投掷。</p>
           </section>
         </div>
       </main>
@@ -689,7 +670,6 @@ p {
   font-size: 12px;
   color: #adbfbd;
 }
-.auto,
 .selected b {
   color: #9de5c9;
 }

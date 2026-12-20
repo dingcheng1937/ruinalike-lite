@@ -36,6 +36,7 @@ export class ActionFight extends BeltFight {
   pursuit = new Map<string, number>();
   blindUntil = 0;
   canLeave: boolean;
+  protected get allowAuto(): boolean { return false; }
   constructor(enc: DepthEncounterDef, board: AttacheCaseBoard, load: Loadout) {
     super(enc, board, load);
     this.canLeave = !!enc.canEvacuate;
@@ -45,7 +46,7 @@ export class ActionFight extends BeltFight {
     this.durability = { ...saved?.durability };
     for (const g of this.guns) {
       g.progress = g.cooldown;
-      g.auto = saved?.modes[g.uid] ?? false;
+      g.auto = this.allowAuto && (saved?.modes[g.uid] ?? false);
       if (!g.ammo) this.durability[g.uid] ??= g.uid === this.blade ? load.knife : this.tuning.spare;
     }
     if (this.blade) {
@@ -383,21 +384,8 @@ export class ActionFight extends BeltFight {
     if (attacking && !e.charge && e.rest) this.recoveryEnd.set(e.uid, this.time + e.rest);
   }
 
-  // Replace the selected weapon first, then the remaining grips in stable board order.
-  overridesFor(g: BeltWeapon, selected: string) {
-    const held = this.guns
-      .filter((x) => x.active)
-      .sort((a, b) => Number(b.uid === selected) - Number(a.uid === selected));
-    const out: BeltWeapon[] = [];
-    if (!g.active) {
-      let missing = this.used + g.cost - this.cap;
-      for (const x of held)
-        if (missing > 0) {
-          out.push(x);
-          missing -= x.cost;
-        }
-    }
-    return out;
+  overridesFor(g: BeltWeapon, _selected: string) {
+    return g.active ? [] : this.guns.filter((x) => x.active);
   }
   override switchTo(uid: string, selected = '') {
     const g = this.guns.find((x) => x.uid === uid);
@@ -419,18 +407,19 @@ export class ActionFight extends BeltFight {
     const g = this.guns.find((x) => x.uid === uid);
     if (!g || this.outcome || this.fleeing) return;
     if (!g.active) {
-      if (this.used + g.cost > this.cap || (!g.ammo && !this.durability[uid])) return;
-      const occupied = this.guns.filter((x) => x.active).map((x) => x.side);
-      g.side = g.cost > 1 ? 0 : !occupied.includes(1) ? 1 : !occupied.includes(-1) ? -1 : 0;
+      if (this.guns.some((x) => x.active) || g.cost > this.cap || (!g.ammo && !this.durability[uid])) return;
+      g.side = g.cost > 1 ? 0 : 1;
       g.delay = this.tuning.draw;
     }
     this.preselected = undefined;
     g.active = !g.active;
+    if (!this.allowAuto) g.order = undefined;
     g.once = undefined;
     g.intercept = undefined;
     g.waiting = !g.order;
   }
   mode(g: BeltWeapon) {
+    if (!this.allowAuto) return;
     if (this.preselected?.weapon === g.uid) this.preselected = undefined;
     g.auto = !g.auto;
     g.order = g.once = undefined;
