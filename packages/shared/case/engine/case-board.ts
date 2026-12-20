@@ -14,10 +14,13 @@ export interface CaseInstance {
   x: number;
   y: number;
   rotation: number;
+  count?: number;
 }
 
 export interface SerializedCaseState {
   version: number;
+  bags?: CaseInstance[];
+  basePattern?: string;
   uidCounter: number;
   unlockedCells: string[];
   placed: CaseInstance[];
@@ -45,6 +48,7 @@ export interface AdjacencyLinkVisual {
 export interface BoardOpResult {
   ok: boolean;
   reason?: string;
+  blocked?: string[];
   uid?: string;
 }
 
@@ -70,20 +74,24 @@ export class AttacheCaseBoard {
   tray: CaseInstance[];
   syncedExploreCounts: Record<string, number>;
   occupancy: Occupancy;
-  history: LayoutHistory<{ placed: CaseInstance[]; tray: CaseInstance[] }>;
+  bags: CaseInstance[] = [];
+  history: LayoutHistory<{ bags: CaseInstance[]; placed: CaseInstance[]; tray: CaseInstance[] }>;
   craftTx: CraftTransaction;
 
   readonly beltRows: number;
   inBelt(inst: CaseInstance): boolean {
     const def = this.getDef(inst);
-    if (!def || !this.placed.some(p => p.uid === inst.uid)) return false;
+    if (!def || !this.placed.some((p) => p.uid === inst.uid)) return false;
     const { cells } = shapeGeometry(def.shapePattern, inst.rotation, inst.x, inst.y);
-    return cells.length > 0 && cells.every(c => c.y < this.beltRows && this.unlockedCells.has(c.x+','+c.y));
+    return (
+      cells.length > 0 &&
+      cells.every((c) => c.y < this.beltRows && this.unlockedCells.has(c.x + ',' + c.y))
+    );
   }
 
   beltLinks() {
-    const belt = new Set(this.placed.filter(i=>this.inBelt(i)).map(i=>i.uid));
-    return this.getAdjacencyLinks().filter(l=>belt.has(l.sourceUid) && belt.has(l.targetUid));
+    const belt = new Set(this.placed.filter((i) => this.inBelt(i)).map((i) => i.uid));
+    return this.getAdjacencyLinks().filter((l) => belt.has(l.sourceUid) && belt.has(l.targetUid));
   }
 
   constructor(catalog?: GridCaseCatalog) {
@@ -95,7 +103,7 @@ export class AttacheCaseBoard {
     this.beltRows = catalog?.config.beltRows ?? 0;
     this.cols = cfg.cols;
     this.rows = cfg.rows;
-    this.itemsById = catalog?.items ?? {};
+    this.itemsById = { ...catalog?.items };
     this.recipes = catalog?.recipes ?? [];
     this.uidCounter = 100;
     this.unlockedCells = new Set();
@@ -107,6 +115,7 @@ export class AttacheCaseBoard {
       }
     }
 
+    this.makeBase();
     this.placed = [];
     this.tray = [];
     this.syncedExploreCounts = {};
@@ -115,7 +124,10 @@ export class AttacheCaseBoard {
     this.craftTx = new CraftTransaction();
 
     if (catalog?.initialLoadout) {
-      for (const p of catalog.initialLoadout.placed) {
+      const initial = [...catalog.initialLoadout.placed].sort(
+        (a, b) => Number(this.getDef(b)?.type === 'bag') - Number(this.getDef(a)?.type === 'bag'),
+      );
+      for (const p of initial) {
         const def = this.itemsById[p.id];
         if (!def) continue;
         const inst: CaseInstance = {
@@ -125,6 +137,12 @@ export class AttacheCaseBoard {
           y: p.y,
           rotation: p.rotation ?? 0,
         };
+        if (def.type === 'bag') {
+          this.tray.push(inst);
+          this.moveBag(inst.uid, inst.x, inst.y, inst.rotation);
+          this.history.clear();
+          continue;
+        }
         const geom = shapeGeometry(def.shapePattern, inst.rotation, inst.x, inst.y);
         if (this.canFitGeometry(geom, inst.uid).ok) {
           this.placed.push(inst);
@@ -135,6 +153,11 @@ export class AttacheCaseBoard {
       }
       for (const id of catalog.initialLoadout.tray) {
         if (!this.itemsById[id]) continue;
+        const stack = this.tray.find((i) => i.id === id && (i.count ?? 1) < this.limit(id));
+        if (stack) {
+          stack.count = (stack.count ?? 1) + 1;
+          continue;
+        }
         this.tray.push({
           uid: this.nextUid('case'),
           id,
@@ -144,6 +167,225 @@ export class AttacheCaseBoard {
         });
       }
     }
+  }
+
+  private makeBase() {
+    const extras = this.bags.filter((b) => b.id !== '__base');
+    const keys = new Set(this.unlockedCells);
+    for (const b of extras) for (const c of this.cells(b)) keys.delete(c.x + ',' + c.y);
+    const coords = [...keys].map((k) => k.split(',').map(Number));
+    const x = Math.min(...coords.map((c) => c[0])),
+      y = Math.min(...coords.map((c) => c[1]));
+    const shapePattern = Array.from({ length: this.rows }, (_, j) =>
+      Array.from({ length: this.cols }, (_, i) => (keys.has(i + ',' + j) ? '▣' : '.')).join(''),
+    ).join('\n');
+    this.itemsById.__base = {
+      id: '__base',
+      type: 'bag',
+      name: '主包',
+      shapePattern,
+      description: '拖动包袋可携带内部物品，方向键整体平移。',
+    };
+    this.bags = [{ id: '__base', uid: 'base', x, y, rotation: 0 }, ...extras];
+  }
+
+  cells(item: CaseInstance) {
+    return shapeGeometry(this.getDef(item)?.shapePattern ?? '', item.rotation, item.x, item.y)
+      .cells;
+  }
+
+  contents(bag: CaseInstance) {
+    const keys = new Set(this.cells(bag).map((c) => c.x + ',' + c.y));
+    return this.placed.filter((i) => this.cells(i).some((c) => keys.has(c.x + ',' + c.y)));
+  }
+
+  moveBag(uid: string, x: number, y: number, rotation: number): BoardOpResult {
+    const bag = [...this.bags, ...this.tray].find((b) => b.uid === uid);
+    if (!bag || this.getDef(bag)?.type !== 'bag') return { ok: false, reason: '没有该包袋' };
+    const inside = this.bags.includes(bag) ? this.contents(bag) : [];
+    const keys = new Set(this.cells(bag).map((c) => c.x + ',' + c.y));
+    const blocked = inside.filter(
+      (i) => rotation !== bag.rotation || this.cells(i).some((c) => !keys.has(c.x + ',' + c.y)),
+    );
+    if (blocked.length)
+      return {
+        ok: false,
+        blocked: blocked.map((i) => i.uid),
+        reason: '请先移开' + blocked.map((i) => this.getDef(i)?.name).join('、'),
+      };
+    const occupied = new Set(
+      this.bags
+        .filter((b) => b.uid !== uid)
+        .flatMap((b) => this.cells(b).map((c) => c.x + ',' + c.y)),
+    );
+    const cells = this.cells({ ...bag, x, y, rotation });
+    if (
+      !cells.length ||
+      cells.some(
+        (c) =>
+          c.x < 0 ||
+          c.y < 0 ||
+          c.x >= this.cols ||
+          c.y >= this.rows ||
+          occupied.has(c.x + ',' + c.y),
+      )
+    )
+      return { ok: false, reason: '包袋越界或重叠' };
+    this.history.push(this.snapshotLayout());
+    for (const i of inside) {
+      i.x += x - bag.x;
+      i.y += y - bag.y;
+    }
+    if (!this.bags.includes(bag)) {
+      this.tray.splice(this.tray.indexOf(bag), 1);
+      this.bags.push(bag);
+    }
+    Object.assign(bag, { x, y, rotation });
+    this.rebuildOccupancy();
+    return { ok: true, uid };
+  }
+
+  shiftAll(dx: number, dy: number) {
+    if (
+      this.bags.some((b) =>
+        this.cells(b).some(
+          (c) => c.x + dx < 0 || c.x + dx >= this.cols || c.y + dy < 0 || c.y + dy >= this.rows,
+        ),
+      )
+    )
+      return false;
+    this.history.push(this.snapshotLayout());
+    for (const i of [...this.bags, ...this.placed]) {
+      i.x += dx;
+      i.y += dy;
+    }
+    this.rebuildOccupancy();
+    return true;
+  }
+
+  limit(id: string) {
+    const d = this.getDef(id);
+    return d?.type === 'component' && !d.adjacencyMod && !d.beltEffect && !d.grip
+      ? (d.stackLimit ?? 1)
+      : 1;
+  }
+
+  stowTray() {
+    const before = this.snapshotLayout();
+    if (this.craftTx.pending) return false;
+    const trial = this.fork();
+    for (const item of [...trial.tray].sort(
+      (a, b) => Number(trial.getDef(b)?.type === 'bag') - Number(trial.getDef(a)?.type === 'bag'),
+    )) {
+      for (const target of trial.placed.filter(
+        (t) => t.id === item.id && (t.count ?? 1) < trial.limit(t.id),
+      )) {
+        trial.drop(item.uid, target.x, target.y, item.rotation);
+        if (!trial.tray.includes(item)) break;
+      }
+      if (!trial.tray.includes(item)) continue;
+      outer: for (let r = 0; r < 4; r++)
+        for (let y = 0; y < trial.rows; y++)
+          for (let x = 0; x < trial.cols; x++) {
+            if (trial.drop(item.uid, x, y, r).ok) break outer;
+          }
+      if (trial.tray.includes(item)) return false;
+    }
+    this.history.push(before);
+    this.restoreLayout(trial.snapshotLayout());
+    return true;
+  }
+
+  split(uid: string) {
+    const i = [...this.placed, ...this.tray].find((t) => t.uid === uid);
+    if (!i?.count || i.count < 2) return false;
+    this.history.push(this.snapshotLayout());
+    i.count--;
+    this.tray.push({ ...i, count: 1, x: 0, y: 0, uid: this.nextUid() });
+    return true;
+  }
+
+  private fork() {
+    const copy = new AttacheCaseBoard({
+      config: {
+        cols: this.cols,
+        rows: this.rows,
+        beltRows: this.beltRows,
+        initialUnlockedRect: [0, 0, 1, 1],
+      },
+      items: this.itemsById,
+      initialLoadout: { placed: [], tray: [] },
+    });
+    copy.itemsById.__base = this.itemsById.__base;
+    copy.restoreLayout(this.snapshotLayout());
+    return copy;
+  }
+
+  preview(uid: string, x: number, y: number, rotation: number) {
+    const copy = this.fork();
+    const result = copy.drop(uid, x, y, rotation);
+    return { result, board: copy };
+  }
+
+  drop(uid: string, x: number, y: number, rotation: number): BoardOpResult {
+    const item = [...this.placed, ...this.tray, ...this.bags].find((i) => i.uid === uid);
+    if (!item) return { ok: false, reason: '找不到物品' };
+    if (this.getDef(item)?.type === 'bag') return this.moveBag(uid, x, y, rotation);
+    const fromTray = this.tray.includes(item);
+    const cells = this.cells({ ...item, x, y, rotation });
+    const hits = new Set(
+      cells.map((c) => this.occupancy.ownerOf(c.x, c.y)).filter((h) => h && h !== uid),
+    );
+    const other = this.placed.find((t) => hits.has(t.uid));
+    if (hits.size === 1 && other && cells.every((c) => this.unlockedCells.has(c.x + ',' + c.y))) {
+      if (other.id === item.id && this.limit(item.id) > 1) {
+        const amount = Math.min(this.limit(item.id) - (other.count ?? 1), item.count ?? 1);
+        if (amount <= 0) return { ok: false, reason: '该堆已满' };
+        this.history.push(this.snapshotLayout());
+        other.count = (other.count ?? 1) + amount;
+        item.count = (item.count ?? 1) - amount;
+        const list = fromTray ? this.tray : this.placed;
+        if (!item.count) list.splice(list.indexOf(item), 1);
+        this.rebuildOccupancy();
+        return { ok: true, uid: other.uid, reason: '合并 ×' + amount };
+      }
+      if (!fromTray) {
+        const fits = this.cells({ ...other, x: item.x, y: item.y }).every((c) => {
+          const owner = this.occupancy.ownerOf(c.x, c.y);
+          return (
+            this.unlockedCells.has(c.x + ',' + c.y) &&
+            (!owner || owner === uid || owner === other.uid) &&
+            !cells.some((p) => p.x === c.x && p.y === c.y)
+          );
+        });
+        if (fits) {
+          this.history.push(this.snapshotLayout());
+          Object.assign(other, { x: item.x, y: item.y });
+          Object.assign(item, { x, y, rotation });
+          this.rebuildOccupancy();
+          return { ok: true, uid, reason: '互换 · ' + this.getDef(other)?.name };
+        }
+      }
+    }
+    return fromTray
+      ? this.placeFromTray(uid, x, y, rotation)
+      : this.moveOnBoard(uid, x, y, rotation);
+  }
+
+  resolveGrip(item: CaseInstance, links = this.beltLinks()) {
+    const grip = this.getDef(item)?.grip;
+    if (!grip) return;
+    const result = { ...grip, linked: false };
+    for (const link of links) {
+      if (link.targetUid !== item.uid) continue;
+      const src = this.placed.find((i) => i.uid === link.sourceUid);
+      const effect = src && this.getDef(src)?.beltEffect;
+      if (!effect) continue;
+      if (effect.cooldown) result.cooldown = Math.min(result.cooldown, effect.cooldown);
+      if (effect.stamina) result.stamina = Math.min(result.stamina, effect.stamina);
+      result.linked = true;
+    }
+    return result;
   }
 
   nextUid(prefix = 'case'): string {
@@ -156,20 +398,29 @@ export class AttacheCaseBoard {
     return this.itemsById[id];
   }
 
-  snapshotLayout(): { placed: CaseInstance[]; tray: CaseInstance[] } {
+  snapshotLayout() {
     return {
+      bags: this.bags.map((x) => ({ ...x })),
       placed: this.placed.map((x) => ({ ...x })),
       tray: this.tray.map((x) => ({ ...x })),
     };
   }
 
-  restoreLayout(snap: { placed: CaseInstance[]; tray: CaseInstance[] }): void {
+  restoreLayout(snap: {
+    bags?: CaseInstance[];
+    placed: CaseInstance[];
+    tray: CaseInstance[];
+  }): void {
+    if (snap.bags) this.bags = snap.bags.map((x) => ({ ...x }));
     this.placed = snap.placed.map((x) => ({ ...x }));
     this.tray = snap.tray.map((x) => ({ ...x }));
     this.rebuildOccupancy();
   }
 
   rebuildOccupancy(): void {
+    this.unlockedCells = new Set(
+      this.bags.flatMap((b) => this.cells(b).map((c) => c.x + ',' + c.y)),
+    );
     this.occupancy = new Occupancy();
     for (const inst of this.placed) {
       const def = this.itemsById[inst.id];
@@ -198,9 +449,16 @@ export class AttacheCaseBoard {
     return { ok: true };
   }
 
-  canPlaceDefAt(itemId: string, x: number, y: number, rotation = 0, ignoreUid?: string): BoardOpResult {
+  canPlaceDefAt(
+    itemId: string,
+    x: number,
+    y: number,
+    rotation = 0,
+    ignoreUid?: string,
+  ): BoardOpResult {
     const def = this.itemsById[itemId];
     if (!def) return { ok: false, reason: `未知物品 ${itemId}` };
+    if (def.type === 'bag') return { ok: false, reason: '请在包袋层拼装' };
     const geom = shapeGeometry(def.shapePattern, rotation, x, y);
     return this.canFitGeometry(geom, ignoreUid);
   }
@@ -214,7 +472,7 @@ export class AttacheCaseBoard {
 
     this.history.push(this.snapshotLayout());
     this.tray.splice(idx, 1);
-    const placedInst: CaseInstance = { ...inst, x, y, rotation: ((rotation % 4) + 4) % 4 };
+    const placedInst = Object.assign(inst, { x, y, rotation: ((rotation % 4) + 4) % 4 });
     this.placed.push(placedInst);
     this.rebuildOccupancy();
     return { ok: true, uid: placedInst.uid };
@@ -242,6 +500,16 @@ export class AttacheCaseBoard {
   }
 
   moveToTray(uid: string): BoardOpResult {
+    const bag = this.bags.find((b) => b.uid === uid);
+    if (bag) {
+      if (bag.id === '__base' || this.contents(bag).length)
+        return { ok: false, reason: '主包不可移除，扩展包需先清空' };
+      this.history.push(this.snapshotLayout());
+      this.bags.splice(this.bags.indexOf(bag), 1);
+      this.tray.push(bag);
+      this.rebuildOccupancy();
+      return { ok: true, uid };
+    }
     const idx = this.placed.findIndex((p) => p.uid === uid);
     if (idx === -1) return { ok: false, reason: '手提箱内未找到该物品' };
     this.history.push(this.snapshotLayout());
@@ -253,7 +521,18 @@ export class AttacheCaseBoard {
 
   autoPlaceInBoard(itemId: string): BoardOpResult {
     const def = this.itemsById[itemId];
-    if (!def) return { ok: false, reason: `未知物品 ${itemId}` };
+    if (!def || itemId === '__base' || this.craftTx.pending)
+      return { ok: false, reason: '当前无法放入该物品' };
+    const stack = this.placed.find((t) => t.id === itemId && (t.count ?? 1) < this.limit(itemId));
+    if (stack) {
+      this.history.push(this.snapshotLayout());
+      stack.count = (stack.count ?? 1) + 1;
+      return { ok: true, uid: stack.uid };
+    }
+    if (def.type === 'bag') {
+      const [bag] = this.addItemToTray(itemId);
+      return { ok: this.bags.includes(bag), uid: bag?.uid };
+    }
     for (let rot = 0; rot < 4; rot++) {
       for (let y = 0; y < this.rows; y++) {
         for (let x = 0; x < this.cols; x++) {
@@ -285,10 +564,19 @@ export class AttacheCaseBoard {
 
   addItemToTray(itemId: string, count = 1): CaseInstance[] {
     const def = this.itemsById[itemId];
-    if (!def || count <= 0) return [];
+    if (!def || count <= 0 || this.craftTx.pending || itemId === '__base') return [];
     this.history.clear();
     const added: CaseInstance[] = [];
+    const limit = this.limit(itemId);
     for (let i = 0; i < count; i++) {
+      const stack = [...this.placed, ...this.tray].find(
+        (t) => t.id === itemId && (t.count ?? 1) < limit,
+      );
+      if (stack) {
+        stack.count = (stack.count ?? 1) + 1;
+        added.push(stack);
+        continue;
+      }
       const inst: CaseInstance = {
         uid: this.nextUid('case'),
         id: itemId,
@@ -297,6 +585,14 @@ export class AttacheCaseBoard {
         rotation: 0,
       };
       this.tray.push(inst);
+      if (def.type === 'bag') {
+        outer: for (let r = 0; r < 4; r++)
+          for (let y = 0; y < this.rows; y++)
+            for (let x = 0; x < this.cols; x++) {
+              if (this.moveBag(inst.uid, x, y, r).ok) break outer;
+            }
+        this.history.clear();
+      }
       added.push(inst);
     }
     if (def.unlockCellsOnAcquire) {
@@ -305,22 +601,36 @@ export class AttacheCaseBoard {
     return added;
   }
 
+  consumeOne(uid: string) {
+    if (this.craftTx.pending) return false;
+    for (const list of [this.tray, this.placed]) {
+      const i = list.findIndex((t) => t.uid === uid);
+      if (i < 0) continue;
+      const item = list[i];
+      if ((item.count ?? 1) > 1) item.count = (item.count ?? 1) - 1;
+      else list.splice(i, 1);
+      this.history.clear();
+      this.rebuildOccupancy();
+      return true;
+    }
+    return false;
+  }
+
   removeItemById(itemId: string, count = 1): number {
+    if (this.craftTx.pending || itemId === '__base') return 0;
     let remaining = Math.max(0, count);
     while (remaining > 0) {
-      const trayIdx = this.tray.findIndex((t) => t.id === itemId);
-      if (trayIdx !== -1) {
-        this.tray.splice(trayIdx, 1);
+      const target =
+        this.tray.find((t) => t.id === itemId) ?? this.placed.find((t) => t.id === itemId);
+      if (target && this.consumeOne(target.uid)) {
         remaining--;
         continue;
       }
-      const placedIdx = this.placed.findIndex((p) => p.id === itemId);
-      if (placedIdx !== -1) {
-        this.placed.splice(placedIdx, 1);
-        remaining--;
-        continue;
-      }
-      break;
+      const bag = this.bags.find((b) => b.id === itemId);
+      if (!bag) break;
+      for (const item of this.contents(bag)) this.moveToTray(item.uid);
+      this.bags.splice(this.bags.indexOf(bag), 1);
+      remaining--;
     }
     if (count - remaining > 0) {
       this.history.clear();
@@ -339,6 +649,10 @@ export class AttacheCaseBoard {
           added++;
         }
       }
+    }
+    if (added) {
+      this.history.clear();
+      this.makeBase();
     }
     return added;
   }
@@ -508,7 +822,8 @@ export class AttacheCaseBoard {
   // quantities without applying a second delta on the next open.
   acknowledgeInventory(exploreInv: Record<string, number>) {
     for (const def of Object.values(this.itemsById)) {
-      if (def.exploreItemId) this.syncedExploreCounts[def.exploreItemId] = exploreInv[def.exploreItemId] ?? 0;
+      if (def.exploreItemId)
+        this.syncedExploreCounts[def.exploreItemId] = exploreInv[def.exploreItemId] ?? 0;
     }
   }
 
@@ -528,7 +843,9 @@ export class AttacheCaseBoard {
 
   serialize(): SerializedCaseState {
     return {
-      version: 1,
+      version: 2,
+      bags: this.bags.map((x) => ({ ...x })),
+      basePattern: this.itemsById.__base.shapePattern,
       uidCounter: this.uidCounter,
       unlockedCells: [...this.unlockedCells],
       placed: this.placed.map((x) => ({ ...x })),
@@ -553,6 +870,35 @@ export class AttacheCaseBoard {
     }
     if (data.syncedExploreCounts && typeof data.syncedExploreCounts === 'object') {
       board.syncedExploreCounts = { ...data.syncedExploreCounts };
+    }
+    if (data.bags && data.basePattern) {
+      board.itemsById.__base.shapePattern = data.basePattern;
+      board.bags = data.bags.map((x) => ({ ...x }));
+    } else {
+      // Legacy expansion was granted on pickup. Recover the exact supported cells once.
+      for (const list of [board.placed, board.tray]) {
+        for (const item of list.filter((i) => board.getDef(i)?.type === 'bag')) {
+          list.splice(list.indexOf(item), 1);
+          const initial = new Set(board.cells(board.bags[0]).map((c) => c.x + ',' + c.y));
+          const extra = [...board.unlockedCells].filter((k) => !initial.has(k));
+          const match = extra.find((k) => {
+            const [x, y] = k.split(',').map(Number);
+            return board
+              .cells({ ...item, x, y, rotation: 0 })
+              .every((c) => extra.includes(c.x + ',' + c.y));
+          });
+          if (match) {
+            const [x, y] = match.split(',').map(Number);
+            board.bags.push({ ...item, x, y, rotation: 0 });
+            for (const c of board.cells(board.bags.at(-1)!))
+              board.unlockedCells.delete(c.x + ',' + c.y);
+          } else {
+            // Irregular historical unlocks stay with the base. Never discard the physical bag.
+            board.tray.push({ ...item, x: 0, y: 0, rotation: 0 });
+          }
+        }
+      }
+      board.makeBase();
     }
     board.rebuildOccupancy();
     return board;

@@ -3,6 +3,7 @@ import type { CaseRecipeDef } from '../../../schema/grid-case.ts';
 export interface CraftItemInstance {
   uid: string;
   id: string;
+  count?: number;
   x?: number;
   y?: number;
   rotation?: number;
@@ -19,11 +20,11 @@ const DEFAULT_PRIORITY: Record<string, number> = {
   placed: 1,
 };
 
-function countById(items: Array<string | { id: string }>): Map<string, number> {
+function countById(items: Array<string | { id: string; count?: number }>): Map<string, number> {
   const counts = new Map<string, number>();
   for (const it of items) {
     const id = typeof it === 'string' ? it : it.id;
-    counts.set(id, (counts.get(id) ?? 0) + 1);
+    counts.set(id, (counts.get(id) ?? 0) + (typeof it === 'string' ? 1 : (it.count ?? 1)));
   }
   return counts;
 }
@@ -103,7 +104,9 @@ export function resolveMaterials(
     const idx = pool.findIndex((m) => m.item.id === ing);
     if (idx === -1) continue;
     selected.push(pool[idx]);
-    pool.splice(idx, 1);
+    const remaining = (pool[idx].item.count ?? 1) - 1;
+    if (!remaining) pool.splice(idx, 1);
+    else pool[idx] = { source: pool[idx].source, item: { ...pool[idx].item, count: remaining } };
   }
   return selected;
 }
@@ -134,7 +137,9 @@ export function consumeMaterials(
     const arr = next[m.source];
     if (!arr) continue;
     const idx = arr.findIndex((x) => x.uid === m.item.uid);
-    if (idx !== -1) arr.splice(idx, 1);
+    if (idx < 0) continue;
+    if ((arr[idx].count ?? 1) > 1) arr[idx].count = (arr[idx].count ?? 1) - 1;
+    else arr.splice(idx, 1);
   }
   return {
     ok: true,
@@ -160,10 +165,7 @@ export class CraftTransaction {
     return this.pending !== null;
   }
 
-  begin(
-    recipe: CaseRecipeDef,
-    containers: CraftContainerMap,
-  ): ConsumeMaterialsResult {
+  begin(recipe: CaseRecipeDef, containers: CraftContainerMap): ConsumeMaterialsResult {
     if (this.pending) {
       return {
         ok: false,

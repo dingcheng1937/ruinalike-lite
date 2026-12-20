@@ -81,7 +81,8 @@
               "medical",
               "attachment",
               "key",
-              "component"
+              "component",
+              "bag"
             ]
           },
           "description": {
@@ -215,7 +216,8 @@
                     "medical",
                     "attachment",
                     "key",
-                    "component"
+                    "component",
+                    "bag"
                   ]
                 }
               },
@@ -253,6 +255,11 @@
               }
             },
             "additionalProperties": false
+          },
+          "stackLimit": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 999
           },
           "unlockCellsOnAcquire": {
             "type": "integer",

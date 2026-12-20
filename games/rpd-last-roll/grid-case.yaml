@@ -1,5 +1,5 @@
 config:
-  beltRows: 2
+  beltRows: 5
   cols: 7
   rows: 5
   initialUnlockedRect: [0, 0, 6, 3]
@@ -45,7 +45,7 @@ items:
     name: 激光瞄具
     type: attachment
     exploreItemId: laser_sight
-    description: 在腰带上让星标指向手枪，射击间隔缩短至 1.3 秒。
+    description: 在背包中让星标指向手枪，射击间隔缩短至 1.3 秒。
     shapePattern: "▣☆"
     icon: img/icons/lr_laser_sight.webp
     glyph: "◎"
@@ -54,14 +54,14 @@ items:
       targetIds: [sls_pistol]
       focusTimeMult: 0.7
       spreadMult: 0.75
-      description: 在腰带上让星标指向手枪，射击间隔缩短至 1.3 秒。
+      description: 在背包中让星标指向手枪，射击间隔缩短至 1.3 秒。
   speed_loader:
     id: speed_loader
     beltEffect: { cooldown: 1200 }
     name: 快速装弹器
     type: attachment
     exploreItemId: speed_loader
-    description: 在腰带上让星标指向手枪，射击间隔缩短至 1.2 秒。
+    description: 在背包中让星标指向手枪，射击间隔缩短至 1.2 秒。
     shapePattern: "▣☆"
     icon: img/icons/lr_speed_loader.webp
     glyph: "↺"
@@ -70,14 +70,14 @@ items:
       targetIds: [sls_pistol]
       reloadTimeMult: 0.65
       magBonus: 4
-      description: 在腰带上让星标指向手枪，射击间隔缩短至 1.2 秒。
+      description: 在背包中让星标指向手枪，射击间隔缩短至 1.2 秒。
   shotgun_choke:
     id: shotgun_choke
     beltEffect: { cooldown: 2000 }
     name: 霰弹收束器
     type: attachment
     exploreItemId: shotgun_choke
-    description: 在腰带上让星标指向霰弹枪，射击间隔缩短至 2 秒。
+    description: 在背包中让星标指向霰弹枪，射击间隔缩短至 2 秒。
     shapePattern: "▣☆"
     icon: img/icons/lr_shotgun_choke.webp
     glyph: "⊕"
@@ -90,11 +90,12 @@ items:
   hip_pouch:
     id: hip_pouch
     name: 警用扩展腰包
-    type: key
+    type: bag
     exploreItemId: hip_pouch
-    unlockCellsOnAcquire: 4
-    description: 获取后自动为手提箱额外解锁 4 个格位。
-    shapePattern: "▣▣"
+    description: 提供四格空间，可在包袋层重新摆放。
+    shapePattern: |-
+      ▣▣
+      ▣▣
     icon: img/icons/lr_hip_pouch.webp
     glyph: "👜"
   first_aid_spray:
@@ -121,6 +122,7 @@ items:
     id: red_herb
     name: 红色草药
     type: component
+    stackLimit: 3
     exploreItemId: red_herb
     description: 药草调配原料，与绿色草药合成红绿混合草药。
     shapePattern: "▣"

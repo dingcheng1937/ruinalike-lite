@@ -1,3 +1,4 @@
+import {AttacheCaseBoard} from '../packages/shared/case/engine/case-board.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
@@ -60,16 +61,16 @@ function trial(index:number){
   b.equipDefault();
   return b;
 }
-test('belt: rotated footprint, star eligibility, storage and tray',()=>{
+test('belt: rotated footprint, full pack star eligibility and tray',()=>{
   const b=trialBoard(catalog,1);
   const knife=b.placed.find(i=>i.id==='combat_knife')!;
   const make=()=>new BeltFight(enc,b,trialLoad(catalog,1));
   assert.deepEqual(make().guns.map(g=>[g.cooldown,g.stamina]),[[1200,0],[800,12]]);
   assert.ok(b.moveOnBoard(knife.uid,1,2,1).ok);
-  assert.ok(!b.inBelt(b.placed.find(i=>i.uid===knife.uid)!));
-  assert.equal(make().guns.length,1);
+  assert.ok(b.inBelt(b.placed.find(i=>i.uid===knife.uid)!));
+  assert.equal(make().guns.length,2);
   assert.ok(b.moveOnBoard(knife.uid,4,1,0).ok);
-  assert.equal(make().guns.length,1);
+  assert.equal(make().guns.length,2);
   assert.ok(b.moveOnBoard(knife.uid,3,1,1).ok);
   assert.equal(make().guns[1].stamina,16);
   b.moveToTray(knife.uid);
@@ -351,4 +352,95 @@ test('switch: only replace selected, preserve charge, never fire on input',()=>{
  assert.equal(two.switchTo('heavy',two.guns[0].uid),false);
  assert.deepEqual(two.guns,before);
  assert.match(two.history[0],/仍缺 1/);
+});
+
+
+test('pack: carry contents, block spanning weapons and undo whole moves',()=>{
+  const b=new AttacheCaseBoard(catalog);
+  b.syncFromExploreInventory({hip_pouch:1,red_herb:1});
+  const bag=b.bags[1];
+  assert.equal(b.getUnlockedCount(),22);
+  const herb=b.tray[0];
+  assert.ok(b.drop(herb.uid,0,3,0).ok);
+  assert.ok(b.drop(bag.uid,2,3,0).ok);
+  assert.deepEqual([herb.x,herb.y],[2,3]);
+  assert.equal(b.moveToTray(bag.uid).ok,false);
+  assert.ok(b.undo());
+  assert.ok(b.redo());
+  const knife=b.placed.find(i=>i.id==='combat_knife')!;
+  assert.ok(b.drop(knife.uid,3,2,0).ok);
+  const snap=b.snapshotLayout();
+  assert.deepEqual(b.drop(bag.uid,0,3,0).blocked,[knife.uid]);
+  assert.deepEqual(b.snapshotLayout(),snap);
+  assert.ok(b.shiftAll(1,0));
+  assert.equal(b.shiftAll(1,0),false);
+  assert.ok(b.undo());
+  assert.deepEqual(b.snapshotLayout(),snap);
+  const saved=AttacheCaseBoard.deserialize(b.serialize(),catalog);
+  assert.deepEqual(saved.snapshotLayout(),snap);
+});
+
+test('pack: partial stack merge, split, crafting rollback and inventory sync conserve units',()=>{
+  const b=new AttacheCaseBoard(catalog);
+  b.syncFromExploreInventory({red_herb:5,green_herb:1});
+  const reds=()=>[...b.tray,...b.placed].filter(i=>i.id==='red_herb');
+  const count=()=>reds().reduce((n,i)=>n+(i.count??1),0);
+  assert.deepEqual(reds().map(i=>i.count),[3,2]);
+  const [a,c]=reds();
+  assert.ok(b.drop(c.uid,2,2,0).ok);
+  assert.ok(b.drop(a.uid,2,2,0).ok);
+  assert.deepEqual([a.count,c.count],[2,3]);
+  assert.ok(b.split(c.uid));
+  assert.equal(count(),5);
+  assert.ok(b.undo());
+  const before=b.snapshotLayout();
+  assert.ok(b.beginCraft('craft_mixed_herb').ok);
+  assert.equal(count(),4);
+  assert.ok(b.rollbackCraft());
+  assert.deepEqual(b.snapshotLayout(),before);
+  assert.ok(b.stowTray());
+  assert.equal(b.tray.length,0);
+  assert.equal(count(),5);
+  b.syncFromExploreInventory({red_herb:2});
+  assert.equal(count(),2);
+});
+
+test('pack: preview and combat agree, swaps are atomic, full tray stays intact',()=>{
+  const b=new AttacheCaseBoard(catalog);
+  b.syncFromExploreInventory({laser_sight:1,speed_loader:1,green_herb:1});
+  const pistol=b.placed[0];
+  const laser=b.tray.find(i=>i.id==='laser_sight')!;
+  const ghost=b.preview(laser.uid,0,2,3);
+  assert.equal(ghost.board.resolveGrip(pistol)?.cooldown,1300);
+  assert.equal(b.resolveGrip(pistol)?.cooldown,1500);
+  assert.ok(b.drop(laser.uid,0,2,3).ok);
+  assert.ok(b.drop(b.tray.find(i=>i.id==='speed_loader')!.uid,1,2,3).ok);
+  assert.equal(b.resolveGrip(pistol)?.cooldown,1200);
+  assert.equal(new BeltFight(enc,b,trialLoad(catalog,0)).guns[0].cooldown,1200);
+  assert.ok(b.drop(b.tray[0].uid,2,2,0).ok);
+  assert.ok(b.drop(laser.uid,2,2,3).ok);
+  assert.equal(b.occupancy.ownerOf(2,2),laser.uid);
+  assert.ok(b.undo());
+  assert.equal(b.occupancy.ownerOf(0,2),laser.uid);
+  b.addItemToTray('green_herb',5);
+  const before=b.snapshotLayout();
+  assert.equal(b.stowTray(),false);
+  assert.deepEqual(b.snapshotLayout(),before);
+});
+
+test('pack: v1 unlocked strip migrates once and remains movable',()=>{
+  const b=new AttacheCaseBoard(catalog);
+  const raw=b.serialize();
+  delete raw.bags;
+  delete raw.basePattern;
+  raw.version=1;
+  raw.unlockedCells.push('0,3','0,4','1,3','1,4');
+  raw.tray.push({uid:'old',id:'hip_pouch',rotation:0,x:0,y:0});
+  raw.syncedExploreCounts.hip_pouch=1;
+  const saved=AttacheCaseBoard.deserialize(raw,catalog);
+  saved.syncFromExploreInventory({hip_pouch:1});
+  assert.equal(saved.bags.length,2);
+  assert.ok(saved.drop('old',3,3,0).ok);
+  assert.equal(saved.getUnlockedCount(),22);
+  assert.equal(saved.unlockedCells.has('0,3'),false);
 });

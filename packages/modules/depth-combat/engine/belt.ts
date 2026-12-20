@@ -39,28 +39,20 @@ export function weapons(board: AttacheCaseBoard): BeltWeapon[] {
   const belt = board.placed.filter((i) => board.inBelt(i)).sort((a, b) => a.y - b.y || a.x - b.x);
   return belt.flatMap((i) => {
     const def = board.getDef(i)!;
-    if (!def.grip) return [];
+    const grip = board.resolveGrip(i, links);
+    if (!grip) return [];
     const gun: BeltWeapon = {
-      ...def.grip,
+      ...grip,
       uid: i.uid,
-      name: def.grip.label,
+      name: grip.label,
       ammo: def.weaponId,
       active: false,
-      linked: false,
       shots: 0,
       delay: 0,
       status: '待命',
       progress: 0,
       fired: -1000,
     };
-    for (const l of links.filter((link) => link.targetUid === i.uid)) {
-      const source = belt.find((s) => s.uid === l.sourceUid);
-      const effect = source && board.getDef(source)?.beltEffect;
-      if (!effect) continue;
-      if (effect.cooldown) gun.cooldown = Math.min(gun.cooldown, effect.cooldown);
-      if (effect.stamina) gun.stamina = Math.min(gun.stamina, effect.stamina);
-      gun.linked = true;
-    }
     gun.kind = !gun.ammo ? 'knife' : gun.push ? 'spread' : 'shot';
     return [gun];
   });

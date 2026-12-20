@@ -51,6 +51,7 @@ export const gridCaseHooks: HeadlessModuleHooks = {
         const board = loadCaseBoardFromContext(ctx);
         const target = String(itemId ?? '');
         return (
+          board.bags.some((p) => p.id === target) ||
           board.placed.some((p) => p.id === target) ||
           board.tray.some((t) => t.id === target)
         );

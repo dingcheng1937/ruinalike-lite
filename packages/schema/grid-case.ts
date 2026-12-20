@@ -7,6 +7,7 @@ export const CaseItemTypeSchema = z.enum([
   'attachment',
   'key',
   'component',
+  'bag',
 ]);
 
 export const CaseAdjacencyModSchema = z.object({
@@ -50,6 +51,7 @@ export const CaseItemDefSchema = z.object({
   ammoWeaponId: z.enum(['pistol', 'shotgun']).optional(),
   ammoAmount: z.number().int().positive().optional(),
   adjacencyMod: CaseAdjacencyModSchema.optional(),
+  stackLimit: z.number().int().min(2).max(999).optional(),
   unlockCellsOnAcquire: z.number().int().positive().optional(),
 });
 

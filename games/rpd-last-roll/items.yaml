@@ -32,28 +32,28 @@ items:
     useAction: lr_use_mixed_herb
   laser_sight:
     name: 激光瞄具
-    description: 在腰带上让星标指向手枪，射击间隔缩短至 1.3 秒。
+    description: 在背包中让星标指向手枪，射击间隔缩短至 1.3 秒。
     icon: img/icons/lr_laser_sight.webp
     category: gear
     kind: tool
     acquireMode: modal
   speed_loader:
     name: 快速装弹器
-    description: 在腰带上让星标指向手枪，射击间隔缩短至 1.2 秒。
+    description: 在背包中让星标指向手枪，射击间隔缩短至 1.2 秒。
     icon: img/icons/lr_speed_loader.webp
     category: gear
     kind: tool
     acquireMode: modal
   shotgun_choke:
     name: 霰弹收束器
-    description: 在腰带上让星标指向霰弹枪，射击间隔缩短至 2 秒。
+    description: 在背包中让星标指向霰弹枪，射击间隔缩短至 2 秒。
     icon: img/icons/lr_shotgun_choke.webp
     category: gear
     kind: tool
     acquireMode: modal
   hip_pouch:
     name: 警用扩展腰包
-    description: 取得后自动为战术手提箱解锁额外 4 格空间，便于容纳更多改装与药草。
+    description: 提供四格空间，可在包袋层重新摆放。
     icon: img/icons/lr_hip_pouch.webp
     category: gear
     kind: tool
