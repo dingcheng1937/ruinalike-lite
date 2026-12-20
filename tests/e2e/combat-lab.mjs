@@ -512,6 +512,8 @@ try {
   await page.keyboard.press('2');
   assert.ok((await state()).guns.every(g=>g.waiting));
   await click('enemy-E1');
+  await page.keyboard.press('Escape');
+  await click('target-E1-body');
   await click('track-toggle');
   await page.evaluate(()=>{
     window.advanceTime(3600-JSON.parse(window.render_game_to_text()).time);
@@ -533,6 +535,8 @@ try {
   await page.keyboard.press('1');
   await page.getByText('教学演示',{exact:true}).click();
   await click('sprite-E1');
+  await page.keyboard.press('Escape');
+  await click('target-E1-body');
   assert.equal(await page.getByTestId('target-E1-legs').count(),0);
   await page.getByText('教官指导',{exact:true}).click();
   await click('enemy-E2');
@@ -570,10 +574,12 @@ try {
   await cell(4,0);
   await cell(4,1);
   await page.getByText('完成整理',{exact:true}).click();
-  assert.equal((await state()).guns.length,1);
+  // The knife now spans rows two and three of a fully supported pack.
+  assert.equal((await state()).guns.length,2);
+  assert.equal((await state()).guns.find(g=>g.kind==='knife').stamina,16);
   await click('track-toggle');
-  await cell(4,1);
-  assert.equal((await state()).guns.length,1);
+  await page.keyboard.press('2');
+  assert.ok((await state()).guns.some(g=>g.kind==='knife' && g.active));
   await page.goto(url, { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-testid="combat-lab-canvas"]');
   await snapshot(page);

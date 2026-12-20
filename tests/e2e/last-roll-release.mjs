@@ -270,6 +270,8 @@ try {
     await key('1');
     await key('3');
     await click('enemy-E1');
+    await key('Escape');
+    await click('target-E1-body');
     const selectPistol=async()=>{
       const rect=await id('grid-case-canvas').boundingBox();
       await p.mouse.click(rect.x+42*rect.width/420,rect.y+42*rect.height/308);

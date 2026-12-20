@@ -116,7 +116,7 @@ export class BeltFight extends Track {
   get used() {
     return this.guns.reduce((n, g) => n + (g.active ? g.cost : 0), 0);
   }
-  switchTo(uid: string, selected = '') {
+  switchTo(uid: string, selected = '', replaceAll = false) {
     const next = this.guns.find((g) => g.uid === uid);
     if (!next || this.outcome || this.fleeing) return false;
     if (next.active) return true;
@@ -124,7 +124,7 @@ export class BeltFight extends Track {
     const old =
       active.find((g) => g.uid === selected) ?? (active.length === 1 ? active[0] : undefined);
     const missing = this.used + next.cost - this.cap;
-    if (missing > 0 && (!old || missing > old.cost)) {
+    if (next.cost > this.cap || (missing > 0 && !replaceAll && (!old || missing > old.cost))) {
       this.log(
         old
           ? '替换' + old.name + '后仍缺 ' + (missing - old.cost) + ' 控制点，保留原配置'
@@ -136,16 +136,26 @@ export class BeltFight extends Track {
       this.log('刀具已损坏');
       return false;
     }
-    const replaced = missing > 0 ? old : undefined;
-    const order = replaced?.order;
-    if (replaced) this.hold(replaced.uid);
+    const replaced = missing <= 0 ? [] : replaceAll ? active : old ? [old] : [];
+    const order = replaced.length === 1 ? replaced[0].order : undefined;
+    const earliest = Math.max(0, ...replaced.map((g) => this.eta(g)));
+    for (const g of replaced) this.hold(g.uid);
     this.hold(uid);
     next.order = order;
     next.waiting = !order && !this.focus.enemy;
     // Retain earned progress but never jump ahead of the slot we took over.
-    if (this.started && replaced && !next.waiting)
-      next.delay += Math.max(0, this.eta(replaced) - this.eta(next));
+    if (this.started && !next.waiting) next.delay += Math.max(0, earliest - this.eta(next));
     return true;
+  }
+  waitReason(g: BeltWeapon) {
+    if (this.fleeing || this.outcome) return '停火';
+    if (!g.active) return '未握持';
+    const e = this.living.find((f) => f.uid === this.current(g).enemy);
+    if (g.waiting || !e) return '待选部位';
+    if (g.ammo && !this.ammo[g.ammo]) return '缺弹';
+    if (e.distance > g.range) return '超距 · 射程 ' + g.range + 'm';
+    if (this.stamina < g.stamina) return '缺体力';
+    return '';
   }
   get nextShot() {
     if (this.outcome || this.fleeing) return '停火';
@@ -154,16 +164,7 @@ export class BeltFight extends Track {
       .map((g) => {
         const o = this.current(g);
         const e = this.living.find((f) => f.uid === o.enemy);
-        const blocked =
-          g.waiting || !e
-            ? '待选敌'
-            : g.ammo && !this.ammo[g.ammo]
-              ? '缺弹'
-              : e.distance > g.range
-                ? '等接近'
-                : this.stamina < g.stamina
-                  ? '等体力'
-                  : '';
+        const blocked = this.waitReason(g);
         const wait =
           blocked ||
           (g.delay ? '换握' : g.progress < g.cooldown ? '冷却' : '就绪') +
@@ -257,7 +258,7 @@ export class BeltFight extends Track {
     this.pending = { id, target };
     if (this.paused)
       this.log(
-        (replaced ? '已替换 · ' : '') + (id === 'kick' ? '预选踢击 ' + target : '预选腰带物品'),
+        (replaced ? '已替换 · ' : '') + (id === 'kick' ? '预选踢击 ' + target : '预选背包物品'),
       );
   }
   override tickPlayer() {

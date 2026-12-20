@@ -149,9 +149,11 @@ async function playEncounter(p, enemy, withdraw = false) {
   assert.equal(start.guns[0].shots, 0);
   if (!withdraw) await p.keyboard.press('3');
   await p.getByTestId('enemy-' + enemy).click();
+  await p.keyboard.press('Escape');
+  await p.getByTestId('target-' + enemy + '-body').click();
   if (withdraw) {
     await advance(1510);
-    await p.getByText('撤离 · 3s',{exact:true}).click();
+    await p.getByText('退回外廊 · 3s',{exact:true}).click();
   }
   if (enemy === 'E3') {
     const elapsed = (await state()).time;
@@ -416,10 +418,12 @@ try {
   await p.getByTestId('track').waitFor({timeout:5000});
   await pauseTrack();
   await p.getByTestId('enemy-E1').click();
+  assert.equal((await trackState()).focus.enemy,'');
+  await p.getByTestId('target-E1-body').click();
   const first = await trackState();
   await pauseTrack();
   await runUntil(first.time+1550);
-  await p.getByText('撤离 · 3s',{exact:true}).click();
+  await p.getByText('退回外廊 · 3s',{exact:true}).click();
   await runUntil(4800);
   await closeBill();
   const withdrawn = (await readState(p)).moduleState['depth-combat'].encounters.enc_office_guard;
@@ -428,6 +432,8 @@ try {
   await pauseTrack();
   await p.keyboard.press('3');
   await p.getByTestId('enemy-E1').click();
+  await p.keyboard.press('Escape');
+  await p.getByTestId('target-E1-body').click();
   const second = await trackState();
   assert.equal(second.ammo.pistol,first.ammo.pistol-1);
   assert.equal(second.foes[0].hp,40);

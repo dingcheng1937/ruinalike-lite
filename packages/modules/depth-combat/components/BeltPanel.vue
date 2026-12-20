@@ -9,7 +9,7 @@ import {
 } from '../../../shared/case/engine/case-board';
 import TrackField from './TrackField.vue';
 import { describe, labels, type Part } from '../engine/track';
-import { BeltFight, trialBoard, trialLoad, type Loadout } from '../engine/belt';
+import { BeltFight, trialBoard, trialLoad, type BeltWeapon, type Loadout } from '../engine/belt';
 
 const props = defineProps<{
   enc: DepthEncounterDef;
@@ -26,11 +26,40 @@ const preset = ref(0);
 const speed = ref(props.session ? 1 : 0.5);
 function preparing() {
   const b = fight.value;
-  return !b.focus.enemy && !b.fleeing && !b.strikes.length && !b.pending && !b.consumed.length;
+  return (
+    !b.focus.enemy &&
+    !b.guns.some((g) => g.order) &&
+    !b.fleeing &&
+    !b.strikes.length &&
+    !b.pending &&
+    !b.consumed.length
+  );
 }
 const rev = ref(0);
 const observed = ref('');
 const records = ref(false);
+const replacing = ref('');
+const receipt = ref('');
+let receiptUntil = 0;
+function acknowledge(message: string) {
+  hint.value = '';
+  receipt.value = message;
+  receiptUntil = fight.value.time + 1700;
+}
+function pause() {
+  if (!fight.value.paused && !fight.value.outcome) toggle();
+}
+function lostFocus() {
+  pause();
+  hint.value = '窗口失焦 · 按空格继续';
+}
+function visibility() {
+  if (document.hidden) lostFocus();
+}
+function openLog() {
+  pause();
+  records.value = true;
+}
 const report = ref(false);
 let finishTimer = 0;
 function gun() {
@@ -91,6 +120,7 @@ if (!props.session) {
   fight.value.toggle();
 } else observed.value = fight.value.focus.enemy;
 function reset(index: number, keep = false) {
+  replacing.value = receipt.value = '';
   preset.value = index;
   const old = fight.value;
   const b = create(keep ? old.board : undefined);
@@ -112,9 +142,9 @@ function reset(index: number, keep = false) {
       g.waiting = prev?.waiting ?? true;
     }
     if (old.guns.some((p) => !b.guns.some((g) => g.uid === p.uid)))
-      b.log('武器离开腰带 · 该指派已解除');
+      b.log('武器离开背包 · 该指派已解除');
     if (b.guns.some((g) => !old.guns.some((p) => p.uid === g.uid)))
-      b.log('武器已放入腰带 · 请点选握持');
+      b.log('武器已放入背包 · 请点选握持');
   } else {
     observed.value = '';
     edit.value = false;
@@ -128,6 +158,7 @@ function reset(index: number, keep = false) {
   rev.value++;
 }
 function retry() {
+  pause();
   if (window.confirm('放弃本次战斗并返回整备？')) reset(preset.value);
 }
 function join() {
@@ -136,6 +167,7 @@ function join() {
     g.order = undefined;
     g.intercept = undefined;
     g.waiting = !fight.value.focus.enemy;
+    acknowledge(g.name + ' 已归队');
   }
   selected.value = '';
   rev.value++;
@@ -167,159 +199,170 @@ function place(x: number, y: number, toTray = false) {
   hint.value = result.ok ? '' : (result.reason ?? '无法放置');
   if (result.ok) reset(preset.value, true);
 }
-function select(uid: string | null) {
-  if (edit.value) return;
+function select(uid: string | null, old = selected.value, all = false) {
   const b = fight.value;
+  if (edit.value || b.outcome || b.fleeing) return;
   hint.value = '';
-  const item = b.board.placed.find((i) => i.uid === uid);
-  if (item && !b.board.inBelt(item)) {
-    hint.value = '储物区锁定 · 整件放入金框才可使用';
-    return;
-  }
   if (uid && b.supplies.some((i) => i.uid === uid)) {
-    if (b.started) b.orderAction(uid);
-    else hint.value = '交战后可用 · 暂停时点击可预选';
-    rev.value++;
-    return;
-  }
-  const g = b.guns.find((g) => g.uid === uid);
-  if (g && !g.active) {
-    if (b.switchTo(g.uid, selected.value)) {
-      hint.value = g.waiting ? '已激活 · 点敌人开始攻击' : b.history[0];
-      selected.value = g.waiting ? '' : g.uid;
+    if (!b.started) hint.value = '交战后可用';
+    else {
+      const cancel = b.pending?.id === uid;
+      b.orderAction(uid);
+      acknowledge(
+        b.pending?.id === uid ? '已收到 · 使用背包物品' : cancel ? '已取消使用' : b.history[0],
+      );
+    }
+  } else {
+    const g = b.guns.find((w) => w.uid === uid);
+    if (!g) return;
+    const missing = b.used + g.cost - b.cap;
+    const active = b.guns.filter((w) => w.active);
+    if (
+      !g.active &&
+      !all &&
+      missing > 0 &&
+      g.cost <= b.cap &&
+      active.length > 1 &&
+      !active.some((w) => w.uid === old && w.cost >= missing)
+    ) {
+      pause();
+      replacing.value = g.uid;
+      hint.value = active.some((w) => w.cost >= missing)
+        ? '选择要挂起的武器 · 其他指派保留'
+        : '单把武器腾不出 ' +
+          missing +
+          ' 点 · 需要同时挂起 ' +
+          active.map((w) => w.name).join('、');
+      return;
+    }
+    if (b.switchTo(g.uid, old, all)) {
+      selected.value = g.uid;
+      acknowledge(
+        '已选 #' + (b.guns.indexOf(g) + 1) + g.name + ' · 点部位独立指派，Esc 返回集火模式',
+      );
     } else hint.value = b.history[0];
-  } else selected.value = g && selected.value !== g.uid ? g.uid : '';
+    replacing.value = '';
+  }
   rev.value++;
 }
+function replacement() {
+  return fight.value.guns.find((g) => g.uid === replacing.value);
+}
 function observe(id: string) {
-  observed.value = id;
-  const b = fight.value;
   if (!id || edit.value) return;
-  if (species()?.down) {
-    selected.value = '';
-    return;
-  }
-  const waiting = b.guns.filter((g) => g.active && g.waiting);
-  if (waiting.length) {
-    if (!b.focus.enemy) b.aim(id, 'body');
-    else
-      for (const g of waiting) {
-        if (b.focus.enemy === id) g.waiting = false;
-        else b.aim(id, 'body', g.uid);
-      }
-    selected.value = '';
-    hint.value = '';
-  } else if (gun()?.active) {
-    b.aim(id, 'body', selected.value);
-  }
-  rev.value++;
+  observed.value = id;
+  acknowledge('仅观察 ' + id + ' · 原有指派保留');
 }
 function kick() {
   const b = fight.value;
   if (edit.value) return;
   hint.value = b.kickReason(observed.value);
-  if (!hint.value) b.orderAction('kick', observed.value);
+  if (!hint.value) {
+    b.orderAction('kick', observed.value);
+    acknowledge(b.pending?.id === 'kick' ? '已收到 · 踢击 ' + observed.value : '已取消踢击');
+  }
   rev.value++;
 }
 function aim(id: string, part: Part) {
-  if (edit.value || !fight.value.used) {
-    hint.value = '先点腰带武器或按数字键激活';
+  const b = fight.value;
+  if (edit.value || !b.used || b.fleeing) {
+    hint.value = b.fleeing ? '撤离中' : '请先握持武器';
     return;
   }
-  if (!fight.value.focus.enemy) fight.value.aim(id, 'body');
-  hint.value = '';
-  fight.value.aim(id, part, selected.value);
+  b.aim(id, part, selected.value);
+  acknowledge('已收到 · ' + b.history[0]);
   selected.value = '';
   rev.value++;
 }
 function toggle() {
-  if (edit.value) return;
-  records.value = false;
+  if (edit.value || records.value || replacing.value) return;
   hint.value = '';
   fight.value.toggle();
   last = performance.now();
   rev.value++;
 }
-function key(e: KeyboardEvent) {
-  if (fight.value.outcome) return;
-  if (!edit.value && !e.altKey && !e.ctrlKey && !e.metaKey) {
-    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
-    if (digit || e.code === 'KeyF') {
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.repeat) return;
-      if (!digit) kick();
-      else {
-        const g = fight.value.guns[Number(digit[1]) - 1];
-        if (g) select(g.uid);
-      }
-      return;
-    }
-  }
-  if (e.code === 'Space') {
-    e.preventDefault();
-    e.stopPropagation();
-    if (!e.repeat) toggle();
-  }
-  if (e.code === 'Escape') {
-    e.stopPropagation();
-    observed.value = '';
-    records.value = false;
-    selected.value = '';
-    pick.value = null;
-  }
-}
-function detail() {
-  const b = fight.value;
-  const g = gun() ?? b.guns.find((g) => g.uid === hover.value);
-  const item = b.board.placed.find((i) => i.uid === hover.value);
-  if (!g && item) {
-    const def = b.board.getDef(item)!;
-    const effect = def.beltEffect;
-    const reason = !b.board.inBelt(item)
-      ? '不在腰带内'
-      : b.consumed.includes(item.uid)
-        ? '已消耗'
-        : def.healAmount
-          ? '生命 +' + def.healAmount
-          : effect?.restore
-            ? '体力 +' + effect.restore + ' · 饮用后移除回体加成'
-            : effect?.cooldown
-              ? '相邻武器冷却 ' + effect.cooldown / 1000 + 's'
-              : effect?.stamina
-                ? '相邻武器消耗 ' + effect.stamina + ' 体力'
-                : '不可使用';
-    return def.name + ' · ' + reason;
-  }
-  if (!b.used) return '点腰带武器或按 1–9 激活，再点敌人';
-  if (b.guns.some((g) => g.active && g.waiting)) return '武器就绪 · 点敌人开始攻击';
-  if (!g) return b.fleeing ? '撤离中 · 武器停火' : '点部位切换集火位置 · F 踢击 · 空格暂停';
-  const order = b.current(g);
-  return (
-    '#' +
-    (b.guns.indexOf(g) + 1) +
-    ' ' +
-    g.name +
-    ' · ' +
-    g.cost +
-    '点 · ' +
-    g.range +
-    'm · ' +
-    g.cooldown / 1000 +
-    's · ' +
-    (g.intercept ? '单发 ' : g.order ? '独立 ' : '集火 ') +
-    order.enemy +
-    labels[order.part]
-  );
-}
 function threats() {
   const b = fight.value;
-  return b.living.filter(
-    (e) => e.charge && e.spec.ranged && b.known(e).some((a) => a.part === 'hand'),
-  );
+  return b.living
+    .filter((e) => e.spec.ranged && b.known(e).some((a) => a.part === 'hand'))
+    .sort(
+      (a, b) =>
+        (a.charge ? a.spec.windup - a.charge : Infinity) -
+        (b.charge ? b.spec.windup - b.charge : Infinity),
+    );
 }
 function seconds(ms: number) {
   return (ms / 1000).toFixed(2) + 's';
+}
+function reason(g: BeltWeapon) {
+  const e = threats()[0];
+  if (!e?.charge) return '等待蓄力';
+  if (g.ammo && !fight.value.ammo[g.ammo]) return '缺弹';
+  const why = fight.value.blockReason(g, e);
+  return why === '敌先结算' ? '来不及 · 敌先出手' : why;
+}
+function interrupt(g?: BeltWeapon) {
+  const b = fight.value,
+    e = threats()[0];
+  if (!e) {
+    hint.value = '没有可打断的敌人';
+    return;
+  }
+  if (!g) {
+    hint.value = '请选择握持中的武器';
+    return;
+  }
+  if (g.intercept === e.uid) {
+    g.intercept = undefined;
+    acknowledge('已撤销单发');
+  } else if (reason(g)) hint.value = reason(g);
+  else {
+    b.intercept(e, g);
+    acknowledge('已收到 · ' + g.name + ' 单发打断 ' + e.uid + '，命中后归队');
+  }
+  rev.value++;
+}
+function shortcut() {
+  const active = fight.value.guns.filter((g) => g.active);
+  return (
+    gun() ??
+    active.find((g) => g.intercept) ??
+    active.filter((g) => !reason(g)).sort((a, b) => fight.value.eta(a) - fight.value.eta(b))[0] ??
+    active[0]
+  );
+}
+function key(e: KeyboardEvent) {
+  if (e.repeat && e.code === 'Enter') {
+    e.preventDefault();
+    e.stopPropagation();
+    return;
+  }
+  if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing || fight.value.outcome) return;
+  const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
+  if (!digit && !['KeyF', 'KeyQ', 'Escape', 'Space'].includes(e.code)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.repeat) return;
+  if (e.code === 'Escape') {
+    if (records.value) records.value = false;
+    else if (replacing.value) replacing.value = '';
+    else if (pick.value) pick.value = null;
+    else if (edit.value) changeMode();
+    else selected.value = '';
+    acknowledge('已退出当前模式 · 既有指令保留');
+    return;
+  }
+  if (records.value || replacing.value || edit.value) return;
+  if (digit) select(fight.value.guns[Number(digit[1]) - 1]?.uid ?? null);
+  else if (e.code === 'KeyF') kick();
+  else if (e.code === 'KeyQ') interrupt(shortcut());
+  else toggle();
+}
+function order(g: BeltWeapon) {
+  const o = fight.value.current(g);
+  return g.waiting
+    ? '待命'
+    : (g.intercept ? '单发 ' : g.order ? '独立 ' : '集火 ') + o.enemy + labels[o.part];
 }
 function tiles(b: BeltFight) {
   const states = Object.fromEntries(
@@ -352,7 +395,7 @@ function tiles(b: BeltFight) {
                     ? Math.floor((g.progress / g.cooldown) * 100) + '%'
                     : g.status,
         warning: g.active && ['缺弹', '缺体力'].includes(g.status),
-        flash: !reduced && b.time - g.fired < 160,
+        flash: !b.paused && !reduced && b.time - g.fired < 160,
       },
     ]),
   );
@@ -367,7 +410,10 @@ function tiles(b: BeltFight) {
     const use = b.supplies.some((s) => s.uid === item.uid);
     const shield = b.shields.some((s) => s.uid === item.uid);
     const flash =
-      !reduced && !!star && b.guns.some((g) => g.uid === star.targetUid && b.time - g.fired < 160);
+      !b.paused &&
+      !reduced &&
+      !!star &&
+      b.guns.some((g) => g.uid === star.targetUid && b.time - g.fired < 160);
     states[item.uid] = {
       active: !spent && (!!star || use || shield),
       fraction: 0,
@@ -386,9 +432,11 @@ function step(ms: number) {
   if (b.paused || b.outcome) return;
   const seq = b.strikes[0]?.seq;
   b.advance(ms);
+  if (b.time >= receiptUntil) receipt.value = '';
   if (b.strikes[0]?.seq !== seq) hint.value = '';
   rev.value++;
-  if (!species()) observed.value = '';
+  if (!species()) observed.value = b.living[0]?.uid ?? '';
+  if (!gun()?.active) selected.value = '';
   if (b.outcome)
     finishTimer = window.setTimeout(() => {
       report.value = true;
@@ -398,10 +446,14 @@ function step(ms: number) {
 const host = window as unknown as Record<string, unknown>;
 onMounted(() => {
   window.addEventListener('keydown', key, true);
+  window.addEventListener('blur', lostFocus);
+  document.addEventListener('visibilitychange', visibility);
   last = performance.now();
   timer = window.setInterval(() => {
     const now = performance.now();
-    if (!document.hidden) step(Math.min(250, now - last) * speed.value);
+    if (document.hidden || !document.hasFocus()) {
+      if (!fight.value.paused && !fight.value.outcome) lostFocus();
+    } else if (!records.value && !replacing.value) step(Math.min(250, now - last) * speed.value);
     last = now;
   }, 25);
   if (props.debug) {
@@ -411,12 +463,15 @@ onMounted(() => {
         ...fight.value,
         speed: speed.value,
         board: undefined,
+        observed: observed.value,
         selected: selected.value,
       });
   }
 });
 onUnmounted(() => {
   window.removeEventListener('keydown', key, true);
+  window.removeEventListener('blur', lostFocus);
+  document.removeEventListener('visibilitychange', visibility);
   clearInterval(timer);
   clearTimeout(finishTimer);
   if (host.advanceTime === step) {
@@ -429,7 +484,7 @@ onUnmounted(() => {
 <template>
   <div class="command" data-testid="track" :data-speed="speed" :data-frame="rev" @keydown.stop>
     <div class="deck" :inert="!!fight.outcome && !report">
-      <header>
+      <header :inert="records || !!replacing">
         <b>{{ lab ? '战术实验室' : enc.name }}</b>
         <slot />
         <span v-if="supplied && preparing()"
@@ -464,7 +519,7 @@ onUnmounted(() => {
         >
         <button v-if="lab && !preparing()" @click="retry">重试</button>
       </header>
-      <main>
+      <main :inert="records || !!replacing">
         <TrackField
           :fight="fight"
           :revision="rev"
@@ -473,40 +528,62 @@ onUnmounted(() => {
           :observed="observed"
           @observe="observe"
           @kick="kick"
-          @aim="aim"
         />
-        <aside v-for="e in threats()" :key="e.uid" class="race">
-          <b>{{ e.uid }} 飞斧 {{ seconds(e.spec.windup - e.charge) }}</b>
-          <template v-for="(g, i) in fight.guns" :key="g.uid">
+        <footer>
+          <div class="row sight">
+            <b
+              >观察　{{
+                species()
+                  ? observed +
+                    ' ' +
+                    species()?.spec.name +
+                    ' · ' +
+                    species()?.distance.toFixed(1) +
+                    'm'
+                  : '点敌人查看'
+              }}</b
+            >
+            <div class="parts">
+              <button
+                v-for="a in species() ? fight.known(species()!) : []"
+                :key="a.part"
+                :data-testid="'target-' + observed + '-' + a.part"
+                :disabled="edit || !!fight.fleeing"
+                @click="aim(observed, a.part)"
+              >
+                {{ labels[a.part] }}
+                <small>{{
+                  { head: '近距增伤', body: '稳定', hand: '打断', legs: '削架势' }[a.part]
+                }}</small>
+              </button>
+            </div>
+            <button @click="openLog">战斗记录</button>
+          </div>
+          <div class="row">
+            <b
+              >{{
+                gun() ? '单武器 #' + (fight.guns.indexOf(gun()!) + 1) + ' ' + gun()?.name : '集火组'
+              }}
+              → 点部位下令</b
+            >
+            <span
+              >集火
+              {{ fight.focus.enemy ? fight.focus.enemy + labels[fight.focus.part] : '未指定' }} ·
+              独立指派保留</span
+            >
+            <button v-if="gun()" @click="selected = ''">取消选择 Esc</button>
             <button
-              v-if="g.active"
-              :data-testid="'interrupt-' + i"
-              :class="{ gold: g.intercept === e.uid }"
-              :disabled="!g.intercept && !!fight.blockReason(g, e)"
-              title="只改下一发，命中后回到集火。再次点击可取消。"
               @click="
-                g.intercept === e.uid ? (g.intercept = undefined) : fight.intercept(e, g);
+                fight.rally();
                 selected = '';
-                hint = '';
+                acknowledge('全员已归队');
                 rev++;
               "
             >
-              #{{ i + 1 }} {{ seconds(fight.eta(g)) }} ·
-              {{ g.intercept === e.uid ? '取消单发' : fight.blockReason(g, e) || '单发打断' }}
+              全员集火
             </button>
-          </template>
-        </aside>
-        <footer>
-          <div class="row">
-            <b
-              >{{ observed ? '观察 ' + observed : '点击敌人观察' }}　{{
-                !fight.focus.enemy
-                  ? '等待指令'
-                  : gun()
-                    ? '指派 #' + (fight.guns.indexOf(gun()!) + 1)
-                    : '◆ 集火 ' + fight.focus.enemy + labels[fight.focus.part]
-              }}</b
-            >
+          </div>
+          <div class="row" v-if="lab">
             <button v-if="lab" @click="training(!fight.teaching)">
               {{ fight.teaching ? '全部已知' : '教学演示' }}
             </button>
@@ -514,28 +591,52 @@ onUnmounted(() => {
               教官指导
             </button>
             <button v-if="lab && fight.teaching" @click="training(true)">重置知识</button>
-            <button @click="records = !records">战斗记录</button>
           </div>
-          <div class="feed">
-            {{
-              hint ||
-              (fight.strikes[0]
-                ? describe(fight.strikes[0])
-                : session
-                  ? '空格开始或暂停 · 数字键换握 · 点敌人再选部位 · 失衡按 F 追踢'
-                  : '点腰带武器可独立指派 ◇　空格暂停　Esc 取消')
-            }}
+          <div class="feed" role="status">
+            {{ hint || receipt || '点敌人只观察　·　点击武器或按数字键选用 / 换握　·　Esc 取消' }}
           </div>
+          <div class="result">{{ fight.strikes[0] ? describe(fight.strikes[0]) : '等待交锋' }}</div>
         </footer>
-        <div v-if="records" class="log">
-          <button @click="records = false">关闭记录</button>
-          <p v-for="s in fight.strikes" :key="s.seq">
-            {{ (s.time / 1000).toFixed(2) }}　{{ describe(s) }}
-          </p>
-          <p v-if="!fight.strikes.length">尚未发生交锋</p>
-        </div>
       </main>
-      <div class="console">
+      <div v-if="records || replacing" class="end">
+        <div role="dialog" aria-modal="true" v-if="records">
+          <button @click="records = false">关闭记录 · Esc</button>
+          <div class="history">
+            <p v-for="(line, i) in fight.history" :key="i">{{ line }}</p>
+          </div>
+        </div>
+        <div v-else-if="replacement()" role="dialog" aria-modal="true">
+          <h2>换握 {{ replacement()?.name }} · 需要 {{ replacement()?.cost }} 点</h2>
+          <p class="feed">{{ hint }}</p>
+          <template v-for="(g, i) in fight.guns" :key="g.uid">
+            <button
+              v-if="g.active && fight.used - g.cost + replacement()!.cost <= fight.cap"
+              @click="select(replacing, g.uid)"
+            >
+              替换 #{{ i + 1 }} {{ g.name }}
+            </button>
+          </template>
+          <button
+            v-if="
+              !fight.guns.some(
+                (g) => g.active && fight.used - g.cost + replacement()!.cost <= fight.cap,
+              )
+            "
+            @click="select(replacing, '', true)"
+          >
+            替换全部握持武器
+          </button>
+          <button
+            @click="
+              replacing = '';
+              hint = '';
+            "
+          >
+            取消 · Esc
+          </button>
+        </div>
+      </div>
+      <div class="console" :inert="records || !!replacing">
         <div>
           <div class="row">
             <b>生命 {{ fight.hp }} / {{ fight.maxHp }}</b
@@ -556,19 +657,10 @@ onUnmounted(() => {
             <button v-if="preparing()" @click="changeMode">
               {{ edit ? '完成整理' : '整理背包' }}
             </button>
-            <button
-              v-else
-              @click="
-                fight.rally();
-                selected = '';
-                rev++;
-              "
-            >
-              全员集火
-            </button>
+            <small v-else>托盘无效 · 数字键换握</small>
           </div>
         </div>
-        <div class="case" :title="detail()">
+        <div class="case" :class="{ compact: fight.board.rows <= 3 }">
           <CaseCanvas
             :board="fight.board"
             :revision="rev"
@@ -594,7 +686,7 @@ onUnmounted(() => {
               </button>
               <button @click="pick = null">取消</button>
             </div>
-            <p>托盘 · {{ hint || '跨区物品停用' }}</p>
+            <p>托盘 · {{ hint || '托盘内物品停用' }}</p>
             <div class="tray">
               <button
                 v-for="i in fight.board.tray"
@@ -607,38 +699,71 @@ onUnmounted(() => {
             </div>
           </template>
           <template v-else>
-            <b data-testid="next-shot">下一发 {{ fight.nextShot }}</b>
-            <div class="detail">{{ detail() }}</div>
-            <div class="row">
+            <b data-testid="next-shot">下一发　{{ fight.nextShot }}</b>
+            <div class="race" v-if="threats()[0]">
+              <strong
+                >{{ threats()[0].uid }} 飞斧 ·
+                {{
+                  threats()[0].charge
+                    ? '蓄力 ' + seconds(threats()[0].spec.windup - threats()[0].charge)
+                    : '未蓄力'
+                }}</strong
+              >
+              <span
+                >Q 单发打断
+                {{ shortcut() ? '#' + (fight.guns.indexOf(shortcut()!) + 1) : '' }}</span
+              >
+            </div>
+            <div
+              v-for="(g, i) in fight.guns"
+              :key="g.uid"
+              class="weapon"
+              :class="{ held: g.active }"
+            >
+              <button
+                :class="{ gold: selected === g.uid }"
+                :data-testid="'weapon-' + i"
+                @click="select(g.uid)"
+                :disabled="!!fight.fleeing"
+              >
+                <b>{{ i + 1 }}　{{ g.name }}</b
+                >　{{ g.active ? order(g) : '换握 · ' + g.cost + '点' }}
+                <span>{{
+                  g.active ? fight.waitReason(g) || seconds(fight.eta(g)) : g.range + 'm'
+                }}</span>
+              </button>
+              <button
+                v-if="g.active && threats().length"
+                :data-testid="'interrupt-' + i"
+                :disabled="!g.intercept && !!reason(g)"
+                @click="interrupt(g)"
+                class="single"
+                :class="{ available: !reason(g) }"
+              >
+                {{ g.intercept ? '取消单发' : reason(g) || '单发打断' }}
+              </button>
+            </div>
+            <div class="row options" v-if="!fight.pending">
               <template v-if="gun()">
+                <span
+                  >#{{ fight.guns.indexOf(gun()!) + 1 }} {{ gun()?.name }} · {{ gun()?.range }}m ·
+                  {{ gun()?.cost }}点</span
+                >
                 <button
-                  :disabled="!!fight.fleeing"
                   @click="
                     fight.hold(selected);
-                    hint = fight.history[0];
+                    selected = '';
+                    acknowledge(fight.history[0]);
                     rev++;
                   "
                 >
-                  {{ gun()?.active ? '挂起' : '握持' }}
+                  挂起
                 </button>
                 <button @click="join">归队</button>
-                <button @click="selected = ''">取消选择</button>
               </template>
-              <small v-else>{{
-                fight.used ? '点击物品使用或选择武器' : '空格暂停 · 托盘物品不生效'
-              }}</small>
-              <button
-                v-if="preparing()"
-                @click="
-                  fight.rally();
-                  selected = '';
-                  rev++;
-                "
-              >
-                全员集火
-              </button>
+              <small v-else>点武器独立指派 · 数字键换握 · Esc 取消</small>
             </div>
-            <div class="row" v-if="fight.pending">
+            <div class="row pending" v-if="fight.pending">
               <b
                 >待执行 ·
                 {{
@@ -652,15 +777,13 @@ onUnmounted(() => {
               <button
                 @click="
                   fight.pending = undefined;
+                  acknowledge('已取消预选');
                   rev++;
                 "
               >
                 取消
               </button>
             </div>
-            <small v-else>{{
-              fight.fleeing ? '撤离中 · 武器停火' : fight.history[0] || '◆ 跟随集火　◇ 独立指派'
-            }}</small>
           </template>
         </div>
         <div v-if="!edit" class="stats">
@@ -669,23 +792,25 @@ onUnmounted(() => {
           </button>
           <div class="row">
             <button data-testid="kick" :disabled="!!fight.kickReason(observed)" @click="kick">
-              F ·
-              <span>{{
+              F · <span v-if="species()?.down">追踢</span
+              ><span v-else>{{
                 fight.kickWait
                   ? '踢击 ' + (fight.kickWait / 1000).toFixed(1) + 's'
                   : '踢击 −' + fight.rules.kick.cost
               }}</span>
             </button>
             <button
-              v-if="!session"
+              v-if="enc.canEvacuate"
               :disabled="edit"
               @click="
                 fight.withdraw();
-                if (!fight.started) fight.toggle();
+                if (fight.paused) toggle();
                 rev++;
               "
             >
-              {{ fight.fleeing ? '撤离 ' + (fight.fleeing / 1000).toFixed(1) + 's' : '撤离 · 3s' }}
+              {{
+                fight.fleeing ? '撤离 ' + (fight.fleeing / 1000).toFixed(1) + 's' : '退回外廊 · 3s'
+              }}
             </button>
           </div>
           <small
@@ -741,7 +866,7 @@ onUnmounted(() => {
 }
 .deck {
   position: relative;
-  width: min(100%, 1390px);
+  width: min(100%, 1740px);
   height: 100%;
   min-height: 600px;
   margin: auto;
@@ -851,7 +976,7 @@ p {
 }
 
 .deck {
-  grid-template-columns: minmax(0, 1fr) clamp(320px, 33vw, 420px);
+  grid-template-columns: minmax(0, 1fr) clamp(385px, 33vw, 466px);
   grid-template-rows: 50px 1fr;
 }
 header {
@@ -868,45 +993,78 @@ footer {
   background: #0c171a;
   border-top: 1px solid #495e60;
 }
-.race {
-  position: absolute;
-  bottom: 86px;
-  left: 50%;
-  transform: translateX(-50%);
+.race,
+.weapon,
+.parts {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+}
+.race {
+  justify-content: space-between;
+  background: #33231c;
+  border-left: 3px solid #fc946a;
+  padding: 6px 9px;
+  color: #ffbf94;
+}
+.weapon button {
+  padding: 7px;
   white-space: nowrap;
-  background: #211811f5;
-  border: 1px solid #b97846;
-  border-radius: 6px;
-  padding: 6px;
-  z-index: 125;
 }
-.race b {
-  color: #ffa57e;
+.weapon button:first-child {
+  flex: 1;
+  text-align: left;
+}
+.weapon span {
+  float: right;
+  color: #acf1d9;
+}
+.weapon .single {
+  font-size: 13px;
+  color: #ffdc9a;
+  border-color: #bba173;
+}
+.single:disabled {
+  opacity: 1;
+  color: #c4cfd0;
+  border-color: #38474b;
+  background: #101b1f;
+}
+.options {
+  min-height: 34px;
+}
+.options button,
+footer button {
+  padding: 5px 11px;
+}
+.parts small {
+  display: inline;
+  color: #bbcecd;
+}
+.sight {
+  padding-bottom: 8px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid #364e50;
+}
+.sight b {
+  min-width: 165px;
+}
+.result {
+  color: #f0d4a3;
+  min-height: 1.5em;
+}
+footer,
+.orders {
   font-variant-numeric: tabular-nums;
 }
-.race button {
-  font-variant-numeric: tabular-nums;
-  padding: 6px;
-}
-.race button:not(:disabled) {
-  border-color: #a9ddbd;
-  color: #acf5d8;
+.pending {
+  min-height: 34px;
+  color: #ffda99;
 }
 .feed {
   margin-top: 5px;
   color: #bfdfda;
   height: 1.5em;
-}
-.log {
-  position: absolute;
-  inset: 10% 8% 18%;
-  background: #071215f5;
-  z-index: 130;
-  padding: 15px;
-  overflow: auto;
 }
 .console {
   display: flex;
@@ -927,7 +1085,7 @@ footer {
   flex-shrink: 0;
 }
 .case :deep(canvas) {
-  max-width: min(100%, 58vh);
+  max-width: min(100%, 48vh);
   max-height: none;
   height: auto !important;
 }
@@ -964,7 +1122,7 @@ footer {
     gap: 4px;
   }
   .case :deep(canvas) {
-    max-width: min(100%, 52vh);
+    max-width: min(100%, 40vh);
   }
   header {
     letter-spacing: 0;
@@ -972,5 +1130,74 @@ footer {
   footer {
     padding: 6px;
   }
+}
+@media (max-height: 800px) {
+  .console {
+    font-size: 13px;
+  }
+  .console button {
+    padding: 5px 7px;
+  }
+  .console .case :deep(canvas) {
+    max-width: min(100%, 39vh);
+  }
+  .console .case.compact :deep(canvas) {
+    max-width: min(100%, 53vh);
+  }
+  .orders {
+    gap: 4px;
+  }
+}
+@media (min-height: 900px) {
+  .command {
+    font-size: 16px;
+  }
+  footer {
+    padding: 16px 24px;
+  }
+  .sight {
+    margin-bottom: 12px;
+    padding-bottom: 12px;
+  }
+  .weapon button {
+    padding: 10px;
+  }
+}
+.held button:first-child {
+  border-left: 3px solid #8edabc;
+  background-color: #193433;
+}
+.held button.gold {
+  border-color: #e5bc77;
+  background: #393224;
+}
+.weapon .available {
+  background: #ffdb93;
+  color: #1b2521;
+  font-weight: 700;
+}
+.weapon .available:hover:enabled {
+  background: #fff0c4;
+  color: #1b2521;
+}
+.weapon button:first-child:hover:enabled {
+  border-color: #f5cf93;
+}
+.weapon button span {
+  font-weight: 600;
+}
+[data-testid='next-shot'] {
+  font-size: 1.08em;
+  line-height: 1.7;
+}
+.console {
+  background: linear-gradient(165deg, #162629 0%, #0b1316 60%);
+}
+.feed {
+  color: #b9d7d5;
+}
+.primary:hover:enabled {
+  background: #fff1c6;
+  color: #121a1b;
 }
 </style>

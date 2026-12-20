@@ -12,7 +12,7 @@ encounters:
   enc_entry_guard:
     id: enc_entry_guard
     name: 高窗外沿伏击
-    subtitle: 点选敌人开火，近身时按 F 踢退。空格暂停。
+    subtitle: 点敌人观察，选部位开火，近身时按 F 踢退。空格暂停。
     track: &corridor
       control: 2
       stamina: 100

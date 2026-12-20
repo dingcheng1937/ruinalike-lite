@@ -149,7 +149,7 @@ export class Track {
     if (this.history.length > 300) this.history.pop();
   }
   eta(g: Grip) {
-    return Math.max(0, g.cooldown - g.progress) + g.delay || 10;
+    return Math.max(10, g.cooldown - g.progress) + g.delay;
   }
   blockReason(g: Grip, e: Foe): string {
     if (!e.hp || !e.charge || !e.spec.ranged || !this.known(e).some((a) => a.part === 'hand'))
@@ -280,7 +280,7 @@ export class Track {
     part?: Part,
   ) {
     if (!e.hp) {
-      effects.splice(0, effects.length, '击杀');
+      effects.push('击杀');
       const released = this.guns.flatMap((gun, i) => (gun.order?.enemy === e.uid ? [i + 1] : []));
       const retarget = this.focus.enemy === e.uid;
       this.removeDead();
@@ -329,7 +329,7 @@ export class Track {
         hp: loss,
         stance: 0,
         left: this.hp,
-        effects: blocked ? ['护盾挡下重击'] : [],
+        effects: blocked ? ['护盾挡下重击 · 消耗 1 面'] : [],
       });
       if (!this.hp) this.outcome = 'defeated';
     }

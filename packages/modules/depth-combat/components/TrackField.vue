@@ -10,7 +10,7 @@ const props = defineProps<{
   revision: number;
   observed: string;
 }>();
-const emit = defineEmits<{ aim: [id: string, part: Part]; observe: [id: string]; kick: [] }>();
+const emit = defineEmits<{ observe: [id: string]; kick: [] }>();
 const host = ref<HTMLElement>();
 const light = ref({ x: 0.5, y: 0.48 });
 const pointer = { x: 0.5, y: 0.48 };
@@ -49,7 +49,9 @@ function point(e: Foe, part?: Part) {
   return { x: p.x + ((x - 0.5) * p.h * aspect * 160) / 300, y: p.y + p.h * y };
 }
 function strikes(e: Foe) {
-  return props.fight.strikes.filter((s) => s.enemy === e.uid && props.fight.time - s.time < 850);
+  return props.fight.strikes.filter(
+    (s) => s.enemy === e.uid && props.fight.time - s.time < (s.effects.length ? 1150 : 760),
+  );
 }
 function age(s: Strike) {
   return props.fight.time - s.time;
@@ -116,18 +118,6 @@ function state(e: Foe) {
     (t ? (t / 1000).toFixed(1) + 's' : e.distance.toFixed(1) + 'm')
   );
 }
-function tag(e: Foe, part: Part) {
-  const p = pos(e);
-  return {
-    x: Math.max(
-      0.09,
-      Math.min(0.91, p.x + (e.index === 2 && p.x > 0.79 ? -1 : 1) * (0.085 + p.h * 0.155)),
-    ),
-    y:
-      Math.max(0.32, Math.min(0.62, p.y + p.h * 0.36)) +
-      { head: -0.096, body: 0, hand: 0.096, legs: 0.192 }[part],
-  };
-}
 const visible = computed(() => {
   void props.revision;
   return props.fight.foes.filter(
@@ -136,11 +126,11 @@ const visible = computed(() => {
   );
 });
 function popup(e: Foe, s: Strike, index: number) {
-  const p = point(e, s.part);
+  const p = pos(e);
   return {
-    marginTop: (reduced ? 0 : -Math.min(22, age(s) * 0.045)) + 'px',
-    left: pct(Math.min(0.84, Math.max(0.16, p.x))),
-    top: pct(Math.max(0.15, Math.min(0.69, p.y + 0.12)) + index * 0.095),
+    marginTop: (reduced ? 0 : -Math.min(16, age(strikes(e)[0] ?? s) * 0.045)) + 'px',
+    left: pct(0.5 + laneOffset(e) * 0.96),
+    top: 'calc(' + pct(Math.max(0.23, Math.min(0.46, p.y + 0.24))) + ' + ' + index * 55 + 'px)',
   };
 }
 function observe(id: string) {
@@ -162,6 +152,7 @@ onMounted(() => {
       if (Math.abs(l[k] - goal[k]) > 0.001) l[k] += (goal[k] - l[k]) * 0.2;
     const flash =
       !reduced &&
+      !props.fight.paused &&
       props.fight.strikes.some(
         (s) => ['shot', 'spread'].includes(s.kind) && props.fight.time - s.time < 90,
       )
@@ -231,10 +222,11 @@ onUnmounted(() => {
       >
         <strong>{{ e.uid }} {{ e.spec.name }}</strong
         >　{{ state(e) }}
-        <div>生命 {{ e.hp }}　架势 {{ e.stance }}</div>
+        <span v-if="e.charge || e.rest || e.down"> · {{ e.distance.toFixed(1) }}m</span>
+        <div>架势 {{ e.stance }}　·　生命 {{ e.hp }}</div>
         <i :style="{ width: pct(e.hp / e.spec.hp) }"></i
         ><i :style="{ width: pct(e.stance / e.spec.stance) }"></i>
-        <b>{{ orders(e) }}</b>
+        <b>{{ orders(e) ? '目标 ' + orders(e) : '' }}</b>
         <span v-if="target(e, selected)" class="pin"
           >#{{ fight.guns.findIndex((g) => g.uid === selected) + 1 }}</span
         >
@@ -244,41 +236,11 @@ onUnmounted(() => {
         class="finisher"
         :class="{ ready: e.uid === observed }"
         :data-testid="'finisher-' + e.uid"
-        :style="{ left: pct(pos(e).x), top: pct(pos(e).y + pos(e).h * 0.39) }"
+        :style="{ left: pct(pos(e).x), top: '95%' }"
         @click="observed === e.uid ? emit('kick') : observe(e.uid)"
       >
-        F · {{ observed === e.uid ? '追踢' : '选中' }} {{ (e.down / 1000).toFixed(1) }}s
+        {{ observed === e.uid ? 'F · 追踢' : '选中追踢' }} {{ (e.down / 1000).toFixed(1) }}s
       </button>
-      <template v-if="e.hp && observed === e.uid">
-        <template v-for="a in fight.known(e)" :key="a.part">
-          <svg>
-            <line
-              :x1="pct(point(e, a.part).x)"
-              :y1="pct(point(e, a.part).y)"
-              :x2="pct(tag(e, a.part).x)"
-              :y2="pct(tag(e, a.part).y)"
-            />
-            <circle :cx="pct(point(e, a.part).x)" :cy="pct(point(e, a.part).y)" r="4" />
-          </svg>
-          <button
-            class="part"
-            :class="{ danger: a.part === 'hand' && e.charge }"
-            :data-testid="'target-' + e.uid + '-' + a.part"
-            :title="
-              {
-                head: '近距离伤害高',
-                legs: '减速并削减架势',
-                hand: '蓄力时打断',
-                body: '稳定伤害',
-              }[a.part]
-            "
-            :style="{ left: pct(tag(e, a.part).x), top: pct(tag(e, a.part).y) }"
-            @click="emit('aim', e.uid, a.part)"
-          >
-            {{ labels[a.part] }}
-          </button>
-        </template>
-      </template>
       <template v-for="(s, i) in strikes(e)" :key="s.seq">
         <div
           v-if="!reduced && age(s) < 340 && s.kind !== 'hurt'"
@@ -303,7 +265,9 @@ onUnmounted(() => {
           ></i>
         </div>
         <div
-          v-if="!reduced && age(s) < 150 && (s.kind === 'shot' || s.kind === 'spread')"
+          v-if="
+            !reduced && !fight.paused && age(s) < 150 && (s.kind === 'shot' || s.kind === 'spread')
+          "
           class="muzzle"
           :style="{ left: pct(origin(s)), opacity: 1 - age(s) / 150 }"
         ></div>
@@ -335,17 +299,33 @@ onUnmounted(() => {
             :y2="pct(point(e, s.part).y)"
           />
         </svg>
-        <div class="pop" :class="{ danger: s.kind === 'hurt' }" :style="popup(e, s, i)">
-          {{ s.source }} {{ e.uid }}{{ s.part ? labels[s.part] : '' }} <strong>−{{ s.hp }}</strong>
+        <div
+          class="pop"
+          :class="{ danger: s.kind === 'hurt' && s.hp, guard: s.kind === 'hurt' && !s.hp }"
+          :style="popup(e, s, i)"
+        >
+          {{ s.source }} {{ e.uid }}{{ s.part ? labels[s.part] : '' }}
+          <strong>{{ s.kind === 'hurt' && !s.hp ? '格挡' : '−' + s.hp }}</strong>
           <div>
-            {{ s.kind === 'hurt' ? '你剩余 ' + s.left : s.stance ? '架势 −' + s.stance : '' }}
-            {{ s.effects.join(' ') }}
+            {{
+              s.kind === 'hurt'
+                ? s.hp
+                  ? '你剩余 ' + s.left
+                  : ''
+                : s.stance
+                  ? '架势 −' + s.stance
+                  : ''
+            }}
+            {{ s.effects.join(' · ').replace('打断', '打断 · 蓄力取消') }}
           </div>
         </div>
       </template>
     </template>
     <div
-      v-if="fight.strikes.some((s) => s.kind === 'hurt' && fight.time - s.time < 400)"
+      v-if="
+        !fight.paused &&
+        fight.strikes.some((s) => s.kind === 'hurt' && s.hp && fight.time - s.time < 400)
+      "
       class="injury"
       :class="{ quiet: reduced }"
     ></div>
@@ -398,7 +378,7 @@ button {
   border-radius: 4px;
 }
 .finisher {
-  z-index: 118;
+  z-index: 122;
   transform: translate(-50%, -100%);
   font-weight: 800;
   padding: 5px 9px;
@@ -457,8 +437,8 @@ button {
 }
 .actor.seen,
 .actor:hover {
-  outline: 1px solid #9af7de99;
-  background-color: #87fde40c;
+  filter: drop-shadow(0 0 10px #9af7de66);
+  box-shadow: inset 0 -2px #99efd799;
 }
 .beam {
   z-index: 101;
@@ -472,9 +452,9 @@ button {
 }
 .badge {
   z-index: 109;
-  padding: 5px 8px;
+  padding: 6px 10px;
   text-align: left;
-  background: #091415d9;
+  background: #091415f5;
 }
 .pin {
   position: absolute;
@@ -561,5 +541,10 @@ svg {
 .danger {
   color: #ff9679;
   border-color: #ef7256;
+}
+.guard {
+  border: 2px solid #93e4ca;
+  color: #aff6db;
+  background: #0b302a;
 }
 </style>
