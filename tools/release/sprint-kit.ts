@@ -10,3 +10,17 @@ export const catalog = GridCaseCatalogSchema.parse({
   ...kit,
   items: { ...readGame('grid-case').items, ...kit.items },
 });
+
+import { DepthEncounterDefSchema } from '../../packages/schema/combat.ts';
+const base = readGame('combat').encounters.enc_entry_guard;
+Object.assign(base.track.enemies.thrower, { hp: 95, stance: 60, windup: 1350, rest: 2200 });
+export const waves = DepthEncounterDefSchema.array()
+  .length(3)
+  .parse(
+    readGame('sprint/waves').map((wave: object) => ({
+      ...base,
+      ...wave,
+      canEvacuate: false,
+      supplies: undefined,
+    })),
+  );

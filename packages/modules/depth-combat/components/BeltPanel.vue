@@ -18,11 +18,12 @@ const props = defineProps<{
   supplied?: { pistol: number; repair: number };
   load?: Loadout;
   debug?: boolean;
+  session?: BeltFight;
 }>();
 const emit = defineEmits<{ finish: [fight: BeltFight] }>();
-const lab = !props.load;
+const lab = !props.load && !props.session;
 const preset = ref(0);
-const speed = ref(0.5);
+const speed = ref(props.session ? 1 : 0.5);
 function preparing() {
   const b = fight.value;
   return !b.focus.enemy && !b.fleeing && !b.strikes.length && !b.pending && !b.consumed.length;
@@ -84,9 +85,11 @@ function create(board?: AttacheCaseBoard) {
     new BeltFight(props.enc, grid, props.load ?? trialLoad(props.catalog, preset.value)),
   );
 }
-const fight = shallowRef(create());
-if (!lab) fight.value.readyWeapon();
-fight.value.toggle();
+const fight = shallowRef(props.session ?? create());
+if (!props.session) {
+  if (!lab) fight.value.readyWeapon();
+  fight.value.toggle();
+} else observed.value = fight.value.focus.enemy;
 function reset(index: number, keep = false) {
   preset.value = index;
   const old = fight.value;
@@ -428,6 +431,7 @@ onUnmounted(() => {
     <div class="deck" :inert="!!fight.outcome && !report">
       <header>
         <b>{{ lab ? '战术实验室' : enc.name }}</b>
+        <slot />
         <span v-if="supplied && preparing()"
           >首次补给 · 手枪弹 +{{ supplied.pistol
           }}<template v-if="supplied.repair">　刀具修复 +{{ supplied.repair }}</template></span
@@ -517,7 +521,9 @@ onUnmounted(() => {
               hint ||
               (fight.strikes[0]
                 ? describe(fight.strikes[0])
-                : '点腰带武器可独立指派 ◇　空格暂停　Esc 取消')
+                : session
+                  ? '空格开始或暂停 · 数字键换握 · 点敌人再选部位 · 失衡按 F 追踢'
+                  : '点腰带武器可独立指派 ◇　空格暂停　Esc 取消')
             }}
           </div>
         </footer>
@@ -543,6 +549,7 @@ onUnmounted(() => {
           <progress class="energy" :value="fight.stamina" :max="fight.rules.stamina"></progress>
           <p>
             手枪弹 {{ fight.ammo.pistol }}　霰弹 {{ fight.ammo.shotgun }}　刀具 {{ fight.knife }}
+            <template v-if="session">　盾 {{ fight.shields.length }}</template>
           </p>
           <div class="row">
             <b>快捷腰带　{{ fight.used }} / {{ fight.cap }} 控制点</b>
@@ -670,6 +677,7 @@ onUnmounted(() => {
               }}</span>
             </button>
             <button
+              v-if="!session"
               :disabled="edit"
               @click="
                 fight.withdraw();
