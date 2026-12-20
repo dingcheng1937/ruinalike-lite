@@ -16,6 +16,10 @@ export class ActionFight extends BeltFight {
   recoveryEnd = new Map<string, number>();
   defended = new Map<string, 'perfect' | 'normal'>();
   retreat = 0;
+  readonly chaseDelay = 2000;
+  backing = 0;
+  preselected?: Order & { weapon: string };
+  rush?: { start: number; target: string; shift: number };
   grace = 0;
   guardUntil = 0;
   nextGuard = 0;
@@ -107,6 +111,13 @@ export class ActionFight extends BeltFight {
     if (!debug && !note) return this.log('缺少通用情报');
     if (!debug) this.consumed.push(note!.uid);
     this.knownTypes.add(e.unit.archetypeId);
+    if (
+      this.preselected?.part === 'shell' &&
+      this.foes.some(
+        (foe) => foe.uid === this.preselected?.enemy && foe.unit.archetypeId === e.unit.archetypeId,
+      )
+    )
+      this.preselected = undefined;
     for (const g of this.guns)
       for (const order of [g.order, g.once])
         if (
@@ -175,7 +186,14 @@ export class ActionFight extends BeltFight {
       if (sound && guard === 'perfect') {
         this.stats.parries++;
         e.rest = Math.max(e.rest, t.stagger);
-        effects.push('完美弹反');
+        const loss = Math.min(e.stance, Math.ceil(e.spec.stance * 0.6));
+        e.stance -= loss;
+        effects.push('完美弹反', '架势 −' + loss);
+        if (!e.stance) {
+          e.down = this.rules.parts.kneeMs;
+          this.knees++;
+          effects.push('跪倒');
+        }
         return 0;
       }
       effects.push(sound ? '普通格挡' : '勉强招架');
@@ -198,20 +216,25 @@ export class ActionFight extends BeltFight {
     if (this.fleeing) this.retreat = Math.max(0, this.retreat - t.penalty);
     return damage;
   }
-  execute(e: Foe) {
-    const t = this.tuning;
+  executionTarget(preferred = '') {
     if (
-      !this.living.includes(e) ||
-      !e.down ||
       this.paused ||
-      this.outcome ||
       this.fleeing ||
+      this.outcome ||
       !this.blade ||
       this.time < this.bladeUntil ||
-      this.knife < t.executeCost
+      this.knife < this.tuning.executeCost
     )
-      return false;
+      return;
+    const targets = this.living.filter((e) => e.down);
+    return targets.find((e) => e.uid === preferred) ?? targets[0];
+  }
+  execute(e: Foe) {
+    const t = this.tuning;
+    if (this.executionTarget(e.uid) !== e) return false;
+    this.preselected = undefined;
     const shift = Math.max(0, this.living[0].distance - t.contact);
+    this.rush = { start: this.time, target: e.uid, shift };
     for (const foe of this.living) foe.distance -= shift;
     this.stats.executions++;
     this.spend(t.executeCost);
@@ -225,6 +248,7 @@ export class ActionFight extends BeltFight {
   }
   override withdraw() {
     if (!this.canLeave || this.paused || this.outcome || this.fleeing) return;
+    this.preselected = undefined;
     this.fleeing = this.tuning.exit - this.retreat;
     this.grace = this.tuning.grace;
     this.pending = undefined;
@@ -233,6 +257,7 @@ export class ActionFight extends BeltFight {
   override retreatTick() {
     const delta = 10 / this.tuning.pace;
     if (this.fleeing) {
+      this.backing = Math.min(this.chaseDelay, this.backing + delta);
       this.retreat = Math.min(this.tuning.exit, this.retreat + delta);
       this.fleeing = this.tuning.exit - this.retreat;
       return this.fleeing < 1e-6;
@@ -242,7 +267,11 @@ export class ActionFight extends BeltFight {
     this.retreat = Math.max(0, this.retreat - decay * this.tuning.decay);
     return false;
   }
+  get enraged() {
+    return this.backing + 1e-6 >= this.chaseDelay;
+  }
   release() {
+    this.backing = 0;
     this.fleeing = 0;
   }
   flash(uid: string) {
@@ -285,7 +314,7 @@ export class ActionFight extends BeltFight {
         t.contact,
         e.distance - (e.spec.speed * (e.slow ? 1 - this.rules.parts.legSlow : 1)) / 100,
       );
-      if (this.time >= this.nextLeap) {
+      if (this.enraged && this.time >= this.nextLeap) {
         this.nextLeap = this.time + t.spacing;
         this.pursuit.set(e.uid, e.distance);
         e.charge = 10;
@@ -306,6 +335,7 @@ export class ActionFight extends BeltFight {
       const parried = this.stats.parries > parries;
       e.rest = Math.max(parried ? t.stagger : 0, t.chaseRest + travel);
     }
+    if (e.down) e.rest = 0;
     if (attacking && !e.charge && e.rest) this.recoveryEnd.set(e.uid, this.time + e.rest);
   }
 
@@ -335,6 +365,7 @@ export class ActionFight extends BeltFight {
       (!g.ammo && !this.durability[uid])
     )
       return false;
+    if (this.preselected?.weapon !== uid) this.preselected = undefined;
     if (g.active) return true;
     for (const x of this.overridesFor(g, selected)) this.hold(x.uid);
     this.hold(uid);
@@ -349,12 +380,14 @@ export class ActionFight extends BeltFight {
       g.side = g.cost > 1 ? 0 : !occupied.includes(1) ? 1 : !occupied.includes(-1) ? -1 : 0;
       g.delay = this.tuning.draw;
     }
+    this.preselected = undefined;
     g.active = !g.active;
     g.once = undefined;
     g.intercept = undefined;
     g.waiting = !g.order;
   }
   mode(g: BeltWeapon) {
+    if (this.preselected?.weapon === g.uid) this.preselected = undefined;
     g.auto = !g.auto;
     g.order = g.once = undefined;
     g.waiting = true;
@@ -380,13 +413,21 @@ export class ActionFight extends BeltFight {
       return;
     const order = { enemy, part };
     if (once) {
-      if (g.auto && g.order) g.once = order;
+      if (!g.auto) {
+        this.preselected = undefined;
+        return;
+      }
+      if (g.order) g.once = order;
       else this.log('请先建立自动连线');
     } else if (g.auto) {
       g.order = order;
       g.once = undefined;
       g.waiting = false;
     } else {
+      if (g.delay && g.progress >= g.cooldown) {
+        this.preselected = { weapon: uid, ...order };
+        return;
+      }
       if (g.delay || g.progress < g.cooldown) return this.log('尚未就绪');
       if (e.distance > g.range) return this.log('超出射程');
       if (!this.prepareShot(g)) return this.log(g.status);
@@ -396,6 +437,9 @@ export class ActionFight extends BeltFight {
     }
   }
   override removeDead() {
+    if (this.preselected && !this.living.some((e) => e.uid === this.preselected?.enemy)) {
+      this.preselected = undefined;
+    }
     for (const g of this.guns) {
       if (g.order && !this.living.some((e) => e.uid === g.order?.enemy)) {
         g.order = undefined;
@@ -454,8 +498,13 @@ export class ActionFight extends BeltFight {
     // An unassigned grip can become ready, but current() never supplies a global target.
     g.waiting = false;
     super.tickGun(g);
+    const shot = this.preselected;
+    if (shot?.weapon === g.uid && !g.delay) {
+      this.preselected = undefined;
+      if (!g.auto) this.target(g.uid, shot.enemy, shot.part);
+    }
     g.waiting = !g.order;
-    if (g.progress >= g.cooldown && !g.order) g.status = '就绪';
+    if (!g.delay && g.progress >= g.cooldown && !g.order) g.status = '就绪';
   }
   override damageRules(g: Grip, e: Foe, part: Part) {
     const t = this.tuning;

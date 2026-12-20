@@ -27,10 +27,11 @@ function incoming(f: ActionFight) {
   f.advance(100);
   return f.strikes[0];
 }
-test('F single action: perfect, post-pause downgrade and broken guard', () => {
+test('Single defense: perfect, post-pause downgrade and broken guard', () => {
   const normal = fight();
   assert.equal(incoming(normal).hp, 0);
   assert.equal(normal.foes[0].rest, normal.tuning.stagger);
+  assert.equal(normal.foes[0].stance, 16);
   const f = fight();
   f.toggle();
   f.advance(10000);
@@ -39,6 +40,7 @@ test('F single action: perfect, post-pause downgrade and broken guard', () => {
   f.toggle();
   assert.ok(incoming(f).effects.includes('普通格挡'));
   assert.equal(f.foes[0].rest, f.foes[0].spec.rest);
+  assert.equal(f.foes[0].stance, f.foes[0].spec.stance);
   assert.equal(f.knife, 100 - f.tuning.guardCost);
   const broken = fight();
   broken.spend(broken.knife);
@@ -59,6 +61,9 @@ test('blade swap blocks both actions, pauses cannot skip draw, execution lands a
   assert.equal(f.execute(rear), false);
   f.advance(f.tuning.bladeDraw);
   const knife = f.knife;
+  f.foes[0].down = 1000;
+  assert.equal(f.executionTarget(), f.foes[0]);
+  assert.equal(f.executionTarget(rear.uid), rear);
   assert.ok(f.execute(rear));
   assert.equal(f.foes[0].distance, f.tuning.contact);
   assert.equal(f.knife, knife - f.tuning.executeCost);
@@ -90,15 +95,18 @@ test('holstered timers freeze and permanent orders survive draw and one shot ove
   f.advance(gun.cooldown);
   assert.equal(gun.shots, 3);
 });
-test('manual fire never queues, does not inherit another weapon order or auto spend', () => {
+test('manual draw buffers only the last target once, never during cooldown', () => {
   const f = fight(),
     [gun, heavy] = f.guns;
   f.switchTo(gun.uid);
   f.target(gun.uid, 'E1', 'body');
   f.switchTo(heavy.uid);
+  f.target(heavy.uid, 'E1', 'legs');
   f.target(heavy.uid, 'E1', 'body');
+  assert.equal(f.preselected?.part, 'body');
   f.advance(f.tuning.draw);
-  assert.equal(heavy.shots, 0);
+  assert.equal(heavy.shots, 1);
+  assert.equal(f.preselected, undefined);
   f.target(heavy.uid, 'E1', 'body');
   f.target(heavy.uid, 'E1', 'body');
   assert.equal(heavy.shots, 1);
@@ -153,10 +161,10 @@ test('retreat interrupts fire, penalizes misses, release keeps distance and flas
   f.readyWeapon();
   f.target(f.guns[0].uid, 'E1', 'body');
   f.withdraw();
-  f.advance(1100);
+  f.advance(1600);
   assert.equal(f.hp, 100);
-  f.advance(800);
-  assert.ok(f.retreat < 1900 / f.tuning.pace);
+  f.advance(1600);
+  assert.ok(f.retreat < 3200 / f.tuning.pace);
   assert.ok(f.hp < 100);
   f.flash(f.bindable.find((i) => f.board.getDef(i)?.use === 'flash')!.uid);
   f.advance(1500);
@@ -214,14 +222,14 @@ test('leg injury and longer approach both defer the next leap; more enemies incr
       e.slow = slow;
     }
     f.withdraw();
-    f.advance(f.tuning.leap);
+    f.advance(f.chaseDelay * f.tuning.pace + f.tuning.leap);
     const delay = f.foes[0].rest;
     f.advance(f.tuning.spacing);
     return { delay, hits: f.strikes.length };
   }
   const close = pursuit(4, 0, 1);
   assert.ok(pursuit(10, 0, 1).delay > close.delay);
-  assert.ok(pursuit(4, 2000, 1).delay > close.delay);
+  assert.ok(pursuit(4, 4000, 1).delay > close.delay);
   assert.ok(pursuit(4, 0, 3).hits > close.hits);
 });
 test('one defense resolves simultaneous attacks independently', () => {
@@ -248,8 +256,8 @@ test('first shot waits only for draw, even after selecting another unused gun', 
   f.switchTo(heavy.uid);
   f.target(heavy.uid, 'E1', 'body');
   f.advance(f.tuning.draw);
-  assert.equal(heavy.progress, heavy.cooldown);
-  assert.equal(heavy.shots, 0);
+  assert.equal(heavy.progress, 0);
+  assert.equal(heavy.shots, 1);
   f.target(heavy.uid, 'E1', 'body');
   assert.equal(heavy.shots, 1);
 });
@@ -287,4 +295,57 @@ test('real-time withdrawal holds for three seconds, freezes on pause, then decay
   f.withdraw();
   wall(4000);
   assert.equal(f.outcome, 'evacuated');
+});
+
+test('manual draw cancellation, switching and target death discard the shot', () => {
+  for (const reason of ['cancel', 'switch', 'dead', 'withdraw']) {
+    const f = fight(),
+      [gun, heavy] = f.guns;
+    f.switchTo(heavy.uid);
+    f.target(heavy.uid, 'E1', 'body');
+    assert.ok(f.preselected);
+    if (reason === 'cancel') f.target(heavy.uid, 'E1', 'body', true);
+    if (reason === 'switch') f.switchTo(gun.uid, heavy.uid);
+    if (reason === 'dead') {
+      f.foes[0].hp = 0;
+      f.removeDead();
+    }
+    if (reason === 'withdraw') {
+      f.withdraw();
+      f.release();
+    }
+    assert.equal(f.preselected, undefined);
+    f.advance(3000);
+    assert.equal(heavy.shots, 0);
+  }
+});
+test('continuous real-time retreat gates pursuit independently of retained exit progress', () => {
+  const f = fight();
+  f.withdraw();
+  f.advance(1000 * f.tuning.pace);
+  f.release();
+  assert.equal(f.backing, 0);
+  assert.ok(f.retreat > 990);
+  f.withdraw();
+  f.advance(1990 * f.tuning.pace);
+  assert.equal(f.pursuit.size, 0);
+  f.toggle();
+  f.advance(5000);
+  f.toggle();
+  assert.ok(f.backing < 2000);
+  f.advance(20);
+  assert.equal(f.pursuit.size, 1);
+  f.release();
+  assert.equal(f.pursuit.size, 1);
+});
+test('perfect parry removes stance, enables execution and leaves front kill position', () => {
+  const f = fight(),
+    e = f.living[0];
+  e.stance = 1;
+  incoming(f);
+  assert.ok(e.down);
+  assert.equal(f.executionTarget(), e);
+  assert.ok(f.execute(e));
+  assert.equal(e.distance, f.tuning.contact);
+  assert.equal(f.execute(e), false);
 });

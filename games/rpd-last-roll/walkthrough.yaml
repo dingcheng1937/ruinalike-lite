@@ -203,7 +203,7 @@ segments:
           location: gate
           flags:
             event.office_cleared: false
-            status.hp: 87
+            status.hp: 95
       - label: 再度切入办公室迎战击败残血守卫
         hotspot: lr_spot_gate_office_combat
         combatOutcome: victory
@@ -211,7 +211,7 @@ segments:
           location: gate
           flags:
             event.office_cleared: true
-            status.hp: 77
+            status.hp: 90
 
   - id: seg_quick_extract
     title: 分段 3：保底只交接《封锁记录》稳妥撤离
