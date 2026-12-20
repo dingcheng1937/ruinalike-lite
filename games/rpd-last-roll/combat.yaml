@@ -44,7 +44,7 @@ encounters:
           damage: 25
           windup: 2000
           rest: 6000
-          interruptRest: 3000
+          interruptRest: 6000
           ranged: true
           anatomy:
             - { part: body, x: 0.5, y: 0.48 }
