@@ -6,6 +6,8 @@ import { AttacheCaseBoard } from '../packages/shared/case/engine/case-board.ts';
 import { DepthCombatCatalogSchema } from '../packages/schema/combat.ts';
 import { GridCaseCatalogSchema } from '../packages/schema/grid-case.ts';
 import {hudLimits,snapshot} from '../packages/modules/depth-combat/hud.ts';
+import {settleTrack,trackLoad} from '../packages/modules/depth-combat/engine/track-result.ts';
+import type {DepthCombatRequest} from '../packages/modules/depth-combat/hooks.ts';
 const catalog = GridCaseCatalogSchema.parse(readGame('grid-case'));
 const encounters = DepthCombatCatalogSchema.parse(readGame('combat')).encounters;
 class FutureAutoFight extends ActionFight { protected override get allowAuto() { return true; } }
@@ -142,6 +144,8 @@ test('shared adjacent shield is one runtime instance even after rebind', () => {
   assert.equal(f.incoming(f.foes[0], 15, []), 0);
   assert.equal(f.incoming(f.foes[0], 15, []), 15);
   assert.equal(f.cores.size, 1);
+  assert.ok(f.switchTo(a.uid));
+  assert.equal(f.incoming(f.foes[0], 15, []), 15);
   assert.equal(f.cores.get(ward.uid)?.ready, board.getDef(ward)?.shieldMs);
 });
 test('shell hides anatomy and cannot stagger, consumes one intel and remaps only this enemy', () => {
@@ -478,4 +482,94 @@ test('MVP HUD capacity, detached frames and hidden anatomy', () => {
     for(const spec of Object.values(enc.track.enemies))
       assert.ok((spec.anatomy?.length??4)<=hudLimits.parts);
   }
+});
+
+test('unknown shells take chip only, even at the end of a windup; intel restores control', () => {
+  const f=fight(true), e=f.foes[1], gun=f.guns[1];
+  e.distance=2;
+  e.charge=f.windup(e)-50;
+  f.hit(gun,e,'shell');
+  assert.ok(e.hp<e.spec.hp);
+  assert.equal(e.distance,2);
+  assert.equal(e.stance,e.spec.stance);
+  assert.equal(e.charge,f.windup(e)-50);
+  assert.ok(!f.whiffs.has(e.uid) && !f.stepIn.has(e.uid) && !f.knockback.has(e.uid));
+  f.advance(50);
+  assert.ok(f.hp<100);
+  f.toggle();
+  f.unlock(e);
+  f.toggle();
+  f.hit(gun,e,'weak');
+  assert.ok(e.distance>2 && e.stance<e.spec.stance);
+});
+
+test('combat pause locks grips and preserves the single buffered shot',()=>{
+  const f=fight(), [a,b]=f.guns;
+  f.switchTo(a.uid);
+  f.target(a.uid,'E1','legs');
+  f.toggle();
+  assert.equal(f.switchTo(b.uid),false);
+  f.hold(a.uid);
+  f.advance(3000);
+  assert.ok(a.active && !b.active);
+  assert.equal(a.delay,f.tuning.draw);
+  f.toggle();
+  f.advance(4000);
+  assert.equal(a.shots,1);
+  assert.equal(b.shots,0);
+});
+
+test('empty gun and broken blade cannot spend resources or leave a delayed attack',()=>{
+  const f=fight(),g=f.guns[0];
+  f.ammo.pistol=0;
+  f.switchTo(g.uid);
+  f.target(g.uid,'E1','legs');
+  f.advance(f.tuning.draw);
+  f.ammo.pistol=1;
+  g.order={enemy:'E1',part:'body'};
+  g.once={enemy:'E2',part:'head'};
+  f.advance(g.cooldown);
+  assert.equal(g.shots,0);
+  f.spend(f.knife);
+  assert.equal(f.switchTo(f.blade),false);
+  assert.ok(g.active);
+  assert.equal(f.executionTarget(),undefined);
+  assert.ok(f.defend());
+});
+
+test('evacuation and re-entry preserve costs, surviving enemies, intel and individual knives',()=>{
+  const f=fight(true), e=f.foes[1];
+  f.toggle();
+  f.unlock(e);
+  const original=f.blade;
+  const spare=f.blades[1].uid;
+  f.swapBlade(spare);
+  f.toggle();
+  f.spend(3);
+  f.readyWeapon();
+  f.target(f.guns[0].uid,e.uid,'weak');
+  f.advance(f.tuning.draw);
+  assert.ok(e.hp<e.spec.hp);
+  f.withdraw();
+  f.flash(f.bindable.find(i=>f.board.getDef(i)?.use==='flash')!.uid);
+  for(let i=0;i<200 && !f.outcome;i++) f.advance(50);
+  assert.equal(f.outcome,'evacuated');
+  const req:DepthCombatRequest={encounterId:'enc_store_guard',encounter:encounters.enc_store_guard,
+    playerHp:100,maxHp:100,knifeDurability:100,availableWeapons:['pistol','shotgun'],
+    ammo:{pistol:{mag:6,reserve:12},shotgun:{mag:3,reserve:0}},medicalItems:[],enemiesSnapshot:null};
+  const result=settleTrack(f,req);
+  assert.equal(result.stats.pistolShots,1);
+  assert.equal(f.consumed.length,2);
+  const board=AttacheCaseBoard.deserialize(result.layout,catalog);
+  const next=new ActionFight(req.encounter,board,trackLoad({...req,combat:result.combat,
+    ammo:result.nextAmmo,playerHp:result.nextHp,knifeDurability:result.nextKnifeDurability,enemiesSnapshot:result.remainingEnemies}));
+  assert.deepEqual(next.ammo,f.ammo);
+  assert.deepEqual(next.durability,f.durability);
+  assert.equal(next.blade,spare);
+  assert.equal(next.durability[original],100);
+  assert.equal(next.foes.find(x=>x.uid===e.uid)?.hp,e.hp);
+  assert.ok(!next.unknown(next.foes[1]));
+  for(const id of f.consumed) assert.ok(!board.placed.some(i=>i.uid===id)&&!next.slots.includes(id));
+  const archived=new ActionFight(req.encounter,board,trackLoad({...req,archive:[e.unit.archetypeId]}));
+  assert.ok(!archived.unknown(archived.foes[1]));
 });

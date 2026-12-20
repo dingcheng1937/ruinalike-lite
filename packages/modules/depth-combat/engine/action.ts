@@ -393,6 +393,7 @@ export class ActionFight extends BeltFight {
       !g ||
       this.outcome ||
       this.fleeing ||
+      (this.started && this.paused) ||
       g.cost > this.cap ||
       (!g.ammo && !this.durability[uid])
     )
@@ -405,7 +406,7 @@ export class ActionFight extends BeltFight {
   }
   override hold(uid: string) {
     const g = this.guns.find((x) => x.uid === uid);
-    if (!g || this.outcome || this.fleeing) return;
+    if (!g || this.outcome || this.fleeing || (this.started && this.paused)) return;
     if (!g.active) {
       if (this.guns.some((x) => x.active) || g.cost > this.cap || (!g.ammo && !this.durability[uid])) return;
       g.side = g.cost > 1 ? 0 : 1;
@@ -427,7 +428,7 @@ export class ActionFight extends BeltFight {
     g.intercept = undefined;
   }
   override current(g: Grip): Order {
-    return g.once ?? g.order ?? { enemy: '', part: 'body' };
+    return (this.allowAuto && g.auto ? g.once ?? g.order : undefined) ?? { enemy: '', part: 'body' };
   }
   override aim(enemy: string, part: Part, uid?: string) {
     if (uid) this.target(uid, enemy, part);
@@ -515,7 +516,7 @@ export class ActionFight extends BeltFight {
   }
   override afterHit(g: BeltWeapon, e: Foe, part: Part, effects: string[], damage: number) {
     if (part === 'weak') this.stats.weak++;
-    if (damage > 0) {
+    if (damage > 0 && part !== 'shell') {
       const launch = g.kind === 'spread' && !e.spec.elite && e.distance <= 2;
       const [min, max] = launch
         ? [4, 6]
