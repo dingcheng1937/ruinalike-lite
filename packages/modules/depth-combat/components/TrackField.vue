@@ -72,9 +72,110 @@ function zone(e: Foe, part: Part) {
   const offset = part === 'hand' || part === 'weak' ? 0.09 : -0.085;
   return { x: lane + offset, y: part === 'head' ? 0.35 : part === 'legs' ? 0.76 : 0.56 };
 }
+const atlas = (art as Record<string, string>).hands;
+const sheet = { backgroundImage: 'url(' + atlas + ')' };
+function handPose(side = 1, spread = false) {
+  const width = spread ? 0.46 : 0.265;
+  const x = spread ? 0.45 : side < 0 ? 0.22 : side > 0 ? 0.78 : 0.5;
+  return { x, width };
+}
 function origin(s: Strike) {
-  const i = props.fight.guns.findIndex((g) => g.uid === s.weapon);
-  return i < 0 ? 0.5 : i % 2 ? 0.64 : 0.36;
+  const spread = s.kind === 'spread';
+  const { x, width } = handPose(s.side, spread);
+  return x - (s.side ?? 1) * width * 0.31 - (spread ? width * 0.43 : 0);
+}
+function held(g: ActionFight['guns'][number]) {
+  const f = props.fight;
+  const { x, width } = handPose(g.side, g.kind === 'spread');
+  const t = Math.min(1, (f.time - g.fired) / (g.kind === 'spread' ? 480 : 320));
+  const pulse = reduced ? 0 : Math.sin(Math.PI * Math.sqrt(t)) * (1 - t);
+  const blade = g.kind === 'knife';
+  const empty = g.ammo ? !f.ammo[g.ammo] : !f.durability[g.uid];
+  const lower =
+    (empty ? 0.42 * t : 0) +
+    g.delay / Math.max(1, f.tuning.draw) +
+    (f.fleeing || guarding() ? 0.6 : g.uid === props.selected ? 0 : 0.08);
+  const roll = blade ? pulse * 48 : pulse * (g.kind === 'spread' ? 19 : 12);
+  return {
+    left: pct(x),
+    width: pct(width),
+    transform:
+      'translate(-50%,' +
+      (lower * 70 + (blade ? -36 : 10) * pulse) +
+      '%) scaleX(' +
+      (g.side === -1 ? -1 : 1) +
+      ') rotate(' +
+      roll +
+      'deg)',
+  };
+}
+function recentHit(e: Foe) {
+  return props.fight.strikes.find((s) => s.enemy === e.uid && s.kind === 'hurt' && age(s) < 380);
+}
+function recovery(e: Foe) {
+  if (!e.rest || e.charge) return;
+  return props.fight.strikes.find(
+    (s) =>
+      s.enemy === e.uid &&
+      s.kind === 'hurt' &&
+      props.fight.time + e.rest === props.fight.recoveryEnd.get(e.uid),
+  );
+}
+function tell(e: Foe) {
+  const hit = recovery(e),
+    f = props.fight;
+  if (hit) return age(hit) < 120 ? '攻击' : hit.effects.includes('完美弹反') ? '硬直' : '后摇';
+  if (f.defended.has(e.uid)) return f.defended.get(e.uid) === 'perfect' ? '弹反锁定' : '已格挡';
+  return f.time < Math.max(f.bladeUntil, f.nextGuard) ? '前摇 · 防御冷却' : '前摇 · F';
+}
+function guarding() {
+  const f = props.fight;
+  return (
+    f.blade &&
+    (f.guardUntil > f.time ||
+      f.defended.size ||
+      f.strikes.some(
+        (s) =>
+          age(s) < 260 && (s.kind === 'kick' || s.effects.some((x) => /格挡|弹反|招架/.test(x))),
+      ))
+  );
+}
+function axe(e: Foe) {
+  const p = pos(e),
+    hit = recentHit(e);
+  const t = hit ? 1 - age(hit) / 380 : Math.pow(e.charge / props.fight.windup(e), 5);
+  const swing = reduced ? 0 : t;
+  const blocked = hit?.effects.includes('完美弹反');
+  return {
+    left: pct(p.x + (0.5 - p.x) * swing),
+    top: pct(p.y + p.h * 0.25 + (0.58 - p.y - p.h * 0.25) * swing),
+    width: pct(0.045 + 0.33 * swing),
+    opacity: hit ? t : 1,
+    transform:
+      'translate(-35%,-30%) rotate(' + (-42 + 100 * swing + (blocked ? 180 * (1 - t) : 0)) + 'deg)',
+  };
+}
+function bar(e: Foe) {
+  const p = pos(e),
+    f = props.fight;
+  const hit = recovery(e);
+  const ready =
+    !f.defended.has(e.uid) &&
+    f.time >= Math.max(f.resumeUntil, f.nextGuard, f.bladeUntil) &&
+    f.knife >= f.tuning.guardCost;
+  return {
+    left: pct(Math.min(0.91, Math.max(0.09, p.x + (e.spec.ranged ? 0.035 : 0)))),
+    top: pct(Math.max(0.27, p.y + p.h * 0.19)),
+    '--end': pct(hit ? 0 : 1 - f.tuning.perfect / f.windup(e)),
+    '--cursor': pct(hit ? e.rest / (age(hit) + e.rest) : e.charge / f.windup(e)),
+    '--tone': hit
+      ? '#75989a'
+      : ready
+        ? '#ffda54'
+        : f.time < f.bladeUntil || f.time < f.nextGuard
+          ? '#943e35'
+          : '#9e9169',
+  };
 }
 function style(e: Foe) {
   const p = pos(e);
@@ -82,10 +183,11 @@ function style(e: Foe) {
   const t = !recent || reduced ? 1 : Math.min(1, age(recent) / 330);
   const pulse = Math.sin(Math.PI * t) * (1 - t);
   const attack = recent?.kind === 'hurt';
+  const parry = attack && recent.effects.includes('完美弹反');
   const hit = !attack && t < 0.44;
   const wind = !reduced && e.charge ? Math.pow(e.charge / props.fight.windup(e), 3) : 0;
   const tilt = (attack ? -10 : 14) * pulse - wind * 5;
-  const scale = 1 + (attack ? 0.42 : -0.14) * pulse - wind * 0.04;
+  const scale = 1 + (parry ? -0.35 : attack ? 0.42 : -0.14) * pulse - wind * 0.04;
   const intensity = Math.max(
     0,
     1 - 3 * Math.hypot(light.value.x - p.x, light.value.y - p.y - p.h * 0.4),
@@ -145,11 +247,10 @@ const visible = computed(() => {
   );
 });
 function popup(e: Foe, s: Strike, index: number) {
-  const p = pos(e);
   return {
     marginTop: (reduced ? 0 : -Math.min(16, age(strikes(e)[0] ?? s) * 0.045)) + 'px',
     left: pct(0.5 + laneOffset(e) * 0.96),
-    top: 'calc(' + pct(Math.max(0.21, Math.min(0.36, p.y + 0.12))) + ' + ' + index * 55 + 'px)',
+    top: 'calc(' + pct(0.57) + ' + ' + index * 55 + 'px)',
   };
 }
 function observe(id: string) {
@@ -214,6 +315,16 @@ onUnmounted(() => {
           ',#ffe4ae24,transparent 54%,#02080c70 100%)',
       }"
     ></div>
+    <div v-if="atlas" class="foreground">
+      <div
+        v-for="g in fight.guns.filter((x) => x.active)"
+        :key="g.uid"
+        class="grip"
+        :class="g.kind"
+        :style="[sheet, held(g)]"
+      ></div>
+      <div v-if="guarding()" class="grip knife guardPose" :style="sheet"></div>
+    </div>
     <svg class="orders">
       <template v-for="g in fight.guns.filter((x) => x.active && x.order)" :key="g.uid">
         <template v-for="(o, oi) in [g.order, g.once]" :key="oi">
@@ -236,6 +347,11 @@ onUnmounted(() => {
     </svg>
     <template v-for="e in visible" :key="e.uid">
       <template v-if="e.hp">
+        <div v-if="e.charge || recovery(e)" class="tell" :style="bar(e)">
+          <b>{{ tell(e) }}</b>
+          <div><i /></div>
+        </div>
+        <div v-if="atlas && (e.charge || recentHit(e))" class="axe" :style="[sheet, axe(e)]"></div>
         <svg class="leader">
           <line
             v-for="a in fight.known(e)"
@@ -339,7 +455,11 @@ onUnmounted(() => {
           class="muzzle"
           :style="{ left: pct(origin(s)), opacity: 1 - age(s) / 150 }"
         ></div>
-        <svg class="impact" v-if="!reduced && age(s) < 240" :style="{ opacity: 1 - age(s) / 240 }">
+        <svg
+          class="impact"
+          v-if="s.kind !== 'hurt' && !reduced && age(s) < 240"
+          :style="{ opacity: 1 - age(s) / 240 }"
+        >
           <template v-if="s.kind === 'knife' || s.kind === 'kick'">
             <circle
               :cx="pct(point(e, s.part).x)"
@@ -360,9 +480,8 @@ onUnmounted(() => {
             v-else
             v-for="n in s.kind === 'spread' ? 5 : 1"
             :key="n"
-            :class="{ red: s.kind === 'hurt' }"
             :x1="pct(origin(s))"
-            y1="100%"
+            y1="67%"
             :x2="pct(point(e, s.part).x + (s.kind === 'spread' ? (n - 3) * 0.024 : 0))"
             :y2="pct(point(e, s.part).y)"
           />
@@ -674,6 +793,103 @@ svg {
   }
   .badge b {
     display: none;
+  }
+}
+
+.foreground {
+  position: absolute;
+  inset: 0;
+  z-index: 105;
+  pointer-events: none;
+  overflow: hidden;
+}
+.grip,
+.axe {
+  position: absolute;
+  background-size: 200% 200%;
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+.grip {
+  height: 44%;
+  bottom: -7%;
+  background-position: 0 0;
+  transform-origin: 50% 70%;
+}
+.spread {
+  background-position: 100% 0;
+}
+.knife {
+  background-position: 0 100%;
+}
+.guardPose {
+  left: 34%;
+  width: 32%;
+  height: 55%;
+  transform: rotate(-19deg);
+  animation: brace 120ms ease-out;
+}
+@keyframes brace {
+  from {
+    transform: translateY(55%) rotate(8deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .guardPose {
+    animation: none;
+  }
+}
+.axe {
+  z-index: 103;
+  aspect-ratio: 1;
+  background-position: 100% 100%;
+}
+.tell {
+  position: absolute;
+  z-index: 125;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  width: clamp(78px, 11vw, 150px);
+  text-align: center;
+  font-size: 12px;
+  color: #fff4d7;
+  text-shadow: 0 1px 3px black;
+}
+.tell b {
+  background: #121010dd;
+  padding: 2px 6px;
+}
+.tell div {
+  height: 8px;
+  border: 2px solid #151313;
+  background: linear-gradient(to right, #bb513c var(--end), var(--tone) var(--end));
+  position: relative;
+}
+.tell i {
+  position: absolute;
+  left: var(--cursor);
+  width: 3px;
+  top: -4px;
+  bottom: -4px;
+  background: white;
+  box-shadow: 0 0 4px black;
+}
+.muzzle {
+  bottom: 33%;
+  width: 13%;
+}
+.part:not(.picked):not(:hover) {
+  opacity: 0.85;
+}
+@media (max-height: 640px) {
+  .badge b {
+    display: none;
+  }
+  .badge {
+    padding: 2px 5px;
+  }
+  .tell {
+    font-size: 10px;
   }
 }
 </style>

@@ -2,7 +2,8 @@ import standard from './ganado_sheet_5poses.webp?url';
 import heavy from './chainsaw_sheet_5poses.webp?url';
 import collisionRaw from '../frame-collision.yaml?raw';
 
-export default { default: standard, brute: heavy };
+import hands from './hands.png?url';
+export default { default: standard, brute: heavy,hands };
 export { collisionRaw };
 
 // Head centres in each 160 × 300 half-resolution frame, measured from the top left.

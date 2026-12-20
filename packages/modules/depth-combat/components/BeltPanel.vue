@@ -76,6 +76,8 @@ function weaponName(g: BeltWeapon) {
 function warning() {
   const f = b.value,
     left = warnings()[0];
+  if (f.living.some((e) => f.defended.has(e.uid) && f.windup(e) - e.charge === left))
+    return '已防御';
   if (f.bladeUntil > f.time) return '拔刀中';
   if (f.guardUntil > f.time) return '格挡中';
   if (f.nextGuard > f.time) return '收势';
@@ -173,7 +175,7 @@ function step(ms: number) {
   if (f.outcome && !lab) finish = window.setTimeout(() => emit('finish', f), 550);
 }
 function loop(now: number) {
-  step(Math.max(0, Math.min(100, now - last)) * b.value.tuning.pace);
+  step(Math.max(0, now - last) * b.value.tuning.pace);
   last = now;
   raf = requestAnimationFrame(loop);
 }
@@ -326,7 +328,14 @@ onUnmounted(() => {
           b.fleeing ? '撤离中 · 停火' : selected ? name(selected) + ' · 点部位使用' : '数字键抬枪'
         }}</span
       >
-      <span class="log">{{ hint || b.history[0] }}</span>
+      <span class="log">{{
+        hint ||
+        (b.retreat && !b.fleeing
+          ? b.grace
+            ? '进度保留 ' + sec(b.grace)
+            : '撤离进度衰减中'
+          : b.history[0])
+      }}</span>
       <span>右键改令一发　R 切模式</span>
     </div>
     <footer :inert="b.paused || !!b.outcome">
@@ -389,8 +398,13 @@ onUnmounted(() => {
         @lostpointercapture="b.release()"
         @pointerup="b.release()"
       >
-        <b>S　按住撤离</b
-        ><progress :max="b.tuning.exit" :value="b.fleeing ? b.tuning.exit - b.fleeing : 0" />
+        <b
+          >S　{{
+            b.retreat
+              ? (b.retreat / 1000).toFixed(1) + ' / ' + b.tuning.exit / 1000 + 's'
+              : '按住撤离'
+          }}</b
+        ><progress :max="b.tuning.exit" :value="b.retreat" />
       </button>
     </footer>
 
@@ -413,6 +427,10 @@ onUnmounted(() => {
                 :selected-uid="b.blade"
               />
             </div>
+            <details>
+              <summary>交战记录</summary>
+              <p v-for="(msg, i) in b.history" :key="i">{{ msg }}</p>
+            </details>
             <h3>敌人情报</h3>
             <div v-for="e in b.living" :key="e.uid" class="row">
               <b>{{ e.uid }} {{ b.unknown(e) ? '未知躯壳' : e.spec.name }}</b>
