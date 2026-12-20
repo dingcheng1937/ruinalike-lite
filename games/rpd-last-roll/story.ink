@@ -215,7 +215,7 @@ EXTERNAL combat_repair_knife(amount)
 }
 # speaker: claire
 # mood: alert
-两个人冲过来了，后面还有个投掷手。点敌人就能开火，打中持械手能打断飞斧。空格暂停，靠近时按 F 踢退。
+两个人冲过来了，后面还有个投掷手。数字键抬枪，点部位开火。右键临时打手可以打断飞斧。空格暂停，来袭时按 F 格挡。
 # combat: preset:enc_entry_guard
 [COMBAT]
 -> DONE
@@ -249,7 +249,7 @@ EXTERNAL combat_repair_knife(amount)
     ~ combat_add_ammo("pistol", 4)
     ~ combat_repair_knife(8)
     # speaker: claire
-    从退路搜出应急手枪弹 4 发，磨刀恢复 8 点耐久。重新交战前可以调整腰带。
+    从退路搜出应急手枪弹 4 发，磨刀恢复 8 点耐久。重新交战前可以整理背包。
 }
 # speaker: claire
 # mood: alert
@@ -311,7 +311,7 @@ EXTERNAL combat_repair_knife(amount)
 { has_flag("event.record_taken"):
     # speaker: claire
     《封锁记录》已经到手。{has_flag("unlock.spade_shortcut"):回办公室走黑桃门就能撤离。|回办公室拉开黑桃门的应急闩就能撤离。}
-    正门有重甲守卫。打腿使它失衡，再用追踢压制。
+    正门有重甲守卫。打腿使它失衡，再冲锋处决。
     {
     - has_flag("event.maint_crossed"):
         维修通道已经清理过，再走不用消耗体力。
@@ -376,7 +376,7 @@ EXTERNAL combat_repair_knife(amount)
 ~ unlock_file("file_lockdown_record")
 # flash: amber
 # speaker: claire
-《封锁记录》下压着一枚霰弹收束器。拉开东墙黑桃门就能回大厅交接。要查清 00:10 的事，得去保管室 106 号柜取胶卷，再到暗房显影。
+《封锁记录》下压着一枚霰弹收束器。夹页标明了重甲守卫的甲片裂口。拉开东墙黑桃门就能回大厅交接。要查清 00:10 的事，得去保管室 106 号柜取胶卷，再到暗房显影。
 手枪还剩 {combat_get_ammo("pistol")} 发，霰弹 {combat_get_ammo("shotgun")} 发。{get_hp() > 20:绕维修通道能避开正门的重甲守卫，穿过去还剩 {get_hp() - 20} HP。|走维修通道至少要 21 HP。先治疗，或者带记录撤离。}
 -> DONE
 

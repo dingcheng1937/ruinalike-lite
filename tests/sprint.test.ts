@@ -53,9 +53,16 @@ test('guard blocks only one heavy hit and loader needs an aligned belt star', ()
 test('unspent shield, medication, ammunition and layout persist across fights; retry starts clean', () => {
   const r = new Run(catalog, waves, 17);
   const initial = r.board.serialize();
+  function fight(b: Run['fight']) {
+    b.toggle()
+    while(!b.outcome && b.time<30000){
+      const foe=b.living.find(e=>e.spec.ranged)??b.living[0]
+      b.target(b.guns[0].uid,foe.uid,'body')
+      b.advance(50)
+    }
+  }
   const first = r.fight;
-  first.toggle();
-  first.advance(30000);
+  fight(first);
   r.finish(first);
   r.finish(first);
   assert.equal(r.reports.length, 1);
@@ -71,8 +78,7 @@ test('unspent shield, medication, ammunition and layout persist across fights; r
   r.start();
   const second = r.fight;
   assert.equal(second.shields.length, 0);
-  second.toggle();
-  second.advance(30000);
+  fight(second);
   r.finish(second);
   assert.equal(r.count('green_herb'), 0);
   assert.equal(r.reports[1].meds, 1);
@@ -84,8 +90,7 @@ test('unspent shield, medication, ammunition and layout persist across fights; r
   assert.equal(third.shields[0].uid, uid);
   assert.equal(third.hp, 50);
   assert.equal(third.ammo.pistol, 12);
-  third.toggle();
-  third.advance(30000);
+  fight(third);
   r.finish(third);
   assert.equal(r.count('shield'), 0);
   assert.equal(r.reports[2].blocks, 1);
@@ -97,7 +102,7 @@ test('unspent shield, medication, ammunition and layout persist across fights; r
 });
 
 test('full case: both ends below row two match preview, tray and unsupported cells are inert', () => {
-  assert.equal(catalog.config.beltRows, catalog.config.rows);
+  assert.equal(catalog.config.beltRows, undefined);
   const r = new Run(
     {
       ...catalog,
@@ -170,13 +175,14 @@ test('mixed fight: same commands at fixed ticks survive pause and different fram
     function until(t: number) {
       while (f.time < t && !f.outcome) f.advance(Math.min(frame, t - f.time - f.carry));
     }
+    f.target(f.guns[0].uid,'E1','body')
     until(1430);
     f.toggle();
     f.advance(5000);
     assert.equal(f.time, 1430);
-    f.intercept(f.foes[1], f.guns[0]);
     f.toggle();
-    until(1600);
+    f.target(f.guns[0].uid,'E2','hand',true)
+    until(1860);
     assert.equal(f.interrupts, 1);
     assert.equal(f.guns[0].intercept, undefined);
     until(12000);

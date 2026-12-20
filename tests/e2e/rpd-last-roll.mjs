@@ -147,29 +147,29 @@ async function playEncounter(p, enemy, withdraw = false) {
   const start = await state();
   assert.equal(start.guns[0].active, true);
   assert.equal(start.guns[0].shots, 0);
-  if (!withdraw) await p.keyboard.press('3');
-  await p.getByTestId('enemy-' + enemy).click();
-  await p.keyboard.press('Escape');
-  await p.getByTestId('target-' + enemy + '-body').click();
-  if (withdraw) {
-    await advance(1510);
-    await p.getByText('退回外廊 · 3s',{exact:true}).click();
+  await p.getByTestId('target-'+enemy+'-body').click()
+  if(withdraw){
+    await advance(start.guns[0].cooldown+start.tuning.draw)
+    await p.keyboard.down('s')
   }
-  if (enemy === 'E3') {
-    const elapsed = (await state()).time;
-    await advance(Math.max(0, 4100 - elapsed));
-    await p.getByTestId('target-E3-hand').click();
-    await advance(850);
-    assert.equal((await state()).interrupts, 1);
-    await p.getByTestId('target-E3-body').click();
+  for(let i=0;i<420;i++){
+    const b=await state()
+    if(b.outcome)break
+    const living=b.foes.filter(e=>e.hp).sort((a,z)=>a.distance-z.distance)
+    if(living.some(e=>e.charge&&(b.fleeing?b.tuning.leap:e.spec.windup)-e.charge<=b.tuning.perfect))await p.keyboard.press('f')
+    if(!withdraw){
+      const ranged=living.find(e=>e.spec.ranged)
+      const gun=b.guns.find(g=>g.ammo&&b.ammo[g.ammo])??b.guns.find(g=>!g.ammo)
+      const foe=ranged??living[0]
+      const part=foe.spec.hidden?'weak':foe.distance<=b.rules.parts.headRange?'head':'body'
+      if(!gun.active)await p.keyboard.press(String(b.slots.indexOf(gun.uid)+1))
+      if(gun.order?.enemy!==foe.uid||gun.order?.part!==part){
+        if(gun.auto||gun.progress>=gun.cooldown)await p.getByTestId('target-'+foe.uid+'-'+part).click({timeout:2000})
+      }
+    }
+    await advance(100)
   }
-  if (start.foes.length === 2) {
-    await saveShot(p, 'store-guard.png');
-    await advance(4300);
-    await p.getByTestId('enemy-E2').click();
-    await p.getByTestId('target-E2-head').click();
-  }
-  await advance(30000);
+  if(withdraw)await p.keyboard.up('s')
   await p.getByTestId('track-report').waitFor({timeout:5000});
   assert.match(await p.getByTestId('track-report').innerText(), withdraw ? /脱离战斗/ : /威胁已清除/);
   await saveShot(p,'battle-' + start.foes.length + '-' + enemy + '.png');
@@ -349,9 +349,11 @@ try {
   await trayIcon.hover();
   await p.mouse.down();
   const trayBox=await p.getByTestId('grid-case-canvas').boundingBox();
-  await p.mouse.move(trayBox.x+154*trayBox.width/420,trayBox.y+154*trayBox.height/308,{steps:8});
+  await p.mouse.move(trayBox.x+98*trayBox.width/420,trayBox.y+210*trayBox.height/308,{steps:8});
   await p.mouse.up();
-  assert.ok((await pack()).placed.some(i=>i.id==='red_herb' && i.x===2 && i.y===2));
+  await settle(p,160)
+  await saveShot(p,'drop.png')
+  assert.ok((await pack()).placed.some(i=>i.id==='red_herb' && i.x===1 && i.y===3));
   await p.getByTestId('grid-case-undo').click();
   assert.ok((await pack()).tray.some(i=>i.id==='red_herb'));
 
@@ -406,66 +408,11 @@ try {
     fs.writeFileSync(process.env.RUINALIKE_GATE_SAVE,checkpoint);
   }
   await clickHotspot(p, 'lr_spot_gate_office_combat');
-  const trackState = () => p.evaluate(() => JSON.parse(window.render_game_to_text()));
-  const runUntil = ms => p.evaluate(t => {
-    window.advanceTime(t - JSON.parse(window.render_game_to_text()).time);
-  }, ms);
-  const pauseTrack = () => p.getByTestId('track-toggle').click();
-  const closeBill = async () => {
-    await p.getByTestId('track-close').click({timeout:5000});
-    await drainBeatsIfAny(p);
-  };
-  await p.getByTestId('track').waitFor({timeout:5000});
-  await pauseTrack();
-  await p.getByTestId('enemy-E1').click();
-  assert.equal((await trackState()).focus.enemy,'');
-  await p.getByTestId('target-E1-body').click();
-  const first = await trackState();
-  await pauseTrack();
-  await runUntil(first.time+1550);
-  await p.getByText('退回外廊 · 3s',{exact:true}).click();
-  await runUntil(4800);
-  await closeBill();
-  const withdrawn = (await readState(p)).moduleState['depth-combat'].encounters.enc_office_guard;
-  assert.equal(withdrawn.remainingEnemies.find(e=>e.uid==='E1').hp,40);
-  await clickHotspot(p, 'lr_spot_gate_office_combat');
-  await pauseTrack();
-  await p.keyboard.press('3');
-  await p.getByTestId('enemy-E1').click();
-  await p.keyboard.press('Escape');
-  await p.getByTestId('target-E1-body').click();
-  const second = await trackState();
-  assert.equal(second.ammo.pistol,first.ammo.pistol-1);
-  assert.equal(second.foes[0].hp,40);
-  await clickCaseCell(p,0,0);
-  await p.getByTestId('enemy-E3').click();
-  await p.getByTestId('target-E3-body').click();
-  await p.getByTestId('enemy-E1').click();
-  await p.getByTestId('target-E1-head').click();
-  await pauseTrack();
-  await runUntil(3200);
-  await p.keyboard.press('Space');
-  const frozen = await trackState();
-  await runUntil(4900);
-  assert.equal((await trackState()).time,frozen.time);
-  await saveShot(p,'track_orders.png');
-  await clickCaseCell(p,0,0);
-  await p.getByTestId('enemy-E3').click();
-  await p.getByTestId('target-E3-hand').click();
-  await pauseTrack();
-  await runUntil(4900);
-  await pauseTrack();
-  assert.equal((await trackState()).interrupts,1);
-  await clickCaseCell(p,0,0);
-  await p.getByTestId('enemy-E3').click();
-  await p.getByTestId('target-E3-body').click();
-  await p.getByTestId('enemy-E2').click();
-  await p.getByTestId('target-E2-head').click();
-  await pauseTrack();
-  await runUntil(11000);
-  await p.getByTestId('track-report').waitFor({timeout:5000});
-  await saveShot(p,'track_report.png');
-  await closeBill();
+  await playEncounter(p,'E1',true)
+  const withdrawn=(await readState(p)).moduleState['depth-combat'].encounters.enc_office_guard
+  assert.equal(withdrawn.remainingEnemies.find(e=>e.uid==='E1').hp,40)
+  await clickHotspot(p,'lr_spot_gate_office_combat')
+  await playEncounter(p,'E3')
   assert.equal(getFlag(await readState(p),'event.office_cleared'),true);
 
   await travelTo(p, 'office');

@@ -1,16 +1,21 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, computed } from 'vue';
+import type { ActionFight } from '../engine/action';
 import art from '@combat-art';
 import { CorridorScene } from '../renderer/corridor-scene';
-import { labels, type Track, type Foe, type Part, type Strike } from '../engine/track';
+import { labels, type Foe, type Part, type Strike } from '../engine/track';
 const props = defineProps<{
-  fight: Track;
+  fight: ActionFight;
   selected: string;
   hover: string;
   revision: number;
   observed: string;
 }>();
-const emit = defineEmits<{ observe: [id: string]; kick: [] }>();
+const emit = defineEmits<{
+  observe: [id: string];
+  execute: [foe: Foe];
+  aim: [id: string, part: Part, once: boolean];
+}>();
 const host = ref<HTMLElement>();
 const light = ref({ x: 0.5, y: 0.48 });
 const pointer = { x: 0.5, y: 0.48 };
@@ -29,14 +34,16 @@ function laneOffset(e: Foe) {
   return (e.index - (count - 1) / 2) / Math.max(3, count);
 }
 function pos(e: Foe) {
-  const d = e.distance;
-  const h = 3.95 / (d + 3.5);
+  const leap =
+    props.fight.pursuit.has(e.uid) && !reduced ? Math.pow(e.charge / props.fight.windup(e), 4) : 0;
+  const d = e.distance * (1 - leap) + props.fight.tuning.contact * leap;
+  const h = Math.min(0.79, 3.95 / (d + 3.5));
   const lane = laneOffset(e);
   const walk = !reduced && !e.down && !e.rest && !e.charge && e.hp > 0 && d > e.spec.range;
   const stride = walk ? Math.sin(d * 6) : 0;
   return {
-    x: 0.5 + lane * Math.min(1, 7.5 / (d + 3)) + stride * h * 0.022,
-    y: 0.49 - h * (0.49 + Math.abs(stride) * 0.024),
+    x: 0.5 + lane * Math.min(1, 0.68 + 2 / (d + 3)) + stride * h * 0.022,
+    y: 0.57 - h * (0.46 + Math.abs(stride) * 0.024),
     h,
   };
 }
@@ -56,6 +63,15 @@ function strikes(e: Foe) {
 function age(s: Strike) {
   return props.fight.time - s.time;
 }
+function anchor(uid?: string) {
+  const active = props.fight.guns.filter((g) => g.active);
+  return (active.findIndex((g) => g.uid === uid) + 0.5) / active.length;
+}
+function zone(e: Foe, part: Part) {
+  const lane = 0.5 + laneOffset(e) * 0.94;
+  const offset = part === 'hand' || part === 'weak' ? 0.09 : -0.085;
+  return { x: lane + offset, y: part === 'head' ? 0.35 : part === 'legs' ? 0.76 : 0.56 };
+}
 function origin(s: Strike) {
   const i = props.fight.guns.findIndex((g) => g.uid === s.weapon);
   return i < 0 ? 0.5 : i % 2 ? 0.64 : 0.36;
@@ -67,7 +83,7 @@ function style(e: Foe) {
   const pulse = Math.sin(Math.PI * t) * (1 - t);
   const attack = recent?.kind === 'hurt';
   const hit = !attack && t < 0.44;
-  const wind = !reduced && e.charge ? Math.pow(e.charge / e.spec.windup, 3) : 0;
+  const wind = !reduced && e.charge ? Math.pow(e.charge / props.fight.windup(e), 3) : 0;
   const tilt = (attack ? -10 : 14) * pulse - wind * 5;
   const scale = 1 + (attack ? 0.42 : -0.14) * pulse - wind * 0.04;
   const intensity = Math.max(
@@ -101,16 +117,19 @@ function target(e: Foe, uid: string) {
   return g && props.fight.current(g).enemy === e.uid;
 }
 function state(e: Foe) {
-  const t = e.down || e.rest || (e.charge ? e.spec.windup - e.charge : 0);
+  if (props.fight.blindUntil > props.fight.time) return '致盲';
+  const t = e.down || e.rest || (e.charge ? props.fight.windup(e) - e.charge : 0);
   return (
     (e.down
       ? '跪倒'
       : e.rest
         ? '喘息'
         : e.charge
-          ? e.spec.ranged
-            ? '飞斧'
-            : '扑击'
+          ? props.fight.pursuit.has(e.uid)
+            ? '跳脸'
+            : e.spec.ranged
+              ? '飞斧'
+              : '扑击'
           : e.slow
             ? '减速'
             : '逼近') +
@@ -130,7 +149,7 @@ function popup(e: Foe, s: Strike, index: number) {
   return {
     marginTop: (reduced ? 0 : -Math.min(16, age(strikes(e)[0] ?? s) * 0.045)) + 'px',
     left: pct(0.5 + laneOffset(e) * 0.96),
-    top: 'calc(' + pct(Math.max(0.23, Math.min(0.46, p.y + 0.24))) + ' + ' + index * 55 + 'px)',
+    top: 'calc(' + pct(Math.max(0.21, Math.min(0.36, p.y + 0.12))) + ' + ' + index * 55 + 'px)',
   };
 }
 function observe(id: string) {
@@ -195,11 +214,60 @@ onUnmounted(() => {
           ',#ffe4ae24,transparent 54%,#02080c70 100%)',
       }"
     ></div>
+    <svg class="orders">
+      <template v-for="g in fight.guns.filter((x) => x.active && x.order)" :key="g.uid">
+        <template v-for="(o, oi) in [g.order, g.once]" :key="oi">
+          <template
+            v-for="enemy in fight.living.filter((x) => o?.enemy === x.uid)"
+            :key="enemy.uid"
+          >
+            <line
+              v-if="o"
+              :x1="pct(anchor(g.uid))"
+              y1="100%"
+              :x2="pct(zone(enemy, o.part).x)"
+              :y2="pct(zone(enemy, o.part).y)"
+              :stroke="o === g.once ? '#ff9471' : g.uid === selected ? '#ffd789' : '#85dfce'"
+              :stroke-dasharray="o === g.once ? '6 5' : ''"
+            />
+          </template>
+        </template>
+      </template>
+    </svg>
     <template v-for="e in visible" :key="e.uid">
+      <template v-if="e.hp">
+        <svg class="leader">
+          <line
+            v-for="a in fight.known(e)"
+            :key="a.part"
+            :x1="pct(zone(e, a.part).x)"
+            :y1="pct(zone(e, a.part).y)"
+            :x2="pct(point(e, a.part).x)"
+            :y2="pct(point(e, a.part).y)"
+          />
+        </svg>
+        <button
+          v-for="a in fight.known(e)"
+          :key="a.part"
+          class="part"
+          :class="{
+            weak: a.part === 'weak',
+            picked: fight.guns.some(
+              (g) => g.active && g.order?.enemy === e.uid && g.order.part === a.part,
+            ),
+          }"
+          :style="{ left: pct(zone(e, a.part).x), top: pct(zone(e, a.part).y) }"
+          :data-testid="'target-' + e.uid + '-' + a.part"
+          @click="emit('aim', e.uid, a.part, false)"
+          @contextmenu.prevent="emit('aim', e.uid, a.part, true)"
+        >
+          {{ labels[a.part] }}
+        </button>
+      </template>
       <svg v-if="e.hp" class="leader">
         <line
           :x1="pct(0.5 + laneOffset(e) * 0.96)"
-          :y1="pct(Math.max(0.016, pos(e).y - 0.17) + 0.1)"
+          :y1="pct(0.025 + 0.1)"
           :x2="pct(pos(e).x)"
           :y2="pct(pos(e).y + 0.06)"
         />
@@ -210,7 +278,7 @@ onUnmounted(() => {
         :data-testid="'enemy-' + e.uid"
         :style="{
           left: pct(0.5 + laneOffset(e) * 0.96),
-          top: pct(Math.max(0.016, pos(e).y - 0.17)),
+          top: pct(0.025),
         }"
         :class="{
           seen: observed === e.uid,
@@ -220,8 +288,8 @@ onUnmounted(() => {
         }"
         @click="observe(e.uid)"
       >
-        <strong>{{ e.uid }} {{ e.spec.name }}</strong
-        >　{{ state(e) }}
+        <strong>{{ e.uid }} {{ fight.unknown(e) ? '未知' : e.spec.name }}</strong
+        >　{{ fight.band(e.distance) }} · {{ state(e) }}
         <span v-if="e.charge || e.rest || e.down"> · {{ e.distance.toFixed(1) }}m</span>
         <div>架势 {{ e.stance }}　·　生命 {{ e.hp }}</div>
         <i :style="{ width: pct(e.hp / e.spec.hp) }"></i
@@ -237,9 +305,9 @@ onUnmounted(() => {
         :class="{ ready: e.uid === observed }"
         :data-testid="'finisher-' + e.uid"
         :style="{ left: pct(pos(e).x), top: '95%' }"
-        @click="observed === e.uid ? emit('kick') : observe(e.uid)"
+        @click="emit('execute', e)"
       >
-        {{ observed === e.uid ? 'F · 追踢' : '选中追踢' }} {{ (e.down / 1000).toFixed(1) }}s
+        冲锋处决 {{ (e.down / 1000).toFixed(1) }}s
       </button>
       <template v-for="(s, i) in strikes(e)" :key="s.seq">
         <div
@@ -252,7 +320,7 @@ onUnmounted(() => {
           }"
         >
           <i
-            v-for="n in 9"
+            v-for="n in 6 * (s.grade ?? 1)"
             :key="n"
             :style="{
               transform:
@@ -304,8 +372,9 @@ onUnmounted(() => {
           :class="{ danger: s.kind === 'hurt' && s.hp, guard: s.kind === 'hurt' && !s.hp }"
           :style="popup(e, s, i)"
         >
-          {{ s.source }} {{ e.uid }}{{ s.part ? labels[s.part] : '' }}
-          <strong>{{ s.kind === 'hurt' && !s.hp ? '格挡' : '−' + s.hp }}</strong>
+          <b v-if="s.feedback" :class="'mark m' + s.feedback">{{ s.feedback }}</b
+          >{{ s.kind === 'hurt' ? s.source : '' }}
+          <strong>{{ s.kind === 'hurt' && !s.hp ? '抵挡' : '−' + s.hp }}</strong>
           <div>
             {{
               s.kind === 'hurt'
@@ -546,5 +615,65 @@ svg {
   border: 2px solid #93e4ca;
   color: #aff6db;
   background: #0b302a;
+}
+
+.orders {
+  z-index: 108;
+  stroke-width: 2;
+  opacity: 0.8;
+}
+.part {
+  padding: 5px 11px;
+  min-width: 42px;
+  background: #081213e6;
+  border-radius: 2px;
+}
+.part.picked,
+.part.picked:hover {
+  background: #ffe1a9;
+  color: #101916;
+  border-color: #ffd081;
+}
+.part.weak {
+  border-color: #f07855;
+  color: #ff9669;
+}
+.badge.danger {
+  border-color: #ff7153;
+  color: #ff957a;
+}
+.mark {
+  font-size: 23px;
+  font-weight: 900;
+  margin-right: 6px;
+}
+.m免 {
+  color: #b1bac4;
+}
+.m弱 {
+  color: #88b6f1;
+}
+.m好 {
+  color: #82edcb;
+}
+.m强 {
+  color: #ffd076;
+}
+.m爆 {
+  color: #ff795a;
+}
+@media (max-width: 760px) {
+  .badge {
+    font-size: 10px;
+    padding: 3px;
+  }
+  .part {
+    font-size: 11px;
+    padding: 4px;
+    min-width: 28px;
+  }
+  .badge b {
+    display: none;
+  }
 }
 </style>

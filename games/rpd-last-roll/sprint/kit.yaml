@@ -1,4 +1,4 @@
-config: { cols: 7, rows: 3, beltRows: 3, initialUnlockedRect: [0, 0, 7, 3] }
+config: { cols: 7, rows: 3, initialUnlockedRect: [0, 0, 7, 3] }
 items:
   core:
     id: core

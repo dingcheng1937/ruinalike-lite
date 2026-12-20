@@ -152,7 +152,6 @@ onUnmounted(() => window.removeEventListener('keydown', key));
             :revision="rev"
             :selected-uid="pick?.uid ?? null"
             :picking="pick"
-            belt
             @hover-item="hover = $event?.id ?? ''"
             @pick-board-item="pickup($event, 'board')"
             @place-at="place"

@@ -350,9 +350,9 @@ onUnmounted(() => {
       <article>
         <small>{{req.encounter.name}}　 /　 战损清单</small>
         <h2>{{ {victory:'威胁已清除',defeated:'重伤倒地',evacuated:'已脱离战斗'}[req.report.outcome] }}</h2>
-        <p>生命 {{req.playerHp}} → {{req.report.nextHp}}　·　刀具耐久 {{req.knifeDurability}} → {{req.report.nextKnifeDurability}}</p>
+        <p>生命 {{req.playerHp}} → {{req.report.nextHp}}　·　刀具消耗 {{req.report.stats.knifeSpent}}　·　防御刀剩余 {{req.report.nextKnifeDurability}}</p>
         <p>手枪弹 −{{req.report.stats.pistolShots}}　余 {{req.report.nextAmmo.pistol.mag+req.report.nextAmmo.pistol.reserve}}　·　霰弹 −{{req.report.stats.shotgunShots}}　余 {{req.report.nextAmmo.shotgun.mag+req.report.nextAmmo.shotgun.reserve}}</p>
-        <p>用药 {{req.report.stats.healsUsed}}　·　踢击 {{req.report.summary.kicks}}　·　打断 {{req.report.summary.interrupts}}　·　用时 {{(req.report.summary.elapsed/1000).toFixed(1)}}s</p>
+        <p>用药 {{req.report.stats.healsUsed}}　·　格挡 {{req.report.stats.blocks}}（完美 {{req.report.stats.parries}}）　·　处决 {{req.report.stats.meleeExecutions}}　·　打断 {{req.report.summary.interrupts}}　·　用时 {{(req.report.summary.elapsed/1000).toFixed(1)}}s</p>
         <p v-if="req.report.outcome==='evacuated'">残敌 {{req.report.remainingEnemies.map(e=>e.uid+' · '+e.hp+' HP').join(' / ')}}</p>
 
         <button data-testid="track-close" @click="store.resolveModuleInteraction(true)">返回现场</button>

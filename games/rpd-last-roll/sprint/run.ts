@@ -1,9 +1,6 @@
 import type { DepthEncounterDef, GridCaseCatalog } from '../../../packages/schema/index.ts';
-import {
-  BeltFight,
-  weapons,
-  type Loadout,
-} from '../../../packages/modules/depth-combat/engine/belt.ts';
+import { weapons, type Loadout } from '../../../packages/modules/depth-combat/engine/belt.ts';
+import { ActionFight } from '../../../packages/modules/depth-combat/engine/action.ts';
 import { Kit } from './kit.ts';
 
 export const rewards = ['机芯 × 1', '手枪弹 × 6', '草药 × 1'];
@@ -37,7 +34,7 @@ export class Run extends Kit {
   };
   meds = 0;
   loot = '';
-  fight!: BeltFight;
+  fight!: ActionFight;
   constructor(
     catalog: GridCaseCatalog,
     waves: DepthEncounterDef[],
@@ -74,11 +71,10 @@ export class Run extends Kit {
   start() {
     if ((this.reports.length && this.phase !== 'prep') || this.preview || !this.guns.length) return;
     this.phase = 'fight';
-    const b = (this.fight = new BeltFight(this.stage, this.board, this.load));
+    const b = (this.fight = new ActionFight(this.stage, this.board, this.load));
     b.readyWeapon();
-    b.aim(b.living[0].uid, 'body');
   }
-  finish(b: BeltFight) {
+  finish(b: ActionFight) {
     if (b !== this.fight || !b.outcome || this.phase !== 'fight') return;
     const spent = this.board.placed.filter((i) => b.consumed.includes(i.uid));
     const last = b.strikes[0];
@@ -96,7 +92,7 @@ export class Run extends Kit {
       hp: b.hp,
       pistol: this.load.ammo.pistol - b.ammo.pistol,
       shotgun: this.load.ammo.shotgun - b.ammo.shotgun,
-      knife: this.load.knife - b.knife,
+      knife: b.stats.knifeSpent,
       meds: this.meds + spent.filter((i) => i.id === 'green_herb').length,
       blocks: spent.filter((i) => i.id === 'shield').length,
       interrupts: b.interrupts,
@@ -105,7 +101,7 @@ export class Run extends Kit {
       loot: this.loot,
     });
     this.spend(b.consumed);
-    this.load = { ...this.load, hp: b.hp, ammo: { ...b.ammo }, knife: b.knife };
+    this.load = { ...this.load, combat: b.memory(), hp: b.hp, ammo: { ...b.ammo }, knife: b.knife };
     this.meds = 0;
     this.made = [];
     this.phase = reason || this.reports.length === this.stages.length ? 'end' : 'loot';
