@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, computed } from 'vue';
 import type { ActionFight } from '../engine/action';
-import art from '@combat-art';
+import art, { collisionRaw, headAnchors } from '@combat-art';
+import { parseSpriteCollisionCatalog, silhouette } from '../renderer/sprite-collision';
 import { CorridorScene } from '../renderer/corridor-scene';
 import { labels, type Foe, type Part, type Strike } from '../engine/track';
 const props = defineProps<{
@@ -9,9 +10,11 @@ const props = defineProps<{
   selected: string;
   hover: string;
   revision: number;
+  pointed: string;
   observed: string;
 }>();
 const emit = defineEmits<{
+  point: [id: string];
   observe: [id: string];
   execute: [foe: Foe];
   aim: [id: string, part: Part, once: boolean];
@@ -33,27 +36,147 @@ function laneOffset(e: Foe) {
   const count = Math.max(...props.fight.foes.map((foe) => foe.index + 1));
   return (e.index - (count - 1) / 2) / Math.max(3, count);
 }
+// A killing execution ends the simulation immediately. Only its presentation
+// continues until the result panel takes over.
+const finalElapsed = ref(0);
+function rushProgress() {
+  const f = props.fight;
+  return f.rush && !reduced ? Math.min(1, (f.time - f.rush.start + finalElapsed.value) / 360) : 1;
+}
 function pos(e: Foe) {
   const leap =
     props.fight.pursuit.has(e.uid) && !reduced ? Math.pow(e.charge / props.fight.windup(e), 4) : 0;
-  const d = e.distance * (1 - leap) + props.fight.tuning.contact * leap;
+  const f = props.fight,
+    rush = f.rush,
+    t = rushProgress();
+  const approach = Math.min(1, t * 2.5);
+  const depth = e.distance + (rush?.shift ?? 0) * (1 - approach) ** 2;
+  const thrust = rush?.target === e.uid ? Math.min(approach, (1 - t) * 2.5) : 0;
+  const zoom = Math.max(leap, thrust);
+  const d = depth * (1 - zoom) + f.tuning.contact * zoom;
   const h = Math.min(0.79, 3.95 / (d + 3.5));
   const lane = laneOffset(e);
   const walk = !reduced && !e.down && !e.rest && !e.charge && e.hp > 0 && d > e.spec.range;
   const stride = walk ? Math.sin(d * 6) : 0;
   return {
-    x: 0.5 + lane * Math.min(1, 0.68 + 2 / (d + 3)) + stride * h * 0.022,
+    x: 0.5 + (1 - thrust) * lane * Math.min(1, 0.68 + 2 / (d + 3)) + stride * h * 0.022,
     y: 0.57 - h * (0.46 + Math.abs(stride) * 0.024),
     h,
   };
 }
-function point(e: Foe, part?: Part) {
+const frames = parseSpriteCollisionCatalog(collisionRaw)?.frames ?? [];
+const images = new Map<string, HTMLImageElement>();
+const masks = new Map<string, Record<string, string>>();
+const loaded = ref(0);
+const hoverPart = ref('');
+function over(e?: Foe, part?: Part) {
+  hoverPart.value = e && part ? e.uid + part : '';
+  emit('point', e?.uid ?? '');
+}
+function picked(e: Foe, part: Part) {
+  const f = props.fight,
+    q = f.preselected;
+  return (
+    hoverPart.value === e.uid + part ||
+    (q?.enemy === e.uid && q.part === part) ||
+    f.guns.some((g) => g.active && f.current(g).enemy === e.uid && f.current(g).part === part) ||
+    strikes(e).some((s) => s.part === part && age(s) < 180)
+  );
+}
+function sprite(e: Foe) {
+  return art[e.unit.archetypeId] ? e.unit.archetypeId : 'default';
+}
+function region(e: Foe, part: Part, pose: number) {
+  const frame =
+    frames.find((f) => f.archetypeId === e.unit.archetypeId && f.pose === pose) ??
+    frames.find((f) => f.pose === pose);
+  const box = frame?.parts;
+  const head = headAnchors[sprite(e)]?.[pose];
+  const kneel = pose === 3;
+  const special = sprite(e) !== 'default';
   const a = props.fight.known(e).find((a) => a.part === part);
-  const p = pos(e);
-  const x = e.down && part === 'head' ? 0.66 : (a?.x ?? 0.5);
-  const y = e.down ? 0.42 + (a?.y ?? 0.4) * 0.55 : (a?.y ?? 0.4);
-  const aspect = host.value ? host.value.clientHeight / Math.max(1, host.value.clientWidth) : 0.72;
-  return { x: p.x + ((x - 0.5) * p.h * aspect * 160) / 300, y: p.y + p.h * y };
+  switch (part) {
+    case 'shell':
+      return { part, x: 80, y: 150, w: 160, h: 300 };
+    case 'head':
+      return {
+        part,
+        x: head?.[0] ?? (a?.x ?? 0.5) * 160,
+        y: head?.[1] ?? (a?.y ?? 0.3) * 300,
+        w: (box?.HEAD?.w ?? 0.3) * 160,
+        h: (box?.HEAD?.h ?? 0.18) * 300,
+      };
+    case 'legs': {
+      const top = kneel ? 230 : special ? 207 : Math.min(184, (box?.LEGS?.y ?? 0.7) * 300);
+      return { part, x: 80, y: (300 + top) / 2, w: 160, h: 300 - top };
+    }
+    case 'hand': {
+      const [x, y] = (special
+        ? [
+            [70, 170],
+            [38, 96],
+            [45, 183],
+            [56, 244],
+          ]
+        : [
+            [42, 190],
+            [87, 53],
+            [57, 166],
+            [74, 258],
+          ])[pose] ?? [80, 150];
+      return { part, x, y, w: pose === 1 ? 78 : 56, h: pose === 1 ? 68 : 52 };
+    }
+    case 'weak':
+      return {
+        part,
+        x: (a?.x ?? 0.3) * 160 + (kneel ? 10 : 0),
+        y: kneel ? 202 : (a?.y ?? 0.45) * 300,
+        w: 34,
+        h: 38,
+      };
+    case 'body':
+      return { part, x: 80, y: kneel ? 206 : 145, w: 160, h: 300 };
+  }
+}
+function mask(e: Foe, part: Part) {
+  if (!loaded.value || !e.hp) return '';
+  const image = images.get(sprite(e));
+  if (!image) return '';
+  const pose = motion(e).pose;
+  const parts = props.fight.known(e).map((a) => a.part);
+  const key = [e.unit.archetypeId, pose, ...parts].join('/');
+  if (!masks.has(key)) {
+    const order: Part[] = ['shell', 'head', 'weak', 'hand', 'legs', 'body'];
+    masks.set(
+      key,
+      silhouette(
+        image,
+        pose,
+        order
+          .filter((p) => parts.includes(p) || p === 'hand')
+          .map((p) => {
+            const box = region(e, p, pose);
+            return p === 'hand' && !parts.includes(p) ? { ...box, part: 'body' } : box;
+          }),
+      ),
+    );
+  }
+  return masks.get(key)?.[part] ?? '';
+}
+function aspect() {
+  return host.value ? host.value.clientHeight / Math.max(1, host.value.clientWidth) : 0.72;
+}
+function point(e: Foe, part: Part = 'body') {
+  const p = pos(e),
+    { pose, scale, tilt } = motion(e);
+  const a = region(e, part, pose);
+  const angle = (tilt * Math.PI) / 180,
+    dx = a.x - 80,
+    dy = a.y - 285;
+  return {
+    x: p.x + (aspect() * p.h * scale * (dx * Math.cos(angle) - dy * Math.sin(angle))) / 300,
+    y: p.y + (p.h * (285 + scale * (dy * Math.cos(angle) + dx * Math.sin(angle)))) / 300,
+  };
 }
 function strikes(e: Foe) {
   return props.fight.strikes.filter(
@@ -61,16 +184,29 @@ function strikes(e: Foe) {
   );
 }
 function age(s: Strike) {
-  return props.fight.time - s.time;
+  return props.fight.time - s.time + finalElapsed.value;
 }
 function anchor(uid?: string) {
   const active = props.fight.guns.filter((g) => g.active);
   return (active.findIndex((g) => g.uid === uid) + 0.5) / active.length;
 }
 function zone(e: Foe, part: Part) {
-  const lane = 0.5 + laneOffset(e) * 0.94;
-  const offset = part === 'hand' || part === 'weak' ? 0.09 : -0.085;
-  return { x: lane + offset, y: part === 'head' ? 0.35 : part === 'legs' ? 0.76 : 0.56 };
+  const p = pos(e),
+    a = point(e, part);
+  const side = part === 'hand' || part === 'weak' ? 1 : -1;
+  const w = host.value?.clientWidth || 960,
+    h = host.value?.clientHeight || 480;
+  const gap = (part === 'shell' ? 54 : part === 'hand' ? 42 : 33) / w;
+  const x = p.x + side * (p.h * aspect() * 0.18 + gap);
+  const y =
+    part === 'weak' && props.fight.known(e).some((a) => a.part === 'hand')
+      ? Math.min(a.y, point(e, 'hand').y - 34 / h)
+      : part === 'head'
+        ? Math.min(a.y, point(e, 'body').y - 34 / h)
+        : part === 'legs'
+          ? Math.max(a.y, point(e, 'body').y + 34 / h)
+          : a.y;
+  return { x: Math.max(gap, Math.min(1 - gap, x)), y: Math.max(0.29, Math.min(0.89, y)) };
 }
 const atlas = (art as Record<string, string>).hands;
 const sheet = { backgroundImage: 'url(' + atlas + ')' };
@@ -92,6 +228,7 @@ function held(g: ActionFight['guns'][number]) {
   const blade = g.kind === 'knife';
   const empty = g.ammo ? !f.ammo[g.ammo] : !f.durability[g.uid];
   const lower =
+    (g.kind === 'spread' ? 0.23 : 0) +
     (empty ? 0.42 * t : 0) +
     g.delay / Math.max(1, f.tuning.draw) +
     (f.fleeing || guarding() ? 0.6 : g.uid === props.selected ? 0 : 0.08);
@@ -126,13 +263,15 @@ function tell(e: Foe) {
     f = props.fight;
   if (hit) return age(hit) < 120 ? '攻击' : hit.effects.includes('完美弹反') ? '硬直' : '后摇';
   if (f.defended.has(e.uid)) return f.defended.get(e.uid) === 'perfect' ? '弹反锁定' : '已格挡';
-  return f.time < Math.max(f.bladeUntil, f.nextGuard) ? '前摇 · 防御冷却' : '前摇 · F';
+  const attack = f.pursuit.has(e.uid) ? '狂暴' : '前摇';
+  return attack + (f.time < Math.max(f.bladeUntil, f.nextGuard) ? ' · 防御冷却' : ' · 空格');
 }
 function guarding() {
   const f = props.fight;
   return (
     f.blade &&
-    (f.guardUntil > f.time ||
+    (rushProgress() < 1 ||
+      f.guardUntil > f.time ||
       f.defended.size ||
       f.strikes.some(
         (s) =>
@@ -141,15 +280,15 @@ function guarding() {
   );
 }
 function axe(e: Foe) {
-  const p = pos(e),
+  const p = point(e, 'hand'),
     hit = recentHit(e);
   const t = hit ? 1 - age(hit) / 380 : Math.pow(e.charge / props.fight.windup(e), 5);
-  const swing = reduced ? 0 : t;
+  const swing = reduced ? 0 : hit ? 1 : t;
   const blocked = hit?.effects.includes('完美弹反');
   return {
-    left: pct(p.x + (0.5 - p.x) * swing),
-    top: pct(p.y + p.h * 0.25 + (0.58 - p.y - p.h * 0.25) * swing),
-    width: pct(0.045 + 0.33 * swing),
+    left: pct(p.x + (0.5 - p.x) * swing * 0.36),
+    top: pct(p.y + (0.68 - p.y) * swing),
+    width: pct(0.04 + 0.14 * swing),
     opacity: hit ? t : 1,
     transform:
       'translate(-35%,-30%) rotate(' + (-42 + 100 * swing + (blocked ? 180 * (1 - t) : 0)) + 'deg)',
@@ -165,7 +304,7 @@ function bar(e: Foe) {
     f.knife >= f.tuning.guardCost;
   return {
     left: pct(Math.min(0.91, Math.max(0.09, p.x + (e.spec.ranged ? 0.035 : 0)))),
-    top: pct(Math.max(0.27, p.y + p.h * 0.19)),
+    top: pct(Math.max(0.265, Math.min(f.fleeing ? 0.32 : 0.39, point(e, 'head').y - p.h * 0.15))),
     '--end': pct(hit ? 0 : 1 - f.tuning.perfect / f.windup(e)),
     '--cursor': pct(hit ? e.rest / (age(hit) + e.rest) : e.charge / f.windup(e)),
     '--tone': hit
@@ -177,8 +316,7 @@ function bar(e: Foe) {
           : '#9e9169',
   };
 }
-function style(e: Foe) {
-  const p = pos(e);
+function motion(e: Foe) {
   const recent = strikes(e)[0];
   const t = !recent || reduced ? 1 : Math.min(1, age(recent) / 330);
   const pulse = Math.sin(Math.PI * t) * (1 - t);
@@ -188,6 +326,13 @@ function style(e: Foe) {
   const wind = !reduced && e.charge ? Math.pow(e.charge / props.fight.windup(e), 3) : 0;
   const tilt = (attack ? -10 : 14) * pulse - wind * 5;
   const scale = 1 + (parry ? -0.35 : attack ? 0.42 : -0.14) * pulse - wind * 0.04;
+  const closing = props.fight.rush?.target === e.uid && rushProgress() < 0.42;
+  const pose = closing ? 3 : !e.hp ? 4 : e.down ? 3 : hit ? 2 : e.charge || e.spec.ranged ? 1 : 0;
+  return { pose, scale, tilt, hit };
+}
+function style(e: Foe) {
+  const p = pos(e),
+    { pose, scale, tilt, hit } = motion(e);
   const intensity = Math.max(
     0,
     1 - 3 * Math.hypot(light.value.x - p.x, light.value.y - p.y - p.h * 0.4),
@@ -196,12 +341,14 @@ function style(e: Foe) {
     left: pct(p.x),
     top: pct(p.y),
     height: pct(p.h),
-    zIndex: 100 - Math.round(e.distance * 2),
+    zIndex:
+      props.fight.rush?.target === e.uid && rushProgress() < 0.75
+        ? 100
+        : 100 - Math.round(e.distance * 2),
     transform: 'translateX(-50%) scale(' + scale + ') rotate(' + tilt + 'deg)',
     filter: 'brightness(' + (hit ? 2.2 : 0.65 + intensity * 0.65) + ')',
     backgroundImage: 'url(' + (art[e.unit.archetypeId] ?? art.default) + ')',
-    backgroundPosition:
-      (!e.hp ? 100 : e.down ? 75 : hit ? 50 : e.charge || e.spec.ranged ? 25 : 0) + '% bottom',
+    backgroundPosition: pose * 25 + '% bottom',
   };
 }
 function orders(e: Foe) {
@@ -246,17 +393,40 @@ const visible = computed(() => {
       e.hp || strikes(e).some((s) => s.effects.includes('击杀') && props.fight.time - s.time < 610),
   );
 });
+function defenseResult(s: Strike) {
+  if (s.effects.includes('完美弹反')) return '精准弹反';
+  if (s.effects.some((x) => x.includes('护盾'))) return '护盾全挡';
+  const defense = s.effects.find((x) => /格挡|招架/.test(x));
+  return (defense ? defense + ' ' : '') + (s.hp ? '−' + s.hp + ' HP' : '全挡');
+}
+function throwing(e: Foe) {
+  return e.spec.ranged && !props.fight.pursuit.has(e.uid) && recentHit(e)?.source !== '追击';
+}
 function popup(e: Foe, s: Strike, index: number) {
   return {
     marginTop: (reduced ? 0 : -Math.min(16, age(strikes(e)[0] ?? s) * 0.045)) + 'px',
-    left: pct(0.5 + laneOffset(e) * 0.96),
-    top: 'calc(' + pct(0.57) + ' + ' + index * 55 + 'px)',
+    left: pct(Math.min(0.88, pos(e).x + (s.kind === 'hurt' ? 0 : 0.115))),
+    top:
+      'calc(' +
+      pct(s.kind === 'hurt' ? (props.fight.fleeing ? 0.7 : 0.4) : 0.54) +
+      ' + ' +
+      index * 55 +
+      'px)',
   };
 }
 function observe(id: string) {
   emit('observe', id);
 }
 onMounted(() => {
+  for (const [key, url] of Object.entries(art)) {
+    if (key === 'hands') continue;
+    const image = new Image();
+    image.onload = () => {
+      images.set(key, image);
+      loaded.value++;
+    };
+    image.src = url;
+  }
   try {
     scene = new CorridorScene(host.value!, true);
   } catch {
@@ -264,7 +434,12 @@ onMounted(() => {
   }
 
   let previous = '';
-  function draw() {
+  let last = performance.now();
+  function draw(now: number) {
+    if (props.fight.outcome && props.fight.rush) {
+      if (finalElapsed.value < 450) finalElapsed.value += now - last;
+    } else if (finalElapsed.value) finalElapsed.value = 0;
+    last = now;
     const e = props.fight.living.find((e) => e.uid === props.observed);
     const goal = e ? point(e) : pointer;
     const l = light.value;
@@ -291,19 +466,50 @@ onUnmounted(() => {
 });
 </script>
 <template>
-  <div class="field" :data-frame="revision" @pointermove="move" @click.self="observe('')">
+  <div
+    class="field"
+    :class="{ escaping: fight.fleeing }"
+    :data-frame="revision"
+    @contextmenu.prevent="fight.preselected = undefined"
+    @pointermove="move"
+    @click.self="observe('')"
+  >
     <div ref="host" class="hall"></div>
+    <div v-if="fight.fleeing && !fight.outcome" class="exitProgress">
+      <strong>撤离中</strong
+      ><span>{{ (fight.retreat / 1000).toFixed(1) }} / {{ fight.tuning.exit / 1000 }} s</span>
+      <progress :value="fight.retreat" :max="fight.tuning.exit" />
+    </div>
+    <div
+      v-if="rushProgress() < 1"
+      class="rush"
+      :style="{ opacity: Math.sin(rushProgress() * Math.PI) }"
+    ></div>
     <button
       v-for="e in visible"
       :key="e.uid"
+      tabindex="-1"
       class="actor"
       :style="style(e)"
       :disabled="!e.hp"
       :class="{ seen: e.uid === observed }"
       :aria-label="'观察 ' + e.uid + e.spec.name"
       :data-testid="'sprite-' + e.uid"
-      @click="observe(e.uid)"
-    ></button>
+    >
+      <svg v-if="e.hp" viewBox="0 0 160 300" class="silhouette">
+        <path
+          v-for="a in fight.known(e)"
+          :key="a.part"
+          :d="mask(e, a.part)"
+          :data-testid="'region-' + e.uid + '-' + a.part"
+          :class="{ lit: picked(e, a.part) }"
+          @pointerenter="over(e, a.part)"
+          @pointerleave="over()"
+          @click.stop="emit('aim', e.uid, a.part, false)"
+          @contextmenu.prevent.stop="emit('aim', e.uid, a.part, true)"
+        />
+      </svg>
+    </button>
     <div
       class="beam"
       :style="{
@@ -347,11 +553,38 @@ onUnmounted(() => {
     </svg>
     <template v-for="e in visible" :key="e.uid">
       <template v-if="e.hp">
-        <div v-if="e.charge || recovery(e)" class="tell" :style="bar(e)">
+        <div v-if="e.charge || (!fight.fleeing && recovery(e))" class="tell" :style="bar(e)">
           <b>{{ tell(e) }}</b>
           <div><i /></div>
         </div>
-        <div v-if="atlas && (e.charge || recentHit(e))" class="axe" :style="[sheet, axe(e)]"></div>
+        <div
+          v-else-if="fight.fleeing && !e.down"
+          class="chase"
+          :class="{ hot: fight.backing >= 1500, warm: fight.backing >= 1000 }"
+          :style="{
+            left: pct(pos(e).x),
+            top: pct(Math.max(0.265, Math.min(0.32, point(e, 'head').y - pos(e).h * 0.2))),
+          }"
+        >
+          {{
+            fight.enraged
+              ? '狂暴！'
+              : '想逃？ ' +
+                (Math.ceil((fight.chaseDelay - fight.backing) / 100) / 10).toFixed(1) +
+                's'
+          }}
+          <i :style="{ width: pct(1 - fight.backing / fight.chaseDelay) }" />
+        </div>
+        <div
+          v-if="atlas && throwing(e) && (e.charge || recentHit(e))"
+          class="axe"
+          :style="[sheet, axe(e)]"
+        ></div>
+        <div
+          v-if="!throwing(e) && recentHit(e) && !reduced"
+          class="slash"
+          :style="{ left: pct(pos(e).x), top: pct(point(e).y) }"
+        ></div>
         <svg class="leader">
           <line
             v-for="a in fight.known(e)"
@@ -368,12 +601,12 @@ onUnmounted(() => {
           class="part"
           :class="{
             weak: a.part === 'weak',
-            picked: fight.guns.some(
-              (g) => g.active && g.order?.enemy === e.uid && g.order.part === a.part,
-            ),
+            picked: picked(e, a.part),
           }"
           :style="{ left: pct(zone(e, a.part).x), top: pct(zone(e, a.part).y) }"
           :data-testid="'target-' + e.uid + '-' + a.part"
+          @pointerenter="over(e, a.part)"
+          @pointerleave="over()"
           @click="emit('aim', e.uid, a.part, false)"
           @contextmenu.prevent="emit('aim', e.uid, a.part, true)"
         >
@@ -402,6 +635,8 @@ onUnmounted(() => {
           assigned: target(e, selected),
           danger: e.charge,
         }"
+        @pointerenter="over(e)"
+        @pointerleave="over()"
         @click="observe(e.uid)"
       >
         <strong>{{ e.uid }} {{ fight.unknown(e) ? '未知' : e.spec.name }}</strong
@@ -421,9 +656,12 @@ onUnmounted(() => {
         :class="{ ready: e.uid === observed }"
         :data-testid="'finisher-' + e.uid"
         :style="{ left: pct(pos(e).x), top: '95%' }"
+        @pointerenter="over(e)"
+        @pointerleave="over()"
         @click="emit('execute', e)"
       >
-        冲锋处决 {{ (e.down / 1000).toFixed(1) }}s
+        {{ fight.executionTarget(pointed) === e ? '[F] ' : '' }}冲锋处决
+        {{ (e.down / 1000).toFixed(1) }}s
       </button>
       <template v-for="(s, i) in strikes(e)" :key="s.seq">
         <div
@@ -487,13 +725,18 @@ onUnmounted(() => {
           />
         </svg>
         <div
+          v-if="s.effects.includes('完美弹反') && age(s) < 330"
+          class="spark"
+          :style="{ left: pct(pos(e).x), top: pct(point(e).y) }"
+        />
+        <div
           class="pop"
           :class="{ danger: s.kind === 'hurt' && s.hp, guard: s.kind === 'hurt' && !s.hp }"
           :style="popup(e, s, i)"
         >
           <b v-if="s.feedback" :class="'mark m' + s.feedback">{{ s.feedback }}</b
           >{{ s.kind === 'hurt' ? s.source : '' }}
-          <strong>{{ s.kind === 'hurt' && !s.hp ? '抵挡' : '−' + s.hp }}</strong>
+          <strong>{{ s.kind === 'hurt' ? defenseResult(s) : '−' + s.hp }}</strong>
           <div>
             {{
               s.kind === 'hurt'
@@ -504,7 +747,12 @@ onUnmounted(() => {
                   ? '架势 −' + s.stance
                   : ''
             }}
-            {{ s.effects.join(' · ').replace('打断', '打断 · 蓄力取消') }}
+            {{
+              s.effects
+                .filter((x) => s.kind !== 'hurt' || !/格挡|招架|护盾|弹反/.test(x))
+                .join(' · ')
+                .replace('打断', '打断 · 蓄力取消')
+            }}
           </div>
         </div>
       </template>
@@ -608,7 +856,19 @@ button {
 .injury.quiet {
   box-shadow: inset 0 0 0 3px #eb6045;
 }
+.escaping .orders,
+.escaping .leader {
+  display: none;
+}
+.escaping .part {
+  opacity: 0.18 !important;
+}
+.escaping .part:hover {
+  opacity: 1 !important;
+}
 .actor {
+  outline: none;
+  pointer-events: none;
   transform-origin: 50% 95%;
   aspect-ratio: 160/300;
   transform: translateX(-50%);
@@ -890,6 +1150,117 @@ svg {
   }
   .tell {
     font-size: 10px;
+  }
+}
+.silhouette path {
+  pointer-events: fill;
+  fill: transparent;
+  stroke: none;
+  cursor: crosshair;
+}
+.silhouette path.lit {
+  fill: #ffd46888;
+  filter: drop-shadow(0 0 3px #ffc154);
+}
+.exitProgress,
+.chase,
+.slash,
+.spark,
+.rush {
+  position: absolute;
+  pointer-events: none;
+  z-index: 126;
+}
+.exitProgress,
+.chase {
+  transform: translate(-50%, -50%);
+  background: #071210ee;
+  color: #ffdea2;
+  box-shadow: 0 3px 16px #0009;
+}
+.exitProgress {
+  top: 55%;
+  left: 50%;
+  width: clamp(200px, 23%, 350px);
+  padding: 10px 16px;
+  border: 1px solid #af9768;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.exitProgress span {
+  float: right;
+}
+.exitProgress progress {
+  display: block;
+  margin-top: 6px;
+  width: 100%;
+  height: 12px;
+  accent-color: #ffca70;
+}
+.chase {
+  font: bold 13px monospace;
+  padding: 4px 9px 6px;
+  white-space: nowrap;
+}
+.chase i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: currentColor;
+}
+.chase.warm {
+  color: #ffa046;
+}
+.chase.hot {
+  color: #ff6253;
+}
+.rush {
+  inset: 0;
+  box-shadow: inset 0 0 100px 24px #fbd69755;
+}
+.slash,
+.spark {
+  width: 16%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  animation: cut 0.3s ease-out forwards;
+  z-index: 118;
+}
+.slash {
+  border-bottom: 6px solid #ffe7bb;
+  border-radius: 50%;
+  filter: drop-shadow(0 0 6px #ff5025);
+}
+.spark {
+  background:
+    radial-gradient(circle, #fff 3%, #ffcb5f66 14%, transparent 50%),
+    repeating-conic-gradient(#fff7b7 0deg 2deg, transparent 3deg 23deg);
+  filter: drop-shadow(0 0 6px #ffb529);
+  border-radius: 50%;
+}
+@keyframes cut {
+  from {
+    transform: translate(-50%, -50%) rotate(-65deg) scale(0.35);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(35deg) scale(1.4);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chase.hot {
+    animation: pulseWarning 0.36s infinite alternate;
+  }
+  @keyframes pulseWarning {
+    to {
+      box-shadow: 0 0 12px #ff4f3d;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spark {
+    animation: none;
   }
 }
 </style>

@@ -215,7 +215,7 @@ EXTERNAL combat_repair_knife(amount)
 }
 # speaker: claire
 # mood: alert
-两个人冲过来了，后面还有个投掷手。数字键抬枪，点部位开火。右键临时打手可以打断飞斧。空格暂停，来袭时按 F 格挡。
+两个人冲过来了，后面还有个投掷手。数字键抬枪，点部位开火。右键临时打手可以打断飞斧。Tab 打开手提箱，空格格挡，敌人跪倒时按 F 处决。
 # combat: preset:enc_entry_guard
 [COMBAT]
 -> DONE

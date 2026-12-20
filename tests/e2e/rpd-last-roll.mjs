@@ -147,7 +147,7 @@ async function playEncounter(p, enemy, withdraw = false) {
   const start = await state();
   assert.equal(start.guns[0].active, true);
   assert.equal(start.guns[0].shots, 0);
-  await p.getByTestId('target-'+enemy+'-body').click()
+  await p.getByTestId('target-'+enemy+'-body').click({force:true})
   if(withdraw){
     await advance(start.tuning.draw)
     await p.keyboard.down('s')
@@ -156,7 +156,7 @@ async function playEncounter(p, enemy, withdraw = false) {
     const b=await state()
     if(b.outcome)break
     const living=b.foes.filter(e=>e.hp).sort((a,z)=>a.distance-z.distance)
-    if(living.some(e=>e.charge&&(b.fleeing?b.tuning.leap:e.spec.windup)-e.charge<=b.tuning.perfect))await p.keyboard.press('f')
+    if(living.some(e=>e.charge&&(b.pursuit.includes(e.uid)?b.tuning.leap:e.spec.windup)-e.charge<=b.tuning.perfect))await p.keyboard.press('Space')
     if(!withdraw){
       const ranged=living.find(e=>e.spec.ranged)
       const gun=b.guns.find(g=>g.ammo&&b.ammo[g.ammo])??b.guns.find(g=>!g.ammo)
@@ -164,7 +164,7 @@ async function playEncounter(p, enemy, withdraw = false) {
       const part=foe.spec.hidden?'weak':foe.distance<=b.rules.parts.headRange?'head':'body'
       if(!gun.active)await p.keyboard.press(String(b.slots.indexOf(gun.uid)+1))
       if(gun.order?.enemy!==foe.uid||gun.order?.part!==part){
-        if(gun.auto||gun.progress>=gun.cooldown)await p.getByTestId('target-'+foe.uid+'-'+part).click({timeout:2000})
+        if(gun.auto||gun.progress>=gun.cooldown)await p.getByTestId('target-'+foe.uid+'-'+part).click({timeout:2000,force:true})
       }
     }
     await advance(100)

@@ -12,7 +12,7 @@ encounters:
   enc_entry_guard:
     id: enc_entry_guard
     name: 高窗外沿伏击
-    subtitle: 数字键抬枪，点部位开火，近身时按 F 格挡。空格暂停。
+    subtitle: 数字键抬枪，点部位开火，空格格挡，F 处决，Tab 打开手提箱。
     track: &corridor
       control: 2
       action: { pace: 0.72, draw: 350, guard: 520, perfect: 185, exit: 5000, grace: 3000, decay: 1 }
@@ -74,7 +74,7 @@ encounters:
     id: enc_office_guard
     name: 西侧办公室外廊守卫
     track: *corridor
-    subtitle: 先压制两名感染者，注意后排飞斧。空格暂停，点选武器可单独指派。
+    subtitle: 先压制两名感染者，注意后排飞斧。Tab 暂停，点选武器可单独指派。
     backdrop: img/lr_scene_office.jpg
     canEvacuate: true
     supplies: { pistol: 2, minimumPistol: 5, repair: 25 }

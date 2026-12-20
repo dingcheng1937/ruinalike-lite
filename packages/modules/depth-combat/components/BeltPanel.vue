@@ -48,6 +48,7 @@ function create(kind = 1) {
 }
 const b = shallowRef(create());
 const selected = ref(b.value.guns.find((g) => g.active)?.uid ?? '');
+const pointed = ref('');
 const observed = ref(''),
   rev = ref(0),
   binding = ref(0),
@@ -106,6 +107,7 @@ function activate(id: string) {
   if (gun(id)) {
     if (!f.switchTo(id, selected.value)) return f.log('无法握持 · 检查控制点或耐久');
   }
+  if (id !== selected.value) f.preselected = undefined;
   selected.value = id;
   rev.value++;
 }
@@ -128,7 +130,10 @@ function pause() {
   rev.value++;
   last = performance.now();
 }
+const showResult = ref(false);
 function reset(kind: number) {
+  showResult.value = false;
+  pointed.value = '';
   clearTimeout(finish);
   finish = 0;
   b.value = create(kind);
@@ -139,14 +144,18 @@ function reset(kind: number) {
 function key(e: KeyboardEvent) {
   if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
   const n = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
-  if (!n && !['KeyF', 'KeyS', 'Space', 'Escape', 'KeyR'].includes(e.code)) return;
+  if (!n && !['KeyF', 'KeyS', 'Tab', 'Space', 'Escape', 'KeyR'].includes(e.code)) return;
   e.preventDefault();
   e.stopImmediatePropagation();
   if (e.repeat || b.value.outcome) return;
   const f = b.value;
-  if (e.code === 'Space' || e.code === 'Escape') pause();
+  if (e.code === 'Tab' || e.code === 'Escape') pause();
   else if (!f.paused) {
-    if (e.code === 'KeyF') f.defend();
+    if (e.code === 'KeyF') {
+      const target = f.executionTarget(pointed.value);
+      if (target) f.execute(target);
+    }
+    if (e.code === 'Space') f.defend();
     if (e.code === 'KeyS') f.withdraw();
     if (e.code === 'KeyR' && gun(selected.value)) f.mode(gun(selected.value)!);
     if (n) activate(f.slots[Number(n[1]) - 1]);
@@ -154,7 +163,10 @@ function key(e: KeyboardEvent) {
   rev.value++;
 }
 function up(e: KeyboardEvent) {
-  if (e.code === 'KeyS') b.value.release();
+  if (e.code === 'KeyS') {
+    b.value.release();
+    rev.value++;
+  }
 }
 function blur() {
   b.value.release();
@@ -168,11 +180,16 @@ let last = 0,
   finish = 0;
 function step(ms: number) {
   const f = b.value;
-  if (f.paused || finish || (lab && f.outcome)) return;
+  if (f.paused || finish || showResult.value) return;
   if (!f.outcome) f.advance(ms);
   if (gun(selected.value)?.active === false) selected.value = active()[0]?.uid ?? '';
   rev.value++;
-  if (f.outcome && !lab) finish = window.setTimeout(() => emit('finish', f), 550);
+  if (f.outcome) {
+    if (!lab) finish = window.setTimeout(() => emit('finish', f), 550);
+    else if (f.rush?.start === f.time)
+      finish = window.setTimeout(() => (showResult.value = true), 550);
+    else showResult.value = true;
+  }
 }
 function loop(now: number) {
   step(Math.max(0, now - last) * b.value.tuning.pace);
@@ -192,6 +209,7 @@ onMounted(() => {
     host.render_game_to_text = () =>
       JSON.stringify({
         ...b.value,
+        pursuit: [...b.value.pursuit.keys()],
         board: undefined,
         cores: [...b.value.cores.values()],
         selected: selected.value,
@@ -238,7 +256,7 @@ onUnmounted(() => {
       <span>生命 {{ b.hp }} / {{ b.maxHp }}</span
       ><meter :value="b.hp" :max="b.maxHp" />
       <span>体力 {{ Math.floor(b.stamina) }}</span>
-      <button @click="pause">空格 · 手提箱</button>
+      <button @click="pause">Tab · 手提箱</button>
     </header>
     <TrackField
       :inert="b.paused || !!b.outcome"
@@ -246,6 +264,8 @@ onUnmounted(() => {
       :revision="rev"
       :selected="selected"
       :observed="observed"
+      :pointed="pointed"
+      @point="pointed = $event"
       hover=""
       @observe="observed = $event"
       @aim="aim"
@@ -290,7 +310,14 @@ onUnmounted(() => {
                   ? g.status
                   : sec(g.cooldown - g.progress)
             }}
-            · {{ g.order ? g.order.enemy + ' ' + labels[g.order.part] : '待指定' }}
+            ·
+            {{
+              b.preselected?.weapon === g.uid
+                ? '已预选 ' + b.preselected.enemy + ' ' + labels[b.preselected.part]
+                : g.order
+                  ? g.order.enemy + ' ' + labels[g.order.part]
+                  : '待指定'
+            }}
             {{ g.once ? '↗ ' + labels[g.once.part] : '' }}</span
           >
           <progress
@@ -321,7 +348,7 @@ onUnmounted(() => {
       </article>
     </section>
     <div class="line">
-      <b v-if="warnings().length" class="warn">F　{{ warning() }}　{{ sec(warnings()[0]) }}</b>
+      <b v-if="warnings().length" class="warn">空格　{{ warning() }}　{{ sec(warnings()[0]) }}</b>
       <span v-else-if="b.blindUntil > b.time">致盲 {{ sec(b.blindUntil - b.time) }}</span>
       <span v-else
         >控制 {{ b.used }} / {{ b.cap }}　{{
@@ -336,11 +363,11 @@ onUnmounted(() => {
             : '撤离进度衰减中'
           : b.history[0])
       }}</span>
-      <span>右键改令一发　R 切模式</span>
+      <span>{{ b.preselected ? '右键取消预选' : '右键改令一发' }}　R 切模式</span>
     </div>
     <footer :inert="b.paused || !!b.outcome">
       <button class="defense" @click="b.defend()">
-        <b>F　{{ b.blade ? name(b.blade) : '徒手' }} · {{ b.knife }}</b>
+        <b>空格　{{ b.blade ? name(b.blade) : '徒手' }} · {{ b.knife }}</b>
         <span>{{
           b.bladeUntil > b.time
             ? '拔刀 ' + sec(b.bladeUntil - b.time)
@@ -413,7 +440,7 @@ onUnmounted(() => {
         <header>
           <strong>手提箱　/　{{ b.started ? '战术暂停' : '整备' }}</strong
           ><span class="fill"></span><slot /><button @click="pause">
-            空格 · {{ b.started ? '返回战斗' : '开始交战' }}
+            Tab · {{ b.started ? '返回战斗' : '开始交战' }}
           </button>
         </header>
         <div class="columns">
@@ -516,13 +543,13 @@ onUnmounted(() => {
               </button>
             </div>
             <p>{{ b.history[0] }}</p>
-            <p>F 单次格挡 · 换刀后需拔刀 · 恢复瞬间仅普通格挡</p>
-            <p>自动武器右键临时改令，手动武器就绪后点击点发。闪光弹可在后退时投掷。</p>
+            <p>空格单次格挡 · F 冲锋处决 · 换刀后需拔刀 · 恢复瞬间仅普通格挡</p>
+            <p>自动武器右键临时改令，手动武器举枪时可预选，右键取消。闪光弹可在后退时投掷。</p>
           </section>
         </div>
       </main>
     </div>
-    <div v-if="lab && b.outcome" class="pause">
+    <div v-if="lab && showResult" class="pause">
       <main>
         <h2>
           {{
