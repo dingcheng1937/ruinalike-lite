@@ -54,7 +54,8 @@ try {
     (await state()).guns.map((g) => g.active),
     [true, false, true],
   );
-  await check('.feed', /仍缺/);
+  await check('[role=dialog]', /替换全部/);
+  await key('Escape');
   await button('同种重开');
   await key('Space');
   await page.waitForTimeout(500);
@@ -94,6 +95,11 @@ try {
   await button(/手枪弹 ×/);
   await button('进入第 3 战');
   assert.equal((await state()).ammo.pistol, 12);
+  await test('speed-0.5').click();
+  await key('Space');
+  await page.getByText(/来不及/).first().waitFor();
+  await key('Space');
+  await shot('after');
   await play();
   await page.locator('article').first().waitFor();
   await check('section', /三战通关.*生命 10 手枪弹 5 .*用药 1 挡击 1/);
@@ -115,6 +121,7 @@ try {
   assert.equal((await state()).guns[0].cooldown, 1200);
   await test('speed-0.25').click();
   await key('Space');
+  await page.locator('.single:enabled').waitFor();
   await test('interrupt-0').click();
   await shot('interrupt');
   await test('speed-2').click();
