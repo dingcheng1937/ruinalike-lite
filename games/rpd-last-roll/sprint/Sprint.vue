@@ -6,7 +6,8 @@ import type { CaseInstance } from '../../../packages/shared/case/engine/case-boa
 import type { GridCaseCatalog, DepthEncounterDef } from '../../../packages/schema/index';
 import { Run, rewards, seeds } from './run';
 const props = defineProps<{ catalog: GridCaseCatalog; waves: DepthEncounterDef[] }>();
-const run = shallowRef(new Run(props.catalog, props.waves, seeds[0]));
+const practice = !!document.querySelector('meta[name="mixed-practice"]');
+const run = shallowRef(new Run(props.catalog, props.waves, seeds[0], practice));
 const rev = ref(0),
   game = ref(0),
   hint = ref(''),
@@ -24,15 +25,17 @@ function cancel(message = '') {
   rev.value++;
 }
 function restart(seed: number) {
-  run.value = new Run(props.catalog, props.waves, seed);
+  run.value = new Run(props.catalog, props.waves, seed, practice);
   game.value++;
   cancel();
 }
 function retry() {
   const r = run.value;
+  if (r.phase === 'fight' && !r.fight.paused) r.fight.toggle();
+  rev.value++;
   if (
     r.phase === 'end' ||
-    (!r.reports.length && !r.fight.started) ||
+    (!r.reports.length && !r.fight?.started) ||
     confirm('放弃当前进度，用相同种子重开？')
   )
     restart(r.seed);
@@ -67,7 +70,8 @@ function place(x: number, y: number) {
   else hint.value = '空间不足或重叠，未消耗。换位置或取消。';
 }
 function key(e: KeyboardEvent) {
-  if (run.value.phase !== 'prep') return;
+  if (e.repeat && (e.code === 'Enter' || e.code === 'Space')) e.preventDefault();
+  if (e.repeat || run.value.phase !== 'prep') return;
   if (e.key === 'Escape') cancel();
   if (e.code === 'KeyR') rotate();
 }
@@ -89,7 +93,7 @@ onUnmounted(() => window.removeEventListener('keydown', key));
     "
   >
     <button
-      v-if="!run.reports.length && !run.fight.started"
+      v-if="!practice && !run.reports.length && !run.fight.started"
       @click="restart(seeds[(seeds.indexOf(run.seed) + 1) % seeds.length])"
     >
       换种子
@@ -99,15 +103,19 @@ onUnmounted(() => window.removeEventListener('keydown', key));
   <div v-else class="camp" :data-frame="rev">
     <section>
       <header>
-        <span>封 锁 线　 /　03</span
+        <span>封 锁 线　 /　{{ practice ? '混合战练习 · 初始装备 + 机芯' : '03' }}</span
         ><span>种子 {{ run.seed }}　 <button @click="retry">同种重开</button></span>
       </header>
       <h1>
         {{
           run.phase === 'end'
             ? run.load.hp
-              ? '三战通关'
-              : '战败 · 第 ' + run.reports.length + ' 战'
+              ? practice
+                ? '练习完成'
+                : '三战通关'
+              : practice
+                ? '练习战败'
+                : '战败 · 第 ' + run.reports.length + ' 战'
             : run.phase === 'loot'
               ? '战利品 · 三选一'
               : '整备　/　' + run.stage.name.split('　')[1]
@@ -138,7 +146,7 @@ onUnmounted(() => window.removeEventListener('keydown', key));
       </template>
       <div v-else-if="run.phase === 'prep'" class="layout">
         <div>
-          <h3>手提箱　/　金框内战斗生效</h3>
+          <h3>手提箱　/　全部已解锁格生效</h3>
           <CaseCanvas
             :board="run.preview ?? run.board"
             :revision="rev"
@@ -190,11 +198,15 @@ onUnmounted(() => window.removeEventListener('keydown', key));
             <b>{{ r.label }}</b
             >　{{ r.id === 'shield' ? '占两格，挡一次飞斧' : '占一格，★ 指向手枪，冷却 1.2 秒' }}
           </button>
-          <p>建议放在手枪左边的空格。机芯和草药需先移出托盘。</p>
+          <p>
+            {{
+              practice
+                ? '练打断：合成装弹器放在手枪左侧，选 0.25×，飞斧蓄力时按 Q。'
+                : '建议放在手枪左边的空格。机芯和草药需先移出托盘。'
+            }}
+          </p>
           <button
-            :disabled="
-              !!pick || run.load.hp >= 100 || !run.board.placed.some((i) => i.id === 'green_herb')
-            "
+            :disabled="!!pick || run.load.hp >= 100 || !run.available('green_herb').length"
             @click="
               run.heal();
               cancel('已使用草药');
@@ -204,9 +216,19 @@ onUnmounted(() => window.removeEventListener('keydown', key));
           </button>
           <p class="hint">{{ hint }}</p>
           <b
-            >出战　{{
+            >出战 · 护盾 {{ run.available('shield').length }}　草药
+            {{ run.available('green_herb').length }}　<br />{{
               run.guns
-                .map((g) => g.name + (g.linked ? ' ★' : '') + ' ' + g.cooldown / 1000 + 's')
+                .map(
+                  (g) =>
+                    g.name +
+                    (g.linked ? ' ★' : '') +
+                    ' ' +
+                    g.cooldown / 1000 +
+                    's · ' +
+                    g.cost +
+                    '点',
+                )
                 .join('　') || '请先装入武器'
             }}</b
           >
@@ -218,7 +240,7 @@ onUnmounted(() => window.removeEventListener('keydown', key));
               rev++;
             "
           >
-            进入第 {{ run.reports.length + 1 }} 战　→
+            {{ practice ? '进入混合战' : '进入第 ' + (run.reports.length + 1) + ' 战' }}　→
           </button>
         </div>
       </div>
@@ -337,7 +359,7 @@ button:disabled {
   color: #192224;
   font-weight: 700;
   text-align: center;
-  margin-top: 18px;
+  margin-top: 10px;
 }
 .hint {
   color: #f1b282;
@@ -346,5 +368,21 @@ button:disabled {
 canvas {
   max-width: 100%;
   height: auto !important;
+}
+@media (max-height: 780px) {
+  section {
+    padding: 10px 0;
+  }
+  h1,
+  h3 {
+    margin: 8px 0;
+  }
+  .recipe,
+  .go {
+    padding: 10px;
+  }
+  .status {
+    padding: 9px 14px;
+  }
 }
 </style>

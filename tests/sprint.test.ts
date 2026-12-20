@@ -95,3 +95,92 @@ test('unspent shield, medication, ammunition and layout persist across fights; r
   assert.deepEqual(again.board.serialize(), initial);
   assert.equal(again.load.hp, 100);
 });
+
+test('full case: both ends below row two match preview, tray and unsupported cells are inert', () => {
+  assert.equal(catalog.config.beltRows, catalog.config.rows);
+  const r = new Run(
+    {
+      ...catalog,
+      config: { ...catalog.config, rows: 4, beltRows: 4, initialUnlockedRect: [0, 0, 7, 4] },
+    },
+    waves,
+    17,
+    true,
+  );
+  assert.equal(r.begin('speed_loader'), '');
+  assert.ok(r.commit(0, 0));
+  const b = r.board;
+  const item = (id: string) => b.placed.find((i) => i.id === id)!;
+  const move = (id: string, x: number, y: number) =>
+    assert.ok(b.moveOnBoard(item(id).uid, x, y, 0).ok);
+  const gun = item('sls_pistol');
+  const mod = item('speed_loader');
+  const preview = () => r.guns.find((g) => g.uid === gun.uid);
+  assert.equal(preview()?.cooldown, 1200);
+  move(gun.id, 1, 2);
+  assert.equal(preview()?.cooldown, 1500);
+  move(mod.id, 0, 2);
+  move('combat_knife', 6, 2);
+  assert.ok(b.autoPlaceInBoard('shield').ok);
+  move('shield', 5, 2);
+  const fight = () => new BeltFight(r.stage, b, r.load);
+  const f = fight();
+  assert.deepEqual(
+    f.guns,
+    r.guns.map((g) => ({ ...g, waiting: true })),
+  );
+  assert.equal(f.shields.length, 1);
+  assert.equal(f.supplies.length, 1);
+  assert.ok(f.absorb(25));
+  assert.equal(f.shields.length, 0);
+  f.hold(gun.uid);
+  f.aim('E1', 'body');
+  f.toggle();
+  f.advance(1190);
+  assert.equal(f.ammo.pistol, 16);
+  f.advance(10);
+  assert.equal(f.ammo.pistol, 15);
+  b.unlockedCells.delete('1,3');
+  assert.equal(preview(), undefined);
+  assert.equal(b.beltLinks().length, 0);
+  b.unlockedCells.add('1,3');
+  b.unlockedCells.delete('0,2');
+  assert.equal(preview()?.cooldown, 1500);
+  b.unlockedCells.add('0,2');
+  for (const i of [mod, item('shield'), item('green_herb')]) assert.ok(b.moveToTray(i.uid).ok);
+  assert.equal(preview()?.cooldown, 1500);
+  assert.equal(fight().shields.length, 0);
+  assert.equal(fight().supplies.length, 0);
+  assert.ok(b.placeFromTray(mod.uid, 0, 2, 0).ok);
+  assert.ok(b.moveToTray(gun.uid).ok);
+  assert.equal(preview(), undefined);
+  assert.equal(
+    fight().guns.some((g) => g.uid === gun.uid),
+    false,
+  );
+  assert.equal(b.beltLinks().length, 0);
+});
+
+test('mixed fight: same commands at fixed ticks survive pause and different frame sizes', () => {
+  function play(frame: number) {
+    const r = new Run(catalog, waves, 17, true);
+    r.start();
+    const f = r.fight;
+    f.toggle();
+    function until(t: number) {
+      while (f.time < t && !f.outcome) f.advance(Math.min(frame, t - f.time - f.carry));
+    }
+    until(1430);
+    f.toggle();
+    f.advance(5000);
+    assert.equal(f.time, 1430);
+    f.intercept(f.foes[1], f.guns[0]);
+    f.toggle();
+    until(1600);
+    assert.equal(f.interrupts, 1);
+    assert.equal(f.guns[0].intercept, undefined);
+    until(12000);
+    return [f.hp, f.ammo, f.strikes, f.foes];
+  }
+  assert.deepEqual(play(6.25), play(50));
+});

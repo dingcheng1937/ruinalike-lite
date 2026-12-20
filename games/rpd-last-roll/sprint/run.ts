@@ -38,7 +38,12 @@ export class Run extends Kit {
   meds = 0;
   loot = '';
   fight!: BeltFight;
-  constructor(catalog: GridCaseCatalog, waves: DepthEncounterDef[], seed: number) {
+  constructor(
+    catalog: GridCaseCatalog,
+    waves: DepthEncounterDef[],
+    seed: number,
+    practice = false,
+  ) {
     super(catalog);
     this.seed = seed;
     let state = seed;
@@ -50,10 +55,18 @@ export class Run extends Kit {
         return { ...u, distance: u.distance! + ((state >>> 28) - 7) / 10 };
       }),
     }));
-    this.start();
+    if (practice) {
+      this.stages = this.stages.slice(-1);
+      this.stages[0].name = '练习　混合战　·　种子 ' + seed;
+      this.phase = 'prep';
+      this.board.autoPlaceInBoard('core');
+    } else this.start();
   }
   get stage() {
     return this.stages[this.reports.length];
+  }
+  available(id: string) {
+    return this.board.placed.filter((i) => i.id === id && this.board.inBelt(i));
   }
   get guns() {
     return weapons(this.board);
@@ -95,7 +108,7 @@ export class Run extends Kit {
     this.load = { ...this.load, hp: b.hp, ammo: { ...b.ammo }, knife: b.knife };
     this.meds = 0;
     this.made = [];
-    this.phase = reason || this.reports.length === 3 ? 'end' : 'loot';
+    this.phase = reason || this.reports.length === this.stages.length ? 'end' : 'loot';
   }
   take(index: number) {
     if (this.phase !== 'loot' || !rewards[index]) return;
@@ -106,7 +119,7 @@ export class Run extends Kit {
   }
   heal() {
     if (this.phase !== 'prep' || this.preview || this.load.hp >= this.load.maxHp) return;
-    const item = this.board.placed.find((i) => i.id === 'green_herb');
+    const item = this.available('green_herb')[0];
     if (!item) return;
     this.load.hp = Math.min(this.load.maxHp, this.load.hp + this.board.getDef(item)!.healAmount!);
     this.spend([item.uid]);
