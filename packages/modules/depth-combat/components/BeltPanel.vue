@@ -552,7 +552,7 @@ onUnmounted(() => {
             <template v-if="session">　盾 {{ fight.shields.length }}</template>
           </p>
           <div class="row">
-            <b>快捷腰带　{{ fight.used }} / {{ fight.cap }} 控制点</b>
+            <b>战术背包　{{ fight.used }} / {{ fight.cap }} 控制点</b>
             <button v-if="preparing()" @click="changeMode">
               {{ edit ? '完成整理' : '整理背包' }}
             </button>
@@ -586,7 +586,7 @@ onUnmounted(() => {
         </div>
         <div class="orders">
           <template v-if="edit">
-            <p>金框内才可用。点击物品再点空格放置，右键旋转。</p>
+            <p>点击物品再点空格放置，右键旋转。</p>
             <div class="row">
               <button :disabled="!pick" @click="rotate">旋转</button>
               <button :disabled="pick?.mode !== 'board'" @click="place(0, 0, true)">
@@ -625,7 +625,7 @@ onUnmounted(() => {
                 <button @click="selected = ''">取消选择</button>
               </template>
               <small v-else>{{
-                fight.used ? '金框内可用 · 点击物品使用或选择武器' : '空格暂停 · 金框外物品锁定'
+                fight.used ? '点击物品使用或选择武器' : '空格暂停 · 托盘物品不生效'
               }}</small>
               <button
                 v-if="preparing()"

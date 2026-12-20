@@ -265,7 +265,30 @@ try {
   await p.getByTestId('grid-case-modal').waitFor({ state: 'visible', timeout: 5000 });
   const caseCanvasBox = await p.getByTestId('grid-case-canvas').boundingBox();
   assert.ok(caseCanvasBox && caseCanvasBox.width > 200 && caseCanvasBox.height > 150, 'grid-case-canvas visible');
+  await settle(p,250);
   await saveShot(p, 'lr_01_grid_case.png');
+  const pack = async()=> (await readState(p)).moduleState['grid-case'];
+  const dragCell = async(x,y,x2,y2)=>{
+    const box=await p.getByTestId('grid-case-canvas').boundingBox();
+    const point=(i,j)=>[box.x+(42+i*56)*box.width/420,box.y+(42+j*56)*box.height/308];
+    await p.mouse.move(...point(x,y));
+    await p.mouse.down();
+    await p.mouse.move(...point(x2,y2),{steps:8});
+    await p.mouse.up();
+    await settle(p,100);
+  };
+  const original=(await pack()).placed;
+  await dragCell(0,0,6,4);
+  assert.deepEqual((await pack()).placed,original);
+  await p.getByTestId('case-bags').click();
+  await dragCell(0,0,1,1);
+  assert.equal((await pack()).placed[0].x,1);
+  await p.keyboard.press('ArrowDown');
+  assert.equal((await pack()).placed[0].y,2);
+  await p.getByTestId('grid-case-undo').click();
+  await p.getByTestId('grid-case-undo').click();
+  assert.deepEqual((await pack()).placed,original);
+  await p.getByRole('button',{name:'物品层'}).click();
   await p.getByTestId('grid-case-close').click();
   await p.getByTestId('grid-case-modal').waitFor({ state: 'hidden', timeout: 5000 });
 
@@ -319,11 +342,28 @@ try {
   await p.keyboard.press('KeyB');
   await p.getByTestId('grid-case-modal').waitFor({ state: 'visible', timeout: 5000 });
 
+  // Drag from the tray by the image, then restore the original pickup state.
+  const trayIcon=p.getByTestId('grid-case-tray-red_herb').locator('img');
+  await trayIcon.hover();
+  await p.mouse.down();
+  const trayBox=await p.getByTestId('grid-case-canvas').boundingBox();
+  await p.mouse.move(trayBox.x+154*trayBox.width/420,trayBox.y+154*trayBox.height/308,{steps:8});
+  await p.mouse.up();
+  assert.ok((await pack()).placed.some(i=>i.id==='red_herb' && i.x===2 && i.y===2));
+  await p.getByTestId('grid-case-undo').click();
+  assert.ok((await pack()).tray.some(i=>i.id==='red_herb'));
+
   // Pick laser_sight, rotate 270 deg (KeyR x3) so ☆ points UP into sls_pistol at (0,1), then place at (0, 2)
   await p.getByTestId('grid-case-tray-laser_sight').locator('button').first().click();
   await p.keyboard.press('KeyR');
   await p.keyboard.press('KeyR');
   await p.keyboard.press('KeyR');
+  const previewBox=await p.getByTestId('grid-case-canvas').boundingBox();
+  await p.mouse.move(previewBox.x+42*previewBox.width/420,previewBox.y+154*previewBox.height/308);
+  await settle(p,180);
+  assert.match(await p.locator('.grid-case-mods').innerText(),/1\.5 → 1\.3/);
+  assert.ok((await pack()).tray.some(i=>i.id==='laser_sight'));
+  await saveShot(p,'lr_preview.png');
   await clickCaseCell(p, 0, 2);
 
   // Craft mixed_herb and place at (1, 3) in the first expansion strip
@@ -331,7 +371,7 @@ try {
   await clickCaseCell(p, 1, 3);
 
   const modsText = await p.locator('.grid-case-mods').innerText();
-  assert.match(modsText, /暂无生效配件/, 'a stored sight must not improve the pistol');
+  assert.match(modsText, /1\.3 秒/, 'sight in the third row improves the pistol');
   const afterCraftState = await readState(p);
   assert.equal(afterCraftState.inventory.mixed_herb, 1);
   assert.equal(afterCraftState.inventory.green_herb ?? 0, 0);
@@ -342,7 +382,13 @@ try {
   await p.getByTestId('grid-case-modal').waitFor();
   assert.equal(await p.getByTestId('grid-case-tray-mixed_herb').count(), 0);
   assert.ok(await p.getByTestId('grid-case-craft-craft_mixed_herb').isDisabled());
+  await settle(p,300);
   await saveShot(p, 'lr_04_case_mods.png');
+  await p.getByTestId('case-bags').click();
+  await dragCell(1,3,3,3);
+  assert.equal((await pack()).placed.find(i=>i.id==='mixed_herb').x,3);
+  await saveShot(p,'lr_bags.png');
+  await p.getByTestId('grid-case-undo').click();
   await p.getByTestId('grid-case-close').click();
   await p.getByTestId('grid-case-modal').waitFor({ state: 'hidden', timeout: 5000 });
 

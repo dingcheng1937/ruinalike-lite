@@ -34,7 +34,7 @@ function openCase() {
       data-testid="open-grid-case-btn"
       @click="openCase"
     >
-      <span>战术手提箱 (B)</span>
+      <span>战术背包 (B)</span>
       <span class="grid-case-hud-meta">
         {{ summary.occupied }}/{{ summary.unlocked }}格
         <template v-if="summary.links > 0"> · {{ summary.links }}改装</template>

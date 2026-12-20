@@ -8,6 +8,67 @@ import CaseCanvas from '../../../shared/case/components/CaseCanvas.vue';
 const store = useGameStore();
 const board = shallowRef<AttacheCaseBoard>(new AttacheCaseBoard(store.bundle.gridCase));
 const revision = ref(0);
+const canvas = ref<InstanceType<typeof CaseCanvas>>();
+const bagLayer = ref(false);
+const preview = shallowRef<AttacheCaseBoard | null>(null);
+const message = ref('');
+const overflow = ref(false);
+const iconRoot = import.meta.env.BASE_URL;
+const detail = computed(
+  () =>
+    inspectedDef.value?.def ??
+    board.value.getDef(bagLayer.value ? '__base' : (board.value.placed[0]?.id ?? '')),
+);
+let checkpoint: ReturnType<AttacheCaseBoard['snapshotLayout']>;
+function returnToLayout() {
+  if (picking.value) cancelPick();
+  board.value.restoreLayout(checkpoint);
+  overflow.value = false;
+  selectedUid.value = null;
+  saveBoard();
+  store.resolveModuleInteraction({ closed: true });
+}
+const display = computed(() => preview.value ?? board.value);
+function setPreview(next: AttacheCaseBoard | null, text: string) {
+  preview.value = next;
+  message.value = text;
+}
+function switchLayer() {
+  cancelPick();
+  selectedUid.value = null;
+  hoveredInst.value = null;
+  bagLayer.value = !bagLayer.value;
+  statusToast.value = '';
+}
+function split(uid: string) {
+  if (picking.value?.mode==='craft')return;
+  if (picking.value) cancelPick();
+  if (board.value.split(uid)) {
+    saveBoard();
+    statusToast.value = '已拆出一份至托盘';
+  }
+}
+const grips = computed(() => {
+  void revision.value;
+  return display.value.placed
+    .filter((i) => display.value.inBelt(i))
+    .flatMap((i) => {
+      const g = display.value.resolveGrip(i);
+      const base = board.value.resolveGrip(i);
+      if (!g) return [];
+      const stat = (v: number, old?: number) =>
+        old !== undefined && v !== old ? old + ' → ' + v : String(v);
+      return [
+        {
+          uid: i.uid,
+          label: g.label,
+          linked: g.linked,
+          interval: stat(g.cooldown / 1000, base && base.cooldown / 1000),
+          cost: stat(g.stamina, base?.stamina),
+        },
+      ];
+    });
+});
 const selectedUid = ref<string | null>(null);
 const hoveredInst = ref<CaseInstance | null>(null);
 const statusToast = ref('');
@@ -30,6 +91,7 @@ function loadBoard() {
     store.bundle.gridCase,
   );
   board.value.syncFromExploreInventory(store.inventory);
+  checkpoint = board.value.snapshotLayout();
   revision.value += 1;
 }
 
@@ -38,9 +100,33 @@ function saveBoard() {
   revision.value += 1;
 }
 
+const debugHost = window as Window & { render_game_to_text?: () => string };
+let originalText: typeof debugHost.render_game_to_text;
+function describePack() {
+  return JSON.stringify({
+    mode: bagLayer.value ? 'bags' : 'items',
+    coordinates: '格位左上角 (0,0)，向右和向下递增',
+    ...board.value.snapshotLayout(),
+    picking: picking.value,
+    grips: grips.value,
+    feedback: message.value || statusToast.value,
+  });
+}
+function releaseDebug() {
+  if (debugHost.render_game_to_text === describePack) debugHost.render_game_to_text = originalText;
+}
 watch(isOpen, (open) => {
+  if (!open) releaseDebug();
+  else if (__RUINALIKE_TEST_HOOK__) {
+    originalText = debugHost.render_game_to_text;
+    debugHost.render_game_to_text = describePack;
+  }
   if (open) {
     loadBoard();
+    overflow.value = false;
+    bagLayer.value = false;
+    hoveredInst.value = null;
+    setPreview(null, '');
     picking.value = null;
     selectedUid.value = null;
     statusToast.value = '';
@@ -49,12 +135,12 @@ watch(isOpen, (open) => {
 
 const weaponMods = computed(() => {
   void revision.value;
-  return board.value.computeWeaponMods();
+  return display.value.computeWeaponMods();
 });
 
 const beltLabels = computed(() => {
   void revision.value;
-  return board.value.beltLinks().map(link => link.label);
+  return display.value.beltLinks().map((link) => link.label);
 });
 
 const recipes = computed(() => {
@@ -63,10 +149,12 @@ const recipes = computed(() => {
 });
 
 const inspectedDef = computed(() => {
-  const uid = selectedUid.value;
+  void revision.value;
+  const uid = picking.value?.uid ?? hoveredInst.value?.uid ?? selectedUid.value;
   const inst =
     (uid &&
-      (board.value.placed.find((p) => p.uid === uid) ??
+      (board.value.bags.find((b) => b.uid === uid) ??
+        board.value.placed.find((p) => p.uid === uid) ??
         board.value.tray.find((t) => t.uid === uid))) ||
     hoveredInst.value;
   if (!inst) return null;
@@ -92,19 +180,23 @@ function pickBoardItem(inst: CaseInstance) {
     originRot,
   };
   revision.value += 1;
-  statusToast.value = '点击手提箱空位落格，按 R 或右键旋转，Esc 放回原位';
+  statusToast.value = bagLayer.value
+    ? '移动包袋 · 非空包袋不能旋转'
+    : '选择落点，重叠时预览合并或互换';
 }
 
-function pickTrayItem(inst: CaseInstance) {
+function pickTrayItem(inst: CaseInstance, e?: MouseEvent) {
   if (picking.value) return;
+  bagLayer.value = board.value.getDef(inst)?.type === 'bag';
+  if (e) canvas.value?.trayDrag(e);
   picking.value = {
     mode: 'tray',
     uid: inst.uid,
     itemId: inst.id,
-    rotation: 0,
+    rotation: inst.rotation,
   };
   selectedUid.value = inst.uid;
-  statusToast.value = '点击手提箱格子放置，按 R 或右键旋转';
+  statusToast.value = '选择落点，绿色可放置，红色不可放置';
 }
 
 function placeAt(x: number, y: number) {
@@ -128,14 +220,14 @@ function placeAt(x: number, y: number) {
       }
     }
     board.value.acknowledgeInventory(store.inventory);
+    checkpoint = board.value.snapshotLayout();
     picking.value = null;
     saveBoard();
     statusToast.value = `合成完成并装入【${board.value.getDef(p.itemId)?.name ?? p.itemId}】`;
     return;
   }
 
-  const res = p.mode === 'board' ? board.value.moveOnBoard(p.uid, x, y, p.rotation)
-    : board.value.placeFromTray(p.uid, x, y, p.rotation);
+  const res = board.value.drop(p.uid, x, y, p.rotation);
   if (!res.ok) {
     statusToast.value = res.reason ?? '此处无法放置';
     return;
@@ -143,7 +235,7 @@ function placeAt(x: number, y: number) {
   picking.value = null;
   selectedUid.value = res.uid ?? null;
   saveBoard();
-  statusToast.value = '已调整位置';
+  statusToast.value = res.reason ?? '已调整位置';
 }
 
 function cancelPick() {
@@ -168,7 +260,10 @@ function rotateCurrent() {
     return;
   }
   if (selectedUid.value) {
-    const res = board.value.rotateOnBoard(selectedUid.value);
+    const bag = board.value.bags.find((b) => b.uid === selectedUid.value);
+    const res = bag
+      ? board.value.moveBag(bag.uid, bag.x, bag.y, (bag.rotation + 1) % 4)
+      : board.value.rotateOnBoard(selectedUid.value);
     if (!res.ok) {
       statusToast.value = res.reason ?? '原地旋转空间不足，请先拿起再旋转';
       return;
@@ -180,8 +275,12 @@ function rotateCurrent() {
 
 function moveSelectedToTray() {
   if (!selectedUid.value || (picking.value && picking.value.mode !== 'board')) return;
-  const item = board.value.placed.find(p => p.uid === selectedUid.value);
-  if (item && board.value.getDef(item.id)?.weaponId && board.value.getPlacedWeapons().length === 1) {
+  const item = board.value.placed.find((p) => p.uid === selectedUid.value);
+  if (
+    item &&
+    board.value.getDef(item.id)?.weaponId &&
+    board.value.getPlacedWeapons().length === 1
+  ) {
     statusToast.value = '至少保留一把枪在箱内';
     return;
   }
@@ -190,11 +289,12 @@ function moveSelectedToTray() {
   if (res.ok) {
     saveBoard();
     statusToast.value = '已移至待整理托盘';
-  }
+  } else statusToast.value = res.reason ?? '';
 }
 
 function startCraft(recipeId: string) {
   if (picking.value) return;
+  bagLayer.value = false;
   const res = board.value.beginCraft(recipeId);
   if (!res.ok || !res.recipe) {
     statusToast.value = res.reason ?? '无法开始合成';
@@ -213,18 +313,22 @@ function startCraft(recipeId: string) {
 function useMedicalInst(inst: CaseInstance) {
   const def = board.value.getDef(inst.id);
   if (!def?.healAmount) return;
-  if (picking.value) return;
+  if (picking.value?.mode === 'craft') return;
+  if (picking.value) cancelPick();
   const curHp = store.getFlagNumber('status.hp');
   const maxHp = store.bundle.combat?.runDefaults.maxHp ?? 100;
   if (curHp >= maxHp) {
     statusToast.value = '当前体力已满，无需使用医疗补给';
     return;
   }
+  if (!board.value.consumeOne(inst.uid)) return;
   if (def.exploreItemId) {
     store.removeItemDirect(def.exploreItemId, 1);
   }
-  if (def.exploreItemId) board.value.syncFromExploreInventory(store.inventory);
-  else board.value.removeItemById(inst.id, 1);
+  board.value.acknowledgeInventory(store.inventory);
+  checkpoint = board.value.snapshotLayout();
+  hoveredInst.value = null;
+  selectedUid.value = null;
   const nextHp = Math.min(maxHp, curHp + def.healAmount);
   store.setFlagValue('status.hp', nextHp);
   store.triggerFlash('amber');
@@ -252,12 +356,35 @@ function closeModal() {
   if (picking.value) {
     cancelPick();
   }
+  if (board.value.tray.length && !board.value.stowTray()) {
+    overflow.value = true;
+    statusToast.value = '空间不足，整理托盘后再完成整备';
+    return;
+  }
   saveBoard();
   store.resolveModuleInteraction({ closed: true });
 }
 
 function onKeyDown(e: KeyboardEvent) {
   if (!isOpen.value || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (bagLayer.value && !picking.value && e.code.startsWith('Arrow')) {
+    e.preventDefault();
+    const dx = Number(e.code === 'ArrowRight') - Number(e.code === 'ArrowLeft');
+    const dy = Number(e.code === 'ArrowDown') - Number(e.code === 'ArrowUp');
+    if (board.value.shiftAll(dx, dy)) {
+      saveBoard();
+      statusToast.value = '已平移全部包袋';
+    } else statusToast.value = '已到达边界';
+    return;
+  }
+  if (e.code === 'KeyZ') {
+    undoLayout();
+    return;
+  }
+  if (e.code === 'KeyY') {
+    redoLayout();
+    return;
+  }
   if (e.code === 'KeyB') {
     e.preventDefault();
     closeModal();
@@ -276,9 +403,13 @@ function onKeyDown(e: KeyboardEvent) {
 
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown);
+  for (const def of Object.values(store.bundle.gridCase?.items ?? {})) {
+    if (def.icon) new Image().src = iconRoot + def.icon;
+  }
 });
 
 onUnmounted(() => {
+  releaseDebug();
   window.removeEventListener('keydown', onKeyDown);
 });
 </script>
@@ -291,11 +422,11 @@ onUnmounted(() => {
       data-testid="grid-case-modal"
       @click.self="closeModal"
     >
-      <section class="grid-case-dialog" aria-label="战术手提箱">
+      <section class="grid-case-dialog" aria-label="战术背包">
         <header class="grid-case-header">
           <div>
-            <span class="grid-case-eyebrow">TACTICAL ATTACHE CASE</span>
-            <h3>战术手提箱整理与改装</h3>
+            <span class="grid-case-eyebrow">TACTICAL LOADOUT</span>
+            <h3>战术背包</h3>
           </div>
           <div class="grid-case-header-actions">
             <button
@@ -337,9 +468,31 @@ onUnmounted(() => {
 
         <div class="grid-case-body">
           <div class="grid-case-left">
+            <div class="case-layer">
+              <button
+                class="btn-mini"
+                :class="{ primary: !bagLayer }"
+                @click="bagLayer && switchLayer()"
+              >
+                物品层
+              </button>
+              <button
+                data-testid="case-bags"
+                class="btn-mini"
+                :class="{ primary: bagLayer }"
+                @click="!bagLayer && switchLayer()"
+              >
+                包袋层
+              </button>
+              <span>{{ board.getOccupiedCount() }} / {{ board.getUnlockedCount() }} 格已用</span>
+            </div>
             <CaseCanvas
               :board="board"
-              :belt="board.beltRows > 0"
+              ref="canvas"
+              organize
+              :bag-layer="bagLayer"
+              :belt="board.beltRows > 0 && board.beltRows < board.rows"
+              @preview="setPreview"
               :revision="revision"
               :picking="picking"
               :selected-uid="selectedUid"
@@ -351,22 +504,22 @@ onUnmounted(() => {
               @hover-item="(inst) => (hoveredInst = inst)"
             />
             <div class="grid-case-status-bar">
-              <span>
-                拖动或点选移位 · 右键旋转 · Esc 取消<br />
-                已用 {{ board.getOccupiedCount() }} 格 · 已解锁 {{ board.getUnlockedCount() }} /
-                {{ board.cols * board.rows }} 格（拾取腰包等道具可继续扩容）
-              </span>
-              <span v-if="hoveredInst" class="grid-case-hover-name">
-                {{ board.getDef(hoveredInst.id)?.name }} · {{ board.getDef(hoveredInst.id)?.description }}
-              </span>
-              <span v-if="statusToast" class="grid-case-toast">{{ statusToast }}</span>
+              <span>{{
+                bagLayer
+                  ? '方向键平移全部 · 跨包物品需先移开'
+                  : '拖动或点击拿取 · 右键 / R 旋转 · Esc 取消'
+              }}</span>
+              <span class="grid-case-toast">{{ message || statusToast }}</span>
             </div>
-          </div>
-
-          <aside class="grid-case-right">
             <div class="grid-case-panel">
-              <h4>待整理物品 / 随身补给 ({{ board.tray.length }})</h4>
-              <div class="grid-case-tray">
+              <button v-if="overflow" class="btn-mini" @click="returnToLayout">
+                撤销本轮整理并退出
+              </button>
+              <h4>临时托盘 ({{ board.tray.length }})</h4>
+              <div
+                class="grid-case-tray"
+                @mouseup.left="picking?.mode === 'board' && moveSelectedToTray()"
+              >
                 <div
                   v-for="inst in board.tray"
                   :key="inst.uid"
@@ -376,9 +529,21 @@ onUnmounted(() => {
                   <button
                     type="button"
                     class="btn-mini"
-                    @click="pickTrayItem(inst)"
+                    @mousedown.left.prevent="pickTrayItem(inst, $event)"
+                    @dragstart.prevent
+                    @click="$event.detail === 0 && pickTrayItem(inst)"
+                    @mouseenter="hoveredInst = inst"
+                    @mouseleave="hoveredInst = null"
                   >
-                    拿起 {{ board.getDef(inst.id)?.name ?? inst.id }}
+                    <img
+                      v-if="board.getDef(inst)?.icon"
+                      :src="iconRoot + board.getDef(inst)?.icon"
+                      width="24"
+                      height="24"
+                      alt=""
+                    />
+                    {{ board.getDef(inst.id)?.name ?? inst.id
+                    }}{{ (inst.count ?? 1) > 1 ? ' ×' + inst.count : '' }}
                   </button>
                   <button
                     v-if="board.getDef(inst.id)?.healAmount"
@@ -390,10 +555,14 @@ onUnmounted(() => {
                     服用
                   </button>
                 </div>
-                <p v-if="board.tray.length === 0" class="grid-case-muted">暂存区空空如也。</p>
+                <p v-if="board.tray.length === 0" class="grid-case-muted">
+                  拖入物品可暂存，完成整备时自动收纳。
+                </p>
               </div>
               <button
-                v-if="selectedUid && board.placed.some((p) => p.uid === selectedUid)"
+                v-if="
+                  selectedUid && [...board.bags, ...board.placed].some((p) => p.uid === selectedUid)
+                "
                 type="button"
                 class="btn-mini"
                 style="margin-top: 6px"
@@ -402,21 +571,74 @@ onUnmounted(() => {
                 将选中物品移回托盘
               </button>
             </div>
-
-            <div v-if="board.beltRows" class="grid-case-panel">
-              <h4>战斗腰带 · 金框内可用</h4>
-              <div class="grid-case-mods">
-                <div>武器、药品和配件需完整放入金框。下方只作储存。</div>
-                <div class="grid-case-hover-name">{{ beltLabels.join(' · ') || '暂无生效配件 · 把星标对准腰带上的武器' }}</div>
+          </div>
+          <aside class="grid-case-right">
+            <div v-if="detail" class="grid-case-panel case-detail">
+              <img v-if="detail.icon" :src="iconRoot + detail.icon" width="72" height="72" alt="" />
+              <div>
+                <h4>{{ detail.name }}</h4>
+                <p class="grid-case-muted">{{ detail.description }}</p>
+                <button
+                  v-if="
+                    inspectedDef?.def?.healAmount &&
+                    selectedUid === inspectedDef.inst.uid &&
+                    board.placed.some((i) => i.uid === selectedUid)
+                  "
+                  class="btn-mini"
+                  @click="useMedicalInst(inspectedDef.inst)"
+                >
+                  使用补给
+                </button>
+                <button
+                  v-if="inspectedDef && (inspectedDef.inst.count ?? 1) > 1"
+                  class="btn-mini"
+                  @click="split(inspectedDef.inst.uid)"
+                >
+                  拆出一份
+                </button>
               </div>
             </div>
-            <div v-else class="grid-case-panel">
-              <h4>邻接改装增益（★ 接线生效）</h4>
+            <div class="grid-case-panel">
+              <h4>
+                {{
+                  board.beltRows === board.rows
+                    ? '全包联动 · 武器状态'
+                    : board.beltRows
+                      ? '战斗腰带 · 金框内可用'
+                      : '邻接改装增益（★ 接线生效）'
+                }}
+              </h4>
               <div class="grid-case-mods">
-                <div class="grid-case-hover-name">{{ [...weaponMods.pistol.activeLabels, ...weaponMods.shotgun.activeLabels].join(' · ') || '旋转配件，让 ★ 落在对应枪械上' }}</div>
+                <div
+                  v-for="g in grips"
+                  :key="g.uid"
+                  class="case-weapon"
+                  :class="{ 'grid-case-ready': g.linked }"
+                >
+                  <strong>{{ g.label }}</strong
+                  ><span>{{ g.interval }} 秒 / 次</span><span>体力 {{ g.cost }}</span>
+                </div>
+                <div v-if="board.beltRows && board.beltRows < board.rows">
+                  武器、药品和配件需完整放入金框。下方只作储存，不参与改装。
+                </div>
+                <div class="grid-case-hover-name">
+                  {{
+                    board.beltRows
+                      ? beltLabels.join(' · ') || '暂无生效配件 · 让 ★ 指向适配武器'
+                      : [
+                          ...weaponMods.pistol.activeLabels,
+                          ...weaponMods.shotgun.activeLabels,
+                        ].join(' · ') || '旋转配件，让 ★ 落在对应枪械上'
+                  }}
+                </div>
                 <div>
                   <strong>手枪：</strong>
-                  <span>弹容 +{{ weaponMods.pistol.magBonus }} · 散布 ×{{ weaponMods.pistol.spreadMult.toFixed(2) }} · </span>
+                  <span
+                    >弹容 +{{ weaponMods.pistol.magBonus }} · 散布 ×{{
+                      weaponMods.pistol.spreadMult.toFixed(2)
+                    }}
+                    ·
+                  </span>
                   <span>缩圈 ×{{ weaponMods.pistol.focusTimeMult.toFixed(2) }}</span> ·
                   <span>换弹 ×{{ weaponMods.pistol.reloadTimeMult.toFixed(2) }}</span> ·
                   <span>伤害 ×{{ weaponMods.pistol.dmgMult.toFixed(2) }}</span>
@@ -433,15 +655,13 @@ onUnmounted(() => {
             <div class="grid-case-panel">
               <h4>现场调配 / 合成</h4>
               <div class="grid-case-recipes">
-                <div
-                  v-for="r in recipes"
-                  :key="r.id"
-                  class="grid-case-recipe-row"
-                >
+                <div v-for="r in recipes" :key="r.id" class="grid-case-recipe-row">
                   <div>
                     <strong>{{ r.label ?? board.getDef(r.resultId)?.name ?? r.resultId }}</strong>
                     <div class="grid-case-muted">
-                      原料：{{ r.ingredients.map((id) => board.getDef(id)?.name ?? id).join(' + ') }}
+                      原料：{{
+                        r.ingredients.map((id) => board.getDef(id)?.name ?? id).join(' + ')
+                      }}
                       <span :class="r.canCraft ? 'grid-case-ready' : 'grid-case-short'">
                         · {{ r.canCraft ? '材料齐全，可合成' : '材料不足' }}
                       </span>
@@ -460,11 +680,6 @@ onUnmounted(() => {
                 </div>
                 <p v-if="recipes.length === 0" class="grid-case-muted">此关卡未配置合成配方。</p>
               </div>
-            </div>
-
-            <div v-if="inspectedDef?.def" class="grid-case-panel">
-              <h4>{{ inspectedDef.def.name }}</h4>
-              <p class="grid-case-muted">{{ inspectedDef.def.description }}</p>
             </div>
           </aside>
         </div>
@@ -628,8 +843,62 @@ onUnmounted(() => {
   font-size: calc(11px * var(--ui-scale, 1));
   color: var(--text-muted);
 }
-.grid-case-left { position: sticky; top: 0; }
-.grid-case-status-bar { max-width: 420px; }
-.grid-case-right { min-width: 0; }
-@media(max-width:820px) { .grid-case-left { position: static; } }
+.grid-case-left {
+  position: sticky;
+  top: 0;
+}
+.grid-case-status-bar {
+  max-width: 420px;
+}
+.grid-case-right {
+  min-width: 0;
+}
+@media (max-width: 820px) {
+  .grid-case-left {
+    position: static;
+  }
+}
+.case-layer,
+.case-weapon {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.case-layer span {
+  margin-left: auto;
+  font-size: 13px;
+}
+.case-weapon {
+  justify-content: space-between;
+  padding: 7px 0;
+  border-bottom: 1px solid #ffffff19;
+}
+.case-detail,
+.grid-case-tray-item button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.case-detail {
+  min-height: 94px;
+}
+.case-detail img {
+  border-radius: 5px;
+}
+.grid-case-left :deep(.grid-case-canvas) {
+  width: 100% !important;
+  height: auto !important;
+  max-width: 100%;
+}
+.grid-case-status-bar {
+  min-height: 36px;
+}
+.grid-case-left {
+  min-width: 0;
+}
+@media (min-width: 821px) {
+  .grid-case-body {
+    grid-template-columns: minmax(0, 1.2fr) minmax(310px, 1fr);
+  }
+}
 </style>

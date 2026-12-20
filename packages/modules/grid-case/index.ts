@@ -12,7 +12,7 @@ const gridCaseModule: ExplorerModule = {
   shortcuts: [
     {
       key: 'b',
-      description: '打开战术手提箱',
+      description: '打开战术背包',
       handler: (ctx) => {
         if (ctx.isModalOpen()) return;
         void ctx.openModuleInteraction(GRID_CASE_MODULE_ID, { mode: 'manage' });

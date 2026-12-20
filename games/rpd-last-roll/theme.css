@@ -45,3 +45,26 @@
 .iso-pin:is(:hover, :focus-visible) .iso-pin-footprint {
   border-color: #9de2ec;
 }
+
+/* 背包与战术界面共用的深色金属底和暖色焦点 */
+.grid-case-backdrop .grid-case-dialog {
+  background: linear-gradient(135deg, #18232e 0, #0c121b 38%, #090f15 100%);
+  box-shadow: 0 24px 80px #000a, inset 0 1px #ffe8ae1c;
+  border-color: #ae9260;
+  color: #e7edf5;
+}
+.grid-case-backdrop .grid-case-dialog .grid-case-panel {
+  background: linear-gradient(105deg, #182533c9, #101822);
+  border-color: #90adc137;
+}
+.grid-case-backdrop .case-detail {
+  border-left: 3px solid #eac277;
+}
+.grid-case-backdrop .grid-case-dialog .grid-case-muted {
+  color: #b8c6d6;
+  font-size: calc(12px * var(--ui-scale,1));
+  line-height: 1.6;
+}
+.grid-case-backdrop .grid-case-canvas { box-shadow: 0 5px 16px #050a1055; }
+.grid-case-backdrop .grid-case-tray-item button {cursor: grab;}
+.grid-case-backdrop .grid-case-tray-item button:active {cursor: grabbing;}
