@@ -1269,7 +1269,7 @@ test('headless combat hydrates legacy saves and writes resources once per encoun
   assert.equal(requests[0].playerHp, 100);
   assert.equal(flags['status.hp'], 100);
   let persisted = reachable();
-  assert.equal(persisted.knifeDurability, 96);
+  assert.equal(persisted.knifeDurability, 98);
   assert.deepEqual(persisted.ammo, { pistol: { mag: 7, reserve: 2 }, shotgun: { mag: 1, reserve: 0 } });
   assert.equal(persisted.encounters.enc_power.cleared, false);
   assert.equal(persisted.encounters.enc_power.remainingEnemies?.[0].hp, 55);
@@ -1281,7 +1281,7 @@ test('headless combat hydrates legacy saves and writes resources once per encoun
   assert.equal(requests[1].enemiesSnapshot?.[0].hp, 55, 're-entry must carry persisted enemy hp');
   assert.equal(flags['status.hp'], 100);
   persisted = reachable();
-  assert.equal(persisted.knifeDurability, 94);
+  assert.equal(persisted.knifeDurability, 96);
   assert.deepEqual(persisted.ammo, { pistol: { mag: 4, reserve: 2 }, shotgun: { mag: 1, reserve: 0 } });
   assert.equal(persisted.encounters.enc_power.cleared, true);
   assert.equal(persisted.encounters.enc_power.remainingEnemies, null);

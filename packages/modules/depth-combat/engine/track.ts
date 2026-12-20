@@ -27,6 +27,7 @@ export interface Grip {
   cooldown: number;
   range: number;
   damage: number;
+  side?: number;
   progress: number;
   active: boolean;
   kind?: 'knife' | 'shot' | 'spread';
@@ -81,6 +82,7 @@ export interface Strike {
   time: number;
   enemy: string;
   source: string;
+  side?: number;
   weapon?: string;
   part?: Part;
   kind: 'shot' | 'spread' | 'knife' | 'kick' | 'hurt';
@@ -318,6 +320,7 @@ export class Track {
     this.record({
       enemy: e.uid,
       source: g ? '#' + (this.guns.indexOf(g) + 1) + g.name : '踢击',
+      side: g?.side,
       weapon: g?.uid,
       part,
       kind: !g ? 'kick' : (g.kind ?? 'shot'),
@@ -386,7 +389,7 @@ export class Track {
     if (g.delay > 0) {
       g.delay = Math.max(0, g.delay - 10);
       g.status = '换握';
-      return;
+      if (g.delay || g.progress < g.cooldown) return;
     }
     g.progress = Math.min(g.progress + this.cooldownStep(g), g.cooldown);
     g.status = '充能';
@@ -406,6 +409,9 @@ export class Track {
       if (other.intercept === e.uid && (!e.hp || !e.charge)) other.intercept = undefined;
   }
   // Fixed 10 ms ticks keep the same order for browser frames and scripted runs.
+  retreatTick() {
+    return this.fleeing && (this.fleeing -= 10) <= 0;
+  }
   advance(ms: number) {
     if (this.paused || this.outcome || !Number.isFinite(ms) || ms <= 0) return;
     this.carry += ms;
@@ -418,7 +424,7 @@ export class Track {
       }
       this.tickPlayer();
       if (this.outcome) return;
-      if (this.fleeing && (this.fleeing -= 10) <= 0) {
+      if (this.retreatTick()) {
         this.outcome = 'evacuated';
         return;
       }

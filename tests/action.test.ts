@@ -78,7 +78,7 @@ test('holstered timers freeze and permanent orders survive draw and one shot ove
   f.switchTo(gun.uid);
   f.advance(f.tuning.draw);
   assert.equal(gun.progress, progress);
-  assert.equal(gun.shots, 0);
+  assert.equal(gun.shots, 1);
   f.target(gun.uid, 'E2', 'legs', true);
   f.advance(gun.cooldown - progress);
   assert.equal(f.strikes[0].enemy, 'E2');
@@ -88,7 +88,7 @@ test('holstered timers freeze and permanent orders survive draw and one shot ove
   f.advance(gun.cooldown);
   assert.equal(gun.order, undefined);
   f.advance(gun.cooldown);
-  assert.equal(gun.shots, 2);
+  assert.equal(gun.shots, 3);
 });
 test('manual fire never queues, does not inherit another weapon order or auto spend', () => {
   const f = fight(),
@@ -97,7 +97,7 @@ test('manual fire never queues, does not inherit another weapon order or auto sp
   f.target(gun.uid, 'E1', 'body');
   f.switchTo(heavy.uid);
   f.target(heavy.uid, 'E1', 'body');
-  f.advance(3000);
+  f.advance(f.tuning.draw);
   assert.equal(heavy.shots, 0);
   f.target(heavy.uid, 'E1', 'body');
   f.target(heavy.uid, 'E1', 'body');
@@ -138,7 +138,7 @@ test('shell hides anatomy and cannot stagger, consumes one intel and remaps only
   f.target(g.uid, e.uid, 'head');
   assert.equal(g.order, undefined);
   f.target(g.uid, e.uid, 'shell');
-  f.advance(g.cooldown + g.delay);
+  f.advance(g.delay);
   assert.equal(e.stance, e.spec.stance);
   assert.ok(e.hp >= e.spec.hp - 1);
   f.toggle();
@@ -156,7 +156,7 @@ test('retreat interrupts fire, penalizes misses, release keeps distance and flas
   f.advance(1100);
   assert.equal(f.hp, 100);
   f.advance(800);
-  assert.ok(f.fleeing > f.tuning.exit - 1900);
+  assert.ok(f.retreat < 1900 / f.tuning.pace);
   assert.ok(f.hp < 100);
   f.flash(f.bindable.find((i) => f.board.getDef(i)?.use === 'flash')!.uid);
   f.advance(1500);
@@ -179,7 +179,7 @@ test('same blade as active attacker and guard spends one durability pool across 
   f.foes[0].distance = 1.5;
   f.switchTo(blade.uid);
   f.target(blade.uid, 'E1', 'body');
-  f.advance(blade.cooldown + blade.delay);
+  f.advance(blade.delay);
   assert.equal(blade.shots, 1);
   assert.equal(f.knife, 100 - f.tuning.bladeCost);
   assert.equal(f.used, blade.cost);
@@ -224,7 +224,7 @@ test('leg injury and longer approach both defer the next leap; more enemies incr
   assert.ok(pursuit(4, 2000, 1).delay > close.delay);
   assert.ok(pursuit(4, 0, 3).hits > close.hits);
 });
-test('one defense cannot absorb two simultaneous incoming attacks', () => {
+test('one defense resolves simultaneous attacks independently', () => {
   const f = fight();
   for (const e of f.foes.slice(0, 2)) {
     e.charge = e.spec.windup - 50;
@@ -232,6 +232,59 @@ test('one defense cannot absorb two simultaneous incoming attacks', () => {
   }
   f.defend();
   f.advance(50);
-  assert.equal(f.stats.parries, 1);
-  assert.equal(f.hp, 100 - f.foes[1].spec.damage);
+  assert.equal(f.stats.parries, 2);
+  assert.equal(f.hp, 100);
+});
+
+test('first shot waits only for draw, even after selecting another unused gun', () => {
+  const f = fight(),
+    [gun, heavy] = f.guns;
+  f.switchTo(gun.uid);
+  f.target(gun.uid, 'E1', 'body');
+  f.advance(f.tuning.draw - 10);
+  assert.equal(gun.shots, 0);
+  f.advance(10);
+  assert.equal(gun.shots, 1);
+  f.switchTo(heavy.uid);
+  f.target(heavy.uid, 'E1', 'body');
+  f.advance(f.tuning.draw);
+  assert.equal(heavy.progress, heavy.cooldown);
+  assert.equal(heavy.shots, 0);
+  f.target(heavy.uid, 'E1', 'body');
+  assert.equal(heavy.shots, 1);
+});
+test('one press marks all current windups with independent grades', () => {
+  const f = fight(),
+    [a, b] = f.foes;
+  for (const e of [a, b]) e.distance = e.spec.range;
+  a.charge = a.spec.windup - 100;
+  b.charge = b.spec.windup - 600;
+  assert.ok(f.defend());
+  f.advance(100);
+  assert.ok(f.strikes[0].effects.includes('完美弹反'));
+  f.advance(500);
+  assert.ok(f.strikes[0].effects.includes('普通格挡'));
+  assert.equal(f.defended.size, 0);
+  a.rest = 0;
+  a.charge = a.spec.windup - 100;
+  f.advance(100);
+  assert.equal(f.strikes[0].hp, a.spec.damage);
+});
+test('real-time withdrawal holds for three seconds, freezes on pause, then decays', () => {
+  const f = fight();
+  f.blindUntil = 20000;
+  const wall = (ms: number) => f.advance(ms * f.tuning.pace);
+  f.withdraw();
+  wall(2000);
+  f.release();
+  wall(3000);
+  assert.ok(Math.abs(f.retreat - 2000) < 1);
+  f.toggle();
+  wall(5000);
+  f.toggle();
+  wall(1000);
+  assert.ok(Math.abs(f.retreat - 1000) < 1);
+  f.withdraw();
+  wall(4000);
+  assert.equal(f.outcome, 'evacuated');
 });

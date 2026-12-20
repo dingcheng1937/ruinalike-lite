@@ -13,9 +13,13 @@ export class ActionFight extends BeltFight {
   links = this.board.beltLinks();
   cores = new Map<string, { uid: string; ready: number; period: number; name: string }>();
   // Absolute deadlines use simulation time only, so pauses cannot age any of them.
+  recoveryEnd = new Map<string, number>();
+  defended = new Map<string, 'perfect' | 'normal'>();
+  retreat = 0;
+  grace = 0;
   guardUntil = 0;
   nextGuard = 0;
-  perfectUntil = 0;
+
   resumeUntil = 0;
   bladeUntil = 0;
   nextLeap = 0;
@@ -30,6 +34,7 @@ export class ActionFight extends BeltFight {
     this.blade = this.blades.find((g) => g.uid === saved?.blade)?.uid ?? this.blades[0]?.uid ?? '';
     this.durability = { ...saved?.durability };
     for (const g of this.guns) {
+      g.progress = g.cooldown;
       g.auto = saved?.modes[g.uid] ?? Math.max(g.grade!, g.ammoGrade!) < this.tuning.manualGrade;
       if (!g.ammo) this.durability[g.uid] ??= g.uid === this.blade ? load.knife : this.tuning.spare;
     }
@@ -115,7 +120,6 @@ export class ActionFight extends BeltFight {
     if (this.outcome) return;
     if (this.paused && this.started) {
       this.resumeUntil = this.time + this.tuning.resume;
-      this.perfectUntil = this.time;
     }
     super.toggle();
   }
@@ -129,6 +133,7 @@ export class ActionFight extends BeltFight {
       return;
     this.blade = uid;
     this.knife = this.durability[uid];
+    this.defended.clear();
     this.guardUntil = this.time;
     if (this.started) this.bladeUntil = this.time + this.tuning.bladeDraw;
   }
@@ -138,23 +143,36 @@ export class ActionFight extends BeltFight {
     this.durability[uid] = Math.max(0, this.durability[uid] - cost);
     if (uid === this.blade) this.knife = this.durability[uid];
   }
+  yellow(e: Foe) {
+    return (
+      !!e.charge &&
+      this.windup(e) - e.charge <= this.tuning.perfect &&
+      this.time >= Math.max(this.nextGuard, this.bladeUntil, this.resumeUntil) &&
+      this.knife >= this.tuning.guardCost
+    );
+  }
   defend() {
     if (this.paused || this.outcome || this.time < Math.max(this.bladeUntil, this.nextGuard))
       return false;
     const t = this.tuning;
+    for (const e of this.living)
+      if (e.charge && !this.defended.has(e.uid)) {
+        this.defended.set(e.uid, this.yellow(e) ? 'perfect' : 'normal');
+      }
     this.guardUntil = this.time + t.guard;
     this.nextGuard = this.time + t.recovery;
-    this.perfectUntil = this.time < this.resumeUntil ? this.time : this.time + t.perfect;
+
     return true;
   }
   override incoming(e: Foe, damage: number, effects: string[]) {
     const t = this.tuning;
-    if (this.guardUntil > 0 && this.time <= this.guardUntil) {
-      this.guardUntil = 0;
+    const guard = this.defended.get(e.uid);
+    if (guard) {
+      this.defended.delete(e.uid);
       this.stats.blocks++;
       const sound = !!this.blade && this.knife >= t.guardCost;
       this.spend(t.guardCost);
-      if (sound && this.time <= this.perfectUntil) {
+      if (sound && guard === 'perfect') {
         this.stats.parries++;
         e.rest = Math.max(e.rest, t.stagger);
         effects.push('完美弹反');
@@ -177,7 +195,7 @@ export class ActionFight extends BeltFight {
       effects.push('消耗护盾');
       return 0;
     }
-    if (this.fleeing) this.fleeing = Math.min(t.exit, this.fleeing + t.penalty);
+    if (this.fleeing) this.retreat = Math.max(0, this.retreat - t.penalty);
     return damage;
   }
   execute(e: Foe) {
@@ -207,8 +225,22 @@ export class ActionFight extends BeltFight {
   }
   override withdraw() {
     if (!this.canLeave || this.paused || this.outcome || this.fleeing) return;
-    this.fleeing = this.tuning.exit;
+    this.fleeing = this.tuning.exit - this.retreat;
+    this.grace = this.tuning.grace;
     this.pending = undefined;
+  }
+  // The simulation advances in 10ms steps at pace times wall speed.
+  override retreatTick() {
+    const delta = 10 / this.tuning.pace;
+    if (this.fleeing) {
+      this.retreat = Math.min(this.tuning.exit, this.retreat + delta);
+      this.fleeing = this.tuning.exit - this.retreat;
+      return this.fleeing < 1e-6;
+    }
+    const decay = Math.max(0, delta - this.grace);
+    this.grace = Math.max(0, this.grace - delta);
+    this.retreat = Math.max(0, this.retreat - decay * this.tuning.decay);
+    return false;
   }
   release() {
     this.fleeing = 0;
@@ -226,6 +258,7 @@ export class ActionFight extends BeltFight {
       e.charge = 0;
       e.rest = this.tuning.blind;
     }
+    this.defended.clear();
     this.pursuit.clear();
     this.log('闪光 · 全场致盲');
   }
@@ -236,7 +269,10 @@ export class ActionFight extends BeltFight {
     if (!e.hp) return;
     const t = this.tuning;
     if (this.fleeing) e.distance += t.backSpeed / 100;
-    if (e.down || !e.charge) this.pursuit.delete(e.uid);
+    if (e.down || !e.charge) {
+      this.pursuit.delete(e.uid);
+      this.defended.delete(e.uid);
+    }
     if (this.time < this.blindUntil) {
       e.rest = 0;
       if (e.down) super.advanceEnemy(e);
@@ -260,6 +296,7 @@ export class ActionFight extends BeltFight {
     const leap = distance !== undefined && e.charge > 0;
     if (leap && e.charge + 10 >= t.leap)
       e.distance = Math.max(t.contact, e.distance - t.leapMeters);
+    const attacking = e.charge > 0;
     const parries = this.stats.parries;
     super.advanceEnemy(e);
     if (leap && !e.charge) {
@@ -269,6 +306,7 @@ export class ActionFight extends BeltFight {
       const parried = this.stats.parries > parries;
       e.rest = Math.max(parried ? t.stagger : 0, t.chaseRest + travel);
     }
+    if (attacking && !e.charge && e.rest) this.recoveryEnd.set(e.uid, this.time + e.rest);
   }
 
   // Replace the selected weapon first, then the remaining grips in stable board order.
@@ -307,6 +345,8 @@ export class ActionFight extends BeltFight {
     if (!g || this.outcome || this.fleeing) return;
     if (!g.active) {
       if (this.used + g.cost > this.cap || (!g.ammo && !this.durability[uid])) return;
+      const occupied = this.guns.filter((x) => x.active).map((x) => x.side);
+      g.side = g.cost > 1 ? 0 : !occupied.includes(1) ? 1 : !occupied.includes(-1) ? -1 : 0;
       g.delay = this.tuning.draw;
     }
     g.active = !g.active;
@@ -397,6 +437,7 @@ export class ActionFight extends BeltFight {
           : '远距';
   }
   override afterHit(g: BeltWeapon, e: Foe, part: Part, effects: string[]) {
+    if (!e.hp || !e.charge) this.defended.delete(e.uid);
     if (part === 'weak') this.stats.weak++;
     if (g.push && e.hp && part === 'body' && e.distance <= this.tuning.pushRange) {
       this.push(e, g.push);

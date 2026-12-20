@@ -103,7 +103,7 @@ export function playTrack(
     const gun = b.guns.find((g) => g.active);
     if (gun && b.living.length) {
       b.target(gun.uid, b.living[0].uid, 'body');
-      b.advance(b.tuning.draw + gun.cooldown);
+      b.advance(b.tuning.draw);
     }
     b.withdraw();
   }

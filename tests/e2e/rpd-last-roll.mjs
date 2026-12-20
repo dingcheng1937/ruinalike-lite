@@ -149,7 +149,7 @@ async function playEncounter(p, enemy, withdraw = false) {
   assert.equal(start.guns[0].shots, 0);
   await p.getByTestId('target-'+enemy+'-body').click()
   if(withdraw){
-    await advance(start.guns[0].cooldown+start.tuning.draw)
+    await advance(start.tuning.draw)
     await p.keyboard.down('s')
   }
   for(let i=0;i<420;i++){

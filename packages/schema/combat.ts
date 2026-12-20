@@ -142,7 +142,7 @@ export const ActionRulesSchema = z.object({
   near: positive.default(3), far: positive.default(8), closeDelay: positive.default(1.8),
   falloff: positive.default(0.55), weak: positive.default(2.4), shell: z.number().min(0).max(1).default(0.08),
   bladeCost: count.default(1), pushRange: positive.default(4), leapMeters: positive.default(1.6),
-  exit: count.default(5500), penalty: count.default(650), backSpeed: positive.default(1.6),
+  grace: count.default(3000), decay: positive.default(1), exit: count.default(5000), penalty: count.default(650), backSpeed: positive.default(1.6),
   leap: count.default(950), chaseRest: count.default(850), perMeter: count.default(90),
   spacing: count.default(770), blind: count.default(3200), spare: count.default(60),
   slots: count.max(9).default(6),

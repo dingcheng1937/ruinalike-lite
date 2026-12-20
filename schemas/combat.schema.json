@@ -662,8 +662,19 @@
                     "type": "number",
                     "exclusiveMinimum": 0
                   },
+                  "grace": {
+                    "default": 3000,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "decay": {
+                    "default": 1,
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
                   "exit": {
-                    "default": 5500,
+                    "default": 5000,
                     "type": "integer",
                     "exclusiveMinimum": 0,
                     "maximum": 9007199254740991
