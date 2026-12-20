@@ -329,3 +329,26 @@ test('campaign readies just one usable weapon and waits for an explicit target',
   assert.equal(b.ammo.pistol, 11);
   assert.equal(b.foes[0].hp, 40);
 });
+test('switch: only replace selected, preserve charge, never fire on input',()=>{
+ const b=trial(2);
+ const [long,short]=b.guns;
+ b.toggle(); b.advance(810);
+ assert.ok(b.switchTo(short.uid,long.uid));
+ assert.equal(short.waiting,false);
+ assert.equal(long.progress,810);
+ assert.ok(b.switchTo(long.uid,short.uid));
+ const ammo=b.ammo.shotgun;
+ b.advance(b.eta(long)-10);
+ assert.equal(b.ammo.shotgun,ammo);
+ b.advance(10);
+ assert.equal(b.ammo.shotgun,ammo-1);
+ assert.equal(long.shots,1);
+ assert.ok(b.switchTo(long.uid));
+ assert.equal(long.progress,0);
+ const two=trial(0);
+ two.guns.push({...long,uid:'heavy',active:false});
+ const before=structuredClone(two.guns);
+ assert.equal(two.switchTo('heavy',two.guns[0].uid),false);
+ assert.deepEqual(two.guns,before);
+ assert.match(two.history[0],/仍缺 1/);
+});

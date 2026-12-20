@@ -2,7 +2,7 @@ import type { DepthEncounterDef, DepthWeaponId } from '../../../schema/combat.ts
 import type { GridCaseCatalog } from '../../../schema/grid-case.ts';
 import { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
 import type { PersistedEnemySnapshot } from './combat-types.ts';
-import { Track, type Grip, type Foe, type Part } from './track.ts';
+import { Track, labels, type Grip, type Foe, type Part } from './track.ts';
 
 export interface Loadout {
   hp: number;
@@ -111,6 +111,73 @@ export class BeltFight extends Track {
   get used() {
     return this.guns.reduce((n, g) => n + (g.active ? g.cost : 0), 0);
   }
+  switchTo(uid: string, selected = '') {
+    const next = this.guns.find((g) => g.uid === uid);
+    if (!next || this.outcome || this.fleeing) return false;
+    if (next.active) return true;
+    const active = this.guns.filter((g) => g.active);
+    const old =
+      active.find((g) => g.uid === selected) ?? (active.length === 1 ? active[0] : undefined);
+    const missing = this.used + next.cost - this.cap;
+    if (missing > 0 && (!old || missing > old.cost)) {
+      this.log(
+        old
+          ? '替换' + old.name + '后仍缺 ' + (missing - old.cost) + ' 控制点，保留原配置'
+          : '控制点不足，先选择要替换的武器',
+      );
+      return false;
+    }
+    if (!next.ammo && !this.knife) {
+      this.log('刀具已损坏');
+      return false;
+    }
+    const replaced = missing > 0 ? old : undefined;
+    const order = replaced?.order;
+    if (replaced) this.hold(replaced.uid);
+    this.hold(uid);
+    next.order = order;
+    next.waiting = !order && !this.focus.enemy;
+    // Retain earned progress but never jump ahead of the slot we took over.
+    if (replaced && !next.waiting) next.delay += Math.max(0, this.eta(replaced) - this.eta(next));
+    return true;
+  }
+  get nextShot() {
+    if (this.outcome || this.fleeing) return '停火';
+    const queue = this.guns
+      .filter((g) => g.active)
+      .map((g) => {
+        const o = this.current(g);
+        const e = this.living.find((f) => f.uid === o.enemy);
+        const blocked =
+          g.waiting || !e
+            ? '待选敌'
+            : g.ammo && !this.ammo[g.ammo]
+              ? '缺弹'
+              : e.distance > g.range
+                ? '等接近'
+                : this.stamina < g.stamina
+                  ? '等体力'
+                  : '';
+        const wait =
+          blocked ||
+          (g.delay ? '换握' : g.progress < g.cooldown ? '冷却' : '就绪') +
+            ' ' +
+            (this.eta(g) / 1000).toFixed(2) +
+            's';
+        return {
+          eta: blocked ? Infinity : this.eta(g),
+          text:
+            '#' +
+            (this.guns.indexOf(g) + 1) +
+            g.name +
+            ' → ' +
+            (e ? o.enemy + labels[o.part] : '未指定') +
+            ' · ' +
+            wait,
+        };
+      });
+    return queue.sort((a, b) => a.eta - b.eta)[0]?.text ?? '待握持';
+  }
   hold(uid: string) {
     const g = this.guns.find((g) => g.uid === uid);
     if (!g || this.outcome || this.fleeing) return;
@@ -118,7 +185,7 @@ export class BeltFight extends Track {
       if (!g.ammo && !this.knife) return this.log('刀具已损坏');
       if (this.used + g.cost > this.cap)
         return this.log('还缺 ' + (this.used + g.cost - this.cap) + ' 点控制力');
-      if (this.started && this.focus.enemy) g.delay = 350;
+      if (this.started && this.focus.enemy) g.delay = Math.max(g.delay, 350);
       g.waiting = true;
       g.order = undefined;
     }

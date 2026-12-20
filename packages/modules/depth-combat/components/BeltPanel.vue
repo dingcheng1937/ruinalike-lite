@@ -181,9 +181,10 @@ function select(uid: string | null) {
   }
   const g = b.guns.find((g) => g.uid === uid);
   if (g && !g.active) {
-    b.hold(g.uid);
-    hint.value = g.active ? '已激活 · 点敌人开始攻击' : b.history[0];
-    selected.value = '';
+    if (b.switchTo(g.uid, selected.value)) {
+      hint.value = g.waiting ? '已激活 · 点敌人开始攻击' : b.history[0];
+      selected.value = g.waiting ? '' : g.uid;
+    } else hint.value = b.history[0];
   } else selected.value = g && selected.value !== g.uid ? g.uid : '';
   rev.value++;
 }
@@ -598,6 +599,7 @@ onUnmounted(() => {
             </div>
           </template>
           <template v-else>
+            <b data-testid="next-shot">下一发 {{ fight.nextShot }}</b>
             <div class="detail">{{ detail() }}</div>
             <div class="row">
               <template v-if="gun()">
