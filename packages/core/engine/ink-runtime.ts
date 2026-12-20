@@ -87,6 +87,7 @@ export function createInkHost(
       story.ChoosePathString(knotName, true);
     },
     getBundle: cb.getBundle,
+    hasFile: cb.hasFile,
     getInventory: cb.getInventory,
     openInteraction: cb.openInteraction,
     getModuleState: cb.getModuleState,

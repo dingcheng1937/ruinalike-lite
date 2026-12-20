@@ -5,6 +5,7 @@ export interface HeadlessModuleContext {
   getFlagNumber: (path: string) => number;
   setFlag: (path: string, val: FlagPrimitive) => void;
   addFlag: (path: string, delta: number) => void;
+  hasFile?: (id: string) => boolean;
   hasItem: (id: string, count?: number) => boolean;
   addItem: (id: string, count?: number) => void;
   removeItem: (id: string, count?: number) => void;

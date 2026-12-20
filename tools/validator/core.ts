@@ -1285,9 +1285,19 @@ export function validateSingleGame(
     }
     for (const [encId, enc] of Object.entries(combatData.encounters)) {
       if (enc.track) {
-        if (!gridCaseData?.config.beltRows || !enabledModules.has('grid-case')) {
+        if (!gridCaseData || !enabledModules.has('grid-case')) {
           addDiag({ severity:'error', code:'MODULE_REQUIRED', file:'combat.yaml',
-            message: `战术遭遇 ${encId} 需要启用带快捷腰带的 grid-case` });
+            message: `战术遭遇 ${encId} 需要启用背包模块 grid-case` });
+        }
+        for (const [kind, spec] of Object.entries(enc.track.enemies)) {
+          if (spec.intelFile && !declaredFiles.has(spec.intelFile)) {
+            addDiag({ severity:'error', code:'INVALID_TRACK_FILE', file:'combat.yaml',
+              message: `战术遭遇 ${encId} 的 ${kind} 引用了不存在的档案 ${spec.intelFile}` });
+          }
+          if (spec.hidden && (!spec.anatomy?.some(a=>a.part==='body') || !spec.anatomy.some(a=>a.part==='weak'))) {
+            addDiag({ severity:'error', code:'INVALID_TRACK_ANATOMY', file:'combat.yaml',
+              message: `战术遭遇 ${encId} 的 ${kind} 解锁后需要躯干和弱点` });
+          }
         }
         for (const unit of enc.wave) {
           if (!enc.track.enemies[unit.archetypeId] || unit.distance === undefined) {

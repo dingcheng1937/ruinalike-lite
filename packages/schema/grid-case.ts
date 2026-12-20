@@ -31,6 +31,10 @@ export const CaseItemDefSchema = z.object({
   glyph: z.string().min(1).optional(),
   color: z.string().min(1).optional(),
   exploreItemId: z.string().min(1).optional(),
+  grade: z.number().int().min(1).max(3).optional(),
+  ammoGrade: z.number().int().min(1).max(3).optional(),
+  use: z.enum(['intel','flash']).optional(),
+  shieldMs: z.number().int().positive().optional(),
   grip: z.object({
     label: z.string().min(1),
     cost: z.number().int().positive(),

@@ -100,7 +100,7 @@ export class AttacheCaseBoard {
       rows: 5,
       initialUnlockedRect: [0, 0, 6, 4] as [number, number, number, number],
     };
-    this.beltRows = catalog?.config.beltRows ?? 0;
+    this.beltRows = catalog?.config.beltRows ?? cfg.rows;
     this.cols = cfg.cols;
     this.rows = cfg.rows;
     this.itemsById = { ...catalog?.items };

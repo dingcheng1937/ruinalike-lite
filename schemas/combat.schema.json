@@ -530,6 +530,229 @@
           "track": {
             "type": "object",
             "properties": {
+              "action": {
+                "type": "object",
+                "properties": {
+                  "pace": {
+                    "default": 0.72,
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "draw": {
+                    "default": 350,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "bladeDraw": {
+                    "default": 680,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "resume": {
+                    "default": 320,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "guard": {
+                    "default": 520,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "perfect": {
+                    "default": 185,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "recovery": {
+                    "default": 720,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "guardCost": {
+                    "default": 2,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "chip": {
+                    "default": 0.3,
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1
+                  },
+                  "brokenChip": {
+                    "default": 0.65,
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1
+                  },
+                  "stagger": {
+                    "default": 1700,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "executeCost": {
+                    "default": 8,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "executeDamage": {
+                    "default": 105,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "contact": {
+                    "default": 1,
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "near": {
+                    "default": 3,
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "far": {
+                    "default": 8,
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "closeDelay": {
+                    "default": 1.8,
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "falloff": {
+                    "default": 0.55,
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "weak": {
+                    "default": 2.4,
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "shell": {
+                    "default": 0.08,
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "bladeCost": {
+                    "default": 1,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "pushRange": {
+                    "default": 4,
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "leapMeters": {
+                    "default": 1.6,
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "exit": {
+                    "default": 5500,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "penalty": {
+                    "default": 650,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "backSpeed": {
+                    "default": 1.6,
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "leap": {
+                    "default": 950,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "chaseRest": {
+                    "default": 850,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "perMeter": {
+                    "default": 90,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "spacing": {
+                    "default": 770,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "blind": {
+                    "default": 3200,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "spare": {
+                    "default": 60,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "slots": {
+                    "default": 6,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9
+                  },
+                  "manualGrade": {
+                    "default": 2,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "legDamage": {
+                    "default": 0.5,
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "torsoStance": {
+                    "default": 10,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "legStance": {
+                    "default": 20,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "headStance": {
+                    "default": 5,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "additionalProperties": false
+              },
               "bonusFlags": {
                 "type": "array",
                 "items": {
@@ -693,6 +916,13 @@
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "hidden": {
+                      "type": "boolean"
+                    },
+                    "intelFile": {
+                      "type": "string",
+                      "minLength": 1
+                    },
                     "anatomy": {
                       "type": "array",
                       "items": {
@@ -704,7 +934,8 @@
                               "body",
                               "head",
                               "legs",
-                              "hand"
+                              "hand",
+                              "weak"
                             ]
                           },
                           "x": {

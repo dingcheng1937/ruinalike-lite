@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
-import { useGameStore } from '@core/stores/game';
+import { resolveAsset, useGameStore } from '@core/stores/game';
 import { AttacheCaseBoard, type CaseInstance } from '../../../shared/case/engine/case-board';
 import { GRID_CASE_MODULE_ID } from '../hooks';
 import CaseCanvas from '../../../shared/case/components/CaseCanvas.vue';
@@ -13,7 +13,6 @@ const bagLayer = ref(false);
 const preview = shallowRef<AttacheCaseBoard | null>(null);
 const message = ref('');
 const overflow = ref(false);
-const iconRoot = import.meta.env.BASE_URL;
 const detail = computed(
   () =>
     inspectedDef.value?.def ??
@@ -138,7 +137,7 @@ const weaponMods = computed(() => {
   return display.value.computeWeaponMods();
 });
 
-const beltLabels = computed(() => {
+const activeLabels = computed(() => {
   void revision.value;
   return display.value.beltLinks().map((link) => link.label);
 });
@@ -404,7 +403,7 @@ function onKeyDown(e: KeyboardEvent) {
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown);
   for (const def of Object.values(store.bundle.gridCase?.items ?? {})) {
-    if (def.icon) new Image().src = iconRoot + def.icon;
+    if (def.icon) new Image().src = resolveAsset(def.icon);
   }
 });
 
@@ -491,7 +490,6 @@ onUnmounted(() => {
               ref="canvas"
               organize
               :bag-layer="bagLayer"
-              :belt="board.beltRows > 0 && board.beltRows < board.rows"
               @preview="setPreview"
               :revision="revision"
               :picking="picking"
@@ -537,7 +535,7 @@ onUnmounted(() => {
                   >
                     <img
                       v-if="board.getDef(inst)?.icon"
-                      :src="iconRoot + board.getDef(inst)?.icon"
+                      :src="resolveAsset(board.getDef(inst)?.icon)"
                       width="24"
                       height="24"
                       alt=""
@@ -574,7 +572,7 @@ onUnmounted(() => {
           </div>
           <aside class="grid-case-right">
             <div v-if="detail" class="grid-case-panel case-detail">
-              <img v-if="detail.icon" :src="iconRoot + detail.icon" width="72" height="72" alt="" />
+              <img v-if="detail.icon" :src="resolveAsset(detail.icon)" width="72" height="72" alt="" />
               <div>
                 <h4>{{ detail.name }}</h4>
                 <p class="grid-case-muted">{{ detail.description }}</p>
@@ -600,13 +598,7 @@ onUnmounted(() => {
             </div>
             <div class="grid-case-panel">
               <h4>
-                {{
-                  board.beltRows === board.rows
-                    ? '全包联动 · 武器状态'
-                    : board.beltRows
-                      ? '战斗腰带 · 金框内可用'
-                      : '邻接改装增益（★ 接线生效）'
-                }}
+                全包联动 · 武器状态
               </h4>
               <div class="grid-case-mods">
                 <div
@@ -618,19 +610,7 @@ onUnmounted(() => {
                   <strong>{{ g.label }}</strong
                   ><span>{{ g.interval }} 秒 / 次</span><span>体力 {{ g.cost }}</span>
                 </div>
-                <div v-if="board.beltRows && board.beltRows < board.rows">
-                  武器、药品和配件需完整放入金框。下方只作储存，不参与改装。
-                </div>
-                <div class="grid-case-hover-name">
-                  {{
-                    board.beltRows
-                      ? beltLabels.join(' · ') || '暂无生效配件 · 让 ★ 指向适配武器'
-                      : [
-                          ...weaponMods.pistol.activeLabels,
-                          ...weaponMods.shotgun.activeLabels,
-                        ].join(' · ') || '旋转配件，让 ★ 落在对应枪械上'
-                  }}
-                </div>
+                <div class="grid-case-hover-name">{{ activeLabels.join(' · ') || '暂无生效配件' }}</div>
                 <div>
                   <strong>手枪：</strong>
                   <span
