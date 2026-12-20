@@ -227,7 +227,7 @@ onUnmounted(() => window.removeEventListener('keydown', key));
           <strong>{{ s.name.split('　')[1] }}　 ·　余命 {{ s.hp }}</strong
           ><b>{{ s.reason || '清场' }}</b>
           <p>
-            受伤 {{ s.hurt }}　手枪弹 −{{ s.pistol }}　霰弹 −{{ s.shotgun }}　刀耗
+            受伤 {{ s.hurt }}　耗手枪弹 {{ s.pistol }}　耗霰弹 {{ s.shotgun }}　刀耗
             {{ s.knife }}　用药 {{ s.meds }}　挡击 {{ s.blocks }}　打断 {{ s.interrupts }}
           </p>
           <small

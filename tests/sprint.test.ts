@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Run } from '../games/rpd-last-roll/sprint/run.ts';
 import { Kit } from '../games/rpd-last-roll/sprint/kit.ts';
-import { catalog, readGame } from '../tools/release/sprint-kit.ts';
+import { catalog, waves, readGame } from '../tools/release/sprint-kit.ts';
 import { BeltFight, trialLoad, weapons } from '../packages/modules/depth-combat/engine/belt.ts';
 import { DepthCombatCatalogSchema } from '../packages/schema/combat.ts';
 
@@ -47,4 +48,50 @@ test('guard blocks only one heavy hit and loader needs an aligned belt star', ()
     assert.equal(weapons(k.board)[0].cooldown, 1500);
     assert.equal(fight().absorb(25), false);
   }
+});
+
+test('unspent shield, medication, ammunition and layout persist across fights; retry starts clean', () => {
+  const r = new Run(catalog, waves, 17);
+  const initial = r.board.serialize();
+  const first = r.fight;
+  first.toggle();
+  first.advance(30000);
+  r.finish(first);
+  r.finish(first);
+  assert.equal(r.reports.length, 1);
+  r.take(0);
+  r.take(1);
+  assert.equal(r.load.ammo.pistol, 10);
+  assert.equal(r.begin('shield'), '');
+  assert.ok(r.commit(0, 0));
+  const uid = r.board.placed.find((i) => i.id === 'shield')!.uid;
+  r.board.moveToTray(uid);
+  r.heal();
+  r.heal();
+  r.start();
+  const second = r.fight;
+  assert.equal(second.shields.length, 0);
+  second.toggle();
+  second.advance(30000);
+  r.finish(second);
+  assert.equal(r.count('green_herb'), 0);
+  assert.equal(r.reports[1].meds, 1);
+  assert.equal(r.reports[1].blocks, 0);
+  r.take(1);
+  assert.ok(r.board.placeFromTray(uid, 0, 0, 0).ok);
+  r.start();
+  const third = r.fight;
+  assert.equal(third.shields[0].uid, uid);
+  assert.equal(third.hp, 50);
+  assert.equal(third.ammo.pistol, 12);
+  third.toggle();
+  third.advance(30000);
+  r.finish(third);
+  assert.equal(r.count('shield'), 0);
+  assert.equal(r.reports[2].blocks, 1);
+  assert.equal(r.phase, 'end');
+  const again = new Run(catalog, waves, 17);
+  assert.deepEqual(again.stages, r.stages);
+  assert.deepEqual(again.board.serialize(), initial);
+  assert.equal(again.load.hp, 100);
 });

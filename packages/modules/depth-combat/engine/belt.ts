@@ -151,7 +151,8 @@ export class BeltFight extends Track {
     next.order = order;
     next.waiting = !order && !this.focus.enemy;
     // Retain earned progress but never jump ahead of the slot we took over.
-    if (replaced && !next.waiting) next.delay += Math.max(0, this.eta(replaced) - this.eta(next));
+    if (this.started && replaced && !next.waiting)
+      next.delay += Math.max(0, this.eta(replaced) - this.eta(next));
     return true;
   }
   get nextShot() {
