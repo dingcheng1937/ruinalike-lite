@@ -537,6 +537,7 @@ export class AttacheCaseBoard {
       for (let y = 0; y < this.rows; y++) {
         for (let x = 0; x < this.cols; x++) {
           if (this.canPlaceDefAt(itemId, x, y, rot).ok) {
+            this.history.push(this.snapshotLayout());
             const inst: CaseInstance = {
               uid: this.nextUid('case'),
               id: itemId,
@@ -558,6 +559,7 @@ export class AttacheCaseBoard {
       y: 0,
       rotation: 0,
     };
+    this.history.clear();
     this.tray.push(trayInst);
     return { ok: false, reason: '手提箱暂无空位，已放入待整理区', uid: trayInst.uid };
   }
@@ -766,7 +768,10 @@ export class AttacheCaseBoard {
       pistol: defaultWeaponMod(),
       shotgun: defaultWeaponMod(),
     };
-    for (const link of this.getAdjacencyLinks()) {
+    // With a belt configured, only attachments fully inside the belt may buff weapons;
+    // items stored in the lower rows are inert, matching the UI's "belt only" promise.
+    const links = this.beltRows > 0 ? this.beltLinks() : this.getAdjacencyLinks();
+    for (const link of links) {
       const src = this.placed.find((p) => p.uid === link.sourceUid);
       const dst = this.placed.find((p) => p.uid === link.targetUid);
       if (!src || !dst) continue;

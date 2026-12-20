@@ -193,3 +193,30 @@ test('committed supplies survive reopen once, cannot be undone or duplicated', (
   assert.equal(restored.tray.length,0);
   assert.equal(restored.undo(),false);
 });
+
+test('adjacency mods only count the belt when a belt is configured', () => {
+  const catalog: GridCaseCatalog = {
+    ...TEST_CATALOG,
+    config: { ...TEST_CATALOG.config!, beltRows: 2 },
+  };
+  const board = new AttacheCaseBoard(catalog);
+  board.syncFromExploreInventory({ laser_sight: 1 });
+  const sight = board.tray.find((t) => t.id === 'laser_sight');
+  assert.ok(sight);
+  // 腰带内：瞄具 buff 点指向手枪，加成生效
+  assert.equal(board.placeFromTray(sight.uid, 2, 0, 2).ok, true);
+  assert.ok(board.computeWeaponMods().pistol.focusTimeMult < 1);
+  // 移到腰带外，但 buff 点仍指向手枪：邻接仍成立，却不应提供加成
+  assert.equal(board.moveOnBoard(sight.uid, 0, 2, 3).ok, true);
+  assert.equal(board.getAdjacencyLinks().length, 1);
+  assert.equal(board.beltLinks().length, 0);
+  assert.equal(board.computeWeaponMods().pistol.focusTimeMult, 1);
+  assert.equal(board.computeWeaponMods().pistol.spreadMult, 1);
+});
+
+test('auto placement into the board is undoable', () => {
+  const board = new AttacheCaseBoard(TEST_CATALOG);
+  assert.equal(board.autoPlaceInBoard('green_herb').ok, true);
+  assert.ok(board.undo());
+  assert.equal(board.tray.filter((t) => t.id === 'green_herb').length, 1);
+});
