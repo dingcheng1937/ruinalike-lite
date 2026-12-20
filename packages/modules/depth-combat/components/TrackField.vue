@@ -261,7 +261,12 @@ function recovery(e: Foe) {
 function tell(e: Foe) {
   const hit = recovery(e),
     f = props.fight;
-  if (hit) return age(hit) < 120 ? '攻击' : hit.effects.includes('完美弹反') ? '硬直' : '后摇';
+  if (hit)
+    return age(hit) < 120
+      ? '攻击'
+      : hit.effects.includes('完美弹反') && hit.source !== '飞斧'
+        ? '硬直'
+        : '后摇';
   if (f.defended.has(e.uid)) return f.defended.get(e.uid) === 'perfect' ? '弹反锁定' : '已格挡';
   const attack = f.pursuit.has(e.uid) ? '狂暴' : '前摇';
   return attack + (f.time < Math.max(f.bladeUntil, f.nextGuard) ? ' · 防御冷却' : ' · 空格');
@@ -322,10 +327,11 @@ function motion(e: Foe) {
   const pulse = Math.sin(Math.PI * t) * (1 - t);
   const attack = recent?.kind === 'hurt';
   const parry = attack && recent.effects.includes('完美弹反');
+  const deflected = parry && recent.source === '飞斧';
   const hit = !attack && t < 0.44;
   const wind = !reduced && e.charge ? Math.pow(e.charge / props.fight.windup(e), 3) : 0;
-  const tilt = (attack ? -10 : 14) * pulse - wind * 5;
-  const scale = 1 + (parry ? -0.35 : attack ? 0.42 : -0.14) * pulse - wind * 0.04;
+  const tilt = deflected ? 0 : (attack ? -10 : 14) * pulse - wind * 5;
+  const scale = deflected ? 1 : 1 + (parry ? -0.35 : attack ? 0.42 : -0.14) * pulse - wind * 0.04;
   const closing = props.fight.rush?.target === e.uid && rushProgress() < 0.42;
   const pose = closing ? 3 : !e.hp ? 4 : e.down ? 3 : hit ? 2 : e.charge || e.spec.ranged ? 1 : 0;
   return { pose, scale, tilt, hit };
@@ -573,7 +579,7 @@ onUnmounted(() => {
                 (Math.ceil((fight.chaseDelay - fight.backing) / 100) / 10).toFixed(1) +
                 's'
           }}
-          <i :style="{ width: pct(1 - fight.backing / fight.chaseDelay) }" />
+          <i :style="{ width: pct(fight.backing / fight.chaseDelay) }" />
         </div>
         <div
           v-if="atlas && throwing(e) && (e.charge || recentHit(e))"
@@ -643,6 +649,26 @@ onUnmounted(() => {
         >　{{ fight.band(e.distance) }} · {{ state(e) }}
         <span v-if="e.charge || e.rest || e.down"> · {{ e.distance.toFixed(1) }}m</span>
         <div>架势 {{ e.stance }}　·　生命 {{ e.hp }}</div>
+        <span
+          v-if="!fight.fleeing && fight.backing && !fight.outcome"
+          class="cooling"
+          :class="{ rage: fight.enraged }"
+        >
+          {{
+            fight.enraged
+              ? '狂暴恢复中 ' + (Math.ceil(fight.rageRecovery / 100) / 10).toFixed(1) + 's'
+              : '警戒消退 ' + Math.ceil((100 * fight.backing) / fight.chaseDelay) + '%'
+          }}
+          <i
+            :style="{
+              width: pct(
+                fight.enraged
+                  ? fight.rageRecovery / fight.recoveryDuration
+                  : fight.backing / fight.chaseDelay,
+              ),
+            }"
+          />
+        </span>
         <i :style="{ width: pct(e.hp / e.spec.hp) }"></i
         ><i :style="{ width: pct(e.stance / e.spec.stance) }"></i>
         <b>{{ orders(e) ? '目标 ' + orders(e) : '' }}</b>
@@ -904,6 +930,28 @@ button {
   text-align: left;
   background: #091415f5;
 }
+.cooling {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font: bold 12px/18px monospace;
+  color: #ffc878;
+  background: #091415f5;
+  padding-bottom: 3px;
+  pointer-events: none;
+}
+.cooling.rage {
+  color: #ff8065;
+}
+.cooling i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: currentColor;
+}
 .pin {
   position: absolute;
   right: -8px;
@@ -915,7 +963,7 @@ button {
 .badge b {
   color: #ffd084;
 }
-.badge i {
+.badge > i {
   display: block;
   background: #8be3bf;
   height: 3px;
