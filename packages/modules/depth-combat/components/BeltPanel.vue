@@ -30,6 +30,7 @@ function create(kind = 1) {
     if (kind === 2) {
       const spec = enc.track!.enemies[enc.wave[0].archetypeId];
       spec.hidden = true;
+      spec.elite = true;
       spec.anatomy = [...(spec.anatomy ?? []), { part: 'weak', x: 0.3, y: 0.5 }];
     }
     if (kind === 3) {
@@ -84,11 +85,15 @@ function warning() {
   if (f.nextGuard > f.time) return '收势';
   if (left > f.tuning.guard) return '来袭';
   if (f.knife < f.tuning.guardCost || !f.blade) return '勉强招架';
-  return left <= f.tuning.perfect && f.time >= f.resumeUntil ? '弹反！' : '格挡';
+  return f.living.some(
+    (e) => e.charge && f.windup(e) - e.charge === left && left <= f.perfectWindow(e),
+  ) && f.time >= f.resumeUntil
+    ? '弹反！'
+    : '格挡';
 }
 const warnings = () =>
   b.value.living
-    .filter((e) => e.charge)
+    .filter((e) => e.charge && !b.value.whiffs.has(e.uid))
     .map((e) => b.value.windup(e) - e.charge)
     .sort((a, z) => a - z);
 const preview = (g?: BeltWeapon) =>
@@ -131,7 +136,17 @@ function pause() {
   last = performance.now();
 }
 const showResult = ref(false);
+const ending = ref(false);
+function victoryComplete() {
+  if (ending.value || b.value.outcome !== 'victory') return;
+  ending.value = true;
+  finish = window.setTimeout(() => {
+    if (lab) showResult.value = true;
+    else emit('finish', b.value);
+  }, 260);
+}
 function reset(kind: number) {
+  ending.value = false;
   showResult.value = false;
   pointed.value = '';
   clearTimeout(finish);
@@ -180,14 +195,13 @@ let last = 0,
   finish = 0;
 function step(ms: number) {
   const f = b.value;
-  if (f.paused || finish || showResult.value) return;
+  if (f.paused || finish || showResult.value || (f.outcome && ending.value)) return;
   if (!f.outcome) f.advance(ms);
   if (gun(selected.value)?.active === false) selected.value = active()[0]?.uid ?? '';
   rev.value++;
   if (f.outcome) {
+    if (f.outcome === 'victory') return;
     if (!lab) finish = window.setTimeout(() => emit('finish', f), 550);
-    else if (f.rush?.start === f.time)
-      finish = window.setTimeout(() => (showResult.value = true), 550);
     else showResult.value = true;
   }
 }
@@ -258,7 +272,9 @@ onUnmounted(() => {
       <span>体力 {{ Math.floor(b.stamina) }}</span>
       <button @click="pause">Tab · 手提箱</button>
     </header>
+    <div v-if="ending" class="fadeOut"></div>
     <TrackField
+      @complete="victoryComplete"
       :inert="b.paused || !!b.outcome"
       :fight="b"
       :revision="rev"
@@ -279,7 +295,10 @@ onUnmounted(() => {
       <article
         v-for="g in active()"
         :key="g.uid"
-        :class="{ selected: selected === g.uid }"
+        :class="{
+          selected: selected === g.uid,
+          charged: b.available(g) && b.time - (b.readyAt.get(g.uid) ?? -1000) < 360,
+        }"
         :data-grade="grade(g)"
       >
         <div class="foot" aria-hidden="true">
@@ -549,7 +568,7 @@ onUnmounted(() => {
         </div>
       </main>
     </div>
-    <div v-if="lab && showResult" class="pause">
+    <div v-if="lab && showResult" class="pause" style="z-index: 501">
       <main>
         <h2>
           {{
@@ -856,6 +875,36 @@ b img {
   b img {
     width: 19px;
     height: 15px;
+  }
+}
+.fadeOut {
+  position: absolute;
+  inset: 0;
+  background: black;
+  z-index: 500;
+  animation: fadeVictory 0.25s ease-out;
+}
+@keyframes fadeVictory {
+  from {
+    opacity: 0;
+  }
+}
+.charged {
+  box-shadow: inset 0 0 15px #ffda72;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .charged {
+    background-image: linear-gradient(110deg, transparent 38%, #ffe09988 50%, transparent 62%);
+    background-size: 250% 100%;
+    animation: sweep 0.42s linear both;
+  }
+  @keyframes sweep {
+    from {
+      background-position: 100% 0;
+    }
+    to {
+      background-position: 0 0;
+    }
   }
 }
 </style>

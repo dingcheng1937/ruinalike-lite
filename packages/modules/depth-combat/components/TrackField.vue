@@ -14,6 +14,7 @@ const props = defineProps<{
   observed: string;
 }>();
 const emit = defineEmits<{
+  complete: [];
   point: [id: string];
   observe: [id: string];
   execute: [foe: Foe];
@@ -43,6 +44,20 @@ function rushProgress() {
   const f = props.fight;
   return f.rush && !reduced ? Math.min(1, (f.time - f.rush.start + finalElapsed.value) / 360) : 1;
 }
+function recoil(e: Foe) {
+  const hit = props.fight.knockback.get(e.uid);
+  if (!hit || reduced) return { offset: 0, lift: 0, tilt: 0 };
+  const t = Math.min(
+    1,
+    (props.fight.time - hit.start + finalElapsed.value) / (hit.launch ? 480 : 230),
+  );
+  const arc = Math.sin(t * Math.PI);
+  return {
+    offset: hit.meters * (1 - t) ** 2,
+    lift: hit.launch ? arc * 0.14 : 0,
+    tilt: arc * (hit.launch ? 36 : 8),
+  };
+}
 function pos(e: Foe) {
   const leap =
     props.fight.pursuit.has(e.uid) && !reduced ? Math.pow(e.charge / props.fight.windup(e), 4) : 0;
@@ -50,17 +65,22 @@ function pos(e: Foe) {
     rush = f.rush,
     t = rushProgress();
   const approach = Math.min(1, t * 2.5);
-  const depth = e.distance + (rush?.shift ?? 0) * (1 - approach) ** 2;
+  const kick = recoil(e);
+  const depth = e.distance - kick.offset + (rush?.shift ?? 0) * (1 - approach) ** 2;
   const thrust = rush?.target === e.uid ? Math.min(approach, (1 - t) * 2.5) : 0;
   const zoom = Math.max(leap, thrust);
   const d = depth * (1 - zoom) + f.tuning.contact * zoom;
-  const h = Math.min(0.79, 3.95 / (d + 3.5));
+  const close =
+    !reduced && e.charge && !f.projectile(e) && !f.whiffs.has(e.uid)
+      ? Math.pow(e.charge / f.windup(e), 3)
+      : 0;
+  const h = Math.min(0.79, 3.95 / (d + 3.5)) + close * 0.28;
   const lane = laneOffset(e);
   const walk = !reduced && !e.down && !e.rest && !e.charge && e.hp > 0 && d > e.spec.range;
   const stride = walk ? Math.sin(d * 6) : 0;
   return {
     x: 0.5 + (1 - thrust) * lane * Math.min(1, 0.68 + 2 / (d + 3)) + stride * h * 0.022,
-    y: 0.57 - h * (0.46 + Math.abs(stride) * 0.024),
+    y: 0.57 - kick.lift - h * (0.46 + Math.abs(stride) * 0.024),
     h,
   };
 }
@@ -180,7 +200,7 @@ function point(e: Foe, part: Part = 'body') {
 }
 function strikes(e: Foe) {
   return props.fight.strikes.filter(
-    (s) => s.enemy === e.uid && props.fight.time - s.time < (s.effects.length ? 1150 : 760),
+    (s) => s.enemy === e.uid && age(s) < (s.effects.length ? 1150 : 760),
   );
 }
 function age(s: Strike) {
@@ -193,20 +213,32 @@ function anchor(uid?: string) {
 function zone(e: Foe, part: Part) {
   const p = pos(e),
     a = point(e, part);
-  const side = part === 'hand' || part === 'weak' ? 1 : -1;
+  // Keep the inward flight path clear of the thrower's targets.
+  const side = props.fight.projectile(e)
+    ? p.x >= 0.5
+      ? 1
+      : -1
+    : part === 'hand' || part === 'weak'
+      ? 1
+      : -1;
   const w = host.value?.clientWidth || 960,
     h = host.value?.clientHeight || 480;
   const gap = (part === 'shell' ? 54 : part === 'hand' ? 42 : 33) / w;
   const x = p.x + side * (p.h * aspect() * 0.18 + gap);
   const y =
-    part === 'weak' && props.fight.known(e).some((a) => a.part === 'hand')
-      ? Math.min(a.y, point(e, 'hand').y - 34 / h)
-      : part === 'head'
-        ? Math.min(a.y, point(e, 'body').y - 34 / h)
-        : part === 'legs'
-          ? Math.max(a.y, point(e, 'body').y + 34 / h)
-          : a.y;
-  return { x: Math.max(gap, Math.min(1 - gap, x)), y: Math.max(0.29, Math.min(0.89, y)) };
+    part === 'hand' && props.fight.projectile(e)
+      ? Math.min(a.y, point(e, 'body').y - 68 / h)
+      : part === 'weak' && props.fight.known(e).some((a) => a.part === 'hand')
+        ? Math.min(a.y, point(e, 'hand').y - 34 / h)
+        : part === 'head'
+          ? Math.min(a.y, point(e, 'body').y - 34 / h)
+          : part === 'legs'
+            ? Math.max(a.y, point(e, 'body').y + 34 / h)
+            : a.y;
+  return {
+    x: Math.max(gap, Math.min(1 - gap, x)),
+    y: Math.max(part === 'hand' ? 0.23 : 0.29, Math.min(0.89, y)),
+  };
 }
 const atlas = (art as Record<string, string>).hands;
 const sheet = { backgroundImage: 'url(' + atlas + ')' };
@@ -219,6 +251,17 @@ function origin(s: Strike) {
   const spread = s.kind === 'spread';
   const { x, width } = handPose(s.side, spread);
   return x - (s.side ?? 1) * width * 0.31 - (spread ? width * 0.43 : 0);
+}
+type Weapon = ActionFight['guns'][number];
+function stock(g: Weapon) {
+  return g.ammo ? props.fight.ammo[g.ammo] : props.fight.durability[g.uid];
+}
+function cooldown(g: Weapon) {
+  const f = props.fight;
+  if (!stock(g)) return g.ammo ? '空弹' : '损毁';
+  if (g.delay) return '举枪';
+  if (g.progress < g.cooldown) return ((g.cooldown - g.progress) / 1000).toFixed(1) + 's';
+  return f.available(g) ? '就绪' : '缺体力';
 }
 function held(g: ActionFight['guns'][number]) {
   const f = props.fight;
@@ -236,6 +279,11 @@ function held(g: ActionFight['guns'][number]) {
   return {
     left: pct(x),
     width: pct(width),
+    filter: !f.available(g)
+      ? 'brightness(.4)'
+      : f.time - (f.readyAt.get(g.uid) ?? -1000) < 300
+        ? 'brightness(1.65) drop-shadow(0 0 7px #ffd35a)'
+        : 'none',
     transform:
       'translate(-50%,' +
       (lower * 70 + (blade ? -36 : 10) * pulse) +
@@ -267,6 +315,7 @@ function tell(e: Foe) {
       : hit.effects.includes('完美弹反') && hit.source !== '飞斧'
         ? '硬直'
         : '后摇';
+  if (f.whiffs.has(e.uid)) return '精准击退';
   if (f.defended.has(e.uid)) return f.defended.get(e.uid) === 'perfect' ? '弹反锁定' : '已格挡';
   const attack = f.pursuit.has(e.uid) ? '狂暴' : '前摇';
   return attack + (f.time < Math.max(f.bladeUntil, f.nextGuard) ? ' · 防御冷却' : ' · 空格');
@@ -287,7 +336,7 @@ function guarding() {
 function axe(e: Foe) {
   const p = point(e, 'hand'),
     hit = recentHit(e);
-  const t = hit ? 1 - age(hit) / 380 : Math.pow(e.charge / props.fight.windup(e), 5);
+  const t = hit ? 1 - age(hit) / 380 : Math.pow(e.charge / props.fight.windup(e), 2);
   const swing = reduced ? 0 : hit ? 1 : t;
   const blocked = hit?.effects.includes('完美弹反');
   return {
@@ -303,14 +352,21 @@ function bar(e: Foe) {
   const p = pos(e),
     f = props.fight;
   const hit = recovery(e);
+  const flight = e.charge && f.projectile(e) ? axe(e) : undefined;
   const ready =
     !f.defended.has(e.uid) &&
     f.time >= Math.max(f.resumeUntil, f.nextGuard, f.bladeUntil) &&
     f.knife >= f.tuning.guardCost;
   return {
-    left: pct(Math.min(0.91, Math.max(0.09, p.x + (e.spec.ranged ? 0.035 : 0)))),
+    left: pct(Math.min(0.91, Math.max(0.09, p.x + (e.spec.ranged ? -0.06 : 0)))),
     top: pct(Math.max(0.265, Math.min(f.fleeing ? 0.32 : 0.39, point(e, 'head').y - p.h * 0.15))),
-    '--end': pct(hit ? 0 : 1 - f.tuning.perfect / f.windup(e)),
+    ...(flight
+      ? {
+          left: 'calc(' + flight.left + (p.x >= 0.5 ? ' - ' : ' + ') + '42px)',
+          top: 'max(24%, calc(' + flight.top + ' - 24px))',
+        }
+      : {}),
+    '--end': pct(hit ? 0 : 1 - f.perfectWindow(e) / f.windup(e)),
     '--cursor': pct(hit ? e.rest / (age(hit) + e.rest) : e.charge / f.windup(e)),
     '--tone': hit
       ? '#75989a'
@@ -333,8 +389,18 @@ function motion(e: Foe) {
   const tilt = deflected ? 0 : (attack ? -10 : 14) * pulse - wind * 5;
   const scale = deflected ? 1 : 1 + (parry ? -0.35 : attack ? 0.42 : -0.14) * pulse - wind * 0.04;
   const closing = props.fight.rush?.target === e.uid && rushProgress() < 0.42;
-  const pose = closing ? 3 : !e.hp ? 4 : e.down ? 3 : hit ? 2 : e.charge || e.spec.ranged ? 1 : 0;
-  return { pose, scale, tilt, hit };
+  const pose = closing
+    ? 3
+    : !e.hp && !recoil(e).lift
+      ? 4
+      : e.down
+        ? 3
+        : hit
+          ? 2
+          : e.charge || e.spec.ranged
+            ? 1
+            : 0;
+  return { pose, scale, tilt: tilt + recoil(e).tilt, hit };
 }
 function style(e: Foe) {
   const p = pos(e),
@@ -395,11 +461,11 @@ function state(e: Foe) {
 const visible = computed(() => {
   void props.revision;
   return props.fight.foes.filter(
-    (e) =>
-      e.hp || strikes(e).some((s) => s.effects.includes('击杀') && props.fight.time - s.time < 610),
+    (e) => e.hp || strikes(e).some((s) => s.effects.includes('击杀') && age(s) < 1150),
   );
 });
 function defenseResult(s: Strike) {
+  if (s.effects.includes('挥空')) return '挥空';
   if (s.effects.includes('完美弹反')) return '精准弹反';
   if (s.effects.some((x) => x.includes('护盾'))) return '护盾全挡';
   const defense = s.effects.find((x) => /格挡|招架/.test(x));
@@ -442,8 +508,12 @@ onMounted(() => {
   let previous = '';
   let last = performance.now();
   function draw(now: number) {
-    if (props.fight.outcome && props.fight.rush) {
-      if (finalElapsed.value < 450) finalElapsed.value += now - last;
+    if (props.fight.outcome === 'victory') {
+      // Finish the longest hit feedback first, then hold for one real second.
+      if (finalElapsed.value < 2150) {
+        finalElapsed.value += Math.min(100, now - last);
+        if (finalElapsed.value >= 2150) emit('complete');
+      }
     } else if (finalElapsed.value) finalElapsed.value = 0;
     last = now;
     const e = props.fight.living.find((e) => e.uid === props.observed);
@@ -454,9 +524,7 @@ onMounted(() => {
     const flash =
       !reduced &&
       !props.fight.paused &&
-      props.fight.strikes.some(
-        (s) => ['shot', 'spread'].includes(s.kind) && props.fight.time - s.time < 90,
-      )
+      props.fight.strikes.some((s) => ['shot', 'spread'].includes(s.kind) && age(s) < 90)
         ? 1
         : 0;
     const key = [l.x, l.y, flash, host.value!.clientWidth, host.value!.clientHeight].join();
@@ -537,6 +605,27 @@ onUnmounted(() => {
       ></div>
       <div v-if="guarding()" class="grip knife guardPose" :style="sheet"></div>
     </div>
+    <div
+      v-for="g in fight.guns.filter((x) => x.active)"
+      :key="g.uid"
+      class="handHud"
+      :class="{ ready: fight.available(g), empty: !stock(g) }"
+      :style="{ left: pct(g.kind === 'spread' ? 0.69 : g.side === -1 ? 0.12 : 0.88) }"
+    >
+      <b
+        :key="g.shots"
+        :class="{ low: stock(g) <= 3, popAmmo: g.ammo && g.shots && fight.time - g.fired < 280 }"
+        >{{ stock(g) }}<small>{{ g.ammo ? ' 发' : ' 耐久' }}</small></b
+      >
+      <span>{{ cooldown(g) }}</span>
+      <i
+        :style="{
+          width: pct(
+            g.delay ? 1 - g.delay / Math.max(1, fight.tuning.draw) : g.progress / g.cooldown,
+          ),
+        }"
+      />
+    </div>
     <svg class="orders">
       <template v-for="g in fight.guns.filter((x) => x.active && x.order)" :key="g.uid">
         <template v-for="(o, oi) in [g.order, g.once]" :key="oi">
@@ -586,11 +675,22 @@ onUnmounted(() => {
           class="axe"
           :style="[sheet, axe(e)]"
         ></div>
-        <div
+        <svg
           v-if="!throwing(e) && recentHit(e) && !reduced"
           class="slash"
-          :style="{ left: pct(pos(e).x), top: pct(point(e).y) }"
-        ></div>
+          viewBox="0 0 180 160"
+          :key="recentHit(e)?.seq"
+          :class="{ miss: recentHit(e)?.effects.includes('挥空'), blocked: !recentHit(e)?.hp }"
+          :style="{
+            left: pct(pos(e).x),
+            top: pct(point(e).y),
+            opacity: Math.min(1, (380 - age(recentHit(e)!)) / 180),
+          }"
+        >
+          <path
+            d="M124 4 Q57 49 4 116 Q39 82 66 67 L62 66 Z M157 6 Q81 51 21 148 Q64 96 99 72 L92 74 Z M177 31 Q111 68 59 157 Q87 119 128 90 L119 94 Z"
+          />
+        </svg>
         <svg class="leader">
           <line
             v-for="a in fight.known(e)"
@@ -775,7 +875,7 @@ onUnmounted(() => {
             }}
             {{
               s.effects
-                .filter((x) => s.kind !== 'hurt' || !/格挡|招架|护盾|弹反/.test(x))
+                .filter((x) => s.kind !== 'hurt' || !/格挡|招架|护盾|弹反|挥空/.test(x))
                 .join(' · ')
                 .replace('打断', '打断 · 蓄力取消')
             }}
@@ -1275,10 +1375,23 @@ svg {
   animation: cut 0.3s ease-out forwards;
   z-index: 118;
 }
-.slash {
-  border-bottom: 6px solid #ffe7bb;
-  border-radius: 50%;
+svg.slash {
+  width: clamp(180px, 29%, 410px);
+  height: auto;
+  inset: auto;
+  fill: #fff2d8;
+  stroke: #ff5336;
+  stroke-width: 1.4;
   filter: drop-shadow(0 0 6px #ff5025);
+  animation: rake 0.16s ease-out both;
+}
+@keyframes rake {
+  from {
+    transform: translate(-37%, -63%) scale(0.72);
+  }
+  to {
+    transform: translate(-50%, -50%) scale(1);
+  }
 }
 .spark {
   background:
@@ -1309,6 +1422,66 @@ svg {
 @media (prefers-reduced-motion: reduce) {
   .spark {
     animation: none;
+  }
+}
+.slash.blocked {
+  stroke: #edb544;
+  filter: drop-shadow(0 0 6px gold);
+  clip-path: inset(0 0 48% 0);
+}
+.slash.miss {
+  margin-left: 11%;
+  filter: grayscale(1);
+  clip-path: none;
+}
+.handHud {
+  position: absolute;
+  bottom: 4%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  z-index: 111;
+  padding: 4px 10px 6px;
+  background: #061012db;
+  border-bottom: 2px solid #576266;
+  color: #c3cdcb;
+  pointer-events: none;
+  font: 14px monospace;
+}
+.handHud.ready {
+  color: #95ffda;
+}
+.handHud b {
+  font-size: 21px;
+  color: white;
+}
+.handHud small {
+  font-size: 12px;
+}
+.handHud i {
+  position: absolute;
+  bottom: -2px;
+  left: 0;
+  height: 3px;
+  background: currentColor;
+}
+.handHud .low {
+  color: #ffaf52;
+}
+.handHud.empty b,
+.handHud.empty {
+  color: #ff6353;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .popAmmo {
+    animation: ammoJump 0.27s ease-out;
+  }
+  @keyframes ammoJump {
+    35% {
+      transform: translateY(-8px) scale(1.35);
+      color: #ffe39d;
+    }
   }
 }
 </style>

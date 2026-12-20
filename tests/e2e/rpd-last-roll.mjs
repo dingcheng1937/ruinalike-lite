@@ -156,15 +156,17 @@ async function playEncounter(p, enemy, withdraw = false) {
     const b=await state()
     if(b.outcome)break
     const living=b.foes.filter(e=>e.hp).sort((a,z)=>a.distance-z.distance)
-    if(living.some(e=>e.charge&&(b.pursuit.includes(e.uid)?b.tuning.leap:e.spec.windup)-e.charge<=b.tuning.perfect))await p.keyboard.press('Space')
+    if(living.some(e=>e.charge&&(b.pursuit.includes(e.uid)?b.tuning.leap:e.spec.windup)-e.charge<=(e.spec.ranged&&!b.pursuit.includes(e.uid)?b.tuning.projectilePerfect:b.tuning.perfect)))await p.keyboard.press('Space')
     if(!withdraw){
+      const down=living.find(e=>e.down)
+      if(down){await p.keyboard.press('f');await advance(50);continue}
       const ranged=living.find(e=>e.spec.ranged)
       const gun=b.guns.find(g=>g.ammo&&b.ammo[g.ammo])??b.guns.find(g=>!g.ammo)
       const foe=ranged??living[0]
-      const part=foe.spec.hidden?'weak':foe.distance<=b.rules.parts.headRange?'head':'body'
+      const part=foe.spec.hidden?'weak':foe.hp>gun.damage?'legs':foe.distance<=b.rules.parts.headRange?'head':'body'
       if(!gun.active)await p.keyboard.press(String(b.slots.indexOf(gun.uid)+1))
       if(gun.order?.enemy!==foe.uid||gun.order?.part!==part){
-        if(gun.auto||gun.progress>=gun.cooldown)await p.getByTestId('target-'+foe.uid+'-'+part).click({timeout:2000,force:true})
+        if(foe.distance<=gun.range && (gun.auto||gun.progress>=gun.cooldown))await p.getByTestId('target-'+foe.uid+'-'+part).click({timeout:2000,force:true})
       }
     }
     await advance(100)
@@ -190,7 +192,7 @@ async function runPowerEncounterRoutes(p) {
   await playEncounter(p, 'E1', true);
   const snap = (await readState(p)).moduleState['depth-combat'].encounters.enc_power;
   assert.equal(snap.cleared, false);
-  assert.equal(snap.remainingEnemies[0].hp, 55);
+  assert.equal(snap.remainingEnemies[0].hp, 130);
   await clickHotspot(p, 'lr_lockbox');
   await p.getByTestId('narrative-choice-0').click();
   await playEncounter(p, 'E1');
@@ -410,7 +412,7 @@ try {
   await clickHotspot(p, 'lr_spot_gate_office_combat');
   await playEncounter(p,'E1',true)
   const withdrawn=(await readState(p)).moduleState['depth-combat'].encounters.enc_office_guard
-  assert.equal(withdrawn.remainingEnemies.find(e=>e.uid==='E1').hp,40)
+  assert.equal(withdrawn.remainingEnemies.find(e=>e.uid==='E1').hp,100)
   await clickHotspot(p,'lr_spot_gate_office_combat')
   await playEncounter(p,'E3')
   assert.equal(getFlag(await readState(p),'event.office_cleared'),true);
