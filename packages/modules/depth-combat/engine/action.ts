@@ -1,0 +1,445 @@
+import { ActionRulesSchema, type DepthEncounterDef } from '../../../schema/combat.ts';
+import type { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
+import { BeltFight, type BeltWeapon, type Loadout, type CombatMemory } from './belt.ts';
+import { type Foe, type Grip, type Order, type Part, type Strike } from './track.ts';
+
+export class ActionFight extends BeltFight {
+  tuning = ActionRulesSchema.parse(this.rules.action ?? {});
+  stats = { parries: 0, blocks: 0, executions: 0, knifeSpent: 0, weak: 0 };
+  blade = '';
+  slots: string[] = [];
+  knownTypes = new Set<string>();
+  durability: Record<string, number> = {};
+  links = this.board.beltLinks();
+  cores = new Map<string, { uid: string; ready: number; period: number; name: string }>();
+  // Absolute deadlines use simulation time only, so pauses cannot age any of them.
+  guardUntil = 0;
+  nextGuard = 0;
+  perfectUntil = 0;
+  resumeUntil = 0;
+  bladeUntil = 0;
+  nextLeap = 0;
+  pursuit = new Map<string, number>();
+  blindUntil = 0;
+  canLeave: boolean;
+  constructor(enc: DepthEncounterDef, board: AttacheCaseBoard, load: Loadout) {
+    super(enc, board, load);
+    this.canLeave = !!enc.canEvacuate;
+    const saved = load.combat;
+    this.knownTypes = new Set([...(saved?.known ?? []), ...(load.archive ?? [])]);
+    this.blade = this.blades.find((g) => g.uid === saved?.blade)?.uid ?? this.blades[0]?.uid ?? '';
+    this.durability = { ...saved?.durability };
+    for (const g of this.guns) {
+      g.auto = saved?.modes[g.uid] ?? Math.max(g.grade!, g.ammoGrade!) < this.tuning.manualGrade;
+      if (!g.ammo) this.durability[g.uid] ??= g.uid === this.blade ? load.knife : this.tuning.spare;
+    }
+    if (this.blade) {
+      if (!saved || saved.blade === this.blade) this.durability[this.blade] = load.knife;
+      this.knife = this.durability[this.blade];
+    } else this.knife = 0;
+    for (const i of board.placed) {
+      const d = board.getDef(i)!;
+      if (d.shieldMs)
+        this.cores.set(i.uid, { uid: i.uid, period: d.shieldMs, ready: 0, name: d.name });
+    }
+    const available = this.bindable.map((i) => i.uid);
+    this.slots = Array.from({ length: this.tuning.slots }, (_, i) => {
+      const id = saved?.slots[i] ?? available[i];
+      return available.includes(id) ? id : '';
+    });
+  }
+  get blades() {
+    return this.guns.filter((g) => !g.ammo);
+  }
+  get bindable() {
+    return this.board.placed.filter(
+      (i) =>
+        !this.consumed.includes(i.uid) &&
+        (this.guns.some((g) => g.uid === i.uid) ||
+          this.supplies.includes(i) ||
+          this.board.getDef(i)?.use === 'flash'),
+    );
+  }
+  bind(id: string, index: number) {
+    if (
+      !this.paused ||
+      this.outcome ||
+      index < 0 ||
+      index >= this.slots.length ||
+      !this.bindable.some((i) => i.uid === id)
+    )
+      return;
+    const from = this.slots.indexOf(id);
+    if (from >= 0) this.slots[from] = this.slots[index];
+    this.slots[index] = id;
+  }
+  memory(): CombatMemory {
+    return {
+      slots: [...this.slots],
+      modes: Object.fromEntries(this.guns.map((g) => [g.uid, !!g.auto])),
+      blade: this.blade,
+      durability: { ...this.durability },
+      known: [...this.knownTypes],
+    };
+  }
+  neighbors(uid: string) {
+    return this.links
+      .filter((l) => l.targetUid === uid)
+      .map((l) => this.board.placed.find((i) => i.uid === l.sourceUid)!);
+  }
+  unknown(e: Foe) {
+    return e.spec.hidden && !this.knownTypes.has(e.unit.archetypeId);
+  }
+  override known(e: Foe) {
+    if (this.unknown(e)) return [{ part: 'shell' as const, x: 0.5, y: 0.48 }];
+    return e.spec.anatomy ?? super.known(e);
+  }
+  unlock(e: Foe, debug = false) {
+    if (!this.living.includes(e) || !this.unknown(e) || !this.paused || this.outcome) return;
+    const note = this.board.placed.find(
+      (i) => this.board.getDef(i)?.use === 'intel' && !this.consumed.includes(i.uid),
+    );
+    if (!debug && !note) return this.log('缺少通用情报');
+    if (!debug) this.consumed.push(note!.uid);
+    this.knownTypes.add(e.unit.archetypeId);
+    for (const g of this.guns)
+      for (const order of [g.order, g.once])
+        if (
+          order?.part === 'shell' &&
+          this.foes.some((f) => f.uid === order.enemy && f.unit.archetypeId === e.unit.archetypeId)
+        )
+          order.part = 'body';
+    this.log('已解析 · ' + e.spec.name);
+  }
+  override toggle() {
+    if (this.outcome) return;
+    if (this.paused && this.started) {
+      this.resumeUntil = this.time + this.tuning.resume;
+      this.perfectUntil = this.time;
+    }
+    super.toggle();
+  }
+  swapBlade(uid: string) {
+    if (
+      !this.paused ||
+      this.outcome ||
+      this.blade === uid ||
+      !this.blades.some((g) => g.uid === uid)
+    )
+      return;
+    this.blade = uid;
+    this.knife = this.durability[uid];
+    this.guardUntil = this.time;
+    if (this.started) this.bladeUntil = this.time + this.tuning.bladeDraw;
+  }
+  spend(cost: number, uid = this.blade) {
+    if (!uid) return;
+    this.stats.knifeSpent += Math.min(cost, this.durability[uid]);
+    this.durability[uid] = Math.max(0, this.durability[uid] - cost);
+    if (uid === this.blade) this.knife = this.durability[uid];
+  }
+  defend() {
+    if (this.paused || this.outcome || this.time < Math.max(this.bladeUntil, this.nextGuard))
+      return false;
+    const t = this.tuning;
+    this.guardUntil = this.time + t.guard;
+    this.nextGuard = this.time + t.recovery;
+    this.perfectUntil = this.time < this.resumeUntil ? this.time : this.time + t.perfect;
+    return true;
+  }
+  override incoming(e: Foe, damage: number, effects: string[]) {
+    const t = this.tuning;
+    if (this.guardUntil > 0 && this.time <= this.guardUntil) {
+      this.guardUntil = 0;
+      this.stats.blocks++;
+      const sound = !!this.blade && this.knife >= t.guardCost;
+      this.spend(t.guardCost);
+      if (sound && this.time <= this.perfectUntil) {
+        this.stats.parries++;
+        e.rest = Math.max(e.rest, t.stagger);
+        effects.push('完美弹反');
+        return 0;
+      }
+      effects.push(sound ? '普通格挡' : '勉强招架');
+      return Math.ceil(damage * (sound ? t.chip : t.brokenChip));
+    }
+    for (const g of this.guns)
+      if (g.active)
+        for (const i of this.neighbors(g.uid)) {
+          const core = this.cores.get(i.uid);
+          if (core && core.ready <= this.time) {
+            core.ready = this.time + core.period;
+            effects.push('护盾');
+            return 0;
+          }
+        }
+    if (this.absorb(damage)) {
+      effects.push('消耗护盾');
+      return 0;
+    }
+    if (this.fleeing) this.fleeing = Math.min(t.exit, this.fleeing + t.penalty);
+    return damage;
+  }
+  execute(e: Foe) {
+    const t = this.tuning;
+    if (
+      !this.living.includes(e) ||
+      !e.down ||
+      this.paused ||
+      this.outcome ||
+      this.fleeing ||
+      !this.blade ||
+      this.time < this.bladeUntil ||
+      this.knife < t.executeCost
+    )
+      return false;
+    const shift = Math.max(0, this.living[0].distance - t.contact);
+    for (const foe of this.living) foe.distance -= shift;
+    this.stats.executions++;
+    this.spend(t.executeCost);
+    const before = { hp: e.hp, stance: e.spec.stance };
+    e.hp = Math.max(0, e.hp - t.executeDamage);
+    e.down = 0;
+    e.stance = e.spec.stance;
+    e.rest = 0;
+    this.reportHit(e, before, ['冲锋处决']);
+    return true;
+  }
+  override withdraw() {
+    if (!this.canLeave || this.paused || this.outcome || this.fleeing) return;
+    this.fleeing = this.tuning.exit;
+    this.pending = undefined;
+  }
+  release() {
+    this.fleeing = 0;
+  }
+  flash(uid: string) {
+    if (
+      this.paused ||
+      this.outcome ||
+      !this.bindable.some((i) => i.uid === uid && this.board.getDef(i)?.use === 'flash')
+    )
+      return;
+    this.consumed.push(uid);
+    this.blindUntil = this.time + this.tuning.blind;
+    for (const e of this.living) {
+      e.charge = 0;
+      e.rest = this.tuning.blind;
+    }
+    this.pursuit.clear();
+    this.log('闪光 · 全场致盲');
+  }
+  override windup(e: Foe) {
+    return this.pursuit.has(e.uid) ? this.tuning.leap : e.spec.windup;
+  }
+  override advanceEnemy(e: Foe) {
+    if (!e.hp) return;
+    const t = this.tuning;
+    if (this.fleeing) e.distance += t.backSpeed / 100;
+    if (e.down || !e.charge) this.pursuit.delete(e.uid);
+    if (this.time < this.blindUntil) {
+      e.rest = 0;
+      if (e.down) super.advanceEnemy(e);
+      else e.slow = Math.max(0, e.slow - 10);
+      return;
+    }
+    if (this.fleeing && !e.charge && !e.down && !e.rest) {
+      e.slow = Math.max(0, e.slow - 10);
+      e.distance = Math.max(
+        t.contact,
+        e.distance - (e.spec.speed * (e.slow ? 1 - this.rules.parts.legSlow : 1)) / 100,
+      );
+      if (this.time >= this.nextLeap) {
+        this.nextLeap = this.time + t.spacing;
+        this.pursuit.set(e.uid, e.distance);
+        e.charge = 10;
+      }
+      return;
+    }
+    const distance = this.pursuit.get(e.uid);
+    const leap = distance !== undefined && e.charge > 0;
+    if (leap && e.charge + 10 >= t.leap)
+      e.distance = Math.max(t.contact, e.distance - t.leapMeters);
+    const parries = this.stats.parries;
+    super.advanceEnemy(e);
+    if (leap && !e.charge) {
+      this.pursuit.delete(e.uid);
+      // A normal attack's rest must not flatten the distance and injury modifiers.
+      const travel = distance * t.perMeter + (e.slow ? e.slow * this.rules.parts.legSlow : 0);
+      const parried = this.stats.parries > parries;
+      e.rest = Math.max(parried ? t.stagger : 0, t.chaseRest + travel);
+    }
+  }
+
+  // Replace the selected weapon first, then the remaining grips in stable board order.
+  overridesFor(g: BeltWeapon, selected: string) {
+    const held = this.guns
+      .filter((x) => x.active)
+      .sort((a, b) => Number(b.uid === selected) - Number(a.uid === selected));
+    const out: BeltWeapon[] = [];
+    if (!g.active) {
+      let missing = this.used + g.cost - this.cap;
+      for (const x of held)
+        if (missing > 0) {
+          out.push(x);
+          missing -= x.cost;
+        }
+    }
+    return out;
+  }
+  override switchTo(uid: string, selected = '') {
+    const g = this.guns.find((x) => x.uid === uid);
+    if (
+      !g ||
+      this.outcome ||
+      this.fleeing ||
+      g.cost > this.cap ||
+      (!g.ammo && !this.durability[uid])
+    )
+      return false;
+    if (g.active) return true;
+    for (const x of this.overridesFor(g, selected)) this.hold(x.uid);
+    this.hold(uid);
+    return g.active;
+  }
+  override hold(uid: string) {
+    const g = this.guns.find((x) => x.uid === uid);
+    if (!g || this.outcome || this.fleeing) return;
+    if (!g.active) {
+      if (this.used + g.cost > this.cap || (!g.ammo && !this.durability[uid])) return;
+      g.delay = this.tuning.draw;
+    }
+    g.active = !g.active;
+    g.once = undefined;
+    g.intercept = undefined;
+    g.waiting = !g.order;
+  }
+  mode(g: BeltWeapon) {
+    g.auto = !g.auto;
+    g.order = g.once = undefined;
+    g.waiting = true;
+    g.intercept = undefined;
+  }
+  override current(g: Grip): Order {
+    return g.once ?? g.order ?? { enemy: '', part: 'body' };
+  }
+  override aim(enemy: string, part: Part, uid?: string) {
+    if (uid) this.target(uid, enemy, part);
+  }
+  target(uid: string, enemy: string, part: Part, once = false) {
+    const g = this.guns.find((x) => x.uid === uid && x.active);
+    const e = this.living.find((x) => x.uid === enemy);
+    if (
+      !g ||
+      !e ||
+      this.paused ||
+      this.fleeing ||
+      this.outcome ||
+      !this.known(e).some((a) => a.part === part)
+    )
+      return;
+    const order = { enemy, part };
+    if (once) {
+      if (g.auto && g.order) g.once = order;
+      else this.log('请先建立自动连线');
+    } else if (g.auto) {
+      g.order = order;
+      g.once = undefined;
+      g.waiting = false;
+    } else {
+      if (g.delay || g.progress < g.cooldown) return this.log('尚未就绪');
+      if (e.distance > g.range) return this.log('超出射程');
+      if (!this.prepareShot(g)) return this.log(g.status);
+      g.shots++;
+      g.progress = 0;
+      this.hit(g, e, part);
+    }
+  }
+  override removeDead() {
+    for (const g of this.guns) {
+      if (g.order && !this.living.some((e) => e.uid === g.order?.enemy)) {
+        g.order = undefined;
+        g.once = undefined;
+        g.waiting = true;
+      }
+      if (g.once && !this.living.some((e) => e.uid === g.once?.enemy)) g.once = undefined;
+    }
+    if (!this.living.length) this.outcome = 'victory';
+  }
+  override prepareShot(g: BeltWeapon) {
+    if (g.ammo) return super.prepareShot(g);
+    if (this.durability[g.uid] < this.tuning.bladeCost) {
+      g.active = false;
+      g.status = '已损毁';
+      return false;
+    }
+    if (this.stamina < g.stamina) {
+      this.energyWait += 10;
+      g.status = '缺体力';
+      return false;
+    }
+    this.stamina -= g.stamina;
+    this.spend(this.tuning.bladeCost, g.uid);
+    g.fired = this.time;
+    return true;
+  }
+  override orderAction(id: string) {
+    if (id !== 'kick' && !this.paused && !this.fleeing) super.orderAction(id);
+  }
+  band(distance: number) {
+    const t = this.tuning;
+    return distance <= t.contact
+      ? '贴脸'
+      : distance <= t.near
+        ? '近距'
+        : distance <= t.far
+          ? '中距'
+          : '远距';
+  }
+  override afterHit(g: BeltWeapon, e: Foe, part: Part, effects: string[]) {
+    if (part === 'weak') this.stats.weak++;
+    if (g.push && e.hp && part === 'body' && e.distance <= this.tuning.pushRange) {
+      this.push(e, g.push);
+      effects.push('击退 ' + g.push + 'm');
+    }
+  }
+  override cooldownStep(g: Grip) {
+    return g.kind === 'spread' && this.living[0]?.distance <= this.tuning.near
+      ? 10 / this.tuning.closeDelay
+      : 10;
+  }
+  override tickGun(g: BeltWeapon) {
+    if (!g.active || this.fleeing) return;
+    // An unassigned grip can become ready, but current() never supplies a global target.
+    g.waiting = false;
+    super.tickGun(g);
+    g.waiting = !g.order;
+    if (g.progress >= g.cooldown && !g.order) g.status = '就绪';
+  }
+  override damageRules(g: Grip, e: Foe, part: Part) {
+    const t = this.tuning;
+    const range = g.kind !== 'spread' && e.distance > t.far ? t.falloff : 1;
+    return {
+      ...t,
+      base: g.damage * range * (part === 'weak' ? t.weak : part === 'shell' ? t.shell : 1),
+    };
+  }
+  override record(s: Omit<Strike, 'seq' | 'time'>) {
+    const g = this.guns.find((g) => g.uid === s.weapon);
+    if (s.kind !== 'hurt') {
+      const ratio = s.hp / (g?.damage ?? this.tuning.executeDamage);
+      s.grade = Math.max(g?.grade ?? 1, g?.ammoGrade ?? 1);
+      if (!g) s.source = '处决';
+      s.feedback = !s.hp
+        ? '免'
+        : s.part === 'weak' || !g
+          ? '爆'
+          : s.effects.includes('打断') || s.effects.includes('跪倒') || ratio > 1
+            ? '强'
+            : ratio < this.tuning.legDamage || s.part === 'shell'
+              ? '弱'
+              : '好';
+    } else if (this.pursuit.has(s.enemy)) s.source = '追击';
+    super.record(s);
+  }
+}

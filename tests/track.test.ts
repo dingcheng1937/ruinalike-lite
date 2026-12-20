@@ -56,6 +56,9 @@ test('track: time partition leaves command replay unchanged',()=>{
 });
 
 const catalog=GridCaseCatalogSchema.parse(read('grid-case'));
+// Keep the original three-weapon fixture for placement and stack tests.
+catalog.initialLoadout.placed=catalog.initialLoadout.placed.filter(i=>catalog.items[i.id].grip)
+catalog.initialLoadout.tray=[];
 function trial(index:number){
   const b=new BeltFight(enc,trialBoard(catalog,index),trialLoad(catalog,index));
   b.equipDefault();

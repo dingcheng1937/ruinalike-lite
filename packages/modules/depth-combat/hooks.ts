@@ -22,6 +22,7 @@ export interface EncounterRuntimeState {
 }
 
 export interface DepthCombatPersistentState {
+  combat?: import('./engine/belt.ts').CombatMemory;
   version: number;
   knifeDurability: number;
   ammo: Record<DepthWeaponId, WeaponAmmoState>;
@@ -29,6 +30,8 @@ export interface DepthCombatPersistentState {
 }
 
 export interface DepthCombatRequest {
+  combat?: DepthCombatPersistentState['combat'];
+  archive?: string[];
   layout?: SerializedCaseState;
   controlBonus?: number;
   suppliesReceived?: { pistol: number; repair: number };
@@ -86,6 +89,7 @@ export function getCombatPersistentState(
   const base = createInitialCombatState(bundle);
   return {
     version: 1,
+    combat: parsed.combat,
     knifeDurability:
       typeof parsed.knifeDurability === 'number' ? parsed.knifeDurability : base.knifeDurability,
     ammo: {
@@ -202,6 +206,10 @@ export const depthCombatHooks: HeadlessModuleHooks = {
           covers: encState?.covers,
           terrain,
         },
+        combat: persistent.combat,
+        archive: Object.entries(enc.track?.enemies ?? {}).flatMap(([id, spec]) =>
+          spec.intelFile && ctx.hasFile?.(spec.intelFile) ? [id] : [],
+        ),
         layout: layoutState,
         controlBonus: enc.track?.bonusFlags?.reduce(
           (n, id) => n + Math.max(0, Math.floor(ctx.getFlagNumber(id) || 0)),
@@ -248,6 +256,7 @@ export const depthCombatHooks: HeadlessModuleHooks = {
       ctx.setFlag('status.hp', Math.max(0, Math.min(maxHp, Math.round(result.nextHp))));
       persistent.knifeDurability = Math.max(0, Math.round(result.nextKnifeDurability));
       persistent.ammo = result.nextAmmo;
+      if ('combat' in result) persistent.combat = (result as TrackResult).combat;
       persistent.encounters[encounterId] = {
         covers: result.covers ?? encState?.covers,
         cleared: result.outcome === 'victory',

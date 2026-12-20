@@ -5,15 +5,19 @@ import {
   type SerializedCaseState,
 } from '../../../shared/case/engine/case-board.ts';
 import type { GridCaseCatalog } from '../../../schema/grid-case.ts';
-import { BeltFight, type Loadout } from './belt.ts';
+import { ActionFight } from './action.ts';
+import { BeltFight, type Loadout, type CombatMemory } from './belt.ts';
 
 export type TrackResult = DepthCombatResult & {
+  combat?: CombatMemory;
   layout: SerializedCaseState;
   summary: { elapsed: number; kicks: number; wait: number; interrupts: number; log: string[] };
 };
 export function trackLoad(req: DepthCombatRequest): Loadout {
   const { pistol, shotgun } = req.ammo;
   return {
+    archive: req.archive,
+    combat: req.combat,
     hp: req.playerHp,
     maxHp: req.maxHp,
     knife: req.knifeDurability,
@@ -26,6 +30,7 @@ export function trackLoad(req: DepthCombatRequest): Loadout {
 export function settleTrack(b: BeltFight, req: DepthCombatRequest): TrackResult {
   if (!b.outcome) throw new Error('尚未结束');
   const start = trackLoad(req);
+  const stats = b instanceof ActionFight ? b.stats : undefined;
   const pistolShots = start.ammo.pistol - b.ammo.pistol;
   const shotgunShots = start.ammo.shotgun - b.ammo.shotgun;
   const pool = (id: 'pistol' | 'shotgun') => {
@@ -41,6 +46,7 @@ export function settleTrack(b: BeltFight, req: DepthCombatRequest): TrackResult 
     return false;
   });
   return {
+    combat: b instanceof ActionFight ? b.memory() : undefined,
     layout,
     inventoryDelta,
     outcome: b.outcome,
@@ -51,22 +57,24 @@ export function settleTrack(b: BeltFight, req: DepthCombatRequest): TrackResult 
     stats: {
       shotsFired: pistolShots + shotgunShots,
       shotsHit: pistolShots + shotgunShots,
-      weakpointHits: 0,
+      weakpointHits: stats?.weak ?? 0,
       staggers: b.knees,
-      parries: 0,
-      blocks: 0,
-      meleeExecutions: b.kicks,
+      parries: stats?.parries ?? 0,
+      blocks: stats?.blocks ?? 0,
+      meleeExecutions: stats?.executions ?? b.kicks,
       axesShotDown: 0,
       kills: b.foes.length - b.living.length,
       damageTaken: b.damageTaken,
-      healsUsed: b.consumed.length,
+      healsUsed: b.board.placed.filter(
+        (i) => b.consumed.includes(i.uid) && b.board.getDef(i)?.healAmount,
+      ).length,
       railTargetsHit: 0,
       coversDestroyed: 0,
       bossCancels: 0,
       latchersCleared: 0,
       pistolShots,
       shotgunShots,
-      knifeSpent: start.knife - b.knife,
+      knifeSpent: stats?.knifeSpent ?? start.knife - b.knife,
       evacuated: b.outcome === 'evacuated',
     },
     summary: {
@@ -86,34 +94,47 @@ export function playTrack(
   goal: DepthCombatResult['outcome'],
 ) {
   const board = AttacheCaseBoard.deserialize(req.layout, catalog);
-  const b = new BeltFight(req.encounter, board, trackLoad(req));
-  b.readyWeapon();
-  b.equipDefault();
-  if (goal === 'defeated') for (const g of b.guns) g.active = false;
+  const b = new ActionFight(req.encounter, board, trackLoad(req));
+
+  if (goal === 'victory') for (const foe of b.living) if (b.unknown(foe)) b.unlock(foe);
   b.toggle();
   if (goal === 'evacuated') {
-    b.advance(1500);
+    b.readyWeapon();
+    const gun = b.guns.find((g) => g.active);
+    if (gun && b.living.length) {
+      b.target(gun.uid, b.living[0].uid, 'body');
+      b.advance(b.tuning.draw + gun.cooldown);
+    }
     b.withdraw();
   }
   while (!b.outcome) {
+    if (
+      goal !== 'defeated' &&
+      b.living.some((e) => e.charge && b.windup(e) - e.charge <= b.tuning.perfect)
+    ) {
+      const flash = b.bindable.find((i) => board.getDef(i)?.use === 'flash');
+      if (goal === 'victory' && flash && b.knife <= b.tuning.executeCost) b.flash(flash.uid);
+      else if (b.knife > b.tuning.guardCost * 2 || goal === 'evacuated') b.defend();
+    }
     if (goal === 'victory') {
-      for (const g of b.guns) {
-        if (g.ammo && !b.ammo[g.ammo] && g.active) b.hold(g.uid);
-      }
-      for (const g of b.guns) {
-        if (!g.active && b.used + g.cost <= b.cap && (g.ammo ? b.ammo[g.ammo] : b.knife))
-          b.hold(g.uid);
-        if (!g.active) continue;
-        const ranged = b.living.find((e) => e.spec.ranged);
-        const foe = g.ammo && ranged ? ranged : b.living[0];
-        if (!foe) break;
-        const part =
-          foe.spec.ranged && foe.charge && foe.hp > g.damage
-            ? 'hand'
-            : foe.distance <= b.rules.parts.headRange
-              ? 'head'
-              : 'body';
-        if (g.order?.enemy !== foe.uid || g.order?.part !== part) b.aim(foe.uid, part, g.uid);
+      const ranged = b.living.find((e) => e.spec.ranged);
+      const down = b.living.find((e) => e.down);
+      if (down) b.execute(down);
+      const gun =
+        b.guns.find((g) => g.ammo && b.ammo[g.ammo]) ?? b.blades.find((g) => b.durability[g.uid]);
+      if (gun && b.switchTo(gun.uid)) {
+        const foe = ranged?.hp && ranged.distance <= gun.range ? ranged : b.living[0];
+        if (foe) {
+          const part = b.unknown(foe)
+            ? 'shell'
+            : foe.spec.hidden
+              ? 'weak'
+              : foe.distance <= b.rules.parts.headRange
+                ? 'head'
+                : 'body';
+          if (foe.distance <= b.tuning.far && (gun.auto || gun.progress >= gun.cooldown))
+            b.target(gun.uid, foe.uid, part);
+        }
       }
     }
     if (b.time >= 60000) b.withdraw();

@@ -1,0 +1,237 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readGame } from '../tools/release/sprint-kit.ts';
+import { ActionFight } from '../packages/modules/depth-combat/engine/action.ts';
+import { AttacheCaseBoard } from '../packages/shared/case/engine/case-board.ts';
+import { DepthCombatCatalogSchema } from '../packages/schema/combat.ts';
+import { GridCaseCatalogSchema } from '../packages/schema/grid-case.ts';
+const catalog = GridCaseCatalogSchema.parse(readGame('grid-case'));
+const encounters = DepthCombatCatalogSchema.parse(readGame('combat')).encounters;
+function fight(elite = false) {
+  const board = new AttacheCaseBoard(catalog);
+  assert.ok(board.placeFromTray(board.tray[0].uid, 2, 2, 1).ok);
+  const f = new ActionFight(
+    elite ? encounters.enc_store_guard : encounters.enc_office_guard,
+    board,
+    { hp: 100, maxHp: 100, knife: 100, ammo: { pistol: 18, shotgun: 3 }, bonus: 0 },
+  );
+  f.toggle();
+  return f;
+}
+function incoming(f: ActionFight) {
+  const e = f.foes[0];
+  e.distance = e.spec.range;
+  e.charge = e.spec.windup - 100;
+  assert.ok(f.defend());
+  assert.equal(f.defend(), false);
+  f.advance(100);
+  return f.strikes[0];
+}
+test('F single action: perfect, post-pause downgrade and broken guard', () => {
+  const normal = fight();
+  assert.equal(incoming(normal).hp, 0);
+  assert.equal(normal.foes[0].rest, normal.tuning.stagger);
+  const f = fight();
+  f.toggle();
+  f.advance(10000);
+  assert.equal(f.time, 0);
+  assert.equal(f.defend(), false);
+  f.toggle();
+  assert.ok(incoming(f).effects.includes('普通格挡'));
+  assert.equal(f.foes[0].rest, f.foes[0].spec.rest);
+  assert.equal(f.knife, 100 - f.tuning.guardCost);
+  const broken = fight();
+  broken.spend(broken.knife);
+  assert.ok(incoming(broken).effects.includes('勉强招架'));
+  assert.ok(broken.hp < 100 && broken.hp > 85);
+  broken.foes[0].down = 500;
+  assert.equal(broken.execute(broken.foes[0]), false);
+});
+test('blade swap blocks both actions, pauses cannot skip draw, execution lands at front', () => {
+  const f = fight();
+  f.toggle();
+  f.swapBlade(f.blades[1].uid);
+  const rear = f.foes[1];
+  rear.down = 2200;
+  f.advance(4000);
+  f.toggle();
+  assert.equal(f.defend(), false);
+  assert.equal(f.execute(rear), false);
+  f.advance(f.tuning.bladeDraw);
+  const knife = f.knife;
+  assert.ok(f.execute(rear));
+  assert.equal(f.foes[0].distance, f.tuning.contact);
+  assert.equal(f.knife, knife - f.tuning.executeCost);
+  assert.equal(f.used, 0);
+});
+test('holstered timers freeze and permanent orders survive draw and one shot override', () => {
+  const f = fight();
+  const [gun, heavy] = f.guns;
+  f.switchTo(gun.uid);
+  f.target(gun.uid, 'E1', 'body');
+  f.advance(900);
+  const progress = gun.progress;
+  f.switchTo(heavy.uid);
+  f.advance(1000);
+  assert.equal(heavy.auto, false);
+  assert.equal(gun.progress, progress);
+  f.switchTo(gun.uid);
+  f.advance(f.tuning.draw);
+  assert.equal(gun.progress, progress);
+  assert.equal(gun.shots, 0);
+  f.target(gun.uid, 'E2', 'legs', true);
+  f.advance(gun.cooldown - progress);
+  assert.equal(f.strikes[0].enemy, 'E2');
+  assert.equal(gun.once, undefined);
+  assert.deepEqual(gun.order, { enemy: 'E1', part: 'body' });
+  f.foes[0].hp = 1;
+  f.advance(gun.cooldown);
+  assert.equal(gun.order, undefined);
+  f.advance(gun.cooldown);
+  assert.equal(gun.shots, 2);
+});
+test('manual fire never queues, does not inherit another weapon order or auto spend', () => {
+  const f = fight(),
+    [gun, heavy] = f.guns;
+  f.switchTo(gun.uid);
+  f.target(gun.uid, 'E1', 'body');
+  f.switchTo(heavy.uid);
+  f.target(heavy.uid, 'E1', 'body');
+  f.advance(3000);
+  assert.equal(heavy.shots, 0);
+  f.target(heavy.uid, 'E1', 'body');
+  f.target(heavy.uid, 'E1', 'body');
+  assert.equal(heavy.shots, 1);
+  assert.equal(f.ammo.shotgun, 2);
+});
+test('shared adjacent shield is one runtime instance even after rebind', () => {
+  const board = new AttacheCaseBoard(catalog);
+  board.moveToTray(board.placed[1].uid);
+  const ward = board.placed.find((i) => board.getDef(i)?.shieldMs)!;
+  board.moveOnBoard(ward.uid, 2, 0, 0);
+  board.autoPlaceInBoard(board.placed[0].id);
+  const f = new ActionFight(encounters.enc_office_guard, board, {
+    hp: 100,
+    maxHp: 100,
+    knife: 100,
+    ammo: { pistol: 8, shotgun: 0 },
+    bonus: 0,
+  });
+  const [a, b] = f.guns;
+  f.switchTo(a.uid);
+  f.switchTo(b.uid);
+  const layout = board.serialize();
+  f.bind(b.uid, 0);
+  assert.deepEqual(layout, board.serialize());
+  assert.equal(f.neighbors(a.uid)[0], f.neighbors(b.uid)[0]);
+  f.toggle();
+  assert.equal(f.incoming(f.foes[0], 15, []), 0);
+  assert.equal(f.incoming(f.foes[0], 15, []), 15);
+  assert.equal(f.cores.size, 1);
+  assert.equal(f.cores.get(ward.uid)?.ready, board.getDef(ward)?.shieldMs);
+});
+test('shell hides anatomy and cannot stagger, consumes one intel and remaps only this enemy', () => {
+  const f = fight(true),
+    g = f.guns[0],
+    e = f.foes[1];
+  f.switchTo(g.uid);
+  f.target(g.uid, e.uid, 'head');
+  assert.equal(g.order, undefined);
+  f.target(g.uid, e.uid, 'shell');
+  f.advance(g.cooldown + g.delay);
+  assert.equal(e.stance, e.spec.stance);
+  assert.ok(e.hp >= e.spec.hp - 1);
+  f.toggle();
+  f.unlock(e);
+  f.unlock(e);
+  assert.equal(f.consumed.length, 1);
+  assert.deepEqual(f.current(g), { enemy: e.uid, part: 'body' });
+  assert.ok(f.known(e).some((a) => a.part === 'weak'));
+});
+test('retreat interrupts fire, penalizes misses, release keeps distance and flash buys time', () => {
+  const f = fight();
+  f.readyWeapon();
+  f.target(f.guns[0].uid, 'E1', 'body');
+  f.withdraw();
+  f.advance(1100);
+  assert.equal(f.hp, 100);
+  f.advance(800);
+  assert.ok(f.fleeing > f.tuning.exit - 1900);
+  assert.ok(f.hp < 100);
+  f.flash(f.bindable.find((i) => f.board.getDef(i)?.use === 'flash')!.uid);
+  f.advance(1500);
+  assert.equal(f.guns[0].shots, 0);
+  const distance = f.living[0].distance;
+  f.release();
+  assert.equal(f.fleeing, 0);
+  assert.equal(f.living[0].distance, distance);
+  f.withdraw();
+  while (!f.outcome && f.time < 12000) {
+    if (f.living.some((e) => e.charge && f.windup(e) - e.charge < 150)) f.defend();
+    f.advance(50);
+  }
+  assert.equal(f.outcome, 'evacuated');
+});
+
+test('same blade as active attacker and guard spends one durability pool across encounters', () => {
+  const f = fight(),
+    blade = f.blades[0];
+  f.foes[0].distance = 1.5;
+  f.switchTo(blade.uid);
+  f.target(blade.uid, 'E1', 'body');
+  f.advance(blade.cooldown + blade.delay);
+  assert.equal(blade.shots, 1);
+  assert.equal(f.knife, 100 - f.tuning.bladeCost);
+  assert.equal(f.used, blade.cost);
+  f.toggle();
+  const spare = f.blades[1];
+  f.swapBlade(spare.uid);
+  f.spend(7);
+  f.bind(spare.uid, 0);
+  f.mode(f.guns[0]);
+  const saved = JSON.parse(JSON.stringify(f.memory()));
+  const restored = new ActionFight(encounters.enc_office_guard, f.board, {
+    combat: saved,
+    hp: 100,
+    maxHp: 100,
+    ammo: f.ammo,
+    bonus: 0,
+    knife: f.knife,
+  });
+  assert.equal(restored.blade, spare.uid);
+  assert.equal(restored.knife, f.tuning.spare - 7);
+  assert.equal(restored.slots[0], spare.uid);
+  assert.equal(restored.guns[0].auto, false);
+  restored.swapBlade(blade.uid);
+  assert.equal(restored.knife, 100 - f.tuning.bladeCost);
+});
+test('leg injury and longer approach both defer the next leap; more enemies increase pressure', () => {
+  function pursuit(distance: number, slow: number, count: number) {
+    const f = fight();
+    f.foes = f.foes.slice(0, count);
+    for (const e of f.foes) {
+      e.distance = distance;
+      e.slow = slow;
+    }
+    f.withdraw();
+    f.advance(f.tuning.leap);
+    const delay = f.foes[0].rest;
+    f.advance(f.tuning.spacing);
+    return { delay, hits: f.strikes.length };
+  }
+  const close = pursuit(4, 0, 1);
+  assert.ok(pursuit(10, 0, 1).delay > close.delay);
+  assert.ok(pursuit(4, 2000, 1).delay > close.delay);
+  assert.ok(pursuit(4, 0, 3).hits > close.hits);
+});
+test('one defense cannot absorb two simultaneous incoming attacks', () => {
+  const f = fight();
+  for (const e of f.foes.slice(0, 2)) {
+    e.charge = e.spec.windup - 50;
+    e.distance = e.spec.range;
+  }
+  f.defend();
+  f.advance(50);
+  assert.equal(f.stats.parries, 1);
+  assert.equal(f.hp, 100 - f.foes[1].spec.damage);
+});

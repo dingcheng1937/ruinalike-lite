@@ -1,7 +1,14 @@
 import type { DepthEncounterDef, TrackRules } from '../../../schema/combat.ts';
 import type { PersistedEnemySnapshot } from './combat-types.ts';
 
-export const labels = { head: '头', body: '躯干', legs: '腿', hand: '持械手' };
+export const labels = {
+  head: '头',
+  body: '躯干',
+  legs: '腿',
+  hand: '持械手',
+  weak: '隐弱',
+  shell: '未知躯壳',
+};
 export type Part = keyof typeof labels;
 export interface Order {
   enemy: string;
@@ -11,6 +18,10 @@ export interface Grip {
   uid: string;
   name: string;
   order?: Order;
+  once?: Order;
+  auto?: boolean;
+  grade?: number;
+  ammoGrade?: number;
   intercept?: string;
   waiting?: boolean;
   cooldown: number;
@@ -77,16 +88,23 @@ export interface Strike {
   stance: number;
   left: number;
   effects: string[];
+  feedback?: string;
+  grade?: number;
 }
 export class Track {
   strikes: Strike[] = [];
   private sequence = 0;
   lessons = new Set<string>();
   teaching = false;
-  known(e: Foe) {
+  known(e: Foe): { part: Part; x: number; y: number; lesson?: string }[] {
     const anatomy =
       e.spec.anatomy ??
-      (Object.keys(labels) as Part[]).map((part) => ({ part, x: 0.5, y: 0.4, lesson: undefined }));
+      (['body', 'legs', 'head', 'hand'] as Part[]).map((part) => ({
+        part,
+        x: 0.5,
+        y: 0.4,
+        lesson: undefined,
+      }));
     return anatomy.filter(
       (a) =>
         (a.part !== 'hand' || e.spec.ranged) &&
@@ -228,21 +246,25 @@ export class Track {
     e.distance += meters;
     if (e.distance > e.spec.range) e.charge = 0;
   }
+  damageRules(g: Grip, _e: Foe, _part: Part) {
+    return { base: g.damage, torsoStance: 10, legDamage: 0.5, legStance: 20, headStance: 5 };
+  }
   hit(g: Grip, e: Foe, part: Part) {
     const p = this.rules.parts;
     if (!this.known(e).some((a) => a.part === part)) return;
     const before = { hp: e.hp, stance: e.stance };
     const effects: string[] = [];
-    let damage = g.damage;
-    let stagger = 10;
+    const rule = this.damageRules(g, e, part);
+    let damage = rule.base;
+    let stagger = part === 'shell' ? 0 : rule.torsoStance;
     if (part === 'legs') {
-      damage *= 0.5;
-      stagger = 20;
+      damage *= rule.legDamage;
+      stagger = rule.legStance;
       e.slow = p.slowMs;
       effects.push('减速');
     } else if (part === 'head') {
       damage *= e.distance <= p.headRange ? p.near : p.far;
-      stagger = 5;
+      stagger = rule.headStance;
     } else if (part === 'hand') {
       damage = p.handDamage;
       stagger = 0;
@@ -266,6 +288,10 @@ export class Track {
     if (g.intercept) {
       g.intercept = undefined;
       g.order = undefined;
+      effects.push('归队');
+    }
+    if (g.once) {
+      g.once = undefined;
       effects.push('归队');
     }
     this.afterHit(g, e, part, effects);
@@ -304,6 +330,16 @@ export class Track {
   absorb(_damage: number) {
     return false;
   }
+  windup(e: Foe) {
+    return e.spec.windup;
+  }
+  incoming(_e: Foe, damage: number, effects: string[]) {
+    if (this.absorb(damage)) {
+      effects.push('护盾挡下重击');
+      return 0;
+    }
+    return damage;
+  }
   advanceEnemy(e: Foe) {
     if (!e.hp) return;
     const s = e.spec;
@@ -313,13 +349,13 @@ export class Track {
       e.down = Math.max(0, e.down - 10);
       if (!e.down) e.stance = s.stance;
     } else if (e.rest) e.rest = Math.max(0, e.rest - 10);
-    else if (e.distance > s.range) {
+    else if (!e.charge && e.distance > s.range) {
       e.distance = Math.max(s.range, Math.round((e.distance - speed / 100) * 1e6) / 1e6);
-    } else if ((e.charge += 10) >= s.windup) {
+    } else if ((e.charge += 10) >= this.windup(e)) {
       e.charge = 0;
       e.rest = s.rest;
-      const blocked = this.absorb(s.damage);
-      const loss = blocked ? 0 : Math.min(this.hp, s.damage);
+      const effects: string[] = [];
+      const loss = Math.min(this.hp, this.incoming(e, s.damage, effects));
       this.damageTaken += loss;
       this.hp -= loss;
       this.record({
@@ -329,7 +365,7 @@ export class Track {
         hp: loss,
         stance: 0,
         left: this.hp,
-        effects: blocked ? ['护盾挡下重击 · 消耗 1 面'] : [],
+        effects,
       });
       if (!this.hp) this.outcome = 'defeated';
     }
@@ -338,6 +374,9 @@ export class Track {
   prepareShot(_gun: Grip) {
     return true;
   }
+  cooldownStep(_g: Grip) {
+    return 10;
+  }
   tickGun(g: Grip) {
     if (g.intercept) {
       const target = this.living.find((e) => e.uid === g.intercept);
@@ -345,11 +384,11 @@ export class Track {
     }
     if (!g.active || this.fleeing || g.waiting) return;
     if (g.delay > 0) {
-      g.delay -= 10;
+      g.delay = Math.max(0, g.delay - 10);
       g.status = '换握';
       return;
     }
-    g.progress = Math.min(g.progress + 10, g.cooldown);
+    g.progress = Math.min(g.progress + this.cooldownStep(g), g.cooldown);
     g.status = '充能';
     if (g.progress < g.cooldown) return;
     const order = this.current(g);

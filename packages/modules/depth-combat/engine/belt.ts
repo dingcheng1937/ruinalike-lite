@@ -4,7 +4,16 @@ import { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
 import type { PersistedEnemySnapshot } from './combat-types.ts';
 import { Track, labels, type Grip, type Foe, type Part } from './track.ts';
 
+export interface CombatMemory {
+  slots: string[];
+  modes: Record<string, boolean>;
+  blade: string;
+  durability: Record<string, number>;
+  known: string[];
+}
 export interface Loadout {
+  archive?: string[];
+  combat?: CombatMemory;
   hp: number;
   maxHp: number;
   ammo: Record<DepthWeaponId, number>;
@@ -43,6 +52,8 @@ export function weapons(board: AttacheCaseBoard): BeltWeapon[] {
     if (!grip) return [];
     const gun: BeltWeapon = {
       ...grip,
+      grade: def.grade ?? 1,
+      ammoGrade: def.ammoGrade ?? 1,
       uid: i.uid,
       name: grip.label,
       ammo: def.weaponId,

@@ -12,9 +12,10 @@ encounters:
   enc_entry_guard:
     id: enc_entry_guard
     name: 高窗外沿伏击
-    subtitle: 点敌人观察，选部位开火，近身时按 F 踢退。空格暂停。
+    subtitle: 数字键抬枪，点部位开火，近身时按 F 格挡。空格暂停。
     track: &corridor
       control: 2
+      action: { pace: 0.72, draw: 350, guard: 520, perfect: 185, exit: 5500 }
       stamina: 100
       regen: 8
       kick: { cost: 35, range: 2, cooldown: 3000, push: 3, damage: 10, downDamage: 35 }
@@ -96,16 +97,17 @@ encounters:
   enc_store_guard:
     id: enc_store_guard
     name: 保管室正门重装守卫
-    subtitle: 先消灭幼体，再打腿使重甲守卫失衡，按 F 追踢。
+    subtitle: 先消灭幼体，再打腿使重甲守卫失衡，点击处决。
     track:
       control: 2
+      action: { pace: 0.72, draw: 350, guard: 520, perfect: 185, exit: 5500 }
       stamina: 100
       regen: 8
       kick: { cost: 35, range: 2, cooldown: 3000, push: 3, damage: 10, downDamage: 35 }
       parts: { headRange: 5, near: 1.5, far: 0.8, legSlow: 0.4, slowMs: 2000, kneeMs: 2500, handDamage: 5 }
       enemies:
         latcher: { name: 幼体, hp: 30, stance: 20, range: 1, speed: 1.5, damage: 10, windup: 800, rest: 1300, ranged: false, anatomy: *humanoid }
-        brute: { name: 重甲守卫, hp: 180, stance: 60, range: 2, speed: 0.8, damage: 35, windup: 2000, rest: 2000, ranged: false, anatomy: *humanoid }
+        brute: { hidden: true, intelFile: file_lockdown_record, name: 重甲守卫, hp: 180, stance: 60, range: 2, speed: 0.8, damage: 35, windup: 2000, rest: 2000, ranged: false, anatomy: [{part: head,x: 0.5,y: 0.25},{part: body,x: 0.5,y: 0.45},{part: legs,x: 0.5,y: 0.8},{part: hand,x: 0.8,y: 0.5},{part: weak,x: 0.3,y: 0.35}] }
     backdrop: img/lr_scene_store.jpg
     canEvacuate: true
     wave:

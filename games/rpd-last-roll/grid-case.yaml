@@ -1,10 +1,21 @@
 config:
-  beltRows: 5
   cols: 7
   rows: 5
   initialUnlockedRect: [0, 0, 6, 3]
 items:
+  field_notes: { id: field_notes, name: 通用情报, type: key, description: 暂停中解析一种未知敌人, shapePattern: "▣", use: intel }
+  flare: { id: flare, name: 闪光弹, type: key, description: 打断并致盲全场敌人, shapePattern: "▣", use: flash, grade: 2 }
+  ward:
+    id: ward
+    name: 护盾机芯
+    type: attachment
+    description: 正交邻接握持武器时自动挡下漏防的一击
+    shapePattern: "▣"
+    shieldMs: 8500
+    adjacencyMod: { targetIds: [sls_pistol, m870_shotgun, combat_knife], description: 护盾 }
   sls_pistol:
+    grade: 1
+    ammoGrade: 1
     id: sls_pistol
     grip: { label: 手枪, cost: 1, cooldown: 1500, range: 12, damage: 20, stamina: 0 }
     name: 银鹰手枪 (9mm)
@@ -17,6 +28,8 @@ items:
     icon: img/icons/lr_sls_pistol.webp
     glyph: "🔫"
   m870_shotgun:
+    grade: 2
+    ammoGrade: 2
     id: m870_shotgun
     grip: { label: 霰弹枪, cost: 2, cooldown: 2400, range: 8, damage: 45, stamina: 0, push: 1 }
     name: M870 泵动霰弹枪
@@ -213,4 +226,7 @@ initialLoadout:
       x: 5
       y: 0
       rotation: 0
-  tray: []
+    - { id: field_notes, x: 4, y: 2 }
+    - { id: ward, x: 1, y: 2 }
+    - { id: flare, x: 5, y: 2 }
+  tray: [combat_knife]
