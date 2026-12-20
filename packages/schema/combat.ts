@@ -146,7 +146,7 @@ export const ActionRulesSchema = z.object({
   leap: count.default(950), chaseRest: count.default(850), perMeter: count.default(90),
   spacing: count.default(770), blind: count.default(3200), spare: count.default(60),
   slots: count.max(9).default(6),
-  manualGrade: count.default(2), legDamage: positive.default(0.5),
+  projectilePerfect: count.default(350), manualGrade: count.default(2), legDamage: positive.default(0.5),
   torsoStance: count.default(10), legStance: count.default(20), headStance: count.default(5),
 });
 export const TrackRulesSchema = z.object({
@@ -159,7 +159,7 @@ export const TrackRulesSchema = z.object({
   enemies: z.record(z.string(), z.object({
     name: z.string().min(1), hp: count, stance: count, range: positive, speed: positive,
     damage: count, windup: count, rest: count, ranged: z.boolean(), interruptRest: count.optional(),
-    hidden: z.boolean().optional(), intelFile: z.string().min(1).optional(),
+    elite: z.boolean().optional(), hidden: z.boolean().optional(), intelFile: z.string().min(1).optional(),
     anatomy: z.array(z.object({
       part:z.enum(['body','head','legs','hand','weak']),
       x:z.number().min(0).max(1), y:z.number().min(0).max(1),
@@ -179,6 +179,7 @@ export const DepthEncounterDefSchema = z.object({
   supplies: z.object({
     pistol: count.optional(),
     minimumPistol: count.optional(),
+    minimumKnife: count.max(100).optional(),
     repair: count.optional(),
   }).optional(),
   duel: z.object({

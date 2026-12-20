@@ -41,7 +41,7 @@ test('guard blocks only one heavy hit and loader needs an aligned belt star', ()
     const b = fight();
     assert.equal(b.absorb(15), false);
     b.toggle();
-    b.advance(6000);
+    b.advance(10000);
     assert.equal(b.hp, id === 'shield' ? 75 : 50);
     assert.equal(b.guns[0].cooldown, id === 'shield' ? 1500 : 1200);
     k.board.moveToTray(uid);
@@ -57,7 +57,9 @@ test('unspent shield, medication, ammunition and layout persist across fights; r
     b.toggle()
     while(!b.outcome && b.time<30000){
       const foe=b.living.find(e=>e.spec.ranged)??b.living[0]
-      b.target(b.guns[0].uid,foe.uid,'body')
+      const down=b.executionTarget()
+      if(down)b.execute(down)
+      else b.target(b.guns[0].uid,foe.uid,foe.hp>20?'legs':'body')
       b.advance(50)
     }
   }
@@ -68,7 +70,7 @@ test('unspent shield, medication, ammunition and layout persist across fights; r
   assert.equal(r.reports.length, 1);
   r.take(0);
   r.take(1);
-  assert.equal(r.load.ammo.pistol, 10);
+  assert.equal(r.load.ammo.pistol, 12);
   assert.equal(r.begin('shield'), '');
   assert.ok(r.commit(0, 0));
   const uid = r.board.placed.find((i) => i.id === 'shield')!.uid;
@@ -89,7 +91,10 @@ test('unspent shield, medication, ammunition and layout persist across fights; r
   const third = r.fight;
   assert.equal(third.shields[0].uid, uid);
   assert.equal(third.hp, 50);
-  assert.equal(third.ammo.pistol, 12);
+  assert.equal(third.ammo.pistol, 13);
+  third.toggle();
+  third.advance(3000); // Let the first axe consume the carried shield before firing.
+  third.toggle();
   fight(third);
   r.finish(third);
   assert.equal(r.count('shield'), 0);
@@ -175,6 +180,7 @@ test('mixed fight: same commands at fixed ticks survive pause and different fram
     function until(t: number) {
       while (f.time < t && !f.outcome) f.advance(Math.min(frame, t - f.time - f.carry));
     }
+    f.mode(f.guns[0]);
     f.target(f.guns[0].uid,'E1','body')
     until(1430);
     f.toggle();

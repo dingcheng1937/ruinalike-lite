@@ -72,6 +72,7 @@ test('blade swap blocks both actions, pauses cannot skip draw, execution lands a
 test('holstered timers freeze and permanent orders survive draw and one shot override', () => {
   const f = fight();
   const [gun, heavy] = f.guns;
+  f.mode(gun);
   f.switchTo(gun.uid);
   f.target(gun.uid, 'E1', 'body');
   f.advance(900);
@@ -142,6 +143,7 @@ test('shell hides anatomy and cannot stagger, consumes one intel and remaps only
   const f = fight(true),
     g = f.guns[0],
     e = f.foes[1];
+  f.mode(g);
   f.switchTo(g.uid);
   f.target(g.uid, e.uid, 'head');
   assert.equal(g.order, undefined);
@@ -209,7 +211,7 @@ test('same blade as active attacker and guard spends one durability pool across 
   assert.equal(restored.blade, spare.uid);
   assert.equal(restored.knife, f.tuning.spare - 7);
   assert.equal(restored.slots[0], spare.uid);
-  assert.equal(restored.guns[0].auto, false);
+  assert.equal(restored.guns[0].auto, true);
   restored.swapBlade(blade.uid);
   assert.equal(restored.knife, 100 - f.tuning.bladeCost);
 });
@@ -394,4 +396,63 @@ test('parrying a projectile spares its thrower, parrying a contact leap breaks s
     assert.equal(!!e.down, leap);
     if (!leap) assert.equal(e.rest, e.spec.rest);
   }
+});
+
+test('manual defaults and proportional displacement are independent of mode', () => {
+  const f = fight(),
+    [g] = f.guns,
+    e = f.foes[0];
+  assert.ok(f.guns.every((x) => !x.auto));
+  f.switchTo(g.uid);
+  f.target(g.uid, e.uid, 'body');
+  f.advance(g.delay);
+  assert.equal(f.knockback.get(e.uid)?.meters, 1);
+  f.advance(2 * g.cooldown);
+  assert.equal(g.shots, 1);
+  assert.ok(f.readyAt.has(g.uid));
+});
+test('ordinary hits preserve windup, only late hits cause a miss without guard costs', () => {
+  for (const left of [185, 186]) {
+    const f = fight(),
+      e = f.foes[0];
+    e.distance = e.spec.range;
+    e.charge = e.spec.windup - left;
+    f.hit(f.guns[0], e, 'body');
+    assert.equal(e.charge, e.spec.windup - left);
+    assert.ok(e.distance > e.spec.range);
+    f.advance(190);
+    assert.equal(f.strikes[0].effects.includes('挥空'), left === 185);
+    assert.equal(f.knife, 100);
+    assert.ok(e.rest);
+    if (left === 186) assert.equal(e.distance, e.spec.range);
+  }
+});
+test('close spread launches normal foes but not elites or distant targets', () => {
+  for (const elite of [false, true]) {
+    const f = fight(elite),
+      e = f.foes[elite ? 1 : 0];
+    e.distance = 2;
+    e.charge = 100;
+    f.hit(f.guns[1], e, elite ? 'shell' : 'body');
+    if (!elite) {
+      assert.ok(e.distance >= 6);
+      assert.equal(e.charge, 0);
+    } else {
+      assert.ok(e.distance < 6);
+      assert.equal(e.charge, 100);
+    }
+    const far = f.foes[0];
+    far.distance = 5;
+    f.hit(f.guns[1], far, 'body');
+    assert.equal(f.knockback.get(far.uid)?.launch, false);
+  }
+});
+test('extended projectile window excludes pursuit', () => {
+  const f = fight(),
+    e = f.foes[2];
+  e.charge = e.spec.windup - 350;
+  assert.ok(f.yellow(e));
+  f.pursuit.set(e.uid, e.distance);
+  e.charge = f.windup(e) - 350;
+  assert.ok(!f.yellow(e));
 });

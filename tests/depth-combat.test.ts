@@ -1272,18 +1272,18 @@ test('headless combat hydrates legacy saves and writes resources once per encoun
   assert.equal(persisted.knifeDurability, 98);
   assert.deepEqual(persisted.ammo, { pistol: { mag: 7, reserve: 2 }, shotgun: { mag: 1, reserve: 0 } });
   assert.equal(persisted.encounters.enc_power.cleared, false);
-  assert.equal(persisted.encounters.enc_power.remainingEnemies?.[0].hp, 55);
+  assert.equal(persisted.encounters.enc_power.remainingEnemies?.[0].hp, 130);
   assert.equal(jumpedTo, 'lr_power_flee');
   assert.match(logs.at(-1) ?? '', /成功撤离/);
 
   await combatTag('preset:enc_power', ctx);
   assert.equal(requests[1].playerHp, 100, 're-entry must carry persisted hp');
-  assert.equal(requests[1].enemiesSnapshot?.[0].hp, 55, 're-entry must carry persisted enemy hp');
+  assert.equal(requests[1].enemiesSnapshot?.[0].hp, 130, 're-entry must carry persisted enemy hp');
   assert.equal(flags['status.hp'], 100);
   persisted = reachable();
-  // Deflecting the axe costs one guard, without an execution.
-  assert.equal(persisted.knifeDurability, 96);
-  assert.deepEqual(persisted.ammo, { pistol: { mag: 4, reserve: 2 }, shotgun: { mag: 1, reserve: 0 } });
+  // One guard plus an execution after leg shots break stance.
+  assert.equal(persisted.knifeDurability, 88);
+  assert.deepEqual(persisted.ammo, { pistol: { mag: 3, reserve: 2 }, shotgun: { mag: 1, reserve: 0 } });
   assert.equal(persisted.encounters.enc_power.cleared, true);
   assert.equal(persisted.encounters.enc_power.remainingEnemies, null);
   assert.equal(jumpedTo, 'lr_power_win');

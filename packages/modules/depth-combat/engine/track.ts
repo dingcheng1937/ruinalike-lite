@@ -296,10 +296,10 @@ export class Track {
       g.once = undefined;
       effects.push('归队');
     }
-    this.afterHit(g, e, part, effects);
+    this.afterHit(g, e, part, effects, before.hp - e.hp);
     this.reportHit(e, before, effects, g, part);
   }
-  afterHit(_g: Grip, _e: Foe, _p: Part, _effects: string[]) {}
+  afterHit(_g: Grip, _e: Foe, _p: Part, _effects: string[], _damage: number) {}
   reportHit(
     e: Foe,
     before: { hp: number; stance: number },

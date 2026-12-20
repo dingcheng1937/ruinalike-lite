@@ -732,6 +732,12 @@
                     "exclusiveMinimum": 0,
                     "maximum": 9
                   },
+                  "projectilePerfect": {
+                    "default": 350,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
                   "manualGrade": {
                     "default": 2,
                     "type": "integer",
@@ -927,6 +933,9 @@
                       "exclusiveMinimum": 0,
                       "maximum": 9007199254740991
                     },
+                    "elite": {
+                      "type": "boolean"
+                    },
                     "hidden": {
                       "type": "boolean"
                     },
@@ -1010,6 +1019,11 @@
                 "type": "integer",
                 "exclusiveMinimum": 0,
                 "maximum": 9007199254740991
+              },
+              "minimumKnife": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 100
               },
               "repair": {
                 "type": "integer",

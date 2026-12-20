@@ -110,7 +110,7 @@ export function playTrack(
   while (!b.outcome) {
     if (
       goal !== 'defeated' &&
-      b.living.some((e) => e.charge && b.windup(e) - e.charge <= b.tuning.perfect)
+      b.living.some((e) => e.charge && b.windup(e) - e.charge <= b.perfectWindow(e))
     ) {
       const flash = b.bindable.find((i) => board.getDef(i)?.use === 'flash');
       if (goal === 'victory' && flash && b.knife <= b.tuning.executeCost) b.flash(flash.uid);
@@ -127,12 +127,14 @@ export function playTrack(
         if (foe) {
           const part = b.unknown(foe)
             ? 'shell'
-            : foe.spec.hidden
-              ? 'weak'
-              : foe.distance <= b.rules.parts.headRange
-                ? 'head'
-                : 'body';
-          if (foe.distance <= b.tuning.far && (gun.auto || gun.progress >= gun.cooldown))
+            : !foe.spec.elite && foe.hp > gun.damage && b.known(foe).some((a) => a.part === 'legs')
+              ? 'legs'
+              : foe.spec.hidden
+                ? 'weak'
+                : foe.distance <= b.rules.parts.headRange
+                  ? 'head'
+                  : 'body';
+          if (foe.distance <= gun.range && (gun.auto || gun.progress >= gun.cooldown))
             b.target(gun.uid, foe.uid, part);
         }
       }

@@ -172,7 +172,7 @@ export const depthCombatHooks: HeadlessModuleHooks = {
           (supplies.minimumPistol ?? 0) - pistol.mag - pistol.reserve,
         );
         const repair = Math.min(
-          supplies.repair ?? 0,
+          Math.max(supplies.repair ?? 0, (supplies.minimumKnife ?? 0) - persistent.knifeDurability),
           Math.max(0, 100 - persistent.knifeDurability),
         );
         pistol.reserve += rounds;

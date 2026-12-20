@@ -64,7 +64,7 @@ export function weapons(board: AttacheCaseBoard): BeltWeapon[] {
       progress: 0,
       fired: -1000,
     };
-    gun.kind = !gun.ammo ? 'knife' : gun.push ? 'spread' : 'shot';
+    gun.kind = !gun.ammo ? 'knife' : gun.ammo === 'shotgun' ? 'spread' : 'shot';
     return [gun];
   });
 }
@@ -307,7 +307,7 @@ export class BeltFight extends Track {
     this.consumed.push(item.uid);
     this.log('使用 ' + def.name);
   }
-  override afterHit(g: BeltWeapon, e: Foe, part: Part, effects: string[]) {
+  override afterHit(g: BeltWeapon, e: Foe, part: Part, effects: string[], _damage: number) {
     if (g.push && e.hp && part === 'body' && e.distance <= 4) {
       this.push(e, g.push);
       effects.push('击退 ' + g.push + 'm');

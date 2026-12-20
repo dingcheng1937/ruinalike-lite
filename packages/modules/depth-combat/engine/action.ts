@@ -18,6 +18,10 @@ export class ActionFight extends BeltFight {
   retreat = 0;
   readonly chaseDelay = 2000;
   backing = 0;
+  whiffs = new Set<string>();
+  stepIn = new Set<string>();
+  knockback = new Map<string, { start: number; meters: number; launch: boolean }>();
+  readyAt = new Map<string, number>();
   readonly recoveryDuration = 2000;
   rageRecovery = 0;
   preselected?: Order & { weapon: string };
@@ -41,7 +45,7 @@ export class ActionFight extends BeltFight {
     this.durability = { ...saved?.durability };
     for (const g of this.guns) {
       g.progress = g.cooldown;
-      g.auto = saved?.modes[g.uid] ?? Math.max(g.grade!, g.ammoGrade!) < this.tuning.manualGrade;
+      g.auto = saved?.modes[g.uid] ?? false;
       if (!g.ammo) this.durability[g.uid] ??= g.uid === this.blade ? load.knife : this.tuning.spare;
     }
     if (this.blade) {
@@ -156,10 +160,16 @@ export class ActionFight extends BeltFight {
     this.durability[uid] = Math.max(0, this.durability[uid] - cost);
     if (uid === this.blade) this.knife = this.durability[uid];
   }
+  projectile(e: Foe) {
+    return e.spec.ranged && !this.pursuit.has(e.uid);
+  }
+  perfectWindow(e: Foe) {
+    return this.projectile(e) ? this.tuning.projectilePerfect : this.tuning.perfect;
+  }
   yellow(e: Foe) {
     return (
       !!e.charge &&
-      this.windup(e) - e.charge <= this.tuning.perfect &&
+      this.windup(e) - e.charge <= this.perfectWindow(e) &&
       this.time >= Math.max(this.nextGuard, this.bladeUntil, this.resumeUntil) &&
       this.knife >= this.tuning.guardCost
     );
@@ -169,7 +179,7 @@ export class ActionFight extends BeltFight {
       return false;
     const t = this.tuning;
     for (const e of this.living)
-      if (e.charge && !this.defended.has(e.uid)) {
+      if (e.charge && !this.whiffs.has(e.uid) && !this.defended.has(e.uid)) {
         this.defended.set(e.uid, this.yellow(e) ? 'perfect' : 'normal');
       }
     this.guardUntil = this.time + t.guard;
@@ -179,6 +189,11 @@ export class ActionFight extends BeltFight {
   }
   override incoming(e: Foe, damage: number, effects: string[]) {
     const t = this.tuning;
+    if (this.whiffs.delete(e.uid)) {
+      this.defended.delete(e.uid);
+      effects.push('挥空');
+      return 0;
+    }
     const guard = this.defended.get(e.uid);
     if (guard) {
       this.defended.delete(e.uid);
@@ -188,7 +203,7 @@ export class ActionFight extends BeltFight {
       if (sound && guard === 'perfect') {
         this.stats.parries++;
         // A thrown weapon cannot transfer a parry back to its owner.
-        if (e.spec.ranged && !this.pursuit.has(e.uid)) {
+        if (this.projectile(e)) {
           effects.push('完美弹反', '弹开飞斧');
           return 0;
         }
@@ -308,6 +323,8 @@ export class ActionFight extends BeltFight {
     }
     this.defended.clear();
     this.pursuit.clear();
+    this.whiffs.clear();
+    this.stepIn.clear();
     this.log('闪光 · 全场致盲');
   }
   override windup(e: Foe) {
@@ -318,6 +335,8 @@ export class ActionFight extends BeltFight {
     const t = this.tuning;
     if (this.fleeing) e.distance += t.backSpeed / 100;
     if (e.down || !e.charge) {
+      this.whiffs.delete(e.uid);
+      this.stepIn.delete(e.uid);
       this.pursuit.delete(e.uid);
       this.defended.delete(e.uid);
     }
@@ -342,7 +361,13 @@ export class ActionFight extends BeltFight {
     }
     const distance = this.pursuit.get(e.uid);
     const leap = distance !== undefined && e.charge > 0;
-    if (leap && e.charge + 10 >= t.leap)
+    const misses = this.whiffs.has(e.uid);
+    if (e.charge && this.stepIn.has(e.uid) && !misses && e.distance > e.spec.range && !leap) {
+      // Close the remaining gap over the original windup, without restarting it.
+      e.distance -=
+        (e.distance - e.spec.range) * Math.min(1, 10 / Math.max(10, this.windup(e) - e.charge));
+    }
+    if (leap && !misses && e.charge + 10 >= t.leap)
       e.distance = Math.max(t.contact, e.distance - t.leapMeters);
     const attacking = e.charge > 0;
     const parries = this.stats.parries;
@@ -499,13 +524,52 @@ export class ActionFight extends BeltFight {
           ? '中距'
           : '远距';
   }
-  override afterHit(g: BeltWeapon, e: Foe, part: Part, effects: string[]) {
-    if (!e.hp || !e.charge) this.defended.delete(e.uid);
+  override afterHit(g: BeltWeapon, e: Foe, part: Part, effects: string[], damage: number) {
     if (part === 'weak') this.stats.weak++;
-    if (g.push && e.hp && part === 'body' && e.distance <= this.tuning.pushRange) {
-      this.push(e, g.push);
-      effects.push('击退 ' + g.push + 'm');
+    if (damage > 0) {
+      const launch = g.kind === 'spread' && !e.spec.elite && e.distance <= 2;
+      const [min, max] = launch
+        ? [4, 6]
+        : g.kind === 'spread'
+          ? [1.5, 4]
+          : g.kind === 'knife'
+            ? [0.5, 1.4]
+            : [0.8, 2];
+      const meters = min + (max - min) * Math.min(1, damage / e.spec.hp);
+      e.distance += meters;
+      this.knockback.set(e.uid, { start: this.time, meters, launch });
+      effects.push((launch ? '击飞 ' : '击退 ') + meters.toFixed(1) + 'm');
+      if (e.charge && e.hp) {
+        if (launch) {
+          e.charge = 0;
+          e.rest = e.spec.interruptRest ?? e.spec.rest;
+          this.interrupts++;
+          effects.push('打断');
+        } else if (
+          !this.projectile(e) &&
+          this.windup(e) - e.charge <= this.perfectWindow(e) &&
+          !this.whiffs.has(e.uid)
+        ) {
+          this.whiffs.add(e.uid);
+          effects.push('精准击退');
+        } else if (!this.projectile(e)) this.stepIn.add(e.uid);
+      }
     }
+    if (!e.hp || !e.charge) {
+      this.defended.delete(e.uid);
+      this.pursuit.delete(e.uid);
+      this.whiffs.delete(e.uid);
+      this.stepIn.delete(e.uid);
+    }
+  }
+  available(g: BeltWeapon) {
+    return (
+      !g.delay &&
+      g.progress >= g.cooldown &&
+      (g.ammo
+        ? this.ammo[g.ammo] > 0
+        : this.durability[g.uid] >= this.tuning.bladeCost && this.stamina >= g.stamina)
+    );
   }
   override cooldownStep(g: Grip) {
     return g.kind === 'spread' && this.living[0]?.distance <= this.tuning.near
@@ -516,6 +580,7 @@ export class ActionFight extends BeltFight {
     if (!g.active || this.fleeing) return;
     // An unassigned grip can become ready, but current() never supplies a global target.
     g.waiting = false;
+    const wasReady = this.available(g);
     super.tickGun(g);
     const shot = this.preselected;
     if (shot?.weapon === g.uid && !g.delay) {
@@ -523,7 +588,15 @@ export class ActionFight extends BeltFight {
       if (!g.auto) this.target(g.uid, shot.enemy, shot.part);
     }
     g.waiting = !g.order;
-    if (!g.delay && g.progress >= g.cooldown && !g.order) g.status = '就绪';
+    if (!wasReady && this.available(g)) this.readyAt.set(g.uid, this.time);
+    if (!g.delay && g.progress >= g.cooldown && !g.order)
+      g.status = this.available(g)
+        ? '就绪'
+        : g.ammo
+          ? '缺弹'
+          : this.durability[g.uid] < this.tuning.bladeCost
+            ? '已损毁'
+            : '缺体力';
   }
   override damageRules(g: Grip, e: Foe, part: Part) {
     const t = this.tuning;

@@ -11,6 +11,9 @@ import { Track } from '../packages/modules/depth-combat/engine/track.ts';
 
 const read = (name:string) => yaml.parse(fs.readFileSync(new URL('../games/rpd-last-roll/'+name+'.yaml',import.meta.url),'utf8'));
 const enc = DepthCombatCatalogSchema.parse(read('combat')).encounters.enc_office_guard;
+// Keep legacy Track/BeltFight fixtures independent of campaign health tuning.
+enc.track!.enemies.infected.hp=60;
+enc.track!.enemies.thrower.hp=75;
 function fixed() {
   return new Track(enc,['A','B'].map(uid=>({uid,name:uid,active:true,progress:0,damage:20,range:12,cooldown:1500,delay:0,status:'',shots:0})));
 }

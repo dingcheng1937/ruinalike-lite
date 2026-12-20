@@ -4,12 +4,12 @@
     - { archetypeId: infected, slot: 1, depth: 58, distance: 4 }
     - { archetypeId: infected, slot: 3, depth: 70, distance: 7 }
 - id: charge
-  thrower: { stance: 60, windup: 1350, rest: 2000 }
+  thrower: { stance: 60, windup: 1350, rest: 5350 }
   name: 蓄力敌战
   wave:
     - { archetypeId: thrower, slot: 2, depth: 70, distance: 8 }
 - id: cross
-  thrower: { stance: 60, windup: 1350, rest: 3000 }
+  thrower: { stance: 60, windup: 1350, rest: 7350 }
   name: 混合战
   wave:
     - { archetypeId: infected, slot: 1, depth: 58, distance: 4 }
