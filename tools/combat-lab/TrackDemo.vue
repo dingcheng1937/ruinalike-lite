@@ -9,8 +9,10 @@ import { resolveItemArt } from '../../packages/modules/depth-combat/components/h
 import HudSandbox from './HudSandbox.vue';
 import RangeLab from './RangeLab.vue';
 import Re4Arena from './Re4Arena.vue';
+import FpsRunLab from './FpsRunLab.vue';
 
 const pathname = location.pathname;
+const isRun = pathname === '/fps-run';
 const isArena = pathname === '/re4-arena';
 const isRange = pathname === '/range';
 const isSandbox = pathname === '/hud-sandbox';
@@ -32,10 +34,11 @@ for (const item of Object.values(arenaCatalog.items)) {
 </script>
 
 <template>
-  <div v-if="isArena || isRange" class="lab-frame">
+  <div v-if="isRun || isArena || isRange" class="lab-frame">
     <nav class="lab-nav">
       <strong class="lab-brand">COMBAT LAB <span>/ 2D FPS</span></strong>
       <div class="lab-links">
+        <a href="/fps-run" :class="{ 'is-current': isRun }">全谱系肉鸽短局</a>
         <a href="/re4-arena" :class="{ 'is-current': isArena }">RE4R 2D FPS 演练</a>
         <a href="/range" :class="{ 'is-current': isRange }">全谱系 12 武器靶场</a>
         <a href="/hud-sandbox?live">旧版实战</a>
@@ -43,7 +46,8 @@ for (const item of Object.values(arenaCatalog.items)) {
       </div>
     </nav>
     <div class="lab-body">
-      <Re4Arena v-if="isArena" :catalog="arenaCatalog" />
+      <FpsRunLab v-if="isRun" />
+      <Re4Arena v-else-if="isArena" :catalog="arenaCatalog" />
       <RangeLab v-else />
     </div>
   </div>

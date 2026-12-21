@@ -40,6 +40,7 @@ import {
   drawDynamicReticle,
   drawGrenadeArcPreview,
   drawHandsViewmodel,
+  drawLaserSightBeam,
   drawLockOnReticles,
   drawSniperScopeOverlay,
   drawSpectrumViewmodel,
@@ -282,15 +283,28 @@ function spawnEventFeedback(events: ArenaEvent[], fallbackWx: number, fallbackWy
     if (
       ev.kind === 'execute' ||
       ev.kind === 'shatter' ||
+      ev.kind === 'overload' ||
+      ev.kind === 'ricochet' ||
       ev.kind === 'hit' ||
       ev.kind === 'aoe' ||
       ev.kind === 'burn'
     ) {
       aim.hitmarkerTimer = 0.16;
       aim.hitmarkerType = ev.isArmor ? 'armor' : ev.isCrit ? 'crit' : 'hit';
-      if (ev.isCrit && juice.hitstop) aim.hitstopTimer = 0.03;
+      if (ev.isCrit && juice.hitstop) aim.hitstopTimer = ev.kind === 'shatter' || ev.kind === 'overload' ? 0.042 : 0.03;
       if (juice.vfx) {
-        vfx.spawnSparks(wx, wy, ev.isCrit ? 14 : 6, ev.isArmor ? '#7dd3fc' : ev.color, 'world');
+        if (ev.kind === 'shatter') {
+          vfx.spawnIceShards(wx, wy);
+        } else if (ev.kind === 'overload') {
+          vfx.spawnShockwave(wx, wy, 125, '#c084fc', 0.34);
+          vfx.spawnSparks(wx, wy, 20, '#e879f9', 'world');
+        } else if (ev.kind === 'ricochet' || ev.isArmor) {
+          vfx.spawnRicochetSparks(wx, wy);
+        } else if (ev.kind === 'execute' || ev.part === 'head') {
+          vfx.spawnBloodMist(wx, wy, true);
+        } else {
+          vfx.spawnSparks(wx, wy, ev.isCrit ? 12 : 6, ev.color, 'world');
+        }
         vfx.spawnText(wx + (Math.random() - 0.5) * 14, wy - 16, ev.label, ev.color, !!ev.big);
       }
     }
@@ -933,6 +947,7 @@ function renderUnifiedCanvas(now: number): void {
         burning: e.burnTimer > 0,
         down: e.downMs > 0,
         unknown: !e.revealed,
+        legStagger: e.legStagger,
       },
       e.decals,
       {
@@ -1080,6 +1095,16 @@ function renderUnifiedCanvas(now: number): void {
       .filter((p): p is { x: number; y: number } => !!p)
       .map((wp) => worldToScreen(wp.x, wp.y, vp, cam));
     drawLockOnReticles(ctx, pts);
+  }
+
+  if (!inScope && w.hasLaser && engine.guardRemainingMs <= 0) {
+    drawLaserSightBeam(
+      ctx,
+      lastMuzzle,
+      screenAim,
+      Boolean(hoveredHit),
+      hoveredHit?.part === 'head' || hoveredHit?.part === 'weak',
+    );
   }
 
   let hoverLabel = '';
@@ -1566,7 +1591,7 @@ onUnmounted(() => {
               :key="w.key"
               type="button"
               :class="{ 'is-active': waveKey === w.key }"
-              @click="resetWave(w.key)"
+              @click="resetWave(w.key as ArenaWaveKey)"
             >
               <b>{{ w.label }}</b>
               <small>{{ w.desc }}</small>
