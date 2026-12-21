@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
+import art from '@combat-art';
+import corridorImgUrl from '../../packages/modules/depth-combat/components/hud/combat-art/corridor_realistic.jpg?url';
+import { resolveItemArt } from '../../packages/modules/depth-combat/components/hud/combat-art/items';
+import { SpriteAssetBank } from '../../packages/modules/depth-combat/components/hud/fps-sprite-collider';
 import {
   FPS_JUICE_PRESETS,
   V2_SPECTRUM_WEAPONS,
@@ -24,6 +28,7 @@ import { FpsVfxPool } from '../../packages/modules/depth-combat/components/hud/f
 import {
   drawDynamicReticle,
   drawGrenadeArcPreview,
+  drawHandsViewmodel,
   drawLockOnReticles,
   drawSniperScopeOverlay,
   drawSpectrumViewmodel,
@@ -62,6 +67,12 @@ const juice = reactive<FpsJuiceConfig>({ ...FPS_JUICE_PRESETS.tactical });
 const ammo = V2_SPECTRUM_WEAPONS.map((w) => w.magSize);
 const aim = createFpsAimState(RANGE_WORLD_W, RANGE_WORLD_H);
 const vfx = new FpsVfxPool();
+const spriteBank = new SpriteAssetBank();
+const slotThumb = (w: FpsWeaponSpec): string | null => {
+  if (w.id === 'g19') return resolveItemArt('银鹰手枪');
+  if (w.id === 'm870') return resolveItemArt('M870 霰弹枪');
+  return null;
+};
 let targets: RangeTarget[] = createRangeTargets();
 let lockedTargets: RangeTarget[] = [];
 let lockScanCooldown = 0;
@@ -336,6 +347,17 @@ function applyDamage(
   if (juice.vfx) vfx.spawnSparks(wx, wy, isCrit ? 12 : 5, col, 'world');
 }
 
+function recordSpriteDecal(
+  t: RangeTarget,
+  lx: number | undefined,
+  ly: number | undefined,
+  kind: 'hole' | 'scorch' | 'blood',
+): void {
+  if (lx === undefined || ly === undefined) return;
+  t.spriteDecals.push({ lx, ly, kind });
+  if (t.spriteDecals.length > 38) t.spriteDecals.shift();
+}
+
 function triggerAoe(wx: number, wy: number, radius: number, baseDmg: number, burn: boolean, color: string): void {
   if (juice.shakeScale > 0) aim.shakePower = Math.max(aim.shakePower, 15 * juice.shakeScale);
   if (juice.vfx) {
@@ -360,7 +382,7 @@ function triggerAoe(wx: number, wy: number, radius: number, baseDmg: number, bur
 
 function castChainLightning(wx: number, wy: number, overcharged: boolean): void {
   const startW = screenToWorld(canvasW * 0.56, canvasH * 0.72, getViewport(), getCam());
-  const direct = queryRangeTargetsAtWorld(targets, wx, wy, false);
+  const direct = queryRangeTargetsAtWorld(targets, wx, wy, false, spriteBank);
   let first: RangeTarget | null = direct[0]?.target ?? null;
   if (!first) {
     let bestD = overcharged ? 170 : 88;
@@ -480,10 +502,11 @@ function fireRailgun(charge: number): void {
   if (juice.hitstop) aim.hitstopTimer = 0.04;
   if (juice.vfx) vfx.spawnRailBeam(startW.x, startW.y, wp.x, wp.y);
 
-  const hits = queryRangeTargetsAtWorld(targets, wp.x, wp.y, true);
+  const hits = queryRangeTargetsAtWorld(targets, wp.x, wp.y, true, spriteBank);
   const dmg = w.damage * (0.5 + charge * 0.7);
   if (hits.length > 0) {
     for (const h of hits) {
+      recordSpriteDecal(h.target, h.lx, h.ly, 'scorch');
       applyDamage(h.target, wp.x, wp.y, dmg, { ap: true, isHead: h.isHead, labelPrefix: '贯穿', color: '#22d3ee' });
     }
   } else if (juice.vfx) {
@@ -573,9 +596,10 @@ function firePrimary(): void {
       const ang = Math.random() * Math.PI * 2;
       const rad = Math.sqrt(Math.random()) * totalSpread;
       const wp = screenToWorld(screenAim.x + Math.cos(ang) * rad, screenAim.y + Math.sin(ang) * rad, vp, cam);
-      const hits = queryRangeTargetsAtWorld(targets, wp.x, wp.y, !!w.pierce);
+      const hits = queryRangeTargetsAtWorld(targets, wp.x, wp.y, !!w.pierce, spriteBank);
       if (hits.length > 0) {
         for (const h of hits) {
+          recordSpriteDecal(h.target, h.lx, h.ly, h.target.type === 'armor' && !w.ap && !h.isHead ? 'hole' : 'blood');
           applyDamage(h.target, wp.x, wp.y, w.damage, { ap: w.ap, isHead: h.isHead });
         }
       } else if (juice.vfx) {
@@ -673,8 +697,9 @@ function frame(now: number): void {
         aim.beamTickTimer = 0.065;
         const sa = getAimScreenPos({ mouseX, mouseY }, aim);
         const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
-        const hits = queryRangeTargetsAtWorld(targets, wp.x, wp.y, false);
+        const hits = queryRangeTargetsAtWorld(targets, wp.x, wp.y, false, spriteBank);
         if (hits.length > 0) {
+          recordSpriteDecal(hits[0].target, hits[0].lx, hits[0].ly, 'scorch');
           applyDamage(hits[0].target, wp.x, wp.y, overdrive ? 18 : 11, {
             ap: overdrive,
             isHead: hits[0].isHead,
@@ -697,8 +722,9 @@ function frame(now: number): void {
         const sa = getAimScreenPos({ mouseX, mouseY }, aim);
         const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
         if (juice.vfx) vfx.spawnSparks(wp.x, wp.y, 4, '#bae6fd', 'world');
-        const hits = queryRangeTargetsAtWorld(targets, wp.x, wp.y, false);
+        const hits = queryRangeTargetsAtWorld(targets, wp.x, wp.y, false, spriteBank);
         if (hits.length > 0) {
+          recordSpriteDecal(hits[0].target, hits[0].lx, hits[0].ly, 'hole');
           applyDamage(hits[0].target, wp.x, wp.y, 9, { chillAdd: 24, color: '#7dd3fc' });
         }
       }
@@ -744,8 +770,9 @@ function frame(now: number): void {
       } else if (p.type === 'fireball') {
         triggerAoe(ev.x, ev.y, p.aoeRadius || 65, p.damage, true, '#f97316');
       } else if (p.type === 'icelance') {
-        const hits = queryRangeTargetsAtWorld(targets, ev.x, ev.y, false);
+        const hits = queryRangeTargetsAtWorld(targets, ev.x, ev.y, false, spriteBank);
         if (hits.length > 0) {
+          recordSpriteDecal(hits[0].target, hits[0].lx, hits[0].ly, 'hole');
           applyDamage(hits[0].target, ev.x, ev.y, p.damage, { ap: true, shatter: true, chillAdd: 35, color: '#38bdf8' });
         } else if (juice.vfx) {
           vfx.spawnSparks(ev.x, ev.y, 10, '#7dd3fc', 'world');
@@ -755,7 +782,7 @@ function frame(now: number): void {
         if (t) {
           applyDamage(t, ev.x, ev.y, p.damage, { ap: true, labelPrefix: '星界', color: '#e879f9' });
         } else {
-          const hits = queryRangeTargetsAtWorld(targets, ev.x, ev.y, false);
+          const hits = queryRangeTargetsAtWorld(targets, ev.x, ev.y, false, spriteBank);
           if (hits.length > 0) {
             applyDamage(hits[0].target, ev.x, ev.y, p.damage, { ap: true, labelPrefix: '星界', color: '#e879f9' });
           }
@@ -819,15 +846,19 @@ function render(now: number): void {
   ctx.scale(scale, scale);
   ctx.translate(-cam.camX, -cam.camY);
 
-  drawIndoorRangeWorld(ctx, {
-    active: (aim.flashTimer > 0 || aim.beamActive) && juice.flash,
-    color: aim.beamActive
-      ? w.id === 'frost_prism'
-        ? 'rgba(56,189,248,0.22)'
-        : 'rgba(249,115,22,0.22)'
-      : 'rgba(251,146,60,0.24)',
-  });
-  drawRangeTargetsWorld(ctx, targets, now);
+  drawIndoorRangeWorld(
+    ctx,
+    {
+      active: (aim.flashTimer > 0 || aim.beamActive) && juice.flash,
+      color: aim.beamActive
+        ? w.id === 'frost_prism'
+          ? 'rgba(56,189,248,0.22)'
+          : 'rgba(249,115,22,0.22)'
+        : 'rgba(251,146,60,0.24)',
+    },
+    spriteBank.corridorImage,
+  );
+  drawRangeTargetsWorld(ctx, targets, now, spriteBank);
 
   const beamDraw = aim.beamActive
     ? {
@@ -848,10 +879,23 @@ function render(now: number): void {
   vfx.drawShells(ctx);
   vfx.drawParticles(ctx, 'screen');
   const inScope = w.optic === 'scope' && aim.adsProgress > 0.58;
-  if (!inScope) {
-    drawSpectrumViewmodel(ctx, w, aim, screenAim, { width: canvasW, height: canvasH }, juice, now);
-  } else {
+  const handsImg = spriteBank.handsImage;
+  if (inScope) {
     drawSniperScopeOverlay(ctx, aim, screenAim, { width: canvasW, height: canvasH }, now);
+  } else if (handsImg && (w.id === 'g19' || w.id === 'm870')) {
+    drawHandsViewmodel(
+      ctx,
+      handsImg,
+      w.id === 'm870' ? 'spread' : 'shot',
+      w,
+      aim,
+      screenAim,
+      { width: canvasW, height: canvasH },
+      juice,
+      false,
+    );
+  } else {
+    drawSpectrumViewmodel(ctx, w, aim, screenAim, { width: canvasW, height: canvasH }, juice, now);
   }
 
   if (w.id === 'astral_wand' && lockedTargets.length > 0) {
@@ -953,6 +997,12 @@ function togglePanel(): void {
 
 const debugHost = window as unknown as Record<string, unknown>;
 onMounted(() => {
+  spriteBank.load({
+    default: art.default,
+    brute: art.brute,
+    hands: (art as Record<string, string>).hands,
+    corridor: corridorImgUrl,
+  });
   resizeCanvas();
   syncResourceHud();
   window.addEventListener('resize', resizeCanvas);
@@ -969,6 +1019,7 @@ onMounted(() => {
     slowMo: aim.slowMo,
     preset: activePreset.value,
     reloading: aim.reloading,
+    assetsReady: spriteBank.spritesReady && !!spriteBank.corridorImage,
     targetScreen: (id: string) => {
       const t = targets.find((item) => item.id === id);
       if (!t) return null;
@@ -1045,8 +1096,13 @@ onUnmounted(() => {
                 :class="{ 'is-active': w.id === currentWeapon.id }"
                 @click="selectWeapon(V2_SPECTRUM_WEAPONS.findIndex((x) => x.id === w.id))"
               >
-                <b>{{ idx + 1 }}. {{ w.short }}</b>
-                <small>{{ w.info.tag }}</small>
+                <div class="rl-slot-row">
+                  <img v-if="slotThumb(w)" class="rl-slot-thumb" :src="slotThumb(w)!" :alt="w.short" />
+                  <div>
+                    <b>{{ idx + 1 }}. {{ w.short }}</b>
+                    <small>{{ w.info.tag }}</small>
+                  </div>
+                </div>
               </button>
             </div>
 
@@ -1302,7 +1358,9 @@ onUnmounted(() => {
   color: #94a3b8;
   font-size: 11px;
 }
-.rl-slot small { font-family: ui-monospace, Consolas, monospace; font-size: 9px; color: #64748b; }
+.rl-slot small { font-family: ui-monospace, Consolas, monospace; font-size: 9px; color: #64748b; display: block; }
+.rl-slot-row { display: flex; align-items: center; gap: 6px; }
+.rl-slot-thumb { width: 28px; height: 22px; object-fit: contain; border-radius: 3px; background: rgba(30, 41, 59, 0.7); padding: 1px; }
 .rl-slot.is-active {
   border-color: #f59e0b;
   background: rgba(245, 158, 11, 0.16);
