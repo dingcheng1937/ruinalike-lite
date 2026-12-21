@@ -19,7 +19,7 @@ function send(event: HudIntent) {
 <template>
   <main class="sandbox-shell">
     <nav class="sandbox-nav">
-      <strong class="sandbox-brand">COMBAT HUD <span>/ RE·0.3</span></strong>
+      <strong class="sandbox-brand">COMBAT HUD <span>/ RE·0.4</span></strong>
       <div class="sandbox-links">
         <a href="/hud-sandbox?live">真实战斗 ↻</a>
         <a href="/hud-sandbox?live=mixed">多怪</a>
@@ -32,7 +32,7 @@ function send(event: HudIntent) {
       <output class="sandbox-out" :title="last || '等待交互事件'">{{ last || '等待事件' }}</output>
     </nav>
     <div class="sandbox-stage">
-      <HudView :state="state" @intent="send" />
+      <HudView :key="live ? 'live' : scene" :state="state" @intent="send" />
     </div>
   </main>
 </template>

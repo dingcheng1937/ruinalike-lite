@@ -3,13 +3,14 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import art from '@combat-art';
 import type { HudIntent, HudSnapshot } from '../../packages/modules/depth-combat/hud';
 import { labels, type Part } from '../../packages/modules/depth-combat/engine/track';
-import { silhouette } from '../../packages/modules/depth-combat/renderer/sprite-collision';
-import { resolveItemArt } from './combat-art/items';
+import { FOAM_BG, resolveItemArt } from './combat-art/items';
 import { Corridor3D } from './corridor3d';
+import { buildPartOutlines, type PartMaskPaths } from './silhouetteOutline';
 import {
   StrikeTracker,
   buildCaseItemLayouts,
   clamp,
+  computeWeaponMuzzle,
   defenseResultText,
   distanceBandHint,
   enemyPartBoxes,
@@ -25,6 +26,7 @@ import {
   windupRatio,
   windupTone,
   type CaseItemCategory,
+  type CaseItemLayout,
   type HudEnemy,
 } from './hudProjection';
 import './hud-view.css';
@@ -34,7 +36,7 @@ const emit = defineEmits<{ intent: [HudIntent] }>();
 
 const stageEl = ref<HTMLElement | null>(null);
 const corridorHostEl = ref<HTMLElement | null>(null);
-const stageSize = ref({ width: 1280, height: 686 });
+const stageSize = ref({ width: 1280, height: 766 });
 const lightPos = ref({ x: 0.5, y: 0.45 });
 const hoverTarget = ref<{ enemy: string; part?: Part } | null>(null);
 const selectedCaseUid = ref('');
@@ -59,7 +61,6 @@ let lastSeenStrikeSeq = -1;
 const tracker = new StrikeTracker();
 const activeStrikes = computed(() => tracker.sync(props.state));
 
-// Trigger instant camera impulse when a brand-new strike arrives
 watch(
   activeStrikes,
   (list) => {
@@ -89,6 +90,13 @@ watch(
 );
 
 watch(
+  () => [props.state.paused, props.state.outcome, props.state.preselected?.enemy, props.state.enemies.length] as const,
+  ([paused, outcome]) => {
+    if (paused || outcome) hoverTarget.value = null;
+  },
+);
+
+watch(
   () => props.state.outcome,
   (outcome, prev) => {
     if (!outcome && prev) {
@@ -105,9 +113,10 @@ const spriteUrls: Record<'default' | 'brute', string> = {
 const handsUrl = (art as Record<string, string>).hands ?? '';
 const fallbackBackdropUrl = (art as Record<string, string>).corridorRealistic ?? '';
 
-// Cache decoded sprite sheets & scanline silhouette paths for Direction A highlight contours
+// Cache decoded sprite sheets & hollow outer-border outline paths
 const loadedImages = new Map<string, HTMLImageElement>();
-const silhouetteCache = new Map<string, Record<string, string>>();
+const maskCache = new Map<string, PartMaskPaths>();
+const EMPTY_MASKS: PartMaskPaths = { fills: {}, outlines: {} };
 
 function ensureSpriteLoaded(sheet: 'default' | 'brute') {
   if (loadedImages.has(sheet)) return;
@@ -120,29 +129,26 @@ function ensureSpriteLoaded(sheet: 'default' | 'brute') {
   img.src = spriteUrls[sheet];
 }
 
-function getSilhouettePaths(enemy: HudEnemy): Record<string, string> {
-  // Touch reactive tick so Vue recomputes once sprite decodes
+function getPartMasks(enemy: HudEnemy): PartMaskPaths {
   void spriteLoadedTick.value;
   const v = resolveEnemyVisual(enemy, enemyHasRecentHit(enemy.uid));
   const img = loadedImages.get(v.sheet);
-  if (!img) return {};
+  if (!img) return EMPTY_MASKS;
   const regions = enemyPartBoxes(v.sheet, v.pose, enemy.parts);
   const key = `${v.sheet}:${v.pose}:${regions.map((r) => r.part).join(',')}`;
-  const cached = silhouetteCache.get(key);
+  const cached = maskCache.get(key);
   if (cached) return cached;
   try {
-    // Pass precision parts first (head/weak/hand/legs), shell/body fall back
-    const ordered = [...regions].reverse();
-    const paths = silhouette(img, v.pose, ordered);
-    silhouetteCache.set(key, paths);
-    return paths;
+    const masks = buildPartOutlines(img, v.pose, regions);
+    maskCache.set(key, masks);
+    return masks;
   } catch {
-    return {};
+    return EMPTY_MASKS;
   }
 }
 
 const stageAspect = computed(() =>
-  stageSize.value.height > 0 ? stageSize.value.width / stageSize.value.height : 1.86,
+  stageSize.value.height > 0 ? stageSize.value.width / stageSize.value.height : 1.67,
 );
 
 const livingEnemies = computed(() => props.state.enemies);
@@ -273,12 +279,44 @@ const weaponAmmoText = computed(() => {
   return String(ammo).padStart(2, '0');
 });
 
+/* Shared real-time foreground weapon transform & exact pixel muzzle point */
+const gripTransformState = computed(() => {
+  const w = props.state.weapon;
+  const wv = weaponVisual.value;
+  if (!w || !wv) return { lowerPct: 0, rotateDeg: 0 };
+  const shot = weaponRecentShot.value;
+  const recoilT = !reducedMotion.value && shot ? 1 - clamp(shot.age / 320, 0, 1) : 0;
+  const lowerPct =
+    (w.draw > 0 ? 12 : 0) +
+    (props.state.withdrawing ? 20 : 0) +
+    (w.ammo === 0 ? 8 : 0) +
+    recoilT * 6;
+  const rotateDeg = recoilT * (wv.kind === 'spread' ? 12 : wv.kind === 'knife' ? 24 : 8);
+  return { lowerPct, rotateDeg };
+});
+
+const exactMuzzlePx = computed(() => {
+  const wv = weaponVisual.value;
+  if (!wv) return { x: stageSize.value.width * 0.77, y: stageSize.value.height * 0.68 };
+  return computeWeaponMuzzle(
+    wv,
+    stageSize.value.width,
+    stageSize.value.height,
+    gripTransformState.value.lowerPct,
+    gripTransformState.value.rotateDeg,
+  );
+});
+
 /* Active targeted limb (hover takes precedence over preselect) */
 const activeTarget = computed(() => {
   if (props.state.paused || props.state.outcome) return null;
   const hov = hoverTarget.value;
   const pre = props.state.preselected;
-  const refTarget = hov?.part ? { enemy: hov.enemy, part: hov.part } : pre ? { enemy: pre.enemy, part: pre.part } : null;
+  const refTarget = hov?.part
+    ? { enemy: hov.enemy, part: hov.part, isPreselect: false }
+    : pre
+      ? { enemy: pre.enemy, part: pre.part, isPreselect: true }
+      : null;
   if (!refTarget) return null;
   const enemy = livingEnemies.value.find((e) => e.uid === refTarget.enemy);
   const p = enemy ? projectedMap.value.get(enemy.uid) : undefined;
@@ -292,6 +330,7 @@ const activeTarget = computed(() => {
   return {
     enemy,
     part: refTarget.part,
+    isPreselect: refTarget.isPreselect,
     anchor,
     tip,
   };
@@ -302,14 +341,13 @@ const laserLine = computed(() => {
   const t = activeTarget.value;
   if (!wv || wv.kind === 'knife' || !t) return null;
   return {
-    x1: wv.muzzleX * stageSize.value.width,
-    y1: wv.muzzleY * stageSize.value.height,
+    x1: exactMuzzlePx.value.x,
+    y1: exactMuzzlePx.value.y,
     x2: t.anchor.x * stageSize.value.width,
     y2: t.anchor.y * stageSize.value.height,
   };
 });
 
-/* Sync subtle camera trauma / recoil shake onto the world overlay (enemies + backdrop) */
 const worldTransformStyle = computed(() => {
   if (reducedMotion.value) return undefined;
   const t = animTimeMs.value * 0.001;
@@ -324,9 +362,9 @@ const worldTransformStyle = computed(() => {
   };
 });
 
-/* Animated RE2R ECG waveform path */
 const ecgPolyline = computed(() => {
-  const phase = (animTimeMs.value * (ecgTone.value === 'danger' ? 0.0022 : ecgTone.value === 'caution' ? 0.0015 : 0.001)) % 1;
+  const speed = ecgTone.value === 'danger' ? 0.0022 : ecgTone.value === 'caution' ? 0.0015 : 0.001;
+  const phase = (animTimeMs.value * speed) % 1;
   const shift = phase * 64;
   const pts = [
     [0, 15], [12, 15], [16, 11], [20, 15], [26, 15], [29, 21], [33, 3], [37, 25],
@@ -347,23 +385,15 @@ const gripStyle = computed(() => {
   const wv = weaponVisual.value;
   if (!handsUrl || !w || !wv) return null;
   const guarding = props.state.guardRemaining > 0;
-  const shot = weaponRecentShot.value;
-  const recoilT = !reducedMotion.value && shot ? 1 - clamp(shot.age / 320, 0, 1) : 0;
-  const lowerPct =
-    (w.draw > 0 ? 14 : 0) +
-    (props.state.withdrawing ? 22 : 0) +
-    (w.ammo === 0 ? 9 : 0) +
-    recoilT * 6;
-  const rotateDeg = guarding
-    ? -18
-    : recoilT * (wv.kind === 'spread' ? 12 : wv.kind === 'knife' ? 24 : 8);
+  const { lowerPct, rotateDeg } = gripTransformState.value;
   return {
     backgroundImage: `url(${handsUrl})`,
     left: `${wv.x * 100}%`,
+    bottom: `${wv.bottomPx}px`,
     width: `${wv.width * 100}%`,
     transform: guarding
       ? undefined
-      : `translate(-50%, ${lowerPct}%) rotate(${rotateDeg}deg)`,
+      : `translate(-50%, ${lowerPct.toFixed(2)}%) rotate(${rotateDeg.toFixed(2)}deg)`,
   };
 });
 
@@ -410,10 +440,26 @@ function enemyHitLayerStyle(enemy: HudEnemy) {
   };
 }
 
+function enemyShadowStyle(enemy: HudEnemy) {
+  const p = projectedMap.value.get(enemy.uid);
+  if (!p) return {};
+  return {
+    left: pct(p.x),
+    top: pct(p.footY - 0.008),
+    width: pct(p.width * 1.12),
+    height: pct(p.height * 0.085),
+    zIndex: Math.max(10, p.zIndex - 2),
+  };
+}
+
 function enemyActorStyle(enemy: HudEnemy) {
   const p = projectedMap.value.get(enemy.uid);
   const v = enemyVisual(enemy);
   if (!p) return {};
+  // Subtle flashlight illumination modulation tying 2D sprites into 3D corridor light
+  const distToLight = Math.hypot(p.x - lightPos.value.x, p.y + p.height * 0.45 - lightPos.value.y);
+  const depthDim = clamp(1.02 - (Math.max(1.8, enemy.distance) - 2) * 0.03, 0.72, 1.0);
+  const lit = clamp((0.68 + Math.max(0, 0.35 - distToLight) * 0.65) * depthDim, 0.56, 0.94);
   return {
     left: pct(p.x),
     top: pct(p.y),
@@ -421,6 +467,7 @@ function enemyActorStyle(enemy: HudEnemy) {
     zIndex: p.zIndex,
     backgroundImage: `url(${spriteUrls[v.sheet]})`,
     backgroundPosition: `${v.pose * 25}% bottom`,
+    '--lit': lit.toFixed(2),
   };
 }
 
@@ -429,7 +476,7 @@ function enemyBadgeStyle(enemy: HudEnemy) {
   if (!p) return {};
   return {
     left: pct(clamp(p.baseX, 0.14, 0.86)),
-    top: pct(clamp(p.headY - 0.012, 0.12, 0.56)),
+    top: pct(clamp(p.headY - 0.012, 0.11, 0.58)),
     zIndex: 100 + Math.round(p.zIndex / 30),
   };
 }
@@ -443,12 +490,13 @@ function unknownMarkStyle(enemy: HudEnemy) {
   };
 }
 
+/* Anchored low over the kneeling enemy's feet so upper damage pops never collide */
 function executeBtnStyle(enemy: HudEnemy) {
   const p = projectedMap.value.get(enemy.uid);
   if (!p) return {};
   return {
-    left: pct(clamp(p.x, 0.18, 0.82)),
-    top: pct(clamp(p.footY - 0.1, 0.52, 0.82)),
+    left: pct(clamp(p.x, 0.16, 0.84)),
+    top: pct(clamp(p.footY - 0.025, 0.58, 0.83)),
   };
 }
 
@@ -462,8 +510,8 @@ function tracerCoords(strike: (typeof activeStrikes.value)[number]['strike']) {
     ? partAnchor(p, partObj)
     : { x: p.x, y: p.y + p.height * 0.42 };
   return {
-    x1: wv.muzzleX * stageSize.value.width,
-    y1: wv.muzzleY * stageSize.value.height,
+    x1: exactMuzzlePx.value.x,
+    y1: exactMuzzlePx.value.y,
     x2: target.x * stageSize.value.width,
     y2: target.y * stageSize.value.height,
   };
@@ -474,8 +522,67 @@ function strikePoint(strike: (typeof activeStrikes.value)[number]['strike']) {
   const p = enemy ? projectedMap.value.get(enemy.uid) : undefined;
   if (!p) return { x: 0.5, y: 0.48 };
   const partObj = enemy?.parts.find((item) => item.part === strike.part);
-  if (!partObj) return { x: p.x, y: p.y + p.height * 0.4 };
+  if (!partObj) return { x: p.x, y: p.y + p.height * 0.36 };
   return partAnchor(p, partObj);
+}
+
+/* Keep damage pop cleanly above the torso / away from the foot-anchored execute button */
+function damagePopStyle(entry: (typeof activeStrikes.value)[number], idx: number) {
+  const enemy = livingEnemies.value.find((e) => e.uid === entry.strike.enemy);
+  const p = enemy ? projectedMap.value.get(enemy.uid) : undefined;
+  const basePt = strikePoint(entry.strike);
+  const isHurt = entry.strike.kind === 'hurt';
+  const targetX = p && !isHurt ? clamp(p.x + 0.055, 0.14, 0.86) : clamp(basePt.x, 0.14, 0.86);
+  const baseY = p && enemy?.executable && !isHurt ? Math.min(basePt.y, p.y + p.height * 0.22) : basePt.y - 0.06;
+  return {
+    left: pct(targetX),
+    top: pct(clamp(baseY - (reducedMotion.value ? 0 : entry.progress * 0.07) + idx * 0.055, 0.14, 0.72)),
+    opacity: entry.progress > 0.7 ? (1 - entry.progress) / 0.3 : 1,
+  };
+}
+
+function shortItemName(name: string): string {
+  return name
+    .replace(/\(9mm\)/i, '')
+    .replace(/M870\s*/i, '')
+    .replace(/银鹰/, '')
+    .replace(/制式战术小刀/, '小刀')
+    .replace(/泵动霰弹枪/, '霰弹')
+    .replace(/霰弹枪/, '霰弹')
+    .replace(/备用刀/, '备刀')
+    .replace(/闪光弹/, '闪光')
+    .replace(/急救药/, '急救')
+    .replace(/短刀\s+/, '短刀')
+    .trim()
+    .slice(0, 4);
+}
+
+function itemHintText(item: CaseItemLayout): string {
+  if (item.consumed) return '该物资已耗尽，战中不可再绑定快捷栏。';
+  switch (item.category) {
+    case 'weapon':
+      return item.isActiveWeapon
+        ? '当前握持武器。点击敌人具体部位单发开火，右键取消预选；邻接改装件将自动生效。'
+        : '主武器。绑至快捷栏后按数字键切换，切换时将清空当前预选目标。';
+    case 'blade':
+      return item.isBlade
+        ? '当前防御刀。按空格发动短刀格挡与完美弹反，每次拦截消耗耐久。'
+        : '可设为防御刀替换受损刀刃，或绑至快捷栏作为近战武器。';
+    case 'attachment':
+      return item.isAdjacentToActiveWeapon
+        ? '正交邻接当前握持武器，被动增益已激活（箱内发光金边所示）。'
+        : '战术改装模块。在手提箱中紧贴对应武器放置即可自动激活。';
+    case 'medical':
+      return '医疗补给物资。绑定快捷栏后可在交火间隙迅速恢复生命状态。';
+    case 'tactical':
+      return /情报/.test(item.name)
+        ? '调查档案。暂停中点击右侧「解锁情报」可解析未知精英的弱点与部位。'
+        : '战术道具。绑定快捷栏后选择使用，可打断敌方前摇并争取处决或撤离窗口。';
+    case 'ammo':
+      return '备弹物资。自动为同口径主武器提供换弹/击发消耗。';
+    default:
+      return '探索物资，战中锁定格位，可在暂停时查看状态。';
+  }
 }
 
 function onStagePointerMove(event: PointerEvent) {
@@ -571,7 +678,6 @@ const activeBladeName = computed(() => {
 });
 
 const activeBladeArt = computed(() => resolveItemArt(activeBladeName.value, props.state.knife));
-
 const knifePct = computed(() => clamp((props.state.knife / 20) * 100, 0, 100));
 
 const outcomeMeta = computed(() => {
@@ -586,6 +692,21 @@ const outcomeMeta = computed(() => {
 
 function partNames(enemy: HudEnemy) {
   return enemy.parts.map((p) => labels[p.part]).join(' / ');
+}
+
+function seamStyle(conn: (typeof caseLayout.value.borderConnectors)[number]) {
+  if (conn.orientation === 'v') {
+    return {
+      left: pct(conn.x1),
+      top: pct(conn.y1),
+      height: pct(conn.y2 - conn.y1),
+    };
+  }
+  return {
+    left: pct(conn.x1),
+    top: pct(conn.y1),
+    width: pct(conn.x2 - conn.x1),
+  };
 }
 
 function updateStageSize() {
@@ -621,7 +742,6 @@ function tickFrame(ts: number) {
   lastFrameTs = ts;
   animTimeMs.value = ts;
 
-  // Smooth decay for muzzle flash, recoil kick, hit trauma shake and parry bounce
   muzzleFlash.value = Math.max(0, muzzleFlash.value - dt * 11);
   recoilKick.value = Math.max(0, recoilKick.value - dt * 4.2);
   hitShake.value = Math.max(0, hitShake.value - dt * 2.8);
@@ -703,9 +823,10 @@ onUnmounted(() => {
       'is-critical': maxThreatTone === 'critical',
       'is-injured': recentInjury,
     }"
+    :style="{ '--foam-bg': `url(${FOAM_BG})` }"
     @contextmenu.prevent="onContextCancel"
   >
-    <!-- Minimal Borderless Top Utility & Urgent Warning Overlay -->
+    <!-- Minimal Borderless Top Utility & Single Urgent Warning Banner -->
     <div class="hud-top-overlay">
       <div class="hud-top-left-spacer" />
 
@@ -720,7 +841,7 @@ onUnmounted(() => {
           <span>{{ formatSeconds(state.guardRemaining) }}</span>
         </div>
         <div v-else-if="state.preselected" class="hud-threat-banner is-preselect">
-          <strong>预选 {{ state.preselected.enemy }} · {{ labels[state.preselected.part] }}</strong>
+          <strong>锁定 {{ state.preselected.enemy }} · {{ labels[state.preselected.part] }}</strong>
           <span>右键取消</span>
         </div>
       </div>
@@ -739,7 +860,7 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- RE4R 7×5 Aluminum & Charcoal Foam Attache Case -->
+    <!-- RE4R 7×5 Aluminum & Unified Egg-Crate Foam Attache Case -->
     <div v-if="state.paused" class="hud-pause" role="dialog" aria-label="战术暂停 · 手提箱">
       <div class="hud-case-pane">
         <div class="hud-case-head">
@@ -806,23 +927,16 @@ onUnmounted(() => {
             </button>
           </div>
 
-          <!-- Layer 3: Subtle gold adjacency wires to active weapon -->
-          <svg
-            v-if="caseLayout.adjacencyLinks.length"
-            class="hud-case-links"
-            viewBox="0 0 100 100"
-            preserveAspectRatio="none"
-            aria-hidden="true"
-          >
-            <line
-              v-for="link in caseLayout.adjacencyLinks"
-              :key="`${link.fromUid}-${link.toUid}`"
-              :x1="link.x1 * 100"
-              :y1="link.y1 * 100"
-              :x2="link.x2 * 100"
-              :y2="link.y2 * 100"
+          <!-- Layer 3: Luminous shared-border adjacency seams (replaces ugly diagonal arrows) -->
+          <div v-if="caseLayout.borderConnectors.length" class="hud-seam-layer" aria-hidden="true">
+            <span
+              v-for="conn in caseLayout.borderConnectors"
+              :key="conn.key"
+              class="hud-seam-bar"
+              :class="`is-${conn.orientation}`"
+              :style="seamStyle(conn)"
             />
-          </svg>
+          </div>
         </div>
       </div>
 
@@ -840,6 +954,8 @@ onUnmounted(() => {
               </small>
             </div>
           </div>
+
+          <p class="hud-inspector-desc">{{ itemHintText(selectedCaseItem) }}</p>
 
           <template v-if="selectedCaseItem.bindable && !selectedCaseItem.consumed">
             <div class="hud-inspector-sub">点击槽位绑定至快捷栏</div>
@@ -864,13 +980,7 @@ onUnmounted(() => {
             </div>
           </template>
           <div v-else class="hud-inspector-note">
-            {{
-              selectedCaseItem.consumed
-                ? '该物品已耗尽，无法绑定快捷栏。'
-                : selectedCaseItem.isAdjacentToActiveWeapon
-                  ? '正交邻接当前握持武器，被动效果已激活。'
-                  : '此物品不可绑定至快捷栏。'
-            }}
+            此物品不可绑定至快捷栏。
           </div>
 
           <button
@@ -924,8 +1034,11 @@ onUnmounted(() => {
           <div class="hud-corridor-vignette" />
         </div>
 
-        <!-- Enemies (one <article> per living enemy) — Direction A Silhouette Targeting -->
+        <!-- Enemies (one <article> per living enemy) -->
         <article v-for="enemy in livingEnemies" :key="enemy.uid" class="hud-enemy">
+          <!-- Grounding contact shadow ellipse scaled by pinhole perspective -->
+          <div class="hud-actor-shadow" :style="enemyShadowStyle(enemy)" aria-hidden="true" />
+
           <div
             class="hud-actor"
             :class="{
@@ -937,16 +1050,21 @@ onUnmounted(() => {
             :style="enemyActorStyle(enemy)"
           >
             <svg class="hud-silhouette-svg" viewBox="0 0 160 300" preserveAspectRatio="xMidYMid meet">
-              <!-- Pixel-exact silhouette highlight contour (hidden when idle, glows on hover/preselect) -->
+              <!-- Layer A: ultra-subtle no-stroke interior tint -->
               <path
                 v-for="r in enemyRegions(enemy)"
-                :key="`sil-${enemy.uid}-${r.part}`"
-                class="hud-sil-path"
-                :class="[
-                  `is-${r.part}`,
-                  { 'is-active': isActivePart(enemy.uid, r.part) },
-                ]"
-                :d="getSilhouettePaths(enemy)[r.part] || ''"
+                :key="`fill-${enemy.uid}-${r.part}`"
+                class="hud-sil-fill"
+                :class="[`is-${r.part}`, { 'is-active': isActivePart(enemy.uid, r.part) }]"
+                :d="getPartMasks(enemy).fills[r.part] || ''"
+              />
+              <!-- Layer B: true hollow outer-boundary glowing stroke ONLY -->
+              <path
+                v-for="r in enemyRegions(enemy)"
+                :key="`out-${enemy.uid}-${r.part}`"
+                class="hud-sil-outline"
+                :class="[`is-${r.part}`, { 'is-active': isActivePart(enemy.uid, r.part) }]"
+                :d="getPartMasks(enemy).outlines[r.part] || ''"
               />
             </svg>
           </div>
@@ -976,11 +1094,11 @@ onUnmounted(() => {
 
           <span v-if="enemyVisual(enemy).unknown" class="hud-unknown-mark" :style="unknownMarkStyle(enemy)">?</span>
 
-          <!-- Minimal Borderless Overhead Enemy Micro-Readout -->
+          <!-- Minimal Overhead Enemy Readout (de-duplicated critical tag) -->
           <div
             class="hud-enemy-badge"
             :class="{
-              'is-dimmed': focusedEnemyUid !== null && focusedEnemyUid !== enemy.uid && windupTone(enemy) !== 'critical',
+              'is-far-soft': enemy.distance > 4 && focusedEnemyUid !== enemy.uid && windupTone(enemy) !== 'critical',
             }"
             :style="enemyBadgeStyle(enemy)"
           >
@@ -1000,12 +1118,12 @@ onUnmounted(() => {
             >
               <span v-if="enemy.down > 0" class="is-down">跪倒 {{ formatSeconds(enemy.down) }}</span>
               <span v-else-if="enemy.pursuing" class="is-pursuit">狂暴逼近</span>
-              <span v-else class="is-critical">空格 · 弹反</span>
+              <span v-else class="is-critical">⚠ {{ formatSeconds(enemy.windup - enemy.charge) }}</span>
             </div>
             <span v-else-if="enemy.ranged" class="hud-badge-hint">{{ distanceBandHint(enemy.distance).label }} · 远程</span>
           </div>
 
-          <!-- Execution Trigger -->
+          <!-- Foot-anchored Execution Trigger (zero overlap with upper damage pop) -->
           <button
             v-if="enemy.executable"
             type="button"
@@ -1017,7 +1135,7 @@ onUnmounted(() => {
           </button>
         </article>
 
-        <!-- Crimson Laser Sight Beam (Hover or Preselect only) -->
+        <!-- Exact Muzzle Crimson Laser Sight Beam -->
         <svg
           v-if="laserLine"
           class="hud-leaders"
@@ -1031,14 +1149,17 @@ onUnmounted(() => {
             :x2="laserLine.x2"
             :y2="laserLine.y2"
           />
-          <circle class="hud-laser-dot" :cx="laserLine.x2" :cy="laserLine.y2" r="3.6" />
+          <circle class="hud-laser-dot" :cx="laserLine.x2" :cy="laserLine.y2" r="3.4" />
         </svg>
 
-        <!-- Single Minimal RE4R Reticle Bracket Ring & Micro-Tooltip (zero idle labels) -->
+        <!-- Dynamic RE4R Tactical Bracket Ring & Single Micro-Tooltip -->
         <div
           v-if="activeTarget"
           class="hud-reticle-ring"
-          :class="{ 'is-weak': activeTarget.part === 'weak' }"
+          :class="{
+            'is-ready': isWeaponReady,
+            'is-weak': activeTarget.part === 'weak',
+          }"
           :style="{ left: pct(activeTarget.anchor.x), top: pct(activeTarget.anchor.y) }"
           aria-hidden="true"
         />
@@ -1053,7 +1174,7 @@ onUnmounted(() => {
           :style="{ left: pct(activeTarget.tip.x), top: pct(activeTarget.tip.y) }"
           aria-hidden="true"
         >
-          <span>{{ labels[activeTarget.part] }}</span>
+          <span>{{ activeTarget.isPreselect ? `锁定 · ${labels[activeTarget.part]}` : labels[activeTarget.part] }}</span>
           <small>{{ activeTarget.enemy.distance.toFixed(1) }}m</small>
         </div>
 
@@ -1096,18 +1217,28 @@ onUnmounted(() => {
               "
               class="hud-muzzle"
               :style="{
-                left: pct(weaponVisual.muzzleX),
-                top: pct(weaponVisual.muzzleY),
+                left: `${exactMuzzlePx.x}px`,
+                top: `${exactMuzzlePx.y}px`,
                 opacity: 1 - entry.age / 140,
               }"
             />
             <div
-              v-if="!reducedMotion && entry.strike.kind !== 'hurt' && entry.age < 320"
+              v-if="!reducedMotion && entry.strike.kind !== 'hurt' && entry.age < 190"
+              class="hud-hitmarker"
+              :class="{ 'is-crit': entry.strike.part === 'head' || entry.strike.part === 'weak' }"
+              :style="{
+                left: pct(strikePoint(entry.strike).x),
+                top: pct(strikePoint(entry.strike).y),
+                opacity: 1 - entry.age / 190,
+              }"
+            />
+            <div
+              v-if="!reducedMotion && entry.strike.kind !== 'hurt' && entry.age < 300"
               class="hud-burst"
               :style="{
                 left: pct(strikePoint(entry.strike).x),
                 top: pct(strikePoint(entry.strike).y),
-                opacity: 1 - entry.age / 320,
+                opacity: 1 - entry.age / 300,
               }"
             >
               <i
@@ -1132,11 +1263,7 @@ onUnmounted(() => {
                 'is-hurt': entry.strike.kind === 'hurt' && entry.strike.hp > 0,
                 'is-guard': entry.strike.kind === 'hurt' && entry.strike.hp === 0,
               }"
-              :style="{
-                left: pct(clamp(strikePoint(entry.strike).x + (entry.strike.kind === 'hurt' ? 0 : 0.04), 0.14, 0.86)),
-                top: pct(clamp(strikePoint(entry.strike).y - (reducedMotion ? 0 : entry.progress * 0.08) + idx * 0.06, 0.16, 0.82)),
-                opacity: entry.progress > 0.7 ? (1 - entry.progress) / 0.3 : 1,
-              }"
+              :style="damagePopStyle(entry, idx)"
             >
               <span v-if="entry.strike.feedback" class="hud-pop-mark">{{ entry.strike.feedback }}</span>
               <strong>
@@ -1173,7 +1300,7 @@ onUnmounted(() => {
       <div class="hud-stage-atmosphere" aria-hidden="true" />
       <div class="hud-danger-vignette" aria-hidden="true" />
 
-      <!-- Withdraw Progress Banner -->
+      <!-- Single Withdraw Progress Bar -->
       <div v-if="state.retreat > 0 || state.withdrawing" class="hud-exit-overlay">
         <div class="hud-exit-head">
           <strong>{{ state.withdrawing ? '正在撤离…' : '撤离进度衰减' }}</strong>
@@ -1194,7 +1321,7 @@ onUnmounted(() => {
 
       <!-- Bottom Borderless RE2R / RE4R Survival HUD Bar -->
       <footer class="hud-bottom-hud" :inert="state.paused || !!state.outcome">
-        <!-- Bottom-Left: RE2R ECG Heartbeat Monitor -->
+        <!-- Bottom-Left: Compact RE2R ECG Heartbeat Monitor -->
         <div class="hud-ecg-block" :class="`ecg-${ecgTone}`">
           <div class="hud-ecg-top">
             <div class="hud-ecg-wave" aria-hidden="true">
@@ -1222,7 +1349,7 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- Bottom-Center: Smoked Translucent Quick-Belt + Flanks -->
+        <!-- Bottom-Center: Readable Smoked Quick-Belt + Flanks -->
         <div class="hud-footer-dock">
           <button
             type="button"
@@ -1251,12 +1378,15 @@ onUnmounted(() => {
               @click="emit('intent', { type: 'slot', index })"
             >
               <span class="hud-slot-key">{{ index + 1 }}</span>
-              <img
-                v-if="!slot.disabled"
-                class="hud-slot-photo"
-                :src="resolveItemArt(slot.name)"
-                :alt="slot.name"
-              />
+              <template v-if="!slot.disabled">
+                <img
+                  class="hud-slot-photo"
+                  :src="resolveItemArt(slot.name)"
+                  :alt="slot.name"
+                />
+                <div class="hud-slot-scrim" aria-hidden="true" />
+                <span class="hud-slot-name">{{ shortItemName(slot.name) }}</span>
+              </template>
               <span v-else class="hud-slot-empty">—</span>
             </button>
           </div>
@@ -1274,7 +1404,7 @@ onUnmounted(() => {
             <span class="hud-key">S</span>
             <div class="hud-action-copy">
               <b>{{ state.withdrawing ? '撤离中' : '撤离' }}</b>
-              <small>{{ state.retreat > 0 ? formatSeconds(state.retreat) : '按住' }}</small>
+              <small>{{ state.withdrawing ? '松开停止' : '按住' }}</small>
             </div>
           </button>
         </div>
