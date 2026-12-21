@@ -9,3 +9,8 @@ playwright-report/
 walkthrough.md
 screenshots/
 artifacts/
+
+# 工具生成的本地报告与临时数据
+docs/rpd-prologue-asset-gaps.md
+.asset-gen/
+.comfy-gen.local.json
