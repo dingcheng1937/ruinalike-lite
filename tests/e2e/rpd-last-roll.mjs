@@ -232,6 +232,8 @@ try {
   browsers.push(browser);
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
   const p = await context.newPage();
+  // playEncounter drives the fight in 100 ms steps, independent of WebGL speed.
+  await p.addInitScript(() => { window.manualCombatClock = true });
   attachListeners(p);
 
   console.log(`[rpd-last-roll ${mode}] running full RE4 grid-case + depth-combat + RPD extraction E2E`);

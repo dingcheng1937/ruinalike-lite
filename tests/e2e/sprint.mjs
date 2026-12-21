@@ -27,7 +27,10 @@ async function cell(x, y) {
 }
 try {
   const saveKey = 'ruinalike-lite:rpd_last_roll:saves:v2:slot-1';
-  await page.addInitScript((key) => localStorage.setItem(key, 'main-save'), saveKey);
+  await page.addInitScript((key) => {
+    window.manualCombatClock = true;
+    localStorage.setItem(key, 'main-save');
+  }, saveKey);
   await page.goto(url || pathToFileURL('artifacts/sprint/offline.html').href);
   await page.waitForSelector('.go');
   await click('精准机芯');
