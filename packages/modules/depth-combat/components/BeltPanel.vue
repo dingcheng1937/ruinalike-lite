@@ -5,7 +5,7 @@ import { AttacheCaseBoard, type SerializedCaseState } from '../../../shared/case
 import CaseCanvas from '../../../shared/case/components/CaseCanvas.vue';
 import { ActionFight } from '../engine/action';
 import { trialLoad, type Loadout, type BeltWeapon } from '../engine/belt';
-import { labels, type Part } from '../engine/track';
+import { describe, labels, type Part } from '../engine/track';
 import { snapshot, type HudIntent } from '../hud';
 import TrackField from './TrackField.vue';
 const props = defineProps<{
@@ -17,6 +17,7 @@ const props = defineProps<{
   debug?: boolean;
   labPreset?: 1 | 2 | 3;
   session?: ActionFight;
+  breakdown?: boolean;
 }>();
 const emit = defineEmits<{ finish: [fight: ActionFight] }>();
 const labelFor = (part: Part) => labels[part];
@@ -231,8 +232,16 @@ function step(ms: number) {
     else showResult.value = true;
   }
 }
+let shown = 0,
+  freezeUntil = 0;
 function loop(now: number) {
-  step(Math.max(0, now - last) * b.value.tuning.pace);
+  const strike = b.value.strikes[0];
+  if (props.breakdown && strike && strike.seq !== shown) {
+    shown = strike.seq;
+    if (strike.hp || strike.effects.includes('完美弹反'))
+      freezeUntil = now + (strike.kind === 'spread' ? 90 : 60);
+  }
+  if (now >= freezeUntil) step(Math.max(0, now - last) * b.value.tuning.pace);
   last = now;
   raf = requestAnimationFrame(loop);
 }
@@ -382,7 +391,10 @@ onUnmounted(() => {
           v-for="i in b.neighbors(g.uid)"
           :key="i.uid"
           class="core"
-          :class="{ off: (b.cores.get(i.uid)?.ready ?? 0) > b.time }"
+          :class="{
+            off: (b.cores.get(i.uid)?.ready ?? 0) > b.time,
+            proc: breakdown && b.time - (b.triggeredAt.get(i.uid) ?? -1000) < 600,
+          }"
         >
           {{ icon(i.uid) }} {{ def(i.uid)?.name }}
           <small v-if="b.cores.has(i.uid)">{{
@@ -408,6 +420,13 @@ onUnmounted(() => {
       <span>{{
         b.preselected ? '右键取消预选' : b.fleeing ? '松开停止撤离' : '点选部位 · 单次使用'
       }}</span>
+    </div>
+    <div v-if="breakdown" class="ledger" :key="b.strikes[0]?.seq">
+      <template v-if="b.strikes[0]">
+        <b>{{ b.strikes[0].calculation }}</b>
+        <span>{{ b.strikes[0].effects.join(' · ') }}</span>
+      </template>
+      <span v-else>五米内打头增伤　·　打腿减速破势　·　蓄力时打手截击　·　Tab 查看记录</span>
     </div>
     <footer :inert="b.paused || !!b.outcome">
       <button class="defense" @click="b.defend()">
@@ -489,6 +508,12 @@ onUnmounted(() => {
             Tab · {{ b.started ? '返回战斗' : '开始交战' }}
           </button>
         </header>
+        <section v-if="breakdown && b.strikes.length" class="journal">
+          <b>逐击记录　/　最新在前</b>
+          <p v-for="s in b.strikes" :key="s.seq">
+            {{ sec(s.time) }}　{{ describe(s) }}　<strong>{{ s.calculation }}</strong>
+          </p>
+        </section>
         <div class="columns">
           <section>
             <h3>背包　<span>战中布局锁定</span></h3>
@@ -609,6 +634,44 @@ onUnmounted(() => {
   </div>
 </template>
 <style scoped>
+.command .core.proc {
+  color: #ffdea0;
+  border-color: #ffd793;
+  background: #593e21;
+  box-shadow: 0 0 10px #f5c77066;
+}
+.command:has(.ledger) {
+  grid-template-rows: auto minmax(0, 1fr) auto auto auto auto;
+}
+.ledger,
+.journal {
+  background: #0e2023;
+  color: #c5d9d6;
+  padding: 6px 16px;
+}
+.ledger {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+  justify-content: center;
+  animation: pulseLedger 0.35s ease-out;
+}
+.ledger b,
+.journal strong {
+  color: #f4ce87;
+}
+.journal {
+  max-height: 17vh;
+  overflow: auto;
+}
+.journal p {
+  margin: 4px 0;
+}
+@keyframes pulseLedger {
+  from {
+    background: #60492b;
+  }
+}
 .command {
   position: fixed;
   inset: 0;
@@ -820,6 +883,44 @@ h3 {
   }
   footer button,
   button,
+  .command .core.proc {
+    color: #ffdea0;
+    border-color: #ffd793;
+    background: #593e21;
+    box-shadow: 0 0 10px #f5c77066;
+  }
+  .command:has(.ledger) {
+    grid-template-rows: auto minmax(0, 1fr) auto auto auto auto;
+  }
+  .ledger,
+  .journal {
+    background: #0e2023;
+    color: #c5d9d6;
+    padding: 6px 16px;
+  }
+  .ledger {
+    display: flex;
+    gap: 20px;
+    flex-wrap: wrap;
+    justify-content: center;
+    animation: pulseLedger 0.35s ease-out;
+  }
+  .ledger b,
+  .journal strong {
+    color: #f4ce87;
+  }
+  .journal {
+    max-height: 17vh;
+    overflow: auto;
+  }
+  .journal p {
+    margin: 4px 0;
+  }
+  @keyframes pulseLedger {
+    from {
+      background: #60492b;
+    }
+  }
   .command {
     font-size: 11px;
     padding: 4px;

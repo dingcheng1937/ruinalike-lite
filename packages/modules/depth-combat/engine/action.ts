@@ -6,6 +6,11 @@ import { type Foe, type Grip, type Order, type Part, type Strike } from './track
 export class ActionFight extends BeltFight {
   tuning = ActionRulesSchema.parse(this.rules.action ?? {});
   private readonly baseGuardCost = this.tuning.guardCost;
+  readonly triggeredAt = new Map<string, number>();
+  private trigger(g: BeltWeapon, key: 'precisionBonus' | 'interruptDamage' | 'guardSaving') {
+    const source = this.neighbors(g.uid).find(i => this.board.getDef(i)?.beltEffect?.[key] === g[key]);
+    if (source) this.triggeredAt.set(source.uid, this.time);
+  }
   readonly activations = { precision: 0, interrupt: 0, guard: 0 };
   stats = { parries: 0, blocks: 0, executions: 0, knifeSpent: 0, weak: 0 };
   blade = '';
@@ -211,7 +216,10 @@ export class ActionFight extends BeltFight {
       this.defended.delete(e.uid);
       this.stats.blocks++;
       const sound = !!this.blade && this.knife >= t.guardCost;
-      if (sound && t.guardCost < this.baseGuardCost) this.activations.guard++;
+      if (sound && t.guardCost < this.baseGuardCost) {
+        this.activations.guard++;
+        this.trigger(this.blades.find(g => g.uid === this.blade)!, 'guardSaving');
+      }
       this.spend(t.guardCost);
       if (sound && guard === 'perfect') {
         this.stats.parries++;
@@ -240,6 +248,7 @@ export class ActionFight extends BeltFight {
           const core = this.cores.get(i.uid);
           if (core && core.ready <= this.time) {
             core.ready = this.time + core.period;
+            this.triggeredAt.set(i.uid, this.time);
             effects.push('护盾');
             return 0;
           }
@@ -562,8 +571,14 @@ export class ActionFight extends BeltFight {
   }
   override afterHit(g: BeltWeapon, e: Foe, part: Part, effects: string[], damage: number) {
     if (part === 'weak') this.stats.weak++;
-    if (damage > 0 && g.precisionBonus && this.preciseHit(e, part)) this.activations.precision++;
-    if (part === 'hand' && g.interruptDamage && effects.includes('打断')) this.activations.interrupt++;
+    if (damage > 0 && g.precisionBonus && this.preciseHit(e, part)) {
+      this.activations.precision++;
+      this.trigger(g, 'precisionBonus');
+    }
+    if (part === 'hand' && g.interruptDamage && effects.includes('打断')) {
+      this.activations.interrupt++;
+      this.trigger(g, 'interruptDamage');
+    }
     if (damage > 0 && part !== 'shell') {
       const launch = g.kind === 'spread' && !e.spec.elite && e.distance <= 2;
       const [min, max] = launch
@@ -644,8 +659,21 @@ export class ActionFight extends BeltFight {
     const range = g.kind !== 'spread' && e.distance > t.far ? t.falloff : 1;
     const precision = this.preciseHit(e, part);
     const multiplier = part === 'weak' ? t.weak : part === 'shell' ? t.shell : 1;
+    const p = this.rules.parts;
+    const factors = part === 'hand'
+      ? ['持械手 ' + p.handDamage,
+         e.charge && g.interruptDamage ? '+ 截击 ' + g.interruptDamage :
+         !e.charge ? '（未蓄力）' : '']
+      : ['基础 ' + g.damage,
+         range !== 1 && '× 远距 ' + range,
+         multiplier !== 1 && '× 部位 ' + multiplier,
+         precision && g.precisionBonus && '× 精准 ' + (1 + g.precisionBonus),
+         part === 'legs' && '× 腿 ' + t.legDamage,
+         part === 'head' && (e.distance <= p.headRange ? '× 近距头部 ' + p.near : '× 远距头部 ' + p.far),
+         g.precisionBonus && !precision && '（未命中近距头部或弱点）'];
     return {
       ...t,
+      factors: factors.filter(Boolean).join(' '),
       handDamage: this.rules.parts.handDamage + (e.charge > 0 ? g.interruptDamage : 0),
       base: g.damage * range * multiplier * (precision ? 1 + g.precisionBonus : 1),
     };
@@ -666,6 +694,10 @@ export class ActionFight extends BeltFight {
               ? '弱'
               : '好';
     } else if (this.pursuit.has(s.enemy)) s.source = '追击';
+    if (s.kind === 'hurt') {
+      const base = this.foes.find(e => e.uid === s.enemy)?.spec.damage;
+      s.calculation = '来袭 ' + base + ' → 实伤 ' + s.hp;
+    } else if (!g) s.calculation = '处决 ' + this.tuning.executeDamage + ' → 实伤 ' + s.hp;
     super.record(s);
   }
 }

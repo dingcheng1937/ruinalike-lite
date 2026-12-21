@@ -90,6 +90,7 @@ export interface Strike {
   stance: number;
   left: number;
   effects: string[];
+  calculation?: string;
   feedback?: string;
   grade?: number;
 }
@@ -250,6 +251,7 @@ export class Track {
   }
   damageRules(g: Grip, _e: Foe, _part: Part) {
     return {
+      factors: undefined as string | undefined,
       base: g.damage,
       handDamage: this.rules.parts.handDamage,
       torsoStance: 10,
@@ -304,7 +306,17 @@ export class Track {
       effects.push('归队');
     }
     this.afterHit(g, e, part, effects, before.hp - e.hp);
-    this.reportHit(e, before, effects, g, part);
+    const total = Math.floor(damage);
+    const calculation =
+      rule.factors &&
+      [
+        rule.factors,
+        damage === total ? '= ' + total : '= ' + Number(damage.toFixed(3)) + ' ↓ ' + total,
+        total > before.hp ? '· 剩余生命 ' + before.hp : '',
+      ]
+        .join(' ')
+        .trim();
+    this.reportHit(e, before, effects, g, part, calculation);
   }
   afterHit(_g: Grip, _e: Foe, _p: Part, _effects: string[], _damage: number) {}
   reportHit(
@@ -313,6 +325,7 @@ export class Track {
     effects: string[],
     g?: Grip,
     part?: Part,
+    calculation?: string,
   ) {
     if (!e.hp) {
       effects.push('击杀');
@@ -331,6 +344,7 @@ export class Track {
       weapon: g?.uid,
       part,
       kind: !g ? 'kick' : (g.kind ?? 'shot'),
+      ...(calculation && { calculation }),
       hp: before.hp - e.hp,
       stance: before.stance - e.stance,
       left: e.hp,
