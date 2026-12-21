@@ -5,16 +5,7 @@ playwright-report/
 *.log
 .DS_Store
 
-# 验证报告、运行截图与本地审查产物（不纳入版本控制）
-docs/verification-report.md
-docs/verification-report-assets/
-docs/visual-verification-report.md
-docs/visual-verification-assets/
-docs/manual-assets/
+# 本地验证产物与截图（不纳入版本控制）
 walkthrough.md
 screenshots/
 artifacts/
-
-# 工具生成的本地报告与临时数据
-docs/rpd-prologue-asset-gaps.md
-.asset-gen/
