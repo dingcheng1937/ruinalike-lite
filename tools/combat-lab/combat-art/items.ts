@@ -15,6 +15,9 @@ import speedLoader from './items/speed_loader.webp?url';
 import intel from './items/intel.webp?url';
 import ammo9mm from './items/ammo_9mm.webp?url';
 import ammo12g from './items/ammo_12g.webp?url';
+import foamBg from './items/foam_bg.webp?url';
+
+export const FOAM_BG = foamBg;
 
 export const ITEM_ART = {
   pistol,
