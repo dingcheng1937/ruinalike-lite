@@ -179,7 +179,7 @@ test('validator checks UNKNOWN_FLOOR when region uses multi-floor maps', () => {
     const regionPath = path.join(gameDir, 'region.yaml');
     const raw = fs.readFileSync(regionPath, 'utf8');
     const replaced = raw.replace(
-      /^map:\n([\s\S]*?)^speakers:/m,
+      /^map:\r?\n([\s\S]*?)^speakers:/m,
       [
         'maps:',
         '  - id: rpd_1f',
