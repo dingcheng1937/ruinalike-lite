@@ -147,6 +147,7 @@ async function playEncounter(p, enemy, withdraw = false) {
   const start = await state();
   assert.equal(start.guns[0].active, true);
   assert.equal(start.guns[0].shots, 0);
+  if ((await readState(p)).currentLocation==='entry' && !withdraw) assert.equal(start.guns[0].interruptDamage,20);
   await p.getByTestId('target-'+enemy+'-body').click({force:true})
   if(withdraw){
     await advance(start.tuning.draw)
@@ -174,6 +175,7 @@ async function playEncounter(p, enemy, withdraw = false) {
   if(withdraw)await p.keyboard.up('s')
   await p.getByTestId('track-report').waitFor({timeout:5000});
   assert.match(await p.getByTestId('track-report').innerText(), withdraw ? /脱离战斗/ : /威胁已清除/);
+  if (start.guns.some(g=>g.interruptDamage)) assert.match(await p.getByTestId('track-report').innerText(),/配件触发次数/);
   await saveShot(p,'battle-' + start.foes.length + '-' + enemy + '.png');
   await p.getByTestId('track-close').click();
   await drainBeatsIfAny(p);
@@ -306,6 +308,16 @@ try {
   await travelTo(p, 'south');
   await clickHotspot(p, 'lr_exit_south_ops');
   await travelTo(p, 'ops');
+  await drainBeatsIfAny(p);
+  await p.keyboard.press('b');
+  const fit = p.getByTestId('fit-disrupt_core-sls_pistol');
+  await fit.click({timeout:5000});
+  assert.equal(await fit.getAttribute('aria-pressed'),'true');
+  assert.match(await p.locator('.grid-case-mods').innerText(),/手枪 打断 \+20/);
+  await p.getByTestId('grid-case-undo').click();
+  assert.equal(await fit.getAttribute('aria-pressed'),'false');
+  await fit.click();
+  await p.getByTestId('grid-case-close').click();
   await clickHotspot(p, 'lr_spot_ops_window');
   assert.equal(getFlag(await readState(p), 'unlock.window_open'), true);
 
@@ -359,6 +371,8 @@ try {
   await p.getByTestId('grid-case-undo').click();
   assert.ok((await pack()).tray.some(i=>i.id==='red_herb'));
 
+  await dragCell(0,2,6,4);
+  assert.ok((await pack()).placed.some(i=>i.id==='disrupt_core' && i.x===6 && i.y===4));
   // Pick laser_sight, rotate 270 deg (KeyR x3) so ☆ points UP into sls_pistol at (0,1), then place at (0, 2)
   await p.getByTestId('grid-case-tray-laser_sight').locator('button').first().click();
   await p.keyboard.press('KeyR');

@@ -10,6 +10,7 @@ EXTERNAL complete_objective(quest_id, objective_id)
 EXTERNAL complete_quest(quest_id)
 EXTERNAL has_file(id)
 EXTERNAL unlock_file(id)
+EXTERNAL grant_case_item(id, count)
 EXTERNAL get_hp()
 EXTERNAL damage_hp(amount)
 EXTERNAL heal_hp(amount)
@@ -193,6 +194,18 @@ EXTERNAL combat_repair_knife(amount)
 通往北翼的木门从里面被重物顶死，必须从旁边的 1F 作战室北墙高窗翻过去。
 -> DONE
 
+=== lr_enter_ops ===
+{ not has_flag("event.kit_taken"):
+    ~ set_flag("event.kit_taken", true)
+    ~ grant_case_item("field_strip", 1)
+    ~ grant_case_item("disrupt_core", 1)
+    ~ grant_case_item("precision_core", 1)
+    # speaker: claire
+    木箱里有个五格侧袋和两枚枪械机芯。窗外那家伙正掂着斧头……我得先把枪装好。
+    按 B，点机芯旁的武器名快速装配。截击适合打手断招，精准适合近距离爆头。也能用 R 旋转，让星标指向枪。整备后再开北墙高窗。
+}
+-> DONE
+
 === lr_act_ops_window ===
 { has_flag("unlock.window_open"):
     ~ set_flag("reveal.entry", true)
@@ -215,7 +228,7 @@ EXTERNAL combat_repair_knife(amount)
 }
 # speaker: claire
 # mood: alert
-两个人冲过来了，后面还有个投掷手。数字键抬枪，点部位开火。右键临时打手可以打断飞斧。Tab 打开手提箱，空格格挡，敌人跪倒时按 F 处决。
+两个人冲过来了，后面还有个投掷手。数字键切武器，点一次部位打一发。趁投掷手蓄力点手打断，近敌打腿，跪地按 F 处决。空格格挡，长按 S 撤退。
 # combat: preset:enc_entry_guard
 [COMBAT]
 -> DONE
@@ -291,6 +304,7 @@ EXTERNAL combat_repair_knife(amount)
     -> DONE
 }
 ~ set_flag("event.cache_looted", true)
+~ grant_case_item("guard_grip", 1)
 { has_flag("maze.first_power"):
     ~ combat_add_ammo("pistol", 3)
     ~ combat_add_ammo("shotgun", 1)
@@ -304,7 +318,7 @@ EXTERNAL combat_repair_knife(amount)
 ~ add_item("red_herb", 1)
 # flash: amber
 # speaker: claire
-找到{has_flag("maze.first_power"): 3 发手枪弹和 1 发霰弹| 5 发手枪弹}、激光瞄具、腰包和红绿草药，修复小刀 35%。按 B 调配草药，或旋转瞄具让星标接触手枪。
+找到{has_flag("maze.first_power"): 3 发手枪弹和 1 发霰弹| 5 发手枪弹}、激光瞄具、腰包和红绿草药，修复小刀 35%。箱盖下还藏着耐用刀柄。按 B 给防御刀装上，格挡少耗 1 点耐久。红绿草药可以合成。
 -> DONE
 
 === lr_act_gate_scout ===
@@ -376,7 +390,7 @@ EXTERNAL combat_repair_knife(amount)
 ~ unlock_file("file_lockdown_record")
 # flash: amber
 # speaker: claire
-《封锁记录》下压着一枚霰弹收束器。夹页标明了重甲守卫的甲片裂口。拉开东墙黑桃门就能回大厅交接。要查清 00:10 的事，得去保管室 106 号柜取胶卷，再到暗房显影。
+《封锁记录》下压着一枚霰弹收束器。夹页标明了重甲守卫的甲片裂口。给枪装上精准机芯，瞄准裂口能多打 35% 伤害。拉开东墙黑桃门就能回大厅交接。要查清 00:10 的事，得去保管室 106 号柜取胶卷，再到暗房显影。
 手枪还剩 {combat_get_ammo("pistol")} 发，霰弹 {combat_get_ammo("shotgun")} 发。{get_hp() > 20:绕维修通道能避开正门的重甲守卫，穿过去还剩 {get_hp() - 20} HP。|走维修通道至少要 21 HP。先治疗，或者带记录撤离。}
 -> DONE
 

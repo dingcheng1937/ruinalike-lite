@@ -100,6 +100,17 @@ items:
       spreadMult: 0.7
       dmgMult: 1.15
       description: 霰弹枪射击间隔缩短至 2 秒
+  field_strip:
+    id: field_strip
+    name: 战术侧袋
+    type: bag
+    description: 提供一列五格空间，适合放置备用刀具与补给。
+    shapePattern: |-
+      ▣
+      ▣
+      ▣
+      ▣
+      ▣
   hip_pouch:
     id: hip_pouch
     name: 警用扩展腰包

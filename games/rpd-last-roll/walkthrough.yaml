@@ -15,6 +15,9 @@ steps:
     travel: south
   - label: 进入 1F 作战室并拨开北墙高窗
     travel: ops
+    assert:
+      flags:
+        event.kit_taken: true
   - label: 负向检查：未拨高窗前不能去翻窗平台
     travel: entry
     expectBlocked: true

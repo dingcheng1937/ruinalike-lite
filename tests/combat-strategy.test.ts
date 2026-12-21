@@ -368,6 +368,32 @@ test('matching stars take the strongest bonus once and rebuild from positions af
   );
 });
 
+test('campaign kit fits around a packed loadout without sacrificing the shield or moving weapons', () => {
+  const b = new AttacheCaseBoard(catalog);
+  b.addItemToTray('first_aid_spray');
+  assert.ok(b.stowTray());
+  b.addItemToTray('field_strip');
+  const [cut] = b.addItemToTray('disrupt_core');
+  const [aim] = b.addItemToTray('precision_core');
+  const [handle] = b.addItemToTray('guard_grip');
+  const [pistol, shotgun, blade] = b.placed;
+  const before = b.snapshotLayout();
+  assert.ok(!b.fitAttachment(handle.uid, pistol.uid));
+  assert.deepEqual(b.snapshotLayout(), before);
+  assert.ok(b.fitAttachment(cut.uid, pistol.uid));
+  assert.ok(b.undo());
+  assert.deepEqual(b.snapshotLayout(), before);
+  assert.ok(b.fitAttachment(cut.uid, pistol.uid));
+  assert.ok(b.fitAttachment(aim.uid, shotgun.uid));
+  assert.ok(b.fitAttachment(handle.uid, blade.uid));
+  assert.ok(b.stowTray());
+  assert.deepEqual(b.placed.slice(0, 3), before.placed.slice(0, 3));
+  assert.ok(b.beltLinks().some(l => l.label === '护盾'));
+  assert.equal(b.resolveGrip(pistol)?.interruptDamage, 20);
+  assert.equal(b.resolveGrip(shotgun)?.precisionBonus, 0.35);
+  assert.equal(b.resolveGrip(blade)?.guardSaving, 1);
+});
+
 test('precision respects distance and hidden parts; hand damage requires a real interrupt', () => {
   const damage = (build: Build, part: Part, distance: number, charge = 0) => {
     const f = new ActionFight(office, buildBoard(build), trialLoad(catalog, 0));
@@ -375,6 +401,8 @@ test('precision respects distance and hidden parts; hand damage requires a real 
     e.distance = distance;
     e.charge = charge;
     f.hit(f.guns[0], e, part);
+    assert.equal(f.activations.interrupt, Number(part === 'hand' && charge > 0));
+    assert.equal(f.activations.precision, Number(build === 'precision_core' && distance <= 5));
     return [e.spec.hp - e.hp, f.interrupts];
   };
   assert.deepEqual(damage('precision_core', 'head', 5), [40, 0]);
@@ -411,6 +439,7 @@ test('guard saving follows the defensive knife, including the last point and cha
   assert.ok(f.defend());
   assert.equal(f.incoming(e, 15, []), 0);
   assert.equal(f.knife, 0);
+  assert.equal(f.activations.guard, 1);
   assert.equal(f.yellow(e), false);
   assert.equal(f.tuning.executeCost, 8);
 });

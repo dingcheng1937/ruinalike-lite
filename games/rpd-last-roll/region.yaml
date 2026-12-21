@@ -67,6 +67,7 @@ flags:
   visited.reception: false
   visited.south: false
   visited.ops: false
+  event.kit_taken: false
   visited.entry: false
   visited.short_glass: false
   visited.service_corridor: false
@@ -236,6 +237,7 @@ locations:
         pin: [90, 74]
 
   - id: ops
+    onEnter: lr_enter_ops
     name: 1F 作战室
     sceneImage: img/lr_scene_ops.jpg
     allowReuseImage: true
