@@ -10,6 +10,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
+    "dev:sprint": "vite --config tools/release/sprint.vite.ts",
     "sprint": "vite build --config tools/release/sprint.vite.ts && node tools/release/offline.mjs artifacts/sprint --mixed",
     "build": "pnpm validate && vite build",
     "release": "node --experimental-strip-types tools/release/build-game.ts",

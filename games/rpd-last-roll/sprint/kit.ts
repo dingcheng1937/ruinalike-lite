@@ -23,7 +23,7 @@ export class Kit {
     draft.tray = [];
     const result = draft.beginCraft(id);
     draft.tray = tray;
-    if (!result.ok || !result.recipe) return '机芯不足';
+    if (!result.ok || !result.recipe) return '箱内材料不足';
     for (let r = 0; r < 4; r++)
       for (let y = 0; y < draft.rows; y++)
         for (let x = 0; x < draft.cols; x++) {
@@ -32,7 +32,7 @@ export class Kit {
             return '';
           }
         }
-    return '空间不足，未扣机芯。先把物品移到托盘。';
+    return '空间不足，未扣材料。先把物品移到托盘。';
   }
   cancel() {
     this.preview = undefined;

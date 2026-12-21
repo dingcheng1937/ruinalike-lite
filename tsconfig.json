@@ -26,6 +26,7 @@
     "packages/**/*.d.ts",
     "packages/**/*.vue",
     "games/**/*.ts",
+    "games/rpd-last-roll/sprint/**/*.vue",
     "tools/workbench/**/*.ts",
     "tools/workbench/**/*.vue",
     "tools/combat-lab/**/*.ts",

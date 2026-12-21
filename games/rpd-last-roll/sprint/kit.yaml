@@ -1,5 +1,7 @@
 config: { cols: 7, rows: 3, initialUnlockedRect: [0, 0, 7, 3] }
 items:
+  pistol_round: { id: pistol_round, type: component, name: 手枪弹, glyph: '9', stackLimit: 8, description: 每格最多 8 发，出战时自动供弹。, shapePattern: ▣ }
+  shell_round: { id: shell_round, type: component, name: 霰弹, glyph: 'S', stackLimit: 3, description: 每格最多 3 发，出战时自动供弹。, shapePattern: ▣ }
   core:
     id: core
     type: component
@@ -15,6 +17,7 @@ items:
     name: 护盾
     description: 整件放入背包，抵消一次至少 25 点的重击。
 recipes:
+  - { id: mixed_herb, resultId: mixed_herb, ingredients: [green_herb, red_herb], label: 调配混合草药 }
   - { id: shield, resultId: shield, ingredients: [core], label: 合成护盾 }
   - { id: speed_loader, resultId: speed_loader, ingredients: [core], label: 合成装弹器 }
 initialLoadout:
