@@ -5,7 +5,15 @@ import type { CaseInstance } from '../../packages/shared/case/engine/case-board'
 import CaseCanvas from '../../packages/shared/case/components/CaseCanvas.vue';
 import { Corridor3D } from '../../packages/modules/depth-combat/components/hud/corridor3d';
 import fallbackBackdropUrl from '../../packages/modules/depth-combat/components/hud/combat-art/corridor_realistic.jpg?url';
-import { FOAM_BG, resolveItemArt } from '../../packages/modules/depth-combat/components/hud/combat-art/items';
+import { FOAM_BG } from '../../packages/modules/depth-combat/components/hud/combat-art/items';
+import {
+  SPECTRUM_ENEMY_ART,
+  SPECTRUM_HANDS_ART,
+  SPECTRUM_HAND_QUAD,
+  SPECTRUM_PROP_ART,
+  SPECTRUM_ROUTE_ART,
+  resolveSpectrumItemArt,
+} from '../../packages/modules/depth-combat/components/hud/combat-art/spectrum';
 import {
   projectEnemy,
   resolveEnemyVisual,
@@ -35,35 +43,83 @@ import {
 } from '../../packages/modules/depth-combat/engine/fps-ballistics';
 import { FpsVfxPool } from '../../packages/modules/depth-combat/components/hud/fps-vfx';
 import {
+  drawDamageEdgeArc,
   drawDynamicReticle,
+  drawEnemyTacticalHud,
   drawGrenadeArcPreview,
   drawHandsViewmodel,
   drawLaserSightBeam,
   drawLockOnReticles,
   drawSniperScopeOverlay,
+  drawSpectrumHandsViewmodel,
   drawSpectrumViewmodel,
 } from '../../packages/modules/depth-combat/components/hud/fps-viewmodel';
 import { labels, type Part } from '../../packages/modules/depth-combat/engine/track';
 import {
   FPS_RUN_PRESETS,
   createFpsRunCatalog,
+  diagnoseCaseAttachments,
   type FpsRunPresetId,
 } from '../../packages/modules/depth-combat/engine/fps-run-catalog';
-import { FpsRunController } from '../../packages/modules/depth-combat/engine/fps-run';
-import type {
-  ArenaEnemy,
-  ArenaEvent,
-  ArenaIncomingAxe,
-  FpsArenaEngine,
+import {
+  BENCHMARK_SEEDS,
+  FpsRunController,
+  type RunRouteChoice,
+} from '../../packages/modules/depth-combat/engine/fps-run';
+import {
+  CORRIDOR_MUTATORS,
+  type ArenaEnemy,
+  type ArenaEnvProp,
+  type ArenaEvent,
+  type ArenaIncomingAxe,
+  type FpsArenaEngine,
 } from '../../packages/modules/depth-combat/engine/fps-arena-engine';
 
 const WORLD_W = 1280;
 const WORLD_H = 720;
+const RECORD_KEY = 'ruinalike_fps_run_record_v1';
+
+interface SavedRunRecord {
+  bestGrade: 'S' | 'A' | 'B' | 'C';
+  wins: number;
+  runs: number;
+}
+
+const GRADE_RANK: Record<SavedRunRecord['bestGrade'], number> = { C: 1, B: 2, A: 3, S: 4 };
+
+function loadRecord(): SavedRunRecord {
+  try {
+    const raw = localStorage.getItem(RECORD_KEY);
+    if (!raw) return { bestGrade: 'C', wins: 0, runs: 0 };
+    const parsed = JSON.parse(raw) as Partial<SavedRunRecord>;
+    return {
+      bestGrade: parsed.bestGrade && parsed.bestGrade in GRADE_RANK ? parsed.bestGrade : 'C',
+      wins: Number(parsed.wins) || 0,
+      runs: Number(parsed.runs) || 0,
+    };
+  } catch {
+    return { bestGrade: 'C', wins: 0, runs: 0 };
+  }
+}
+
+function saveRunResult(grade: SavedRunRecord['bestGrade'], won: boolean): SavedRunRecord {
+  const cur = loadRecord();
+  const next: SavedRunRecord = {
+    bestGrade: GRADE_RANK[grade] > GRADE_RANK[cur.bestGrade] ? grade : cur.bestGrade,
+    wins: cur.wins + (won ? 1 : 0),
+    runs: cur.runs + 1,
+  };
+  try {
+    localStorage.setItem(RECORD_KEY, JSON.stringify(next));
+  } catch {
+    /* ignore storage errors */
+  }
+  return next;
+}
 
 const runCatalog = createFpsRunCatalog();
 for (const item of Object.values(runCatalog.items)) {
-  const artUrl = resolveItemArt(item.name.replace(/\(9mm\)/gi, ''));
-  if (artUrl) item.icon = artUrl;
+  item.icon = resolveSpectrumItemArt(item.id, item.name);
 }
 
 const run = new FpsRunController(42, runCatalog);
@@ -79,12 +135,17 @@ const useFallback = ref(false);
 const pauseCaseOpen = ref(false);
 const uiTick = ref(0);
 const caseRev = ref(0);
-const statusToast = ref('选择流派预设或手动调整 7×4 手提箱星标连线，点击出发进入实时 2D FPS 封锁线！');
+const statusToast = ref('选择流派预设或调整 7×4 海绵手提箱星标连线，点击出发进入实时 2D FPS 封锁线！');
 const selectedUid = ref<string | null>(null);
 const pick = ref<{ mode: 'board' | 'tray'; uid: string; itemId: string; rotation: number } | null>(null);
 const stageSize = ref({ width: 960, height: 640 });
 const baseScale = ref(1);
 const animTimeMs = ref(0);
+const record = ref<SavedRunRecord>(loadRecord());
+const damageArc = ref<{ side: 'left' | 'center' | 'right'; timer: number }>({
+  side: 'center',
+  timer: 0,
+});
 
 let corridor3d: Corridor3D | null = null;
 let resizeObserver: ResizeObserver | null = null;
@@ -99,6 +160,7 @@ let lastMuzzle = { x: 760, y: 460 };
 let lockedEnemyUids: string[] = [];
 let lockScanCooldown = 0;
 let pendingCompleteTimer = 0;
+let resultRecordedForRun = false;
 
 function currentCombat(): FpsArenaEngine | null {
   return run.activeCombat;
@@ -168,6 +230,15 @@ const boardLinks = computed(() => {
   return run.board.beltLinks();
 });
 
+const modDiagnostics = computed(() => {
+  void caseRev.value;
+  return diagnoseCaseAttachments(run.board);
+});
+
+const unlinkedUids = computed(() =>
+  modDiagnostics.value.filter((d) => d.status !== 'active').map((d) => d.uid),
+);
+
 const boardAmmoSummary = computed(() => {
   void caseRev.value;
   const sum = (id: string) =>
@@ -199,6 +270,11 @@ const boardRecipes = computed(() => {
   });
 });
 
+const nextWaveMutator = computed(() => {
+  void uiTick.value;
+  return run.nextWave.mutator ? CORRIDOR_MUTATORS[run.nextWave.mutator] : null;
+});
+
 function selectPreset(id: FpsRunPresetId): void {
   pick.value = null;
   if (run.applyPreset(id)) {
@@ -207,6 +283,23 @@ function selectPreset(id: FpsRunPresetId): void {
     const p = FPS_RUN_PRESETS.find((x) => x.id === id);
     statusToast.value = `已载入流派「${p?.name ?? id}」：星标配件已自动连线生效！`;
   }
+}
+
+function switchSeed(newSeed: number): void {
+  corridor3d?.dispose();
+  corridor3d = null;
+  run.restart(newSeed);
+  resultRecordedForRun = false;
+  pick.value = null;
+  vfx.clear();
+  caseRev.value++;
+  uiTick.value++;
+  statusToast.value = `已切换至种子 #${newSeed}：走廊词条、敌距、蓝图与路线已确定性刷新！`;
+}
+
+function randomSeedRun(): void {
+  const next = Math.floor(1 + Math.random() * 9999);
+  switchSeed(next);
 }
 
 function onCraft(recipeId: string): void {
@@ -221,12 +314,21 @@ function onCraft(recipeId: string): void {
   }
 }
 
+function onSalvageTray(uid: string, mode: 'ammo' | 'knife'): void {
+  if (pick.value?.uid === uid) pick.value = null;
+  const res = run.salvageTrayItem(uid, mode);
+  caseRev.value++;
+  uiTick.value++;
+  statusToast.value = res.note;
+}
+
 const trayItems = computed(() => {
   void caseRev.value;
   return run.board.tray.map((inst) => ({
     inst,
     name: run.board.getDef(inst)?.name ?? inst.id,
     desc: run.board.getDef(inst)?.description ?? '',
+    icon: resolveSpectrumItemArt(inst.id, run.board.getDef(inst)?.name ?? inst.id),
   }));
 });
 
@@ -249,7 +351,7 @@ function onPlaceAt(x: number, y: number): void {
     pick.value = null;
     caseRev.value++;
     currentCombat()?.syncFromBoard();
-    statusToast.value = '摆放已更新，星标加成实时生效！';
+    statusToast.value = '摆放已更新，星标诊断实时刷新！';
   } else {
     statusToast.value = '格位不足或重叠，按 R 旋转或换位置放置。';
   }
@@ -271,6 +373,7 @@ function startRunCombat(): void {
   aim.camY = WORLD_H / 2;
   aim.recoilPitch = 0;
   aim.recoilYaw = 0;
+  damageArc.value = { side: 'center', timer: 0 };
   run.startCombat();
   uiTick.value++;
   caseRev.value++;
@@ -286,6 +389,11 @@ function finishCombatNow(): void {
     pendingCompleteTimer = 0;
   }
   run.completeCombat();
+  if (run.phase === 'ended' && !resultRecordedForRun) {
+    resultRecordedForRun = true;
+    const sum = run.buildRunSummary();
+    record.value = saveRunResult(sum.grade, sum.outcome === 'victory');
+  }
   mouseDown = false;
   rmbDown = false;
   corridor3d?.dispose();
@@ -294,30 +402,45 @@ function finishCombatNow(): void {
   caseRev.value++;
 }
 
-function goToRoutes(): void {
+function goToDraft(): void {
   run.advanceFromReport();
   uiTick.value++;
 }
 
-function pickRoute(routeId: 'armory' | 'arcane' | 'safehouse'): void {
+function pickDraft(draftId: string): void {
+  if (run.chooseDraft(draftId)) {
+    caseRev.value++;
+    uiTick.value++;
+    statusToast.value = '蓝图已加入备品托盘！';
+  }
+}
+
+function skipDraft(): void {
+  run.skipDraftForRest();
+  uiTick.value++;
+  statusToast.value = '跳过蓝图，休整恢复 +15 HP 与 +12 刀耐久！';
+}
+
+function pickRoute(routeId: RunRouteChoice['id']): void {
   run.chooseRoute(routeId);
   caseRev.value++;
   uiTick.value++;
   statusToast.value = `已领取路线补给，进入第 ${run.stageIndex + 1} 战整备！`;
 }
 
-function restartWholeRun(): void {
+function restartWholeRun(newSeed = run.seed): void {
   corridor3d?.dispose();
   corridor3d = null;
-  run.restart(42);
+  run.restart(newSeed);
+  resultRecordedForRun = false;
   vfx.clear();
   pauseCaseOpen.value = false;
   caseRev.value++;
   uiTick.value++;
-  statusToast.value = '已重置为第 1 战初始整备状态。';
+  statusToast.value = `已重置为种子 #${newSeed} 第 1 战初始整备状态。`;
 }
 
-// ---------- Combat World Rendering & Input ----------
+// ---------- Combat World Layout & Hit Testing ----------
 function enemyToHudShape(e: ArenaEnemy, c: FpsArenaEngine): HudEnemy {
   const parts: Part[] = e.revealed ? e.spec.parts : ['shell'];
   return {
@@ -376,6 +499,26 @@ function getWorldEnemyCenter(c: FpsArenaEngine, uid: string): { x: number; y: nu
   return l ? { x: l.x, y: l.y - l.height * 0.52 } : null;
 }
 
+interface WorldPropLayout {
+  prop: ArenaEnvProp;
+  x: number;
+  y: number;
+  size: number;
+}
+
+function computeWorldProps(c: FpsArenaEngine): WorldPropLayout[] {
+  return c.props
+    .filter((p) => !p.triggered)
+    .map((p) => {
+      const z = Math.max(2.2, p.distance);
+      const scale = Math.max(0.45, Math.min(1.15, 4.6 / z));
+      const size = Math.round(92 * scale);
+      const x = WORLD_W * 0.5 + p.lane * (230 * (6.2 / z));
+      const y = WORLD_H * (0.61 + (1 - Math.min(1, z / 10)) * 0.22);
+      return { prop: p, x, y, size };
+    });
+}
+
 function getAxeWorldState(c: FpsArenaEngine, axe: ArenaIncomingAxe): { x: number; y: number; r: number } {
   const thrower = computeWorldEnemies(c).find((l) => l.enemy.uid === axe.enemyUid);
   const startX = thrower ? thrower.x : WORLD_W * 0.5;
@@ -393,10 +536,19 @@ function hitTestWorldAll(
   wx: number,
   wy: number,
   penetrate = false,
-): { axe?: ArenaIncomingAxe; hits: Array<{ layout: WorldEnemyLayout; part: Part; lx: number; ly: number }> } {
+): {
+  axe?: ArenaIncomingAxe;
+  prop?: WorldPropLayout;
+  hits: Array<{ layout: WorldEnemyLayout; part: Part; lx: number; ly: number }>;
+} {
   for (const axe of c.incomingAxes) {
     const st = getAxeWorldState(c, axe);
     if (Math.hypot(wx - st.x, wy - st.y) <= st.r + 8) return { axe, hits: [] };
+  }
+  for (const pl of computeWorldProps(c)) {
+    if (Math.abs(wx - pl.x) <= pl.size * 0.44 && wy >= pl.y - pl.size && wy <= pl.y + 6) {
+      return { prop: pl, hits: [] };
+    }
   }
   const layouts = [...computeWorldEnemies(c)].sort((a, b) => a.enemy.visualDistance - b.enemy.visualDistance);
   const hits: Array<{ layout: WorldEnemyLayout; part: Part; lx: number; ly: number }> = [];
@@ -422,6 +574,10 @@ function spawnEventFeedback(c: FpsArenaEngine, events: ArenaEvent[], fallbackWx:
       if (ev.resourceRefund.kind === 'mana') aim.mana = Math.min(100, aim.mana + ev.resourceRefund.amount);
       if (ev.resourceRefund.kind === 'heat') aim.heat = Math.max(0, aim.heat - ev.resourceRefund.amount);
     }
+    if (ev.secondaryRefund) {
+      if (ev.secondaryRefund.mana) aim.mana = Math.min(100, aim.mana + ev.secondaryRefund.mana);
+      if (ev.secondaryRefund.heat) aim.heat = Math.max(0, aim.heat - ev.secondaryRefund.heat);
+    }
     const center = ev.enemyUid ? getWorldEnemyCenter(c, ev.enemyUid) : null;
     const wx = ev.wx ?? center?.x ?? fallbackWx;
     const wy = ev.wy ?? center?.y ?? fallbackWy;
@@ -433,15 +589,27 @@ function spawnEventFeedback(c: FpsArenaEngine, events: ArenaEvent[], fallbackWx:
       vfx.spawnText(wx, wy - 14, ev.label, ev.color, false, 0.55);
     } else if (ev.kind === 'hurt') {
       aim.shakePower = Math.max(aim.shakePower, 18 * juice.shakeScale);
+      damageArc.value = { side: ev.laneSide ?? 'center', timer: 0.45 };
       vfx.spawnText(WORLD_W * 0.5, WORLD_H * 0.28, ev.label, ev.color, true);
     } else if (ev.kind === 'parry' || ev.kind === 'axe_intercept') {
       aim.hitstopTimer = 0.045;
       vfx.spawnShockwave(wx, wy, 90, ev.kind === 'axe_intercept' ? '#fbbf24' : '#7dd3fc', 0.3);
       vfx.spawnSparks(wx, wy, 18, ev.color, 'world');
       vfx.spawnText(wx, wy - 20, ev.label, ev.color, true);
+    } else if (ev.kind === 'prop') {
+      aim.hitstopTimer = 0.045;
+      aim.shakePower = Math.max(aim.shakePower, 16 * juice.shakeScale);
+      vfx.spawnShockwave(wx, wy, 200, ev.color, 0.42);
+      vfx.spawnSparks(wx, wy, 26, ev.color, 'world');
+      vfx.spawnText(wx, wy - 28, ev.label, ev.color, true, 1.0);
+    } else if (ev.kind === 'enrage') {
+      vfx.spawnShockwave(wx, wy, 150, '#ef4444', 0.4);
+      vfx.spawnText(wx, wy - 36, ev.label, '#ef4444', true, 1.15);
     } else if (ev.kind === 'flash') {
       vfx.spawnShockwave(WORLD_W / 2, WORLD_H / 2, 520, '#f8fafc', 0.45);
       vfx.spawnText(WORLD_W / 2, WORLD_H * 0.34, ev.label, ev.color, true, 1.1);
+    } else if (ev.kind === 'regen' || ev.kind === 'shield_absorb') {
+      vfx.spawnText(wx, wy - 24, ev.label, ev.color, false, 0.7);
     } else if (
       ev.kind === 'execute' ||
       ev.kind === 'shatter' ||
@@ -449,6 +617,7 @@ function spawnEventFeedback(c: FpsArenaEngine, events: ArenaEvent[], fallbackWx:
       ev.kind === 'ricochet' ||
       ev.kind === 'hit' ||
       ev.kind === 'aoe' ||
+      ev.kind === 'chain' ||
       ev.kind === 'burn'
     ) {
       aim.hitmarkerTimer = 0.16;
@@ -493,6 +662,33 @@ function startReload(): void {
   aim.reloading = true;
   aim.reloadDuration = w.reloadTime;
   aim.reloadTimer = w.reloadTime;
+  uiTick.value++;
+}
+
+function fireLockedMissiles(c: FpsArenaEngine): void {
+  if (lockedEnemyUids.length === 0) return;
+  const vp = getViewport();
+  const cam = getCam();
+  const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
+  aim.mana = Math.max(0, aim.mana - 16);
+  const targets = [...lockedEnemyUids];
+  lockedEnemyUids = [];
+  for (const tid of targets) {
+    vfx.projectiles.push({
+      type: 'missile',
+      x: startW.x + (Math.random() - 0.5) * 26,
+      y: startW.y,
+      vx: (Math.random() - 0.5) * 180,
+      vy: -240 - Math.random() * 80,
+      g: 0,
+      life: 0.45,
+      maxLife: 0.45,
+      damage: 42,
+      radius: 6,
+      aoeRadius: 0,
+      targetId: tid,
+    });
+  }
   uiTick.value++;
 }
 
@@ -554,6 +750,28 @@ function firePrimary(): void {
     return;
   }
 
+  if (w.id === 'm79_launcher') {
+    c.fireWeapon(w, [], { consumeResource: true });
+    applyRecoilImpulse(aim, w, juice);
+    const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
+    vfx.projectiles.push({
+      type: 'grenade',
+      x: startW.x,
+      y: startW.y,
+      vx: (worldAim.x - startW.x) / 0.4,
+      vy: (worldAim.y - startW.y) / 0.4 - 160,
+      g: 780,
+      life: 0.4,
+      maxLife: 0.4,
+      damage: w.damage,
+      radius: 10,
+      aoeRadius: w.aoeRadius ?? 175,
+    });
+    caseRev.value++;
+    uiTick.value++;
+    return;
+  }
+
   if (w.id === 'fire_tome') {
     applyRecoilImpulse(aim, w, juice);
     const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
@@ -574,6 +792,16 @@ function firePrimary(): void {
     return;
   }
 
+  if (w.id === 'astral_wand') {
+    const q = hitTestWorldAll(c, worldAim.x, worldAim.y, false);
+    const tid = q.hits[0]?.layout.enemy.uid ?? c.livingEnemies[0]?.uid;
+    if (tid) {
+      lockedEnemyUids = [tid];
+      fireLockedMissiles(c);
+    }
+    return;
+  }
+
   if (w.id === 'storm_staff') {
     applyRecoilImpulse(aim, w, juice);
     const q = hitTestWorldAll(c, worldAim.x, worldAim.y, false);
@@ -583,6 +811,7 @@ function firePrimary(): void {
       const endC = getWorldEnemyCenter(c, tid) ?? worldAim;
       vfx.spawnLightning(startW.x, startW.y, endC.x, endC.y, '#38bdf8', 3.4);
       spawnEventFeedback(c, c.resolveChainLightning(tid, w.damage, 3), endC.x, endC.y);
+      checkCombatEnd(c);
     }
     uiTick.value++;
     return;
@@ -597,16 +826,23 @@ function firePrimary(): void {
   const pellets = samplePelletPoints(screenAim, w, aim, juice);
   const pelletInputs: Array<{ enemyUid: string; part: Part; lx?: number; ly?: number; wx?: number; wy?: number }> = [];
   let hitAxe: ArenaIncomingAxe | undefined;
-  let axeWx = worldAim.x;
-  let axeWy = worldAim.y;
+  let hitProp: WorldPropLayout | undefined;
+  let hitWx = worldAim.x;
+  let hitWy = worldAim.y;
 
   for (const pt of pellets) {
     const wp = screenToWorld(pt.sx, pt.sy, vp, cam);
     const q = hitTestWorldAll(c, wp.x, wp.y, !!w.pierce);
     if (q.axe && !hitAxe) {
       hitAxe = q.axe;
-      axeWx = wp.x;
-      axeWy = wp.y;
+      hitWx = wp.x;
+      hitWy = wp.y;
+      break;
+    }
+    if (q.prop && !hitProp) {
+      hitProp = q.prop;
+      hitWx = q.prop.x;
+      hitWy = q.prop.y - q.prop.size * 0.5;
       break;
     }
     for (const h of q.hits) {
@@ -615,11 +851,21 @@ function firePrimary(): void {
   }
 
   if (hitAxe) {
-    const intercepted = c.interceptAxe(hitAxe.id, axeWx, axeWy);
-    if (intercepted) spawnEventFeedback(c, [intercepted], axeWx, axeWy);
+    const intercepted = c.interceptAxe(hitAxe.id, hitWx, hitWy);
+    if (intercepted) spawnEventFeedback(c, [intercepted], hitWx, hitWy);
     c.fireWeapon(w, [], { consumeResource: true });
     caseRev.value++;
     uiTick.value++;
+    return;
+  }
+
+  if (hitProp) {
+    c.fireWeapon(w, [], { consumeResource: true });
+    const propEvents = c.triggerProp(hitProp.prop.id, hitWx, hitWy);
+    spawnEventFeedback(c, propEvents, hitWx, hitWy);
+    caseRev.value++;
+    uiTick.value++;
+    checkCombatEnd(c);
     return;
   }
 
@@ -647,6 +893,9 @@ function fireRailgun(c: FpsArenaEngine, charge: number): void {
   applyRecoilImpulse(aim, w, juice);
 
   const q = hitTestWorldAll(c, wp.x, wp.y, true);
+  if (q.prop) {
+    spawnEventFeedback(c, c.triggerProp(q.prop.prop.id, q.prop.x, q.prop.y - q.prop.size * 0.5), wp.x, wp.y);
+  }
   const events = c.fireWeapon(
     w,
     q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y })),
@@ -699,6 +948,9 @@ function tick(now: number): void {
   const rawDt = lastFrameTs > 0 ? Math.min(0.05, (now - lastFrameTs) / 1000) : 0.016;
   lastFrameTs = now;
   animTimeMs.value = now;
+  if (damageArc.value.timer > 0) {
+    damageArc.value.timer = Math.max(0, damageArc.value.timer - rawDt);
+  }
 
   const c = currentCombat();
   if (run.phase === 'combat' && c) {
@@ -798,6 +1050,25 @@ function tick(now: number): void {
         }
       }
 
+      if (w.id === 'astral_wand') {
+        if (rmbActive && lockedEnemyUids.length < 6) {
+          lockScanCooldown -= rawDt;
+          if (lockScanCooldown <= 0) {
+            const sa = getAimScreenPos({ mouseX, mouseY }, aim);
+            const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
+            const q = hitTestWorldAll(c, wp.x, wp.y, false);
+            if (q.hits[0]) {
+              lockedEnemyUids.push(q.hits[0].layout.enemy.uid);
+              lockScanCooldown = 0.16;
+            }
+          }
+        } else if (!rmbActive && lockedEnemyUids.length > 0) {
+          fireLockedMissiles(c);
+        }
+      } else {
+        lockedEnemyUids = [];
+      }
+
       if (mouseDown && w.auto && aim.fireCooldown <= 0 && !aim.reloading) {
         firePrimary();
       }
@@ -807,6 +1078,9 @@ function tick(now: number): void {
         const p = ev.projectile;
         if (p.type === 'flashbang') {
           spawnEventFeedback(c, [c.triggerFlashbang()], ev.x, ev.y);
+        } else if (p.type === 'grenade') {
+          vfx.spawnShockwave(ev.x, ev.y, p.aoeRadius || 165, '#fbbf24');
+          spawnEventFeedback(c, c.triggerAoeDamage(p.damage, { labelPrefix: '高爆', color: '#fbbf24' }), ev.x, ev.y);
         } else if (p.type === 'fireball') {
           vfx.spawnShockwave(ev.x, ev.y, p.aoeRadius || 120, '#f97316');
           spawnEventFeedback(c, c.triggerAoeDamage(p.damage, { burn: true, labelPrefix: '烈焰', color: '#fb923c' }), ev.x, ev.y);
@@ -819,6 +1093,13 @@ function tick(now: number): void {
               q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: ev.x, wy: ev.y })),
               { consumeResource: false, damageMult: 4.5, apOverride: true, shatter: true, chillAdd: 40 },
             ),
+            ev.x,
+            ev.y,
+          );
+        } else if (p.type === 'missile' && p.targetId) {
+          spawnEventFeedback(
+            c,
+            c.resolveAstralSalvo([p.targetId], p.damage),
             ev.x,
             ev.y,
           );
@@ -857,13 +1138,13 @@ function tick(now: number): void {
         aimPanY: (aim.camY - WORLD_H / 2) / (WORLD_H * 0.45),
         recoilPitch: -aim.recoilPitch * 0.0022,
         recoilYaw: aim.recoilYaw * 0.0022,
+        atmospherePreset: c.mutator?.atmosphere ?? 'standard',
       });
     }
 
     renderCombatCanvas(c, now);
   }
 
-  void lockScanCooldown;
   rafId = requestAnimationFrame(tick);
 }
 
@@ -892,6 +1173,35 @@ function renderCombatCanvas(c: FpsArenaEngine, now: number): void {
   ctx.scale(scale, scale);
   ctx.translate(-cam.camX, -cam.camY);
 
+  // 1. Corridor interactive props (explosive barrel / electric box)
+  const propImgs = spriteBank.propImages;
+  for (const pl of computeWorldProps(c)) {
+    const img = pl.prop.kind === 'barrel' ? propImgs.barrel : propImgs.electricBox;
+    const isHover = hoverCheck.prop?.prop.id === pl.prop.id;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.beginPath();
+    ctx.ellipse(pl.x, pl.y + 3, pl.size * 0.38, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (img) {
+      ctx.drawImage(img, pl.x - pl.size / 2, pl.y - pl.size, pl.size, pl.size);
+    } else {
+      ctx.fillStyle = pl.prop.kind === 'barrel' ? '#b91c1c' : '#475569';
+      ctx.fillRect(pl.x - pl.size * 0.3, pl.y - pl.size * 0.9, pl.size * 0.6, pl.size * 0.9);
+    }
+    if (isHover) {
+      ctx.strokeStyle = pl.prop.kind === 'barrel' ? '#fb923c' : '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(pl.x - pl.size * 0.44, pl.y - pl.size, pl.size * 0.88, pl.size);
+    }
+    ctx.font = 'bold 9.5px "JetBrains Mono", Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = pl.prop.kind === 'barrel' ? '#fdba74' : '#7dd3fc';
+    ctx.fillText(pl.prop.kind === 'barrel' ? '爆燃油桶' : '高压电箱', pl.x, pl.y - pl.size - 6);
+    ctx.restore();
+  }
+
+  // 2. Enemies + unified tactical HUD (HP, shield, stance, parry gauge)
   const layouts = computeWorldEnemies(c);
   for (const l of layouts) {
     const e = l.enemy;
@@ -912,6 +1222,10 @@ function renderCombatCanvas(c: FpsArenaEngine, now: number): void {
         down: e.downMs > 0,
         unknown: !e.revealed,
         legStagger: e.legStagger,
+        shieldActive: e.shieldHp > 0 && c.blindMs <= 0,
+        regenerating: !!e.spec.regenPerSec && e.burnTimer <= 0 && e.frozenTimer <= 0 && e.hp < e.spec.maxHp,
+        enraged: e.enraged,
+        stunned: e.stunMs > 0,
       },
       e.decals,
       {
@@ -921,40 +1235,31 @@ function renderCombatCanvas(c: FpsArenaEngine, now: number): void {
       },
     );
 
-    const bx = l.x;
-    const by = l.y - l.height - 10;
-    const bw = 96;
-    ctx.save();
-    ctx.fillStyle = 'rgba(4, 7, 12, 0.8)';
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
-    ctx.fillRect(bx - bw / 2, by - 26, bw, 24);
-    ctx.strokeRect(bx - bw / 2, by - 26, bw, 24);
-    ctx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
-    ctx.fillStyle = '#f1f5f9';
-    ctx.textAlign = 'left';
-    ctx.fillText(`${e.uid} ${e.revealed ? e.spec.name : '未知'}`, bx - bw / 2 + 5, by - 14);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillText(`${e.distance.toFixed(1)}m`, bx + bw / 2 - 5, by - 14);
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(bx - bw / 2 + 5, by - 9, bw - 10, 4);
-    ctx.fillStyle = '#ef4444';
-    ctx.fillRect(bx - bw / 2 + 5, by - 9, (bw - 10) * Math.max(0, e.hp / e.spec.maxHp), 4);
-    if (e.chargeMs > 0 && e.downMs <= 0) {
-      const yellow = c.isEnemyInYellowWindow(e);
-      ctx.font = 'bold 9px "JetBrains Mono", Consolas, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = yellow ? '#fef08a' : '#fcd34d';
-      ctx.fillText(yellow ? '[SPACE] 弹反!' : '前摇蓄力', bx, by - 32);
-    } else if (e.downMs > 0) {
-      ctx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#facc15';
-      ctx.fillText('[F] 体术处决', bx, by - 32);
-    }
-    ctx.restore();
+    drawEnemyTacticalHud(ctx, {
+      x: l.x,
+      y: l.y - l.height - 8,
+      label: `${e.uid} ${e.revealed ? e.spec.name : '未知'}`,
+      distance: e.distance,
+      hp: e.hp,
+      maxHp: e.spec.maxHp,
+      stance: e.stance,
+      maxStance: e.spec.maxStance,
+      shieldHp: e.shieldHp,
+      maxShield: e.spec.maxShield,
+      chargeMs: e.chargeMs,
+      windupMs: e.spec.windupMs * (e.enraged ? 0.72 : 1),
+      perfectMs: e.spec.ranged ? 350 : 185,
+      inYellow: c.isEnemyInYellowWindow(e),
+      downMs: e.downMs,
+      frozen: e.frozenTimer > 0,
+      burning: e.burnTimer > 0,
+      enraged: e.enraged,
+      stunned: e.stunMs > 0,
+    });
   }
 
+  // 3. Incoming flying axes (realistic texture)
+  const axeImg = propImgs.flyingAxe;
   for (const axe of c.incomingAxes) {
     const st = getAxeWorldState(c, axe);
     const inYellow = c.isAxeInYellowWindow(axe);
@@ -966,16 +1271,13 @@ function renderCombatCanvas(c: FpsArenaEngine, now: number): void {
     ctx.arc(0, 0, st.r + 5, 0, Math.PI * 2);
     ctx.stroke();
     ctx.rotate(now * 0.022);
-    ctx.fillStyle = '#92400e';
-    ctx.fillRect(-3, -st.r * 0.8, 6, st.r * 1.6);
-    ctx.fillStyle = '#e2e8f0';
-    ctx.beginPath();
-    ctx.moveTo(0, -st.r * 0.65);
-    ctx.lineTo(st.r * 0.72, -st.r * 0.25);
-    ctx.lineTo(st.r * 0.55, st.r * 0.25);
-    ctx.lineTo(0, 0);
-    ctx.closePath();
-    ctx.fill();
+    if (axeImg) {
+      const sz = st.r * 2.1;
+      ctx.drawImage(axeImg, -sz / 2, -sz / 2, sz, sz);
+    } else {
+      ctx.fillStyle = '#92400e';
+      ctx.fillRect(-3, -st.r * 0.8, 6, st.r * 1.6);
+    }
     ctx.restore();
 
     ctx.save();
@@ -1003,12 +1305,36 @@ function renderCombatCanvas(c: FpsArenaEngine, now: number): void {
 
   vfx.drawShells(ctx);
   vfx.drawParticles(ctx, 'screen');
+  if (damageArc.value.timer > 0) {
+    drawDamageEdgeArc(ctx, { width, height }, damageArc.value.side, damageArc.value.timer * 1.8);
+  }
 
+  // 4. Photorealistic first-person weapon hands across all 3 spectrums
   const inScope = w.optic === 'scope' && aim.adsProgress > 0.58;
   const handsImg = spriteBank.handsImage;
+  const specQuad = SPECTRUM_HAND_QUAD[w.id];
+  const specSheetImg = specQuad
+    ? specQuad.sheet === 'arcane'
+      ? spriteBank.handsArcaneImage
+      : spriteBank.handsScifiImage
+    : null;
   if (inScope) {
     drawSniperScopeOverlay(ctx, aim, screenAim, { width, height }, now);
     lastMuzzle = { x: width * 0.55, y: height * 0.8 };
+  } else if (specQuad && specSheetImg) {
+    const m = drawSpectrumHandsViewmodel(
+      ctx,
+      specSheetImg,
+      specQuad.qx,
+      specQuad.qy,
+      w,
+      aim,
+      screenAim,
+      { width, height },
+      juice,
+      now,
+    );
+    lastMuzzle = { x: m.muzzleX, y: m.muzzleY };
   } else if (handsImg && w.re4HandKind) {
     const m = drawHandsViewmodel(
       ctx,
@@ -1037,8 +1363,14 @@ function renderCombatCanvas(c: FpsArenaEngine, now: number): void {
     );
   }
 
-  if (w.id === 'flare' && aim.adsProgress > 0.25) {
-    drawGrenadeArcPreview(ctx, screenAim, { width, height }, 'rgba(125,211,252,0.72)', 42);
+  if ((w.id === 'flare' || w.id === 'm79_launcher') && aim.adsProgress > 0.25) {
+    drawGrenadeArcPreview(
+      ctx,
+      screenAim,
+      { width, height },
+      w.id === 'flare' ? 'rgba(125,211,252,0.72)' : 'rgba(251,191,36,0.72)',
+      w.id === 'flare' ? 42 : 34,
+    );
   }
   if (lockedEnemyUids.length > 0) {
     const pts = lockedEnemyUids
@@ -1052,6 +1384,9 @@ function renderCombatCanvas(c: FpsArenaEngine, now: number): void {
   let isOutOfRange = false;
   if (hoverCheck.axe) {
     hoverLabel = '飞斧 · 射击击落!';
+  } else if (hoverCheck.prop) {
+    hoverLabel =
+      hoverCheck.prop.prop.kind === 'barrel' ? '油桶 · 射击引爆挂火' : '电箱 · 射击麻痹过载';
   } else if (hoveredHit) {
     const foe = hoveredHit.layout.enemy;
     isOutOfRange = foe.distance > w.range;
@@ -1120,6 +1455,10 @@ const runStageIndex = computed(() => {
   void uiTick.value;
   return run.stageIndex;
 });
+const runSeed = computed(() => {
+  void uiTick.value;
+  return run.seed;
+});
 const runHp = computed(() => {
   void uiTick.value;
   return run.hp;
@@ -1132,35 +1471,40 @@ const runActivePreset = computed(() => {
   void uiTick.value;
   return run.activePreset;
 });
-const runOutcome = computed(() => {
-  void uiTick.value;
-  return run.outcome;
-});
 const runNextWave = computed(() => {
   void uiTick.value;
   return run.nextWave;
+});
+const runDrafts = computed(() => {
+  void uiTick.value;
+  return run.currentDrafts;
 });
 const runRoutes = computed(() => {
   void uiTick.value;
   return run.currentRoutes;
 });
-const runReportsCount = computed(() => {
-  void uiTick.value;
-  return run.reports.length;
-});
 const runActiveCombat = computed(() => {
   void uiTick.value;
   return run.activeCombat;
 });
-
-function slotArt(label: string): string | undefined {
-  return resolveItemArt(label.replace(/\(9mm\)/gi, ''));
-}
-
 const latestRep = computed(() => {
   void uiTick.value;
   return run.latestReport;
 });
+const runSummary = computed(() => {
+  void uiTick.value;
+  return run.buildRunSummary();
+});
+
+const hasShieldActive = computed(() => {
+  void uiTick.value;
+  void caseRev.value;
+  return run.board.placed.some((i) => i.id === 'one_shot_shield');
+});
+
+function slotArt(key: string, label: string): string {
+  return resolveSpectrumItemArt(key, label.replace(/\(9mm\)/gi, ''));
+}
 
 function onMouseMove(e: MouseEvent): void {
   const rect = stageEl.value?.getBoundingClientRect();
@@ -1248,10 +1592,27 @@ function onKeyUp(e: KeyboardEvent): void {
 
 const debugHost = window as unknown as Record<string, unknown>;
 onMounted(() => {
+  // Preload route & spectrum icons so draft/route transitions never flash blank frames
+  for (const url of Object.values(SPECTRUM_ROUTE_ART)) {
+    const pre = new Image();
+    pre.src = url;
+  }
+  for (const item of Object.values(runCatalog.items)) {
+    if (item.icon) {
+      const pre = new Image();
+      pre.src = item.icon;
+    }
+  }
   spriteBank.load({
     default: art.default,
     brute: art.brute,
+    latcher: SPECTRUM_ENEMY_ART.latcher,
     hands: (art as Record<string, string>).hands,
+    handsScifi: SPECTRUM_HANDS_ART.scifi,
+    handsArcane: SPECTRUM_HANDS_ART.arcane,
+    barrel: SPECTRUM_PROP_ART.barrel,
+    electricBox: SPECTRUM_PROP_ART.electricBox,
+    flyingAxe: SPECTRUM_PROP_ART.flyingAxe,
     corridor: fallbackBackdropUrl,
   });
   if (typeof ResizeObserver !== 'undefined' && stageEl.value) {
@@ -1271,16 +1632,23 @@ onMounted(() => {
       stageIndex: run.stageIndex,
       seed: run.seed,
       outcome: run.outcome,
-      assetsReady: spriteBank.spritesReady && !!spriteBank.handsImage,
+      assetsReady:
+        spriteBank.spritesReady &&
+        !!spriteBank.handsImage &&
+        !!spriteBank.handsScifiImage &&
+        !!spriteBank.handsArcaneImage,
       hp: c?.hp ?? run.hp,
       knife: c?.knife ?? run.knife,
       activePreset: run.activePreset,
+      mutator: run.nextWave.mutator ?? null,
       placedWeapons: run.board.placed.filter((i) => {
         const d = run.board.getDef(i);
         return d?.type === 'weapon' || i.id === 'combat_knife';
       }).length,
       links: run.board.beltLinks().length,
-      routes: run.currentRoutes.map((r) => ({ id: r.id, title: r.title })),
+      unlinkedCount: unlinkedUids.value.length,
+      draftOptions: run.currentDrafts.map((d) => ({ id: d.id, title: d.title })),
+      routes: run.currentRoutes.map((r) => ({ id: r.id, title: r.title, sceneKey: r.sceneKey })),
       latestReport: run.latestReport,
       combat: c
         ? {
@@ -1289,9 +1657,19 @@ onMounted(() => {
             activeWeaponId: c.activeWeapon.id,
             hasLaser: Boolean(c.activeWeapon.hasLaser),
             stats: { ...c.stats },
+            props: computeWorldProps(c).map((p) => {
+              const sp = worldToScreen(p.x, p.y - p.size * 0.5, vp, cam);
+              return {
+                id: p.prop.id,
+                kind: p.prop.kind,
+                x: rect ? rect.left + sp.x : sp.x,
+                y: rect ? rect.top + sp.y : sp.y,
+              };
+            }),
             enemies: c.livingEnemies.map((e) => ({
               uid: e.uid,
               hp: e.hp,
+              stance: e.stance,
               distance: e.distance,
               downMs: e.downMs,
               decals: e.decals.length,
@@ -1330,7 +1708,7 @@ onUnmounted(() => {
 
 <template>
   <div class="fr-shell" :style="{ '--foam-bg': `url(${FOAM_BG})` }" data-testid="fps-run-lab">
-    <!-- ==================== PHASE 1: PREP (ATTACHE CASE + CRAFT + ENEMY PREVIEW) ==================== -->
+    <!-- ==================== PHASE 1: PREP ==================== -->
     <section v-if="runPhase === 'prep'" class="fr-prep" data-testid="run-prep">
       <div class="fr-prep-left">
         <header class="fr-prep-head">
@@ -1342,10 +1720,31 @@ onUnmounted(() => {
             <span>HP <b>{{ runHp }}</b></span>
             <span>刀 <b>{{ runKnife }}</b></span>
             <span>连线 <b>{{ boardLinks.length }}</b></span>
+            <span v-if="record.runs > 0">最高 <b>{{ record.bestGrade }}</b></span>
           </div>
         </header>
 
-        <div class="fr-presets">
+        <div class="fr-seed-bar">
+          <span class="fr-seed-label">种子：</span>
+          <template v-if="runStageIndex === 0">
+            <button
+              v-for="s in BENCHMARK_SEEDS"
+              :key="s"
+              type="button"
+              class="fr-seed-chip"
+              :class="{ 'is-active': runSeed === s }"
+              @click="switchSeed(s)"
+            >
+              #{{ s }}
+            </button>
+            <button type="button" class="fr-seed-chip" @click="randomSeedRun">随机新局</button>
+          </template>
+          <span v-if="nextWaveMutator" class="fr-mutator-pill" :title="nextWaveMutator.desc">
+            词条：{{ nextWaveMutator.name }}（{{ nextWaveMutator.tag }}）
+          </span>
+        </div>
+
+        <div v-if="runStageIndex === 0" class="fr-presets">
           <button
             v-for="p in FPS_RUN_PRESETS"
             :key="p.id"
@@ -1366,6 +1765,8 @@ onUnmounted(() => {
             :revision="caseRev"
             :picking="pick"
             :selected-uid="selectedUid"
+            :foam-bg-url="FOAM_BG"
+            :unlinked-uids="unlinkedUids"
             @pick-board-item="onPickBoard"
             @select-item="(uid) => (selectedUid = uid)"
             @place-at="onPlaceAt"
@@ -1374,17 +1775,35 @@ onUnmounted(() => {
           />
           <div v-if="trayItems.length > 0" class="fr-tray">
             <span class="fr-tray-label">备品托盘：</span>
-            <button
-              v-for="t in trayItems"
-              :key="t.inst.uid"
-              type="button"
-              class="fr-tray-btn"
-              :class="{ 'is-picked': pick?.uid === t.inst.uid }"
-              :title="t.desc"
-              @click="onPickTray(t.inst)"
-            >
-              {{ t.name }}<em v-if="(t.inst.count ?? 1) > 1"> ×{{ t.inst.count }}</em>
-            </button>
+            <div v-for="t in trayItems" :key="t.inst.uid" class="fr-tray-item">
+              <button
+                type="button"
+                class="fr-tray-btn"
+                :class="{ 'is-picked': pick?.uid === t.inst.uid }"
+                :title="t.desc"
+                @click="onPickTray(t.inst)"
+              >
+                <img class="fr-tray-ico" :src="t.icon" alt="" />
+                {{ t.name }}<em v-if="(t.inst.count ?? 1) > 1"> ×{{ t.inst.count }}</em>
+              </button>
+              <button
+                type="button"
+                class="fr-salvage-btn"
+                title="拆解为当前急需弹药"
+                :data-testid="`salvage-ammo-${t.inst.id}`"
+                @click="onSalvageTray(t.inst.uid, 'ammo')"
+              >
+                拆弹
+              </button>
+              <button
+                type="button"
+                class="fr-salvage-btn"
+                title="拆解修复 +15 小刀耐久"
+                @click="onSalvageTray(t.inst.uid, 'knife')"
+              >
+                修刀
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1407,7 +1826,26 @@ onUnmounted(() => {
               <span>E{{ idx + 1 }} {{ en.spec.hidden ? '未知重装目标' : en.spec.name }}</span>
               <b>{{ en.distance.toFixed(1) }}m</b>
             </li>
+            <li v-if="runNextWave.props && runNextWave.props.length > 0">
+              <span>走廊机关</span>
+              <b>{{ runNextWave.props.map((p) => (p.kind === 'barrel' ? '爆燃油桶' : '高压电箱')).join(' + ') }}</b>
+            </li>
           </ul>
+        </div>
+
+        <div class="fr-card">
+          <h3>星标连线诊断（{{ boardLinks.length }} 生效）</h3>
+          <ul v-if="modDiagnostics.length > 0" class="fr-diag-list">
+            <li
+              v-for="dg in modDiagnostics"
+              :key="dg.uid"
+              :class="dg.status === 'active' ? 'is-ok' : 'is-warn'"
+            >
+              <strong>{{ dg.status === 'active' ? '★' : '☆' }} {{ dg.name }}</strong>
+              <span>{{ dg.reason }}</span>
+            </li>
+          </ul>
+          <p v-else class="fr-desc">当前箱内暂无方向型星标配件。</p>
         </div>
 
         <div class="fr-card">
@@ -1433,9 +1871,6 @@ onUnmounted(() => {
           <div class="fr-pill-list">
             <span v-for="wp in boardPlacedWeapons" :key="wp.uid" class="fr-pill">{{ wp.name }}</span>
           </div>
-          <div v-if="boardLinks.length > 0" class="fr-links-preview">
-            <small v-for="(lk, i) in boardLinks" :key="i">★ {{ lk.label }}</small>
-          </div>
         </div>
 
         <button
@@ -1449,7 +1884,7 @@ onUnmounted(() => {
       </aside>
     </section>
 
-    <!-- ==================== PHASE 2: REAL-TIME 2D FPS COMBAT ==================== -->
+    <!-- ==================== PHASE 2: COMBAT ==================== -->
     <section
       v-else-if="runPhase === 'combat' && runActiveCombat"
       ref="stageEl"
@@ -1464,6 +1899,8 @@ onUnmounted(() => {
           <span class="fr-dot" />
           <strong>第 {{ runStageIndex + 1 }}/{{ run.totalStages }} 战</strong>
           <span class="fr-dim">{{ runNextWave.label }} · {{ currentWeapon().name }}</span>
+          <span v-if="runActiveCombat.mutator" class="fr-mutator-mini">{{ runActiveCombat.mutator.name }}</span>
+          <span v-if="hasShieldActive" class="fr-shield-mini">护盾就绪</span>
         </div>
         <div v-if="runActiveCombat.incomingAxes.length > 0" class="fr-alert is-yellow">
           <b>飞斧来袭!</b>
@@ -1500,7 +1937,7 @@ onUnmounted(() => {
             :class="{ 'is-active': idx === runActiveCombat.activeSlotIndex }"
             @click="run.activeCombat?.selectSlot(idx); uiTick++"
           >
-            <img v-if="slotArt(s.label)" class="fr-slot-art" :src="slotArt(s.label)" alt="" />
+            <img class="fr-slot-art" :src="slotArt(s.weaponId ?? s.key, s.label)" alt="" />
             <kbd>{{ idx + 1 }}</kbd>
             <span class="fr-slot-label">{{ s.label.slice(0, 4) }}</span>
             <em v-if="s.count !== undefined">{{ s.count }}</em>
@@ -1512,7 +1949,7 @@ onUnmounted(() => {
             <strong>{{ activeAmmoReadout.main }}</strong>
             <span>{{ activeAmmoReadout.sub }}</span>
           </div>
-          <small>[R] 换弹 · 右键开镜 · [SPACE] 弹反 · [F] 处决</small>
+          <small>[R] 换弹 · 右键开镜/副手 · [SPACE] 弹反 · [F] 处决</small>
         </div>
       </footer>
 
@@ -1531,7 +1968,7 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <!-- ==================== PHASE 3: DUAL-DIMENSION REPORT ==================== -->
+    <!-- ==================== PHASE 3: REPORT ==================== -->
     <section v-else-if="runPhase === 'report' && latestRep" class="fr-center-panel" data-testid="run-report">
       <div class="fr-report-wrap">
         <h2>第 {{ latestRep.stageIndex + 1 }} 战结算 · {{ latestRep.stageLabel }}</h2>
@@ -1540,12 +1977,17 @@ onUnmounted(() => {
             <h3>RPG 构筑贡献</h3>
             <ul class="fr-stat-list">
               <li><span>星标配件触发</span><b>{{ latestRep.report.buildSide.modTriggers }} 次</b></li>
-              <li><span>元素联动爆发</span><b>{{ latestRep.report.buildSide.elementalCombos }} 次</b></li>
+              <li><span>元素联动 / 机关触发</span><b>{{ latestRep.report.buildSide.elementalCombos }} / {{ latestRep.report.buildSide.propsTriggered }} 次</b></li>
               <li><span>碎冰暴击</span><b>{{ latestRep.report.buildSide.shatters }} 次</b></li>
               <li><span>剩余生命 / 刀耐久</span><b>{{ latestRep.report.buildSide.remainingHp }} / {{ latestRep.report.buildSide.remainingKnife }}</b></li>
               <li><span>一次性护盾</span><b>{{ latestRep.report.buildSide.shieldConsumed ? '已触发消耗' : '完好/未带' }}</b></li>
             </ul>
-            <div class="fr-ammo-bar">
+            <div v-if="Object.keys(latestRep.report.buildSide.modBreakdown).length > 0" class="fr-pill-list" style="margin-top:8px">
+              <span v-for="(cnt, name) in latestRep.report.buildSide.modBreakdown" :key="name" class="fr-pill">
+                {{ name }} ×{{ cnt }}
+              </span>
+            </div>
+            <div class="fr-ammo-bar" style="margin-top:8px">
               <span>余弹：</span>
               <b v-for="(v, k) in latestRep.report.buildSide.remainingAmmo" :key="k">{{ k }} ×{{ v }}</b>
             </div>
@@ -1560,29 +2002,65 @@ onUnmounted(() => {
               <li><span>完美弹反 / 格挡</span><b>{{ latestRep.report.reactionSide.parries }} / {{ latestRep.report.reactionSide.blocks }}</b></li>
               <li><span>体术处决 / 跳弹</span><b>{{ latestRep.report.reactionSide.executions }} / {{ latestRep.report.reactionSide.ricochets }}</b></li>
             </ul>
-            <div v-if="latestRep.report.reactionSide.injuries.length > 0" class="fr-injuries">
-              <small v-for="(inj, i) in latestRep.report.reactionSide.injuries.slice(0, 4)" :key="i">
-                {{ inj.timeSec }}s {{ inj.source }} −{{ inj.dmg }}（{{ inj.note }}）
-              </small>
+            <div v-if="latestRep.report.tacticalNotes.length > 0" class="fr-notes">
+              <small v-for="(note, i) in latestRep.report.tacticalNotes" :key="i">• {{ note }}</small>
             </div>
-            <p v-else class="fr-good">本战零受伤！</p>
           </div>
         </div>
-        <button type="button" class="fr-primary-btn" data-testid="run-to-route" @click="goToRoutes">
-          前往路线补给选择
+        <button type="button" class="fr-primary-btn" data-testid="run-to-draft" @click="goToDraft">
+          前往战后三选一蓝图
         </button>
       </div>
     </section>
 
-    <!-- ==================== PHASE 4: BRANCHING ROUTES ==================== -->
+    <!-- ==================== PHASE 4: 3-CHOICE BLUEPRINT DRAFT ==================== -->
+    <section v-else-if="runPhase === 'draft'" class="fr-center-panel" data-testid="run-draft">
+      <div class="fr-report-wrap">
+        <header class="fr-prep-head">
+          <div>
+            <h2>战后三选一蓝图战利品</h2>
+            <p class="fr-sub">种子 #{{ runSeed }} 抽取 · 选择 1 项加入备品托盘，或跳过休整回复</p>
+          </div>
+          <button type="button" class="fr-btn" data-testid="run-draft-skip" @click="skipDraft">
+            跳过蓝图（+15 HP / +12 刀耐久）
+          </button>
+        </header>
+        <div class="fr-draft-grid">
+          <div v-for="(dr, idx) in runDrafts" :key="dr.id" class="fr-card fr-draft-card" :class="`is-${dr.rarity}`">
+            <img class="fr-draft-art" :src="resolveSpectrumItemArt(dr.itemId, dr.title)" alt="" />
+            <div class="fr-draft-meta">
+              <span class="fr-tag">{{ dr.tag }}</span>
+              <small class="fr-dim">{{ dr.shapeLabel }}</small>
+            </div>
+            <h3>{{ dr.title }}</h3>
+            <p class="fr-desc">{{ dr.desc }}</p>
+            <button
+              type="button"
+              class="fr-primary-btn"
+              :data-testid="`run-draft-${idx}`"
+              @click="pickDraft(dr.id)"
+            >
+              收入托盘
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PHASE 5: BRANCHING ROUTES ==================== -->
     <section v-else-if="runPhase === 'route'" class="fr-center-panel" data-testid="run-route">
       <div class="fr-report-wrap">
         <h2>选择下一步封锁路线</h2>
         <div class="fr-route-grid">
           <div v-for="(rt, idx) in runRoutes" :key="rt.id" class="fr-card fr-route-card">
-            <span class="fr-tag">{{ rt.tag }}</span>
+            <img class="fr-route-img" :src="SPECTRUM_ROUTE_ART[rt.sceneKey]" alt="" />
+            <div class="fr-draft-meta">
+              <span class="fr-tag">{{ rt.tag }}</span>
+              <small v-if="rt.mutator" class="fr-mutator-mini">{{ CORRIDOR_MUTATORS[rt.mutator].name }}</small>
+            </div>
             <h3>{{ rt.title }}</h3>
             <p class="fr-desc">{{ rt.desc }}</p>
+            <p class="fr-tradeoff">取舍代价：{{ rt.tradeoffNote }}</p>
             <ul class="fr-enemy-list">
               <li v-for="(rw, ri) in rt.rewards" :key="ri">
                 <span>奖励</span><b>{{ rw.label }}</b>
@@ -1603,20 +2081,39 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <!-- ==================== PHASE 5: RUN ENDED ==================== -->
+    <!-- ==================== PHASE 6: RUN ENDED ==================== -->
     <section v-else class="fr-center-panel" data-testid="run-ended">
       <div class="fr-report-wrap">
-        <h2>{{ runOutcome === 'victory' ? '封锁线突破成功！' : '行动失败' }}</h2>
-        <p class="fr-desc">已完成 {{ runReportsCount }} / {{ run.totalStages }} 战 · 最终 HP {{ runHp }} · 刀耐久 {{ runKnife }}</p>
-        <div v-if="latestRep" class="fr-card">
-          <h3>终战摘要</h3>
+        <div class="fr-end-head">
+          <div>
+            <h2>{{ runSummary.outcome === 'victory' ? '封锁线突破成功！' : '行动失败' }}</h2>
+            <p class="fr-desc">
+              种子 #{{ runSummary.seed }} · 已完成 {{ runSummary.stagesCleared }} / {{ runSummary.totalStages }} 战 · 最终 HP {{ runSummary.finalHp }} · 刀耐久 {{ runSummary.finalKnife }}
+            </p>
+          </div>
+          <div class="fr-grade-badge" :class="`grade-${runSummary.grade}`">{{ runSummary.grade }}</div>
+        </div>
+        <div class="fr-card">
+          <h3>三战总览</h3>
+          <div class="fr-pill-list" style="margin-bottom:8px">
+            <span v-for="m in runSummary.medals" :key="m" class="fr-pill">★ {{ m }}</span>
+            <span v-if="runSummary.medals.length === 0" class="fr-sub">继续优化构筑与弹反可解锁战术勋章</span>
+          </div>
           <p class="fr-sub">
-            命中率 {{ latestRep.report.reactionSide.accuracyPct }}% · 爆头 {{ latestRep.report.reactionSide.headshots }} · 元素联动 {{ latestRep.report.buildSide.elementalCombos }} · 配件触发 {{ latestRep.report.buildSide.modTriggers }} · 击落飞斧 {{ latestRep.report.reactionSide.axesShotDown }}
+            总命中率 {{ runSummary.accuracyPct }}% · 配件触发 {{ runSummary.totalModTriggers }} · 元素联动 {{ runSummary.totalCombos }} · 机关引爆 {{ runSummary.totalPropsTriggered }} · 总受伤 {{ runSummary.totalDamageTaken }}
+          </p>
+          <p class="fr-dim" style="margin:6px 0 0;font-size:11px">
+            本地战绩：累计 {{ record.runs }} 局 · 突破 {{ record.wins }} 次 · 历史最高评级 {{ record.bestGrade }}
           </p>
         </div>
-        <button type="button" class="fr-primary-btn" data-testid="run-restart" @click="restartWholeRun">
-          再来一局
-        </button>
+        <div class="fr-end-actions">
+          <button type="button" class="fr-primary-btn" data-testid="run-restart" @click="restartWholeRun(runSummary.seed)">
+            同种子换流派重开
+          </button>
+          <button type="button" class="fr-btn" @click="restartWholeRun(Math.floor(1 + Math.random() * 9999))">
+            随机新种子开局
+          </button>
+        </div>
       </div>
     </section>
   </div>
@@ -1634,9 +2131,9 @@ onUnmounted(() => {
 .fr-prep {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(260px, 340px);
-  gap: 14px;
+  gap: 12px;
   height: 100%;
-  padding: 14px;
+  padding: 12px;
   box-sizing: border-box;
   overflow: auto;
 }
@@ -1644,7 +2141,7 @@ onUnmounted(() => {
 .fr-prep-right {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 .fr-prep-head {
@@ -1653,148 +2150,105 @@ onUnmounted(() => {
   align-items: center;
   gap: 10px;
 }
-.fr-prep-head h2 {
-  margin: 0;
-  font-size: 16px;
-  color: #fbbf24;
-}
-.fr-sub {
-  margin: 2px 0 0;
-  font-size: 12px;
-  color: #94a3b8;
-}
+.fr-prep-head h2 { margin: 0; font-size: 16px; color: #fbbf24; }
+.fr-sub { margin: 2px 0 0; font-size: 12px; color: #94a3b8; }
 .fr-vitals-badge {
-  display: flex;
-  gap: 10px;
-  background: rgba(15, 23, 42, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 6px;
-  padding: 6px 10px;
-  font-size: 12px;
-  white-space: nowrap;
+  display: flex; gap: 10px; background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 6px; padding: 5px 10px;
+  font-size: 12px; white-space: nowrap;
 }
 .fr-vitals-badge b { color: #fbbf24; }
-.fr-presets {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+.fr-seed-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px;
 }
+.fr-seed-label { color: #cbd5e1; font-weight: 600; }
+.fr-seed-chip {
+  background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #cbd5e1; border-radius: 4px; padding: 2px 7px; font-size: 11px; cursor: pointer;
+}
+.fr-seed-chip.is-active { border-color: #fbbf24; color: #fbbf24; background: rgba(251, 191, 36, 0.12); }
+.fr-mutator-pill {
+  margin-left: auto; padding: 2px 8px; border-radius: 4px;
+  background: rgba(244, 63, 94, 0.14); border: 1px solid rgba(244, 63, 94, 0.35); color: #fda4af;
+}
+.fr-mutator-mini, .fr-shield-mini {
+  font-size: 10px; padding: 1px 6px; border-radius: 4px;
+  background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.35); color: #7dd3fc;
+}
+.fr-shield-mini { background: rgba(192, 132, 252, 0.18); border-color: rgba(192, 132, 252, 0.45); color: #e9d5ff; }
+.fr-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .fr-preset-btn {
-  text-align: left;
-  background: rgba(15, 23, 42, 0.8);
-  border: 1px solid rgba(148, 163, 184, 0.2);
-  border-radius: 6px;
-  padding: 7px 9px;
-  color: #e2e8f0;
-  cursor: pointer;
+  text-align: left; background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 6px; padding: 6px 9px; color: #e2e8f0; cursor: pointer;
 }
-.fr-preset-btn.is-active {
-  border-color: #fbbf24;
-  background: rgba(251, 191, 36, 0.12);
-}
+.fr-preset-btn.is-active { border-color: #fbbf24; background: rgba(251, 191, 36, 0.12); }
 .fr-preset-btn strong { display: block; font-size: 12px; }
 .fr-preset-btn span { font-size: 10px; color: #94a3b8; }
 .fr-board-wrap {
-  flex: 1;
-  min-height: 280px;
-  background: rgba(2, 6, 23, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
-  padding: 8px;
-  overflow: auto;
+  flex: 1; min-height: 270px; background: rgba(2, 6, 23, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 8px; overflow: auto;
 }
-.fr-ammo-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  font-size: 12px;
-  color: #cbd5e1;
-}
+.fr-ammo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 12px; color: #cbd5e1; }
 .fr-ammo-bar b { color: #fde047; }
 .fr-tip { margin-left: auto; color: #64748b; font-size: 11px; }
 .fr-tray {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(148, 163, 184, 0.16);
 }
 .fr-tray-label { font-size: 11px; color: #94a3b8; }
+.fr-tray-item { display: inline-flex; align-items: center; gap: 2px; }
 .fr-tray-btn {
-  background: rgba(30, 41, 59, 0.85);
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  border-radius: 5px;
-  padding: 4px 8px;
-  color: #e2e8f0;
-  font-size: 11px;
-  cursor: pointer;
+  display: inline-flex; align-items: center; gap: 4px;
+  background: rgba(30, 41, 59, 0.85); border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 5px; padding: 3px 7px; color: #e2e8f0; font-size: 11px; cursor: pointer;
 }
+.fr-tray-ico { width: 16px; height: 16px; object-fit: cover; border-radius: 2px; }
 .fr-tray-btn.is-picked { border-color: #fbbf24; background: rgba(251, 191, 36, 0.2); }
 .fr-tray-btn em { font-style: normal; color: #fbbf24; }
+.fr-salvage-btn {
+  background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 4px; padding: 2px 5px; color: #94a3b8; font-size: 10px; cursor: pointer;
+}
+.fr-salvage-btn:hover { color: #fbbf24; border-color: rgba(251, 191, 36, 0.5); }
 .fr-card {
-  background: rgba(15, 23, 42, 0.82);
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  border-radius: 8px;
-  padding: 10px 12px;
+  background: rgba(15, 23, 42, 0.82); border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 8px; padding: 9px 11px;
 }
-.fr-card h3 {
-  margin: 0 0 6px;
-  font-size: 13px;
-  color: #f8fafc;
-}
-.fr-wave-title { margin: 0 0 4px; font-weight: 700; color: #fbbf24; font-size: 12.5px; }
-.fr-desc { margin: 0 0 6px; font-size: 11.5px; color: #94a3b8; line-height: 1.45; }
-.fr-enemy-list, .fr-stat-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
+.fr-card h3 { margin: 0 0 5px; font-size: 12.5px; color: #f8fafc; }
+.fr-wave-title { margin: 0 0 3px; font-weight: 700; color: #fbbf24; font-size: 12px; }
+.fr-desc { margin: 0 0 5px; font-size: 11px; color: #94a3b8; line-height: 1.45; }
+.fr-tradeoff { margin: 0 0 6px; font-size: 11px; color: #fca5a5; }
+.fr-enemy-list, .fr-stat-list, .fr-diag-list {
+  list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 11.5px;
 }
 .fr-enemy-list li, .fr-stat-list li {
-  display: flex;
-  justify-content: space-between;
-  border-bottom: 1px dashed rgba(148, 163, 184, 0.15);
-  padding-bottom: 3px;
+  display: flex; justify-content: space-between; border-bottom: 1px dashed rgba(148, 163, 184, 0.15); padding-bottom: 2px;
 }
-.fr-recipes { display: flex; flex-direction: column; gap: 6px; }
+.fr-diag-list li {
+  display: flex; flex-direction: column; gap: 1px; padding: 4px 6px; border-radius: 4px; font-size: 11px;
+}
+.fr-diag-list li.is-ok { background: rgba(16, 185, 129, 0.1); border-left: 2px solid #34d399; }
+.fr-diag-list li.is-ok strong { color: #6ee7b7; }
+.fr-diag-list li.is-warn { background: rgba(245, 158, 11, 0.12); border-left: 2px solid #f59e0b; }
+.fr-diag-list li.is-warn strong { color: #fcd34d; }
+.fr-diag-list span { color: #cbd5e1; font-size: 10.5px; }
+.fr-recipes { display: flex; flex-direction: column; gap: 5px; }
 .fr-recipe-btn {
-  text-align: left;
-  background: rgba(30, 41, 59, 0.85);
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  border-radius: 6px;
-  padding: 6px 8px;
-  color: #e2e8f0;
-  cursor: pointer;
+  text-align: left; background: rgba(30, 41, 59, 0.85); border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 6px; padding: 5px 8px; color: #e2e8f0; cursor: pointer;
 }
 .fr-recipe-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .fr-recipe-btn strong { display: block; font-size: 11.5px; color: #7dd3fc; }
-.fr-recipe-btn span { font-size: 10.5px; color: #94a3b8; }
+.fr-recipe-btn span { font-size: 10px; color: #94a3b8; }
 .fr-pill-list { display: flex; flex-wrap: wrap; gap: 5px; }
 .fr-pill {
-  background: rgba(251, 191, 36, 0.14);
-  border: 1px solid rgba(251, 191, 36, 0.35);
-  border-radius: 4px;
-  padding: 2px 6px;
-  font-size: 11px;
-  color: #fde68a;
+  background: rgba(251, 191, 36, 0.14); border: 1px solid rgba(251, 191, 36, 0.35);
+  border-radius: 4px; padding: 2px 6px; font-size: 11px; color: #fde68a;
 }
-.fr-links-preview { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; color: #38bdf8; font-size: 11px; }
 .fr-primary-btn {
-  margin-top: auto;
-  background: linear-gradient(135deg, #d97706, #b45309);
-  border: 1px solid #fbbf24;
-  color: #fff;
-  font-weight: 700;
-  font-size: 13px;
-  border-radius: 7px;
-  padding: 10px 14px;
-  cursor: pointer;
+  margin-top: auto; background: linear-gradient(135deg, #d97706, #b45309);
+  border: 1px solid #fbbf24; color: #fff; font-weight: 700; font-size: 13px;
+  border-radius: 7px; padding: 9px 14px; cursor: pointer;
 }
 .fr-stage { position: relative; width: 100%; height: 100%; overflow: hidden; cursor: crosshair; background: #04060a; }
 .fr-corridor-3d, .fr-corridor-fallback, .fr-fps-canvas, .fr-vignette, .fr-flash-veil {
@@ -1808,13 +2262,9 @@ onUnmounted(() => {
 }
 .fr-top > * { pointer-events: auto; }
 .fr-chip, .fr-btn, .fr-alert {
-  background: rgba(5, 8, 14, 0.78);
-  border: 1px solid rgba(255,255,255,0.14);
-  border-radius: 6px;
-  padding: 5px 10px;
-  font-size: 12px;
-  color: #e2e8f0;
-  display: flex; align-items: center; gap: 6px;
+  background: rgba(5, 8, 14, 0.78); border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 6px; padding: 5px 10px; font-size: 12px; color: #e2e8f0;
+  display: flex; align-items: center; gap: 6px; cursor: pointer;
 }
 .fr-dot { width: 7px; height: 7px; border-radius: 50%; background: #fbbf24; }
 .fr-dim { color: #94a3b8; }
@@ -1855,15 +2305,28 @@ onUnmounted(() => {
 .fr-modal-backdrop { position: absolute; inset: 0; background: rgba(2,6,23,0.72); z-index: 20; display: grid; place-items: center; }
 .fr-modal { width: 360px; background: #0f172a; border: 1px solid rgba(251,191,36,0.5); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
 .fr-center-panel { width: 100%; height: 100%; display: grid; place-items: center; padding: 16px; box-sizing: border-box; overflow: auto; }
-.fr-report-wrap { width: min(860px, 100%); display: flex; flex-direction: column; gap: 14px; }
+.fr-report-wrap { width: min(920px, 100%); display: flex; flex-direction: column; gap: 12px; }
 .fr-report-wrap h2 { margin: 0; color: #fbbf24; font-size: 20px; }
 .fr-report-grid, .fr-route-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.fr-route-card { display: flex; flex-direction: column; gap: 8px; }
+.fr-draft-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.fr-draft-card { display: flex; flex-direction: column; gap: 7px; }
+.fr-draft-card.is-relic { border-color: rgba(45, 212, 191, 0.65); }
+.fr-draft-art { width: 100%; height: 128px; object-fit: contain; border-radius: 6px; background: #0c1017; }
+.fr-draft-meta { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.fr-route-card { display: flex; flex-direction: column; gap: 7px; overflow: hidden; }
+.fr-route-img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; }
 .fr-tag { align-self: flex-start; font-size: 10px; padding: 2px 6px; border-radius: 4px; background: rgba(56,189,248,0.16); color: #7dd3fc; }
-.fr-injuries { margin-top: 8px; display: flex; flex-direction: column; gap: 2px; color: #fca5a5; font-size: 11px; }
-.fr-good { color: #4ade80; font-size: 12px; margin: 8px 0 0; }
+.fr-notes { margin-top: 8px; display: flex; flex-direction: column; gap: 3px; color: #fde68a; font-size: 11px; }
+.fr-end-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.fr-grade-badge {
+  width: 64px; height: 64px; border-radius: 12px; display: grid; place-items: center;
+  font-size: 36px; font-weight: 900; border: 2px solid #fbbf24; background: rgba(251,191,36,0.16); color: #fde047;
+}
+.fr-grade-badge.grade-A { border-color: #38bdf8; color: #7dd3fc; background: rgba(56,189,248,0.14); }
+.fr-grade-badge.grade-B { border-color: #4ade80; color: #86efac; background: rgba(74,222,128,0.14); }
+.fr-grade-badge.grade-C { border-color: #94a3b8; color: #cbd5e1; background: rgba(148,163,184,0.14); }
+.fr-end-actions { display: flex; gap: 10px; }
 @media (max-width: 920px) {
-  .fr-prep { grid-template-columns: 1fr; }
-  .fr-report-grid, .fr-route-grid { grid-template-columns: 1fr; }
+  .fr-prep, .fr-report-grid, .fr-route-grid, .fr-draft-grid { grid-template-columns: 1fr; }
 }
 </style>

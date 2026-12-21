@@ -8,6 +8,12 @@ import { Corridor3D } from '../../packages/modules/depth-combat/components/hud/c
 import fallbackBackdropUrl from '../../packages/modules/depth-combat/components/hud/combat-art/corridor_realistic.jpg?url';
 import { FOAM_BG, resolveItemArt } from '../../packages/modules/depth-combat/components/hud/combat-art/items';
 import {
+  SPECTRUM_ENEMY_ART,
+  SPECTRUM_HANDS_ART,
+  SPECTRUM_HAND_QUAD,
+  SPECTRUM_PROP_ART,
+} from '../../packages/modules/depth-combat/components/hud/combat-art/spectrum';
+import {
   projectEnemy,
   resolveEnemyVisual,
   type HudEnemy,
@@ -38,11 +44,13 @@ import {
 import { FpsVfxPool } from '../../packages/modules/depth-combat/components/hud/fps-vfx';
 import {
   drawDynamicReticle,
+  drawEnemyTacticalHud,
   drawGrenadeArcPreview,
   drawHandsViewmodel,
   drawLaserSightBeam,
   drawLockOnReticles,
   drawSniperScopeOverlay,
+  drawSpectrumHandsViewmodel,
   drawSpectrumViewmodel,
 } from '../../packages/modules/depth-combat/components/hud/fps-viewmodel';
 import { labels, type Part } from '../../packages/modules/depth-combat/engine/track';
@@ -957,58 +965,36 @@ function renderUnifiedCanvas(now: number): void {
       },
     );
 
-    // Overhead compact status bar anchored directly in world space above head
-    const bx = l.x;
-    const by = l.y - l.height - 10;
-    const bw = 96;
-    ctx.save();
-    ctx.fillStyle = 'rgba(4, 7, 12, 0.78)';
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.3)';
-    ctx.lineWidth = 1;
-    ctx.fillRect(bx - bw / 2, by - 26, bw, 24);
-    ctx.strokeRect(bx - bw / 2, by - 26, bw, 24);
-
-    ctx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
-    ctx.fillStyle = '#f1f5f9';
-    ctx.textAlign = 'left';
-    ctx.fillText(`${e.uid} ${e.revealed ? e.spec.name : '未知'}`, bx - bw / 2 + 5, by - 14);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillText(`${e.distance.toFixed(1)}m`, bx + bw / 2 - 5, by - 14);
-
-    // HP bar
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(bx - bw / 2 + 5, by - 9, bw - 10, 4);
-    ctx.fillStyle = '#ef4444';
-    ctx.fillRect(bx - bw / 2 + 5, by - 9, (bw - 10) * Math.max(0, e.hp / e.spec.maxHp), 4);
-
-    // Yellow-window parry progress bar when winding up
-    if (e.chargeMs > 0 && e.downMs <= 0) {
-      const yellow = engine.isEnemyInYellowWindow(e);
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(bx - bw / 2 + 5, by - 36, bw - 10, 6);
-      ctx.fillStyle = yellow ? '#fef08a' : '#f59e0b';
-      ctx.fillRect(bx - bw / 2 + 5, by - 36, (bw - 10) * Math.min(1, e.chargeMs / e.spec.windupMs), 6);
-      ctx.font = 'bold 9px "JetBrains Mono", Consolas, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = yellow ? '#fef08a' : '#fcd34d';
-      ctx.fillText(yellow ? '[SPACE] 弹反!' : '前摇蓄力', bx, by - 40);
-    } else if (e.downMs > 0) {
-      ctx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#facc15';
-      ctx.fillText('[F] 体术处决', bx, by - 32);
-    }
-    ctx.restore();
+    drawEnemyTacticalHud(ctx, {
+      x: l.x,
+      y: l.y - l.height - 8,
+      label: `${e.uid} ${e.revealed ? e.spec.name : '未知'}`,
+      distance: e.distance,
+      hp: e.hp,
+      maxHp: e.spec.maxHp,
+      stance: e.stance,
+      maxStance: e.spec.maxStance,
+      shieldHp: e.shieldHp,
+      maxShield: e.spec.maxShield,
+      chargeMs: e.chargeMs,
+      windupMs: e.spec.windupMs,
+      perfectMs: e.spec.ranged ? 350 : 185,
+      inYellow: engine.isEnemyInYellowWindow(e),
+      downMs: e.downMs,
+      frozen: e.frozenTimer > 0,
+      burning: e.burnTimer > 0,
+      enraged: e.enraged,
+      stunned: e.stunMs > 0,
+    });
   }
 
-  // 2. Incoming rotating thrown axes (shoot down or SPACE parry!)
+  // 2. Incoming rotating thrown axes (realistic texture or fallback geometry)
+  const axeImg = spriteBank.propImages.flyingAxe;
   for (const axe of engine.incomingAxes) {
     const st = getAxeWorldState(axe);
     const inYellow = engine.isAxeInYellowWindow(axe);
     ctx.save();
     ctx.translate(st.x, st.y);
-    // High-contrast incoming danger ring
     ctx.strokeStyle = inYellow ? '#fef08a' : '#f97316';
     ctx.lineWidth = inYellow ? 3 : 2;
     ctx.beginPath();
@@ -1016,16 +1002,21 @@ function renderUnifiedCanvas(now: number): void {
     ctx.stroke();
 
     ctx.rotate(now * 0.022);
-    ctx.fillStyle = '#92400e';
-    ctx.fillRect(-3, -st.r * 0.8, 6, st.r * 1.6);
-    ctx.fillStyle = '#e2e8f0';
-    ctx.beginPath();
-    ctx.moveTo(0, -st.r * 0.65);
-    ctx.lineTo(st.r * 0.72, -st.r * 0.25);
-    ctx.lineTo(st.r * 0.55, st.r * 0.25);
-    ctx.lineTo(0, 0);
-    ctx.closePath();
-    ctx.fill();
+    if (axeImg) {
+      const sz = st.r * 2.1;
+      ctx.drawImage(axeImg, -sz / 2, -sz / 2, sz, sz);
+    } else {
+      ctx.fillStyle = '#92400e';
+      ctx.fillRect(-3, -st.r * 0.8, 6, st.r * 1.6);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.moveTo(0, -st.r * 0.65);
+      ctx.lineTo(st.r * 0.72, -st.r * 0.25);
+      ctx.lineTo(st.r * 0.55, st.r * 0.25);
+      ctx.lineTo(0, 0);
+      ctx.closePath();
+      ctx.fill();
+    }
     ctx.restore();
 
     ctx.save();
@@ -1058,9 +1049,29 @@ function renderUnifiedCanvas(now: number): void {
 
   const inScope = w.optic === 'scope' && aim.adsProgress > 0.58;
   const handsImg = spriteBank.handsImage;
+  const specQuad = SPECTRUM_HAND_QUAD[w.id];
+  const specSheetImg = specQuad
+    ? specQuad.sheet === 'arcane'
+      ? spriteBank.handsArcaneImage
+      : spriteBank.handsScifiImage
+    : null;
   if (inScope) {
     drawSniperScopeOverlay(ctx, aim, screenAim, { width, height }, now);
     lastMuzzle = { x: width * 0.55, y: height * 0.8 };
+  } else if (specQuad && specSheetImg) {
+    const m = drawSpectrumHandsViewmodel(
+      ctx,
+      specSheetImg,
+      specQuad.qx,
+      specQuad.qy,
+      w,
+      aim,
+      screenAim,
+      { width, height },
+      juice,
+      now,
+    );
+    lastMuzzle = { x: m.muzzleX, y: m.muzzleY };
   } else if (handsImg && w.re4HandKind) {
     const m = drawHandsViewmodel(
       ctx,
@@ -1324,7 +1335,11 @@ onMounted(() => {
   spriteBank.load({
     default: art.default,
     brute: art.brute,
+    latcher: SPECTRUM_ENEMY_ART.latcher,
     hands: (art as Record<string, string>).hands,
+    handsScifi: SPECTRUM_HANDS_ART.scifi,
+    handsArcane: SPECTRUM_HANDS_ART.arcane,
+    flyingAxe: SPECTRUM_PROP_ART.flyingAxe,
     corridor: fallbackBackdropUrl,
   });
   initCorridor();
