@@ -199,7 +199,7 @@ export function stepFpsAim(
   input: FpsInputFrame,
   rawDt: number,
   viewport: FpsViewport,
-  opts?: { allowAds?: boolean; allowPan?: boolean; canHoldBreath?: boolean },
+  opts?: { allowAds?: boolean; allowPan?: boolean; panScale?: number; canHoldBreath?: boolean },
 ): StepAimResult {
   const res: StepAimResult = {
     dt: 0,
@@ -302,10 +302,11 @@ export function stepFpsAim(
 
   // Smooth camera follow + recoil offset
   if (opts?.allowPan !== false) {
+    const panScale = opts?.panScale ?? 1;
     const nx = viewport.width > 0 ? (input.mouseX - viewport.width / 2) / (viewport.width / 2) : 0;
     const ny = viewport.height > 0 ? (input.mouseY - viewport.height / 2) / (viewport.height / 2) : 0;
-    const panX = viewport.worldW * (0.06 + 0.28 * easeOutCubic(state.adsProgress));
-    const panY = viewport.worldH * (0.05 + 0.26 * easeOutCubic(state.adsProgress));
+    const panX = viewport.worldW * (0.06 + 0.28 * easeOutCubic(state.adsProgress)) * panScale;
+    const panY = viewport.worldH * (0.05 + 0.26 * easeOutCubic(state.adsProgress)) * panScale;
     state.camX += (viewport.worldW / 2 + nx * panX + state.recoilYaw - state.camX) * Math.min(1, rawDt * 18);
     state.camY += (viewport.worldH / 2 + ny * panY + state.recoilPitch - state.camY) * Math.min(1, rawDt * 18);
   }

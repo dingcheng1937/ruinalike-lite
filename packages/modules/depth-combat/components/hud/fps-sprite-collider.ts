@@ -1,0 +1,507 @@
+import type { Part } from '../../engine/track.ts';
+import { enemyPartBoxes } from './hudProjection.ts';
+
+export type SpriteSheetKey = 'default' | 'brute';
+
+export interface SpriteDecal {
+  /** Local sprite space X (0..160). */
+  lx: number;
+  /** Local sprite space Y (0..300). */
+  ly: number;
+  kind: 'hole' | 'scorch' | 'blood';
+}
+
+export interface SpriteRenderTransform {
+  /** World X at feet center. */
+  x: number;
+  /** World Y at feet bottom. */
+  y: number;
+  width: number;
+  height: number;
+  swayAngle: number;
+  hitFlash: number;
+  chill: number;
+  frozen: boolean;
+  burning: boolean;
+  down: boolean;
+  unknown: boolean;
+}
+
+export interface SpriteHitResult {
+  part: Part;
+  lx: number;
+  ly: number;
+}
+
+const FRAME_W = 160;
+const FRAME_H = 300;
+const POSE_COUNT = 5;
+
+const PART_INDEX_TO_NAME: readonly (Part | null)[] = [
+  null,
+  'body',
+  'legs',
+  'head',
+  'hand',
+  'weak',
+  'shell',
+];
+
+const PART_NAME_TO_INDEX: Record<Part, number> = {
+  body: 1,
+  legs: 2,
+  head: 3,
+  hand: 4,
+  weak: 5,
+  shell: 6,
+};
+
+const PART_PRIORITY_ORDER: readonly Part[] = ['weak', 'head', 'hand', 'legs', 'body', 'shell'];
+
+interface CachedMask {
+  labels: Uint8Array;
+  centers: Partial<Record<Part, { lx: number; ly: number }>>;
+}
+
+/**
+ * Shared realistic sprite asset loader, pixel-accurate alpha + anatomy collider,
+ * and unified Canvas 2D sprite renderer with silhouette hit-flash & body-anchored decals.
+ * Strictly zero audio dependencies.
+ */
+export class SpriteAssetBank {
+  images: Partial<Record<'default' | 'brute' | 'hands' | 'corridor', HTMLImageElement>> = {};
+  private loaded = new Set<string>();
+  private maskCache = new Map<string, CachedMask>();
+  private whiteCanvasCache = new Map<string, HTMLCanvasElement>();
+  private iceCanvasCache = new Map<string, HTMLCanvasElement>();
+
+  load(urls: { default: string; brute: string; hands?: string; corridor?: string }): void {
+    const entries: Array<[keyof SpriteAssetBank['images'], string | undefined]> = [
+      ['default', urls.default],
+      ['brute', urls.brute],
+      ['hands', urls.hands],
+      ['corridor', urls.corridor],
+    ];
+    for (const [key, url] of entries) {
+      if (!url || this.images[key]) continue;
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        this.images[key] = img;
+        this.loaded.add(key);
+        // Clear cached masks so real pixel alpha takes effect immediately.
+        if (key === 'default' || key === 'brute') {
+          this.maskCache.clear();
+          this.whiteCanvasCache.clear();
+          this.iceCanvasCache.clear();
+        }
+      };
+      img.src = url;
+      // Store handle right away so duplicate load() calls don't re-request.
+      this.images[key] = img;
+    }
+  }
+
+  get spritesReady(): boolean {
+    return this.loaded.has('default') && this.loaded.has('brute');
+  }
+
+  get handsImage(): HTMLImageElement | null {
+    return this.loaded.has('hands') ? (this.images.hands ?? null) : null;
+  }
+
+  get corridorImage(): HTMLImageElement | null {
+    return this.loaded.has('corridor') ? (this.images.corridor ?? null) : null;
+  }
+
+  getSpriteImage(sheet: SpriteSheetKey): HTMLImageElement | null {
+    return this.loaded.has(sheet) ? (this.images[sheet] ?? null) : null;
+  }
+
+  private getOrBuildMask(
+    sheet: SpriteSheetKey,
+    pose: number,
+    parts: readonly Part[],
+  ): CachedMask | null {
+    const img = this.getSpriteImage(sheet);
+    if (!img) return null;
+    const safePose = Math.max(0, Math.min(POSE_COUNT - 1, Math.floor(pose)));
+    const key = `${sheet}:${safePose}:${parts.join(',')}`;
+    const cached = this.maskCache.get(key);
+    if (cached) return cached;
+
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = FRAME_W;
+      canvas.height = FRAME_H;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return null;
+
+      const fw = Math.max(1, img.naturalWidth / POSE_COUNT);
+      ctx.clearRect(0, 0, FRAME_W, FRAME_H);
+      ctx.drawImage(img, fw * safePose, 0, fw, img.naturalHeight, 0, 0, FRAME_W, FRAME_H);
+      const pixels = ctx.getImageData(0, 0, FRAME_W, FRAME_H).data;
+
+      const regions = enemyPartBoxes(
+        sheet,
+        safePose,
+        parts.map((part) => ({ part, x: 0.5, y: 0.45 })),
+      );
+      const ordered = [...regions].sort(
+        (a, b) => PART_PRIORITY_ORDER.indexOf(a.part) - PART_PRIORITY_ORDER.indexOf(b.part),
+      );
+
+      const labels = new Uint8Array(FRAME_W * FRAME_H);
+      const sumX = new Float64Array(PART_INDEX_TO_NAME.length);
+      const sumY = new Float64Array(PART_INDEX_TO_NAME.length);
+      const counts = new Uint32Array(PART_INDEX_TO_NAME.length);
+
+      for (let y = 0; y < FRAME_H; y++) {
+        const rowOff = y * FRAME_W;
+        for (let x = 0; x < FRAME_W; x++) {
+          const alpha = pixels[(rowOff + x) * 4 + 3];
+          if (alpha <= 48) continue;
+          let assigned = 0;
+          for (let i = 0; i < ordered.length; i++) {
+            const r = ordered[i];
+            if (Math.abs(x - r.x) <= r.w / 2 && Math.abs(y - r.y) <= r.h / 2) {
+              assigned = PART_NAME_TO_INDEX[r.part];
+              break;
+            }
+          }
+          // Fall back to torso (or shell when unrevealed) for opaque sprite pixels
+          // between bounding boxes so visible body flesh never falsely whiffs.
+          if (assigned === 0) {
+            assigned = parts.includes('shell') ? PART_NAME_TO_INDEX.shell : PART_NAME_TO_INDEX.body;
+          }
+          labels[rowOff + x] = assigned;
+          sumX[assigned] += x;
+          sumY[assigned] += y;
+          counts[assigned] += 1;
+        }
+      }
+
+      const centers: Partial<Record<Part, { lx: number; ly: number }>> = {};
+      for (let idx = 1; idx < PART_INDEX_TO_NAME.length; idx++) {
+        const part = PART_INDEX_TO_NAME[idx];
+        if (!part || counts[idx] === 0) continue;
+        centers[part] = {
+          lx: sumX[idx] / counts[idx],
+          ly: sumY[idx] / counts[idx],
+        };
+      }
+
+      const result: CachedMask = { labels, centers };
+      this.maskCache.set(key, result);
+      return result;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Builds a solid-color offscreen silhouette frame (used for crisp contour hit-flash & freeze tint).
+   */
+  private getTintedSilhouette(
+    sheet: SpriteSheetKey,
+    pose: number,
+    color: string,
+    cache: Map<string, HTMLCanvasElement>,
+  ): HTMLCanvasElement | null {
+    const img = this.getSpriteImage(sheet);
+    if (!img) return null;
+    const safePose = Math.max(0, Math.min(POSE_COUNT - 1, Math.floor(pose)));
+    const key = `${sheet}:${safePose}`;
+    const existing = cache.get(key);
+    if (existing) return existing;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = FRAME_W;
+    canvas.height = FRAME_H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    const fw = Math.max(1, img.naturalWidth / POSE_COUNT);
+    ctx.drawImage(img, fw * safePose, 0, fw, img.naturalHeight, 0, 0, FRAME_W, FRAME_H);
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, FRAME_W, FRAME_H);
+    ctx.globalCompositeOperation = 'source-over';
+    cache.set(key, canvas);
+    return canvas;
+  }
+
+  /**
+   * Returns a guaranteed opaque local pixel coordinate (0..160, 0..300) for a given part.
+   */
+  getPartLocalCenter(
+    sheet: SpriteSheetKey,
+    pose: number,
+    parts: readonly Part[],
+    part: Part,
+  ): { lx: number; ly: number } {
+    const mask = this.getOrBuildMask(sheet, pose, parts);
+    const exact = mask?.centers[part];
+    if (exact) return exact;
+    const regions = enemyPartBoxes(
+      sheet,
+      pose,
+      parts.map((p) => ({ part: p, x: 0.5, y: 0.45 })),
+    );
+    const box = regions.find((r) => r.part === part) ?? regions[0];
+    return box ? { lx: box.x, ly: box.y } : { lx: FRAME_W / 2, ly: FRAME_H / 2 };
+  }
+
+  /**
+   * Inverse-transforms a world point (wx, wy) into local 160x300 sprite space
+   * (undoing foot-pivot sway rotation) and checks real opaque pixel alpha + anatomy part.
+   */
+  hitTestSprite(
+    worldX: number,
+    worldY: number,
+    sheet: SpriteSheetKey,
+    pose: number,
+    parts: readonly Part[],
+    transform: Pick<SpriteRenderTransform, 'x' | 'y' | 'width' | 'height' | 'swayAngle'>,
+  ): SpriteHitResult | null {
+    if (transform.width <= 0 || transform.height <= 0) return null;
+
+    const dx = worldX - transform.x;
+    const dy = worldY - transform.y;
+    const rad = -transform.swayAngle * 0.08;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const rx = dx * cos - dy * sin;
+    const ry = dx * sin + dy * cos;
+
+    const lx = (rx / transform.width + 0.5) * FRAME_W;
+    const ly = (ry / transform.height + 1) * FRAME_H;
+    if (lx < 0 || lx >= FRAME_W || ly < 0 || ly >= FRAME_H) return null;
+
+    const mask = this.getOrBuildMask(sheet, pose, parts);
+    if (mask) {
+      const ix = Math.floor(lx);
+      const iy = Math.floor(ly);
+      const labelIdx = mask.labels[iy * FRAME_W + ix];
+      if (labelIdx === 0) return null; // Transparent background pixel = true miss!
+      const part = PART_INDEX_TO_NAME[labelIdx] ?? 'body';
+      return { part, lx, ly };
+    }
+
+    // Fallback when image isn't decoded yet: compact anatomical box check
+    const regions = enemyPartBoxes(
+      sheet,
+      pose,
+      parts.map((p) => ({ part: p, x: 0.5, y: 0.45 })),
+    );
+    const ordered = [...regions].sort(
+      (a, b) => PART_PRIORITY_ORDER.indexOf(a.part) - PART_PRIORITY_ORDER.indexOf(b.part),
+    );
+    for (const r of ordered) {
+      if (Math.abs(lx - r.x) <= r.w / 2 && Math.abs(ly - r.y) <= r.h / 2) {
+        return { part: r.part, lx, ly };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Draws a realistic sprite target/enemy anchored at feet center (x, y) in Canvas world space,
+   * complete with ground shadow, sway recoil rotation, contour hit-flash, freeze/chill tint,
+   * body-anchored bullet holes/blood/scorches, burning flames, and optional hover part cue.
+   */
+  drawSpriteTarget(
+    ctx: CanvasRenderingContext2D,
+    sheet: SpriteSheetKey,
+    pose: number,
+    transform: SpriteRenderTransform,
+    decals: readonly SpriteDecal[],
+    opts?: {
+      hoverPart?: Part | null;
+      parts?: readonly Part[];
+      nowMs?: number;
+      isStandee?: boolean;
+      armorBadge?: boolean;
+    },
+  ): void {
+    const { x, y, width, height, swayAngle, hitFlash, chill, frozen, burning, unknown } = transform;
+    const nowMs = opts?.nowMs ?? performance.now();
+    const safePose = Math.max(0, Math.min(POSE_COUNT - 1, Math.floor(pose)));
+
+    ctx.save();
+
+    // 1. Ground contact shadow or range standee base
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 3, width * 0.42, Math.max(4, height * 0.04), 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (opts?.isStandee) {
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(x - width * 0.28, y - 4, width * 0.56, 7);
+    }
+
+    // 2. Foot-pivot spring sway rotation
+    ctx.translate(x, y);
+    ctx.rotate(swayAngle * 0.08);
+
+    const img = this.getSpriteImage(sheet);
+    if (img) {
+      const fw = Math.max(1, img.naturalWidth / POSE_COUNT);
+      ctx.save();
+      if (unknown) {
+        ctx.filter = 'brightness(0.45) contrast(1.25) saturate(0.2)';
+      }
+      ctx.drawImage(
+        img,
+        fw * safePose,
+        0,
+        fw,
+        img.naturalHeight,
+        -width / 2,
+        -height,
+        width,
+        height,
+      );
+      ctx.restore();
+
+      // 3. True contour hit-flash (no white rectangular boxes!)
+      if (hitFlash > 0.1) {
+        const white = this.getTintedSilhouette(sheet, safePose, '#ffffff', this.whiteCanvasCache);
+        if (white) {
+          ctx.save();
+          ctx.globalAlpha = Math.min(0.82, hitFlash * 0.85);
+          ctx.drawImage(white, -width / 2, -height, width, height);
+          ctx.restore();
+        }
+      }
+
+      // 4. Chill / Freeze contour ice overlay
+      if (frozen || chill > 15) {
+        const ice = this.getTintedSilhouette(
+          sheet,
+          safePose,
+          frozen ? '#38bdf8' : '#7dd3fc',
+          this.iceCanvasCache,
+        );
+        if (ice) {
+          ctx.save();
+          ctx.globalAlpha = frozen ? 0.52 : Math.min(0.32, (chill / 100) * 0.34);
+          ctx.drawImage(ice, -width / 2, -height, width, height);
+          ctx.restore();
+        }
+        if (frozen) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(186, 230, 253, 0.85)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(0, -height * 0.96);
+          ctx.lineTo(width * 0.36, -height * 0.45);
+          ctx.lineTo(0, -height * 0.04);
+          ctx.lineTo(-width * 0.36, -height * 0.45);
+          ctx.closePath();
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    } else {
+      // Minimal placeholder silhouette if asset is still loading
+      ctx.fillStyle = hitFlash > 0.2 ? '#ffffff' : '#475569';
+      ctx.fillRect(-width * 0.26, -height * 0.78, width * 0.52, height * 0.78);
+      ctx.beginPath();
+      ctx.arc(0, -height * 0.86, width * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Optional armor chest marker for armored standee target in /range
+    if (opts?.armorBadge) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(168, 85, 247, 0.85)';
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.45)';
+      ctx.lineWidth = 2;
+      const bw = width * 0.34;
+      const bh = height * 0.19;
+      ctx.fillRect(-bw / 2, -height * 0.58, bw, bh);
+      ctx.strokeRect(-bw / 2, -height * 0.58, bw, bh);
+      ctx.fillStyle = '#d8b4fe';
+      ctx.font = `bold ${Math.max(8, Math.round(height * 0.048))}px "JetBrains Mono", Consolas, monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillText('ARMOR', 0, -height * 0.47);
+      ctx.restore();
+    }
+
+    // 5. Body-anchored persistent decals (move & rotate naturally with the enemy!)
+    for (const d of decals) {
+      const dx = (d.lx / FRAME_W - 0.5) * width;
+      const dy = (d.ly / FRAME_H - 1) * height;
+      const r = Math.max(1.8, width * 0.022);
+      if (d.kind === 'scorch') {
+        ctx.fillStyle = '#f97316';
+        ctx.beginPath();
+        ctx.arc(dx, dy, r * 1.25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#090d14';
+        ctx.beginPath();
+        ctx.arc(dx, dy, r * 0.65, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (d.kind === 'blood') {
+        ctx.fillStyle = 'rgba(153, 27, 27, 0.86)';
+        ctx.beginPath();
+        ctx.arc(dx, dy, r * 1.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#450a0a';
+        ctx.beginPath();
+        ctx.arc(dx, dy, r * 0.58, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = '#090d14';
+        ctx.beginPath();
+        ctx.arc(dx, dy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 6. Hover part micro-brackets (visual aid only, never locks shots)
+    if (opts?.hoverPart && opts.parts) {
+      const regions = enemyPartBoxes(
+        sheet,
+        safePose,
+        opts.parts.map((part) => ({ part, x: 0.5, y: 0.45 })),
+      );
+      const box = regions.find((r) => r.part === opts.hoverPart);
+      if (box) {
+        const bx = (box.x / FRAME_W - 0.5) * width;
+        const by = (box.y / FRAME_H - 1) * height;
+        const bw = (box.w / FRAME_W) * width;
+        const bh = (box.h / FRAME_H) * height;
+        const color =
+          opts.hoverPart === 'head' || opts.hoverPart === 'weak'
+            ? 'rgba(244, 63, 94, 0.85)'
+            : opts.hoverPart === 'hand'
+              ? 'rgba(251, 191, 36, 0.85)'
+              : 'rgba(248, 250, 252, 0.55)';
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(bx - bw / 2, by - bh / 2, bw, bh);
+        ctx.restore();
+      }
+    }
+
+    // 7. Burning dynamic flame visual
+    if (burning) {
+      const flick = Math.sin(nowMs * 0.022) * 3.5;
+      ctx.save();
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.85)';
+      ctx.beginPath();
+      ctx.arc(flick * 0.4, -height * 0.65 + flick, Math.max(6, width * 0.11), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.92)';
+      ctx.beginPath();
+      ctx.arc(-flick * 0.3, -height * 0.63 + flick, Math.max(3, width * 0.055), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+}

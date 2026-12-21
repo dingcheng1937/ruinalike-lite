@@ -578,3 +578,153 @@ export function drawDynamicReticle(
     ctx.restore();
   }
 }
+
+/**
+ * Draws photorealistic `hands.png` (2x2 sprite sheet) directly inside the unified 2D FPS Canvas,
+ * complete with smooth hip -> ADS raise animation, recoil kick, pump/reload dip, subtle tritium /
+ * ghost-ring sight alignment guides when aiming down sights, and exact muzzle flash coordinates.
+ */
+export function drawHandsViewmodel(
+  ctx: CanvasRenderingContext2D,
+  handsImg: HTMLImageElement,
+  handKind: 'shot' | 'spread' | 'knife',
+  weapon: FpsWeaponSpec,
+  state: FpsAimState,
+  aim: { x: number; y: number },
+  size: CanvasSize,
+  juice: FpsJuiceConfig,
+  guarding = false,
+): { muzzleX: number; muzzleY: number } {
+  const ads = easeOutCubic(state.adsProgress);
+  const quadW = Math.max(1, handsImg.naturalWidth / 2);
+  const quadH = Math.max(1, handsImg.naturalHeight / 2);
+
+  // 2x2 quadrants: (0,0)=pistol, (1,0)=shotgun, (0,1)=knife, (1,1)=guard knife
+  const sx = guarding ? quadW : handKind === 'spread' ? quadW : 0;
+  const sy = guarding || handKind === 'knife' ? quadH : 0;
+
+  // Normalized muzzle position inside each quadrant
+  const muzzleLocalX = handKind === 'spread' ? 0.058 : handKind === 'knife' ? 0.14 : 0.175;
+  const muzzleLocalY = handKind === 'spread' ? 0.062 : handKind === 'knife' ? 0.08 : 0.072;
+
+  const baseSize = size.width * (handKind === 'spread' ? 0.275 : 0.22);
+  const drawSize = baseSize * (1 + ads * 0.2);
+
+  // Hip-fire anchor (bottom-right with light aim parallax) -> grounded ADS raise that tracks
+  // aim direction without lifting the cropped forearm cuff off the bottom edge of the screen.
+  const hipCx = size.width * (handKind === 'spread' ? 0.77 : 0.82) + (aim.x - size.width / 2) * 0.16;
+  const hipCy = size.height * 0.9 + (aim.y - size.height / 2) * 0.08;
+  const minGroundedCy = size.height - drawSize * 0.36;
+  const targetAdsCx = size.width * (handKind === 'spread' ? 0.56 : 0.58) + (aim.x - size.width / 2) * 0.52;
+  const adsCx = Math.max(size.width * 0.24, Math.min(size.width * 0.88, targetAdsCx));
+  const rawAdsCy = aim.y + drawSize * (0.48 - muzzleLocalY) * 0.86;
+  const adsCy = Math.max(minGroundedCy, Math.min(size.height * 0.95, rawAdsCy));
+
+  const reloadProgress =
+    state.reloading && state.reloadDuration > 0
+      ? 1 - state.reloadTimer / state.reloadDuration
+      : 0;
+  const reloadDip = state.reloading ? Math.sin(reloadProgress * Math.PI) * 145 : 0;
+  const pumpDip = Math.sin(state.vmPump * Math.PI) * 52;
+  const boltDip = Math.sin(state.vmBolt * Math.PI) * 42;
+  const breathY = juice.sway ? Math.sin(state.swayTime * 1.6) * (3.5 * (1 - ads * 0.6)) : 0;
+
+  const cx = guarding ? size.width * 0.62 : hipCx * (1 - ads) + adsCx * ads;
+  const cy =
+    (guarding
+      ? size.height * 0.84
+      : Math.max(minGroundedCy, hipCy * (1 - ads) + adsCy * ads)) +
+    state.vmKick * 1.15 +
+    reloadDip +
+    pumpDip +
+    boltDip +
+    breathY;
+
+  const pivotX = cx;
+  const pivotY = cy + drawSize * 0.35;
+  const aimYaw = Math.max(-0.22, Math.min(0.22, (aim.x - cx) / Math.max(240, size.width * 0.65))) * ads;
+  const rotRad = guarding
+    ? 0
+    : ((1 - ads) * -0.045) + aimYaw * 0.45 + (state.vmKick * (handKind === 'spread' ? 0.0046 : 0.0032));
+
+  // Compute exact world muzzle point matching the drawn quad transform
+  const localMx = (muzzleLocalX - 0.5) * drawSize;
+  const localMy = (muzzleLocalY - 0.85) * drawSize;
+  const cos = Math.cos(rotRad);
+  const sin = Math.sin(rotRad);
+  const muzzleX = pivotX + localMx * cos - localMy * sin;
+  const muzzleY = pivotY + localMx * sin + localMy * cos;
+
+  // Muzzle flash behind/at barrel tip
+  if (state.flashTimer > 0 && juice.flash && !guarding && handKind !== 'knife') {
+    const fr = (handKind === 'spread' ? 92 : 58) * (0.9 + Math.random() * 0.25);
+    const fg = ctx.createRadialGradient(muzzleX, muzzleY, 4, muzzleX, muzzleY, fr);
+    fg.addColorStop(0, '#ffffff');
+    fg.addColorStop(0.32, state.flashColor);
+    fg.addColorStop(0.7, 'rgba(249, 115, 22, 0.42)');
+    fg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.save();
+    ctx.fillStyle = fg;
+    ctx.beginPath();
+    ctx.arc(muzzleX, muzzleY, fr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.translate(pivotX, pivotY);
+  ctx.rotate(rotRad);
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = 8;
+  ctx.drawImage(
+    handsImg,
+    sx,
+    sy,
+    quadW,
+    quadH,
+    -drawSize / 2,
+    -drawSize * 0.85,
+    drawSize,
+    drawSize,
+  );
+  ctx.restore();
+
+  // Subtle translucent tactical ADS reference dots/ring anchored directly at the crosshair
+  if (!guarding && ads > 0.48 && weapon.optic !== 'scope') {
+    const alpha = Math.min(0.88, (ads - 0.48) / 0.52);
+    ctx.save();
+    ctx.translate(aim.x, aim.y);
+    ctx.globalAlpha = alpha;
+    if (weapon.optic === 'iron') {
+      ctx.fillStyle = '#4ade80';
+      ctx.shadowColor = '#4ade80';
+      ctx.shadowBlur = 6;
+      for (const [dx, dy] of [
+        [-13, 2],
+        [13, 2],
+        [0, 0],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(dx, dy, 2.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (weapon.optic === 'ghost_ring') {
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.82)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#f43f5e';
+      ctx.shadowColor = '#f43f5e';
+      ctx.shadowBlur = 6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  return { muzzleX, muzzleY };
+}
+
