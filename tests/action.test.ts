@@ -68,6 +68,7 @@ test('blade swap blocks both actions, pauses cannot skip draw, execution lands a
   f.foes[0].down = 1000;
   assert.equal(f.executionTarget(), f.foes[0]);
   assert.equal(f.executionTarget(rear.uid), rear);
+  assert.ok(snapshot(f, '', id => id).enemies.slice(0, 2).every(e => e.executable));
   assert.ok(f.execute(rear));
   assert.equal(f.foes[0].distance, f.tuning.contact);
   assert.equal(f.knife, knife - f.tuning.executeCost);
@@ -467,9 +468,28 @@ test('extended projectile window excludes pursuit', () => {
     e = f.foes[2];
   e.charge = e.spec.windup - 350;
   assert.ok(f.yellow(e));
+  const before = snapshot(f, '', id => id);
+  assert.equal(before.enemies[2].perfectMs, f.tuning.projectilePerfect);
+  assert.ok(before.enemies[2].yellow);
   f.pursuit.set(e.uid, e.distance);
   e.charge = f.windup(e) - 350;
   assert.ok(!f.yellow(e));
+  const after = snapshot(f, '', id => id);
+  assert.equal(after.enemies[2].perfectMs, f.tuning.perfect);
+  assert.ok(!after.enemies[2].yellow);
+});
+
+test('HUD reflects current guard cost, retreat and recovery without replaying time', () => {
+  const f = fight();
+  f.tuning.guardCost = 1;
+  f.withdraw();
+  f.advance(f.chaseDelay * f.tuning.pace + 10);
+  f.release();
+  const frame = snapshot(f, '', id => id);
+  assert.equal(frame.guardCost, 1);
+  assert.ok(frame.enraged);
+  assert.equal(frame.backing, f.chaseDelay);
+  assert.equal(frame.rageRecovery, f.recoveryDuration);
 });
 
 test('MVP HUD capacity, detached frames and hidden anatomy', () => {

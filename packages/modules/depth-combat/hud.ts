@@ -3,6 +3,7 @@ import type { Part } from './engine/track.ts';
 
 export const hudLimits = { enemies: 3, parts: 5, cols: 7, rows: 5, slots: 6 } as const;
 export type HudIntent =
+  | { type: 'point'; enemy: string }
   | { type: 'aim'; enemy: string; part: Part }
   | { type: 'execute' | 'intel'; enemy: string }
   | { type: 'slot'; index: number }
@@ -31,6 +32,11 @@ export function snapshot(f: ActionFight, selected: string, name: (id: string) =>
     knife: f.knife,
     used: f.used,
     capacity: f.cap,
+    guardCost: f.tuning.guardCost,
+    backing: f.backing,
+    chaseDelay: f.chaseDelay,
+    enraged: f.enraged,
+    rageRecovery: f.rageRecovery,
     guardRemaining: Math.max(0, f.guardUntil - f.time),
     guardRecovery: Math.max(0, Math.max(f.nextGuard, f.bladeUntil) - f.time),
     canGuard: live && f.time >= Math.max(f.bladeUntil, f.nextGuard),
@@ -50,6 +56,7 @@ export function snapshot(f: ActionFight, selected: string, name: (id: string) =>
       cores: f.neighbors(active.uid).map((i) => ({
         uid: i.uid,
         name: name(i.uid),
+        triggered: f.time - (f.triggeredAt.get(i.uid) ?? -1000) < 600,
         remaining: Math.max(0, (f.cores.get(i.uid)?.ready ?? 0) - f.time),
       })),
     },
@@ -81,6 +88,8 @@ export function snapshot(f: ActionFight, selected: string, name: (id: string) =>
       pursuing: f.pursuit.has(e.uid),
       defended: f.defended.has(e.uid),
       charge: e.charge,
+      perfectMs: f.perfectWindow(e),
+      yellow: f.yellow(e),
       windup: f.windup(e),
       executable: f.executionTarget(e.uid) === e,
       parts: f.known(e).map(({ part, x, y }) => ({ part, x, y })),
