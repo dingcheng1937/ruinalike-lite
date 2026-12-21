@@ -5,6 +5,7 @@ import { type Foe, type Grip, type Order, type Part, type Strike } from './track
 
 export class ActionFight extends BeltFight {
   tuning = ActionRulesSchema.parse(this.rules.action ?? {});
+  private readonly baseGuardCost = this.tuning.guardCost;
   stats = { parries: 0, blocks: 0, executions: 0, knifeSpent: 0, weak: 0 };
   blade = '';
   slots: string[] = [];
@@ -43,6 +44,7 @@ export class ActionFight extends BeltFight {
     const saved = load.combat;
     this.knownTypes = new Set([...(saved?.known ?? []), ...(load.archive ?? [])]);
     this.blade = this.blades.find((g) => g.uid === saved?.blade)?.uid ?? this.blades[0]?.uid ?? '';
+    this.refreshGuardCost();
     this.durability = { ...saved?.durability };
     for (const g of this.guns) {
       g.progress = g.cooldown;
@@ -141,6 +143,11 @@ export class ActionFight extends BeltFight {
     }
     super.toggle();
   }
+  private refreshGuardCost() {
+    // Guard follows the selected defensive blade, not the attacking hand.
+    const saving = this.blades.find(g => g.uid === this.blade)?.guardSaving ?? 0;
+    this.tuning.guardCost = Math.max(1, this.baseGuardCost - saving);
+  }
   swapBlade(uid: string) {
     if (
       !this.paused ||
@@ -150,6 +157,7 @@ export class ActionFight extends BeltFight {
     )
       return;
     this.blade = uid;
+    this.refreshGuardCost();
     this.knife = this.durability[uid];
     this.defended.clear();
     this.guardUntil = this.time;
@@ -588,12 +596,15 @@ export class ActionFight extends BeltFight {
             ? '已损毁'
             : '缺体力';
   }
-  override damageRules(g: Grip, e: Foe, part: Part) {
+  override damageRules(g: BeltWeapon, e: Foe, part: Part) {
     const t = this.tuning;
     const range = g.kind !== 'spread' && e.distance > t.far ? t.falloff : 1;
+    const precision = part === 'weak' || (part === 'head' && e.distance <= this.rules.parts.headRange);
+    const multiplier = part === 'weak' ? t.weak : part === 'shell' ? t.shell : 1;
     return {
       ...t,
-      base: g.damage * range * (part === 'weak' ? t.weak : part === 'shell' ? t.shell : 1),
+      handDamage: this.rules.parts.handDamage + (e.charge > 0 ? g.interruptDamage : 0),
+      base: g.damage * range * multiplier * (precision ? 1 + g.precisionBonus : 1),
     };
   }
   override record(s: Omit<Strike, 'seq' | 'time'>) {

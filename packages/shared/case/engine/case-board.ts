@@ -375,7 +375,8 @@ export class AttacheCaseBoard {
   resolveGrip(item: CaseInstance, links = this.beltLinks()) {
     const grip = this.getDef(item)?.grip;
     if (!grip) return;
-    const result = { ...grip, linked: false };
+    // Resolve once per instance. Duplicate bonuses never multiply across links.
+    const result = { ...grip, linked: false, precisionBonus: 0, interruptDamage: 0, guardSaving: 0 };
     for (const link of links) {
       if (link.targetUid !== item.uid) continue;
       const src = this.placed.find((i) => i.uid === link.sourceUid);
@@ -383,6 +384,9 @@ export class AttacheCaseBoard {
       if (!effect) continue;
       if (effect.cooldown) result.cooldown = Math.min(result.cooldown, effect.cooldown);
       if (effect.stamina) result.stamina = Math.min(result.stamina, effect.stamina);
+      result.precisionBonus = Math.max(result.precisionBonus, effect.precisionBonus ?? 0);
+      result.interruptDamage = Math.max(result.interruptDamage, effect.interruptDamage ?? 0);
+      result.guardSaving = Math.max(result.guardSaving, effect.guardSaving ?? 0);
       result.linked = true;
     }
     return result;

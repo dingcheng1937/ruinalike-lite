@@ -23,6 +23,9 @@ export interface Loadout {
   saved?: PersistedEnemySnapshot[] | null;
 }
 export interface BeltWeapon extends Grip {
+  precisionBonus: number;
+  interruptDamage: number;
+  guardSaving: number;
   cost: number;
   stamina: number;
   ammo?: DepthWeaponId;

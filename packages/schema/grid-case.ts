@@ -47,6 +47,9 @@ export const CaseItemDefSchema = z.object({
   beltEffect: z.object({
     cooldown: z.number().int().positive().optional(),
     stamina: z.number().int().positive().optional(),
+    precisionBonus: z.number().positive().max(1).optional(),
+    interruptDamage: z.number().int().positive().optional(),
+    guardSaving: z.number().int().positive().optional(),
     regen: z.number().positive().optional(),
     restore: z.number().positive().optional(),
   }).optional(),

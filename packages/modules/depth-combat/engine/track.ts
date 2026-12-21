@@ -249,7 +249,14 @@ export class Track {
     if (e.distance > e.spec.range) e.charge = 0;
   }
   damageRules(g: Grip, _e: Foe, _part: Part) {
-    return { base: g.damage, torsoStance: 10, legDamage: 0.5, legStance: 20, headStance: 5 };
+    return {
+      base: g.damage,
+      handDamage: this.rules.parts.handDamage,
+      torsoStance: 10,
+      legDamage: 0.5,
+      legStance: 20,
+      headStance: 5,
+    };
   }
   hit(g: Grip, e: Foe, part: Part) {
     const p = this.rules.parts;
@@ -268,7 +275,7 @@ export class Track {
       damage *= e.distance <= p.headRange ? p.near : p.far;
       stagger = rule.headStance;
     } else if (part === 'hand') {
-      damage = p.handDamage;
+      damage = rule.handDamage;
       stagger = 0;
       if (e.charge > 0) {
         e.charge = 0;
