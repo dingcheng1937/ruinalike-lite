@@ -27,6 +27,8 @@ const VALID_PRESETS = new Set<ComfyPreset>([
   'qwen-edit',
   'flux-klein',
   'sdxl',
+  'asset-sam',
+  'hq-flux2dev-turbo',
 ]);
 
 const IMAGE_EDIT_PRESETS = new Set<ComfyPreset>(['qwen-edit', 'flux-kontext']);
@@ -38,15 +40,19 @@ const VALID_KINDS = new Set<GenAssetKind>([
   'puzzle',
   'portrait',
   'icon',
+  'sprite',
   'raw',
 ]);
+
+export type PostprocessPreset = 'none' | 'ps2' | 'ps2-crt';
 
 export function buildNormalizeFilter(
   width: number,
   height: number,
   ps2 = false,
+  crt = false,
 ): { flag: '-vf' | '-filter_complex'; filter: string } {
-  if (!ps2) {
+  if (!ps2 && !crt) {
     return {
       flag: '-vf',
       filter: `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}:(iw-${width})/2:(ih-${height})/2`,
@@ -55,27 +61,89 @@ export function buildNormalizeFilter(
 
   const lowW = Math.max(64, Math.round(width / 3));
   const lowH = Math.max(64, Math.round(height / 3));
+  const base = `[0:v]scale=${lowW}:${lowH}:force_original_aspect_ratio=increase:flags=area,crop=${lowW}:${lowH}:(iw-${lowW})/2:(ih-${lowH})/2,split[a][b];[a]palettegen=max_colors=96:stats_mode=single[p];[b][p]paletteuse=dither=bayer:bayer_scale=3,format=rgba,scale=${width}:${height}:flags=neighbor`;
+  if (!crt) {
+    return { flag: '-filter_complex', filter: base };
+  }
+
+  // ps2-crt: 在 96 色 Bayer 抖动基础上叠加胶片噪点、1px RGB 色差与暗角。
+  const crtChain =
+    `noise=alls=8:allf=t+u,` +
+    `format=rgba,` +
+    `rgbashift=rh=1:bh=-1,` +
+    `vignette=PI/5,format=yuv420p`;
   return {
     flag: '-filter_complex',
-    filter: `[0:v]scale=${lowW}:${lowH}:force_original_aspect_ratio=increase:flags=area,crop=${lowW}:${lowH}:(iw-${lowW})/2:(ih-${lowH})/2,split[a][b];[a]palettegen=max_colors=96:stats_mode=single[p];[b][p]paletteuse=dither=bayer:bayer_scale=3,format=rgba,scale=${width}:${height}:flags=neighbor`,
+    filter: `${base}[ps2base];[ps2base]${crtChain}`,
   };
+}
+
+/**
+ * 用 alphaextract + cropdetect 检测 RGBA 图中非透明内容的边界。
+ * 返回 ffmpeg crop 参数字符串（如 "1280:720:0:0"）；检测失败返回 undefined。
+ */
+export function detectAlphaCrop(rgbaPath: string): string | undefined {
+  const res = spawnSync(
+    'ffmpeg',
+    [
+      '-hide_banner', '-i', rgbaPath,
+      '-vf', 'format=rgba,alphaextract,cropdetect=limit=0.05:round=1:skip=0:reset=0',
+      '-frames:v', '3', '-f', 'null', '-',
+    ],
+    { encoding: 'utf8' },
+  );
+  const stderr = res.stderr ?? '';
+  const matches = [...stderr.matchAll(/crop=(\d+):(\d+):(\d+):(\d+)/g)];
+  const last = matches[matches.length - 1];
+  if (!last) return undefined;
+  const w = Number(last[1]);
+  const h = Number(last[2]);
+  // 忽略过小或退化的边界（例如全透明图检测到的 0 宽高）。
+  if (w < 16 || h < 16) return undefined;
+  return `${last[1]}:${last[2]}:${last[3]}:${last[4]}`;
 }
 
 export function normalizeGeneratedImage(
   rawPath: string,
   outPath: string,
   kind: GenAssetKind,
-  opts: { ps2?: boolean } = {},
+  opts: { ps2?: boolean; crt?: boolean } = {},
 ): { bytes: number; width: number; height: number } {
   const spec = getKindSpec(kind);
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  const crt = Boolean(opts.crt);
+  const ps2 = Boolean(opts.ps2) || crt;
 
-  if (kind === 'raw' && !opts.ps2) {
+  if (kind === 'raw' && !ps2) {
     fs.copyFileSync(rawPath, outPath);
     return { bytes: fs.statSync(outPath).size, width: spec.width, height: spec.height };
   }
 
-  const { flag, filter } = buildNormalizeFilter(spec.width, spec.height, Boolean(opts.ps2));
+  // sprite: 先裁掉透明边，再等比缩放到目标高度（留边距），脚底中心对齐，输出透明 WebP。
+  if (kind === 'sprite') {
+    const crop = detectAlphaCrop(rawPath);
+    const margin = 4;
+    const targetH = spec.height - margin * 2;
+    // 有透明边则先 crop；y=(oh-ih) 让缩放后的内容贴底（脚底对齐），x 居中。
+    const cropPart = crop ? `crop=${crop},` : '';
+    const filter =
+      `${cropPart}scale=${spec.width - margin * 2}:${targetH}:force_original_aspect_ratio=decrease:flags=lanczos,` +
+      `pad=${spec.width}:${spec.height}:(ow-iw)/2:(oh-ih-${margin}):color=black@0,format=rgba`;
+    for (const q of [90, 82, 74, 65]) {
+      const args = [
+        '-y', '-i', rawPath, '-vf', filter,
+        '-c:v', 'libwebp', '-quality', String(q), outPath,
+      ];
+      const res = spawnSync('ffmpeg', args, { encoding: 'utf8' });
+      if (res.error) throw new Error(`调用 ffmpeg 失败: ${res.error.message}`);
+      if (res.status !== 0) throw new Error(`ffmpeg 压图失败 (${res.status}): ${(res.stderr ?? '').trim().split('\n').slice(-4).join(' | ')}`);
+      const bytes = fs.statSync(outPath).size;
+      if (bytes <= spec.maxBytes) return { bytes, width: spec.width, height: spec.height };
+    }
+    return { bytes: fs.statSync(outPath).size, width: spec.width, height: spec.height };
+  }
+
+  const { flag, filter } = buildNormalizeFilter(spec.width, spec.height, ps2, crt);
   const qualities = spec.format === 'webp' ? [90, 82, 74, 65] : [2, 4, 6, 8, 12];
 
   let lastBytes = 0;
@@ -92,7 +160,7 @@ export function normalizeGeneratedImage(
       throw new Error(`调用 ffmpeg 失败: ${res.error.message}`);
     }
     if (res.status !== 0) {
-      throw new Error(`ffmpeg 压图失败 (${res.status}): ${res.stderr?.slice(0, 400)}`);
+      throw new Error(`ffmpeg 压图失败 (${res.status}): ${(res.stderr ?? '').trim().split('\n').slice(-4).join(' | ')}`);
     }
 
     lastBytes = fs.statSync(outPath).size;
@@ -108,6 +176,8 @@ interface CliOptions {
   check: boolean;
   autoStart: boolean;
   ps2: boolean;
+  postprocess: PostprocessPreset;
+  noLightning: boolean;
   preset: ComfyPreset;
   kind: GenAssetKind;
   prompt?: string;
@@ -127,6 +197,8 @@ function parseArgs(argv: string[]): CliOptions {
     check: false,
     autoStart: false,
     ps2: false,
+    postprocess: 'none',
+    noLightning: false,
     preset: 'z-image-turbo',
     kind: 'concept',
   };
@@ -144,6 +216,10 @@ function parseArgs(argv: string[]): CliOptions {
     }
     if (arg === '--ps2') {
       opts.ps2 = true;
+      continue;
+    }
+    if (arg === '--no-lightning') {
+      opts.noLightning = true;
       continue;
     }
 
@@ -172,6 +248,12 @@ function parseArgs(argv: string[]): CliOptions {
       i++;
     } else if (arg === '--negative') {
       opts.negative = next;
+      i++;
+    } else if (arg === '--postprocess') {
+      if (next !== 'none' && next !== 'ps2' && next !== 'ps2-crt') {
+        throw new Error(`无效 --postprocess: ${next ?? '(空)'}（可选：none | ps2 | ps2-crt）`);
+      }
+      opts.postprocess = next;
       i++;
     } else if (arg === '--input') {
       opts.input = next;
@@ -260,6 +342,8 @@ async function main() {
     typeof opts.seed === 'number' && Number.isFinite(opts.seed)
       ? Math.floor(opts.seed)
       : crypto.randomInt(1, 2 ** 31 - 1);
+  const ps2 = opts.ps2 || opts.postprocess === 'ps2' || opts.postprocess === 'ps2-crt';
+  const crt = opts.postprocess === 'ps2-crt';
 
   const workflow = buildWorkflow({
     preset: opts.preset,
@@ -271,6 +355,7 @@ async function main() {
     steps: opts.steps,
     cfg: opts.cfg,
     inputImageName,
+    lightning: !opts.noLightning,
   });
 
   const fetched = await queueAndFetchImage(config.url, workflow, config.clientId, {
@@ -283,7 +368,7 @@ async function main() {
     const rawPath = path.join(tmpDir, fetched.filename || 'raw.png');
     fs.writeFileSync(rawPath, fetched.buffer);
     const outPath = path.resolve(opts.out);
-    const finalInfo = normalizeGeneratedImage(rawPath, outPath, opts.kind, { ps2: opts.ps2 });
+    const finalInfo = normalizeGeneratedImage(rawPath, outPath, opts.kind, { ps2, crt });
     const elapsedSec = Math.round(((Date.now() - startedAt) / 1000) * 10) / 10;
 
     console.log(
@@ -292,7 +377,8 @@ async function main() {
           ok: true,
           preset: opts.preset,
           kind: opts.kind,
-          ps2: opts.ps2,
+          ps2,
+          postprocess: opts.postprocess,
           seed,
           promptId: fetched.promptId,
           out: outPath,

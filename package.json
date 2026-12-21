@@ -17,6 +17,7 @@
     "validate": "node --experimental-strip-types tools/validator/validate-game.ts",
     "ingest:ref": "node --experimental-strip-types tools/asset-ingest/ingest-ref.ts",
     "gen:image": "node --experimental-strip-types tools/comfy-gen/generate.ts",
+    "gen:batch": "node --experimental-strip-types tools/comfy-gen/batch.ts",
     "create-game": "node --experimental-strip-types tools/create-game/create-game.ts",
     "export:schemas": "node --experimental-strip-types tools/schema-export/export-schemas.ts",
     "graph": "node --experimental-strip-types tools/puzzle-graph/analyze-graph.ts",

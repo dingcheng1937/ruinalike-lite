@@ -9,6 +9,7 @@ export interface ComfyConfig {
   clientId: string;
   timeoutMs: number;
   pollIntervalMs: number;
+  launchArgs?: string[];
 }
 
 export interface ComfyHealthResult {
@@ -25,6 +26,7 @@ interface LocalComfyConfigFile {
   clientId?: string;
   timeoutMs?: number;
   pollIntervalMs?: number;
+  launchArgs?: string[];
 }
 
 function normalizeBaseUrl(rawUrl: string): string {
@@ -55,6 +57,7 @@ export function resolveComfyConfig(
     clientId: local.clientId || 'ruinalike-comfy-gen',
     timeoutMs: local.timeoutMs ?? 300_000,
     pollIntervalMs: local.pollIntervalMs ?? 1500,
+    launchArgs: Array.isArray(local.launchArgs) ? local.launchArgs : [],
   };
 }
 
@@ -130,7 +133,7 @@ export async function ensureComfyRunning(
 
   const child = spawn(
     config.pythonPath,
-    ['main.py', '--listen', host, '--port', port],
+    ['main.py', '--listen', host, '--port', port, ...(config.launchArgs ?? [])],
     {
       cwd: config.comfyRoot,
       detached: true,

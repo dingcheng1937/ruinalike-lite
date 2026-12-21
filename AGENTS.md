@@ -50,7 +50,7 @@ pnpm validate -- --all --strict && pnpm export:schemas -- --check && pnpm graph 
 
 - AI 编写关卡数据前必须对照 [schemas/](schemas/region.schema.json) 下的导出 JSON Schema，并严格遵循 [AI 分步关卡生产规范](docs/ai-level-production-sop.md)（脚手架 → 世界清单 → 无环拓扑 → Ink 脚本 → 通关脚本 → 三合一门禁）。
 - 修改 `packages/schema/` 后必须同步执行 `pnpm export:schemas` 更新 JSON Schema。
-- 本地出图优先使用 `pnpm gen:image` 接入本地 ComfyUI（本机路径通过 `.comfy-gen.local.json` 或环境变量 `COMFYUI_URL` / `COMFYUI_ROOT` / `COMFYUI_PYTHON` 配置，不入库；默认 `z-image-turbo`，支持 `z-image-turbo` / `krea-horror` / `krea-turbo` / `flux-kontext` / `qwen` / `qwen-edit` / `flux-klein` / `sdxl` 预设及 `--ps2` 像素抖动后处理，按 `docs/art-spec.md` 自动裁切压图）。
+- 本地出图优先使用 `pnpm gen:image` 接入本地 ComfyUI（本机路径通过 `.comfy-gen.local.json` 或环境变量 `COMFYUI_URL` / `COMFYUI_ROOT` / `COMFYUI_PYTHON` 配置，不入库；默认 `z-image-turbo`，支持 `z-image-turbo` / `krea-horror` / `krea-turbo` / `flux-kontext` / `qwen` / `qwen-edit` / `flux-klein` / `sdxl` / `asset-sam` 预设；`qwen` / `qwen-edit` 默认走 Lightning 加速（加 `--no-lightning` 回退原版 24 步）；后处理支持 `--ps2` 像素抖动与 `--postprocess none|ps2|ps2-crt`（ps2-crt 叠加噪点/色差/暗角）；`asset-sam` 走 SAM2 自动抠图输出透明 WebP（配 `--kind sprite`）；`hq-flux2dev-turbo` 为高写实精修（Turbo LoRA 8 步 + fp4_mixed 编码器，勿与 33GB bf16 同时加载）。批量出图用 `pnpm gen:batch --manifest <path.json>`（按 preset 聚类、切底模边界自动 `/free`）。按 `docs/art-spec.md` 自动裁切压图）。
 
 ## 4. Git 规范
 

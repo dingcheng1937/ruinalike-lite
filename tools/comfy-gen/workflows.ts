@@ -6,9 +6,19 @@ export type ComfyPreset =
   | 'qwen'
   | 'qwen-edit'
   | 'flux-klein'
-  | 'sdxl';
+  | 'sdxl'
+  | 'asset-sam'
+  | 'hq-flux2dev-turbo';
 
-export type GenAssetKind = 'concept' | 'scene' | 'closeup' | 'puzzle' | 'portrait' | 'icon' | 'raw';
+export type GenAssetKind =
+  | 'concept'
+  | 'scene'
+  | 'closeup'
+  | 'puzzle'
+  | 'portrait'
+  | 'icon'
+  | 'sprite'
+  | 'raw';
 
 export interface WorkflowBuildOptions {
   preset: ComfyPreset;
@@ -21,6 +31,7 @@ export interface WorkflowBuildOptions {
   cfg?: number;
   inputImageName?: string;
   filenamePrefix?: string;
+  lightning?: boolean;
 }
 
 export interface KindSpec {
@@ -95,6 +106,15 @@ export function getKindSpec(kind: GenAssetKind): KindSpec {
         format: 'webp',
         maxBytes: 128 * 1024,
       };
+    case 'sprite':
+      return {
+        width: 256,
+        height: 256,
+        genWidth: 1024,
+        genHeight: 1024,
+        format: 'webp',
+        maxBytes: 128 * 1024,
+      };
     case 'raw':
       return {
         width: 1280,
@@ -119,6 +139,7 @@ export function buildWorkflow(options: WorkflowBuildOptions): ComfyWorkflow {
     cfg,
     inputImageName,
     filenamePrefix,
+    lightning = true,
   } = options;
 
   const w16 = roundToMultiple(width, 16);
@@ -239,13 +260,13 @@ export function buildWorkflow(options: WorkflowBuildOptions): ComfyWorkflow {
         '9': {
           class_type: 'KSampler',
           inputs: {
-            model: ['3', 0],
+            model: ['13', 0],
             positive: ['6', 0],
             negative: ['7', 0],
             latent_image: ['8', 0],
             seed,
-            steps: steps ?? 8,
-            cfg: cfg ?? 1.0,
+            steps: steps ?? 14,
+            cfg: cfg ?? 1.6,
             sampler_name: 'euler',
             scheduler: 'simple',
             denoise: 1.0,
@@ -258,6 +279,22 @@ export function buildWorkflow(options: WorkflowBuildOptions): ComfyWorkflow {
         '11': {
           class_type: 'SaveImage',
           inputs: { images: ['10', 0], filename_prefix: filenamePrefix ?? 'ruinalike_krea_horror' },
+        },
+        '12': {
+          class_type: 'LoraLoaderModelOnly',
+          inputs: {
+            model: ['3', 0],
+            lora_name: 'Krea_2_zidiusArt_Melancholy_v2.safetensors',
+            strength_model: 0.5,
+          },
+        },
+        '13': {
+          class_type: 'LoraLoaderModelOnly',
+          inputs: {
+            model: ['12', 0],
+            lora_name: 'Purple_Grainy_Kr2_AM.safetensors',
+            strength_model: 0.5,
+          },
         },
       };
 
@@ -411,7 +448,7 @@ export function buildWorkflow(options: WorkflowBuildOptions): ComfyWorkflow {
         },
         '2': {
           class_type: 'ModelSamplingAuraFlow',
-          inputs: { model: ['1', 0], shift: 3.1 },
+          inputs: { model: lightning ? ['11', 0] : ['1', 0], shift: 3.1 },
         },
         '3': {
           class_type: 'CLIPLoader',
@@ -429,10 +466,9 @@ export function buildWorkflow(options: WorkflowBuildOptions): ComfyWorkflow {
           class_type: 'CLIPTextEncode',
           inputs: { clip: ['3', 0], text: prompt },
         },
-        '6': {
-          class_type: 'CLIPTextEncode',
-          inputs: { clip: ['3', 0], text: negativePrompt ?? '' },
-        },
+        '6': lightning
+          ? { class_type: 'ConditioningZeroOut', inputs: { conditioning: ['5', 0] } }
+          : { class_type: 'CLIPTextEncode', inputs: { clip: ['3', 0], text: negativePrompt ?? '' } },
         '7': {
           class_type: 'EmptySD3LatentImage',
           inputs: { width: w16, height: h16, batch_size: 1 },
@@ -445,8 +481,8 @@ export function buildWorkflow(options: WorkflowBuildOptions): ComfyWorkflow {
             negative: ['6', 0],
             latent_image: ['7', 0],
             seed,
-            steps: steps ?? 24,
-            cfg: cfg ?? 4.0,
+            steps: steps ?? (lightning ? 8 : 24),
+            cfg: cfg ?? (lightning ? 1.0 : 4.0),
             sampler_name: 'euler',
             scheduler: 'simple',
             denoise: 1.0,
@@ -460,6 +496,18 @@ export function buildWorkflow(options: WorkflowBuildOptions): ComfyWorkflow {
           class_type: 'SaveImage',
           inputs: { images: ['9', 0], filename_prefix: filenamePrefix ?? 'ruinalike_qwen' },
         },
+        ...(lightning
+          ? {
+              '11': {
+                class_type: 'LoraLoaderModelOnly',
+                inputs: {
+                  model: ['1', 0],
+                  lora_name: 'Qwen-Image-Lightning-8steps-V2.0.safetensors',
+                  strength_model: 1.0,
+                },
+              },
+            }
+          : {}),
       };
 
     case 'qwen-edit': {
@@ -478,7 +526,7 @@ export function buildWorkflow(options: WorkflowBuildOptions): ComfyWorkflow {
         },
         '2': {
           class_type: 'ModelSamplingAuraFlow',
-          inputs: { model: ['1', 0], shift: 3.0 },
+          inputs: { model: lightning ? ['12', 0] : ['1', 0], shift: 3.0 },
         },
         '3': {
           class_type: 'CLIPLoader',
@@ -500,15 +548,17 @@ export function buildWorkflow(options: WorkflowBuildOptions): ComfyWorkflow {
           class_type: 'TextEncodeQwenImageEditPlus',
           inputs: { clip: ['3', 0], prompt, vae: ['4', 0], image1: ['5', 0] },
         },
-        '7': {
-          class_type: 'TextEncodeQwenImageEditPlus',
-          inputs: {
-            clip: ['3', 0],
-            prompt: negativePrompt ?? '',
-            vae: ['4', 0],
-            image1: ['5', 0],
-          },
-        },
+        '7': lightning
+          ? { class_type: 'ConditioningZeroOut', inputs: { conditioning: ['6', 0] } }
+          : {
+              class_type: 'TextEncodeQwenImageEditPlus',
+              inputs: {
+                clip: ['3', 0],
+                prompt: negativePrompt ?? '',
+                vae: ['4', 0],
+                image1: ['5', 0],
+              },
+            },
         '8': {
           class_type: 'EmptySD3LatentImage',
           inputs: { width: w16, height: h16, batch_size: 1 },
@@ -521,8 +571,8 @@ export function buildWorkflow(options: WorkflowBuildOptions): ComfyWorkflow {
             negative: ['7', 0],
             latent_image: ['8', 0],
             seed,
-            steps: steps ?? 24,
-            cfg: cfg ?? 4.0,
+            steps: steps ?? (lightning ? 4 : 24),
+            cfg: cfg ?? (lightning ? 1.0 : 4.0),
             sampler_name: 'euler',
             scheduler: 'simple',
             denoise: 1.0,
@@ -536,6 +586,18 @@ export function buildWorkflow(options: WorkflowBuildOptions): ComfyWorkflow {
           class_type: 'SaveImage',
           inputs: { images: ['10', 0], filename_prefix: filenamePrefix ?? 'ruinalike_qwen_edit' },
         },
+        ...(lightning
+          ? {
+              '12': {
+                class_type: 'LoraLoaderModelOnly',
+                inputs: {
+                  model: ['1', 0],
+                  lora_name: 'Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors',
+                  strength_model: 1.0,
+                },
+              },
+            }
+          : {}),
       };
     }
 
@@ -558,7 +620,7 @@ export function buildWorkflow(options: WorkflowBuildOptions): ComfyWorkflow {
         },
         '3': {
           class_type: 'VAELoader',
-          inputs: { vae_name: 'flux2-vae.safetensors' },
+          inputs: { vae_name: 'full_encoder_small_decoder.safetensors' },
         },
         '4': {
           class_type: 'CLIPTextEncode',
@@ -657,6 +719,195 @@ export function buildWorkflow(options: WorkflowBuildOptions): ComfyWorkflow {
         '7': {
           class_type: 'SaveImage',
           inputs: { images: ['6', 0], filename_prefix: filenamePrefix ?? 'ruinalike_sdxl' },
+        },
+      };
+
+    case 'asset-sam':
+      // 生成道具/敌人关键姿态（提示词指定中性纯色背景），末端接 SAM2 自动分割，
+      // 输出带真实 Alpha 的 PNG；后处理阶段再裁白边、压成 256×256 WebP。
+      return {
+        '1': {
+          class_type: 'UNETLoader',
+          inputs: {
+            unet_name: 'flux-2-klein-base-9b-fp8.safetensors',
+            weight_dtype: 'default',
+          },
+        },
+        '2': {
+          class_type: 'CLIPLoader',
+          inputs: {
+            clip_name: 'qwen_3_8b_fp8mixed.safetensors',
+            type: 'flux2',
+            device: 'default',
+          },
+        },
+        '3': {
+          class_type: 'VAELoader',
+          inputs: { vae_name: 'full_encoder_small_decoder.safetensors' },
+        },
+        '4': {
+          class_type: 'CLIPTextEncode',
+          inputs: { clip: ['2', 0], text: prompt },
+        },
+        '5': {
+          class_type: 'CLIPTextEncode',
+          inputs: { clip: ['2', 0], text: negativePrompt ?? '' },
+        },
+        '6': {
+          class_type: 'EmptyFlux2LatentImage',
+          inputs: { width: w16, height: h16, batch_size: 1 },
+        },
+        '7': {
+          class_type: 'CFGGuider',
+          inputs: {
+            model: ['1', 0],
+            positive: ['4', 0],
+            negative: ['5', 0],
+            cfg: cfg ?? 5.0,
+          },
+        },
+        '8': {
+          class_type: 'KSamplerSelect',
+          inputs: { sampler_name: 'euler' },
+        },
+        '9': {
+          class_type: 'Flux2Scheduler',
+          inputs: { steps: steps ?? 20, width: w16, height: h16 },
+        },
+        '10': {
+          class_type: 'RandomNoise',
+          inputs: { noise_seed: seed },
+        },
+        '11': {
+          class_type: 'SamplerCustomAdvanced',
+          inputs: {
+            noise: ['10', 0],
+            guider: ['7', 0],
+            sampler: ['8', 0],
+            sigmas: ['9', 0],
+            latent_image: ['6', 0],
+          },
+        },
+        '12': {
+          class_type: 'VAEDecode',
+          inputs: { samples: ['11', 0], vae: ['3', 0] },
+        },
+        '13': {
+          class_type: 'DownloadAndLoadSAM2Model',
+          inputs: {
+            model: 'sam2_hiera_base_plus.safetensors',
+            segmentor: 'automaskgenerator',
+            device: 'cuda',
+            precision: 'fp16',
+          },
+        },
+        '14': {
+          class_type: 'Sam2AutoSegmentation',
+          inputs: {
+            sam2_model: ['13', 0],
+            image: ['12', 0],
+            points_per_side: 32,
+            points_per_batch: 64,
+            pred_iou_thresh: 0.8,
+            stability_score_thresh: 0.95,
+            stability_score_offset: 1.0,
+            mask_threshold: 0.0,
+            crop_n_layers: 0,
+            box_nms_thresh: 0.7,
+            crop_nms_thresh: 0.7,
+            crop_overlap_ratio: 0.34,
+            crop_n_points_downscale_factor: 1,
+            min_mask_region_area: 0,
+            use_m2m: false,
+            keep_model_loaded: false,
+          },
+        },
+        '15': {
+          class_type: 'SaveImageWithAlpha',
+          inputs: {
+            images: ['12', 0],
+            mask: ['14', 0],
+            filename_prefix: filenamePrefix ?? 'ruinalike_asset_sam',
+          },
+        },
+      };
+
+    case 'hq-flux2dev-turbo':
+      // 高写实主视觉：Turbo LoRA 8 步，FluxGuidance 单引导，不接负提示词、不用双 CFG。
+      // 文本编码器用 fp4_mixed（12GB）替代 33GB bf16，避免 64GB 内存换页。
+      return {
+        '1': {
+          class_type: 'UNETLoader',
+          inputs: {
+            unet_name: 'flux2_dev_fp8mixed.safetensors',
+            weight_dtype: 'default',
+          },
+        },
+        '2': {
+          class_type: 'LoraLoaderModelOnly',
+          inputs: {
+            model: ['1', 0],
+            lora_name: 'Flux_2-Turbo-LoRA_comfyui.safetensors',
+            strength_model: 1.0,
+          },
+        },
+        '3': {
+          class_type: 'CLIPLoader',
+          inputs: {
+            clip_name: 'mistral_3_small_flux2_fp4_mixed.safetensors',
+            type: 'flux2',
+            device: 'default',
+          },
+        },
+        '4': {
+          class_type: 'VAELoader',
+          inputs: { vae_name: 'flux2-vae.safetensors' },
+        },
+        '5': {
+          class_type: 'CLIPTextEncode',
+          inputs: { clip: ['3', 0], text: prompt },
+        },
+        '6': {
+          class_type: 'FluxGuidance',
+          inputs: { conditioning: ['5', 0], guidance: cfg ?? 3.8 },
+        },
+        '7': {
+          class_type: 'BasicGuider',
+          inputs: { model: ['2', 0], conditioning: ['6', 0] },
+        },
+        '8': {
+          class_type: 'KSamplerSelect',
+          inputs: { sampler_name: 'euler' },
+        },
+        '9': {
+          class_type: 'Flux2Scheduler',
+          inputs: { steps: steps ?? 8, width: w16, height: h16 },
+        },
+        '10': {
+          class_type: 'RandomNoise',
+          inputs: { noise_seed: seed },
+        },
+        '11': {
+          class_type: 'EmptyFlux2LatentImage',
+          inputs: { width: w16, height: h16, batch_size: 1 },
+        },
+        '12': {
+          class_type: 'SamplerCustomAdvanced',
+          inputs: {
+            noise: ['10', 0],
+            guider: ['7', 0],
+            sampler: ['8', 0],
+            sigmas: ['9', 0],
+            latent_image: ['11', 0],
+          },
+        },
+        '13': {
+          class_type: 'VAEDecode',
+          inputs: { samples: ['12', 0], vae: ['4', 0] },
+        },
+        '14': {
+          class_type: 'SaveImage',
+          inputs: { images: ['13', 0], filename_prefix: filenamePrefix ?? 'ruinalike_hq_flux2dev' },
         },
       };
   }
