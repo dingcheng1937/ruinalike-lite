@@ -9,7 +9,7 @@ const schemasDir = path.join(root, 'schemas');
 
 test('exported JSON Schemas match packages/schema Zod definitions with zero drift', () => {
   const generated = generateSchemaFiles();
-  assert.ok(generated['combat-lab.schema.json'], 'combat lab schema must be exported');
+  assert.ok(generated['combat.schema.json'], 'combat schema must be exported');
   for (const [name, raw] of Object.entries(generated)) {
     const parsed = JSON.parse(raw) as { $schema?: string; type?: string };
     assert.ok(parsed.$schema, `${name} must declare $schema`);

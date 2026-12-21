@@ -39,7 +39,7 @@ test('auditReleaseBundle passes clean bundle and catches dev, disabled-module, a
     // Inject forbidden dev marker, disabled puzzle-lock / status-resource / grid-case / depth-combat markers, and rpd-prologue asset leak
     fs.writeFileSync(
       path.join(cleanDir, 'assets/app.js'),
-      'window.__ruinalikeLite = {}; const cls = "puzzle-lock-modal status-resource-hud grid-case-modal depth-combat-modal settings-combat-input-";',
+      'window.__ruinalikeLite = {}; const cls = "puzzle-lock-modal status-resource-hud grid-case-modal track-report depth-combat-hud-slot";',
       'utf8',
     );
     fs.writeFileSync(path.join(cleanDir, 'img/scene_dark_room_1f_developed.jpg'), 'fakejpg', 'utf8');
@@ -55,8 +55,8 @@ test('auditReleaseBundle passes clean bundle and catches dev, disabled-module, a
     assert.ok(badRes.violations.some((v) => v.includes('puzzle-lock-modal')));
     assert.ok(badRes.violations.some((v) => v.includes('status-resource')));
     assert.ok(badRes.violations.some((v) => v.includes('grid-case-modal')));
-    assert.ok(badRes.violations.some((v) => v.includes('depth-combat-modal')));
-    assert.ok(badRes.violations.some((v) => v.includes('settings-combat-input-')));
+    assert.ok(badRes.violations.some((v) => v.includes('track-report')));
+    assert.ok(badRes.violations.some((v) => v.includes('depth-combat-hud-slot')));
     assert.ok(badRes.violations.some((v) => v.includes('scene_dark_room_1f_developed.jpg')));
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

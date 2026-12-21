@@ -243,11 +243,11 @@ try {
     await p.getByTestId('settings-font-'+scale).click();
     assert.equal(await p.locator('html').getAttribute('data-font-scale'),scale);
   }
-  await p.getByTestId('settings-combat-input-trackpad').click();
+  await p.getByTestId('settings-font-large').click();
   await p.reload();
   await p.getByTestId('btn-open-settings-title').click();
-  assert.match(await p.getByTestId('settings-combat-input-trackpad').getAttribute('class'),/active/);
-  await p.getByTestId('settings-combat-input-mouse').click();
+  assert.equal(await p.locator('html').getAttribute('data-font-scale'),'large');
+  await p.getByTestId('settings-font-normal').click();
   await p.getByTestId('settings-done-btn').click();
   await p.getByTestId('btn-start-game').click();
   await p.getByTestId('iso-world-stage').waitFor({ state: 'visible' });

@@ -1,7 +1,0 @@
-id: fogline
-title: 雾线末班车
-subtitle: 北岭索道 · 末班车停运调查
-theme: noir
-modules:
-  - puzzle-lock
-  - item-combine
