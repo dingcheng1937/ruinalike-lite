@@ -25,6 +25,8 @@ export interface SpriteRenderTransform {
   burning: boolean;
   down: boolean;
   unknown: boolean;
+  /** 0..1 knee-drop visual offset after leg hit. */
+  legStagger?: number;
 }
 
 export interface SpriteHitResult {
@@ -306,6 +308,29 @@ export class SpriteAssetBank {
   }
 
   /**
+   * Checks whether a world aim coordinate lands on an opaque pixel of any living enemy
+   * so RE4R laser sights can project a crisp contour-hugged red dot.
+   */
+  raycastLaserDot(
+    worldX: number,
+    worldY: number,
+    targets: ReadonlyArray<{
+      sheet: SpriteSheetKey;
+      pose: number;
+      parts: readonly Part[];
+      transform: Pick<SpriteRenderTransform, 'x' | 'y' | 'width' | 'height' | 'swayAngle'>;
+    }>,
+  ): { onEnemy: boolean; wx: number; wy: number; part?: Part } {
+    for (const t of targets) {
+      const hit = this.hitTestSprite(worldX, worldY, t.sheet, t.pose, t.parts, t.transform);
+      if (hit) {
+        return { onEnemy: true, wx: worldX, wy: worldY, part: hit.part };
+      }
+    }
+    return { onEnemy: false, wx: worldX, wy: worldY };
+  }
+
+  /**
    * Draws a realistic sprite target/enemy anchored at feet center (x, y) in Canvas world space,
    * complete with ground shadow, sway recoil rotation, contour hit-flash, freeze/chill tint,
    * body-anchored bullet holes/blood/scorches, burning flames, and optional hover part cue.
@@ -340,9 +365,15 @@ export class SpriteAssetBank {
       ctx.fillRect(x - width * 0.28, y - 4, width * 0.56, 7);
     }
 
-    // 2. Foot-pivot spring sway rotation
-    ctx.translate(x, y);
+    // 2. Foot-pivot spring sway rotation + subtle knee drop on leg stagger / down
+    const kneelDrop = (transform.down ? height * 0.08 : 0) + (transform.legStagger ?? 0) * height * 0.035;
+    ctx.translate(x, y + kneelDrop);
     ctx.rotate(swayAngle * 0.08);
+    if (transform.down) ctx.scale(1.04, 0.88);
+    else if ((transform.legStagger ?? 0) > 0.05) {
+      const dip = 1 - (transform.legStagger ?? 0) * 0.06;
+      ctx.scale(1 + (transform.legStagger ?? 0) * 0.03, dip);
+    }
 
     const img = this.getSpriteImage(sheet);
     if (img) {

@@ -151,6 +151,71 @@ export class FpsVfxPool {
     }
   }
 
+  /** Heavy crimson mist burst for headshots & melee executions (strictly visual). */
+  spawnBloodMist(x: number, y: number, heavy = false, rng: () => number = Math.random): void {
+    const count = heavy ? 18 : 9;
+    for (let i = 0; i < count; i++) {
+      const a = rng() * Math.PI * 2;
+      const spd = (heavy ? 55 : 35) + rng() * (heavy ? 185 : 110);
+      this.particles.push({
+        space: 'world',
+        kind: i % 3 === 0 ? 'smoke' : 'spark',
+        x: x + (rng() - 0.5) * 10,
+        y: y + (rng() - 0.5) * 10,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 30,
+        r: i % 3 === 0 ? 7 + rng() * 9 : 2.2 + rng() * 1.4,
+        color: i % 2 === 0 ? '#dc2626' : '#7f1d1d',
+        alpha: heavy ? 0.92 : 0.72,
+        life: 0.28 + rng() * 0.28,
+        maxLife: 0.56,
+      });
+    }
+  }
+
+  /** High-contrast cyan/gold spark ricochet for non-AP hits on heavy armor. */
+  spawnRicochetSparks(x: number, y: number, rng: () => number = Math.random): void {
+    for (let i = 0; i < 12; i++) {
+      const a = -Math.PI * 0.85 + rng() * Math.PI * 0.7;
+      const spd = 110 + rng() * 220;
+      this.particles.push({
+        space: 'world',
+        kind: 'spark',
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        r: 2.0,
+        color: i % 2 === 0 ? '#7dd3fc' : '#fde047',
+        alpha: 1,
+        life: 0.22 + rng() * 0.22,
+        maxLife: 0.44,
+      });
+    }
+  }
+
+  /** Shattering ice prism shards for Frost Shatter combos. */
+  spawnIceShards(x: number, y: number, rng: () => number = Math.random): void {
+    this.spawnShockwave(x, y, 88, '#38bdf8', 0.3);
+    for (let i = 0; i < 18; i++) {
+      const a = rng() * Math.PI * 2;
+      const spd = 95 + rng() * 240;
+      this.particles.push({
+        space: 'world',
+        kind: 'spark',
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 45,
+        r: 2.4 + rng() * 1.8,
+        color: i % 2 === 0 ? '#e0f2fe' : '#38bdf8',
+        alpha: 1,
+        life: 0.3 + rng() * 0.28,
+        maxLife: 0.58,
+      });
+    }
+  }
+
   spawnText(x: number, y: number, text: string, color: string, big = false, life = 0.85): void {
     this.texts.push({
       x,

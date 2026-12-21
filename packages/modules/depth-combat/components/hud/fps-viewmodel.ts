@@ -728,3 +728,45 @@ export function drawHandsViewmodel(
   return { muzzleX, muzzleY };
 }
 
+/**
+ * Draws the signature RE4R laser sight beam from the weapon muzzle to the live aim point,
+ * with a brighter, tighter crimson dot when projected onto an opaque enemy silhouette.
+ * Pure visual feedback (zero audio).
+ */
+export function drawLaserSightBeam(
+  ctx: CanvasRenderingContext2D,
+  muzzle: { x: number; y: number },
+  aim: { x: number; y: number },
+  onEnemy: boolean,
+  isCritPart = false,
+): void {
+  ctx.save();
+  const beamGrad = ctx.createLinearGradient(muzzle.x, muzzle.y, aim.x, aim.y);
+  beamGrad.addColorStop(0, onEnemy ? 'rgba(244, 63, 94, 0.55)' : 'rgba(244, 63, 94, 0.28)');
+  beamGrad.addColorStop(0.5, onEnemy ? 'rgba(244, 63, 94, 0.34)' : 'rgba(244, 63, 94, 0.14)');
+  beamGrad.addColorStop(1, onEnemy ? 'rgba(255, 80, 100, 0.85)' : 'rgba(244, 63, 94, 0.4)');
+  ctx.strokeStyle = beamGrad;
+  ctx.lineWidth = onEnemy ? 1.5 : 1.05;
+  ctx.beginPath();
+  ctx.moveTo(muzzle.x, muzzle.y);
+  ctx.lineTo(aim.x, aim.y);
+  ctx.stroke();
+
+  // Outer halo + pinpoint core
+  const haloR = onEnemy ? (isCritPart ? 9 : 7) : 4.5;
+  const g = ctx.createRadialGradient(aim.x, aim.y, 0.5, aim.x, aim.y, haloR);
+  g.addColorStop(0, '#fff1f2');
+  g.addColorStop(0.32, isCritPart ? '#ff2d55' : '#f43f5e');
+  g.addColorStop(1, 'rgba(244, 63, 94, 0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(aim.x, aim.y, haloR, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(aim.x, aim.y, onEnemy ? 1.7 : 1.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
