@@ -43,7 +43,13 @@ function run(
 ) {
   return simulate(scene, tactic, guard, new ActionFight(encounter, board, trialLoad(catalog, 0)));
 }
-function simulate(scene: keyof typeof scenes, tactic: Tactic, guard: boolean, f: ActionFight) {
+function simulate(
+  scene: keyof typeof scenes,
+  tactic: Tactic,
+  guard: boolean,
+  f: ActionFight,
+  fallback = false,
+) {
   const board = f.board;
   const initial = { ammo: { ...f.ammo } };
   for (const e of f.living) if (f.unknown(e)) f.unlock(e);
@@ -66,7 +72,7 @@ function simulate(scene: keyof typeof scenes, tactic: Tactic, guard: boolean, f:
     const front = f.living[0];
     if (guard && f.living.some((e) => e.charge && f.windup(e) - e.charge <= f.perfectWindow(e)))
       f.defend();
-    if (tactic === 'precision' && gun.ammo === 'pistol' && !f.ammo.pistol) {
+    if ((tactic === 'precision' || fallback) && gun.ammo === 'pistol' && !f.ammo.pistol) {
       gun = f.guns.find((g) => g.ammo === 'shotgun')!;
       assert.ok(f.switchTo(gun.uid));
     }
@@ -134,7 +140,7 @@ function simulate(scene: keyof typeof scenes, tactic: Tactic, guard: boolean, f:
     low = Math.min(low, f.stamina);
     const canSwap =
       (tactic === 'switch' && gun.ammo === 'shotgun') ||
-      (tactic === 'precision' && gun.ammo === 'pistol');
+      ((tactic === 'precision' || fallback) && gun.ammo === 'pistol');
     if (
       !canSwap &&
       !exit &&
@@ -477,4 +483,37 @@ test('consuming the stamina drink removes the passive recovery exactly once', ()
   f.advance(10);
   assert.equal(f.consumed.filter((id) => id === drink.uid).length, 1);
   assert.ok(f.stamina < 36);
+});
+
+test('D1: a held knife gets a real contact window on all five non-evacuable practice seeds', () => {
+  const rows = [];
+  for (const seed of seeds) {
+    const r = new Run(kit, waves, seed, true);
+    r.load.ammo = { pistol: 0, shotgun: 0 };
+    r.start();
+    const f = r.fight;
+    assert.ok(!f.canLeave);
+    const ranged = f.foes.find((e) => e.spec.ranged)!;
+    const row = simulate('mixed', 'knife', true, f);
+    rows.push({ seed, result: row.result, time: row.seconds, hp: ranged.hp, knife: row.knife });
+    assert.equal(row.result, 'victory');
+    assert.equal(ranged.hp, 0);
+    assert.equal(row.pistol + row.shotgun, 0);
+  }
+  if (!process.env.NODE_TEST_CONTEXT) console.table(rows);
+});
+
+test('D1: after exhausting pistol ammunition, swap to shotgun on the two incomplete interrupt runs', () => {
+  for (const seed of [17, 42]) {
+    const r = new Run(kit, waves, seed, true);
+    r.board.moveToTray(r.board.placed.find((i) => i.id === 'core')!.uid);
+    fit(r.board, 'disrupt_core');
+    r.start();
+    const row = simulate('mixed', 'interrupt', true, r.fight, true);
+    if (!process.env.NODE_TEST_CONTEXT)
+      console.log('fallback', seed, row.result, row.shotgun, row.seconds);
+    assert.equal(row.pistol, 16);
+    assert.ok(row.shotgun > 0);
+    assert.equal(row.result, 'victory');
+  }
 });

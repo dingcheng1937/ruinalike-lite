@@ -34,6 +34,7 @@ export class ActionFight extends BeltFight {
   resumeUntil = 0;
   bladeUntil = 0;
   nextLeap = 0;
+  private readonly throws = new Map<string, number>();
   pursuit = new Map<string, number>();
   blindUntil = 0;
   canLeave: boolean;
@@ -368,6 +369,23 @@ export class ActionFight extends BeltFight {
       }
       return;
     }
+    // After two resolved throws, close the gap against a drawn blade.
+    // A switch never changes the kind of an attack already in progress.
+    if (
+      e.spec.ranged && !e.down && !e.rest && !e.charge &&
+      (this.throws.get(e.uid) ?? 0) >= 2 &&
+      this.blades.some(g => g.active && this.durability[g.uid] >= t.bladeCost)
+    ) {
+      const speed = e.spec.speed * (e.slow ? 1 - this.rules.parts.legSlow : 1);
+      e.slow = Math.max(0, e.slow - 10);
+      e.distance = Math.max(t.contact, e.distance - speed / 100);
+      if (e.distance <= t.contact + t.leapMeters && this.time >= this.nextLeap) {
+        this.pursuit.set(e.uid, e.distance);
+        this.nextLeap = this.time + t.spacing;
+        e.charge = 10;
+      }
+      return;
+    }
     const distance = this.pursuit.get(e.uid);
     const leap = distance !== undefined && e.charge > 0;
     const misses = this.whiffs.has(e.uid);
@@ -381,6 +399,8 @@ export class ActionFight extends BeltFight {
     const attacking = e.charge > 0;
     const parries = this.stats.parries;
     super.advanceEnemy(e);
+    if (attacking && !leap && e.spec.ranged && !e.charge)
+      this.throws.set(e.uid, (this.throws.get(e.uid) ?? 0) + 1);
     if (leap && !e.charge) {
       this.pursuit.delete(e.uid);
       // A normal attack's rest must not flatten the distance and injury modifiers.
