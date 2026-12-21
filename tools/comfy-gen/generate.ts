@@ -18,7 +18,19 @@ import {
   type GenAssetKind,
 } from './workflows.ts';
 
-const VALID_PRESETS = new Set<ComfyPreset>(['qwen', 'qwen-edit', 'flux-klein', 'sdxl']);
+const VALID_PRESETS = new Set<ComfyPreset>([
+  'z-image-turbo',
+  'krea-horror',
+  'krea-turbo',
+  'flux-kontext',
+  'qwen',
+  'qwen-edit',
+  'flux-klein',
+  'sdxl',
+]);
+
+const IMAGE_EDIT_PRESETS = new Set<ComfyPreset>(['qwen-edit', 'flux-kontext']);
+
 const VALID_KINDS = new Set<GenAssetKind>([
   'concept',
   'scene',
@@ -29,28 +41,51 @@ const VALID_KINDS = new Set<GenAssetKind>([
   'raw',
 ]);
 
+export function buildNormalizeFilter(
+  width: number,
+  height: number,
+  ps2 = false,
+): { flag: '-vf' | '-filter_complex'; filter: string } {
+  if (!ps2) {
+    return {
+      flag: '-vf',
+      filter: `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}:(iw-${width})/2:(ih-${height})/2`,
+    };
+  }
+
+  const lowW = Math.max(64, Math.round(width / 3));
+  const lowH = Math.max(64, Math.round(height / 3));
+  return {
+    flag: '-filter_complex',
+    filter: `[0:v]scale=${lowW}:${lowH}:force_original_aspect_ratio=increase:flags=area,crop=${lowW}:${lowH}:(iw-${lowW})/2:(ih-${lowH})/2,split[a][b];[a]palettegen=max_colors=96:stats_mode=single[p];[b][p]paletteuse=dither=bayer:bayer_scale=3,format=rgba,scale=${width}:${height}:flags=neighbor`,
+  };
+}
+
 export function normalizeGeneratedImage(
   rawPath: string,
   outPath: string,
   kind: GenAssetKind,
+  opts: { ps2?: boolean } = {},
 ): { bytes: number; width: number; height: number } {
   const spec = getKindSpec(kind);
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
 
-  if (kind === 'raw') {
+  if (kind === 'raw' && !opts.ps2) {
     fs.copyFileSync(rawPath, outPath);
     return { bytes: fs.statSync(outPath).size, width: spec.width, height: spec.height };
   }
 
-  const filter = `scale=${spec.width}:${spec.height}:force_original_aspect_ratio=increase,crop=${spec.width}:${spec.height}:(iw-${spec.width})/2:(ih-${spec.height})/2`;
+  const { flag, filter } = buildNormalizeFilter(spec.width, spec.height, Boolean(opts.ps2));
   const qualities = spec.format === 'webp' ? [90, 82, 74, 65] : [2, 4, 6, 8, 12];
 
   let lastBytes = 0;
   for (const q of qualities) {
     const args =
-      spec.format === 'webp'
-        ? ['-y', '-i', rawPath, '-vf', filter, '-c:v', 'libwebp', '-quality', String(q), outPath]
-        : ['-y', '-i', rawPath, '-vf', filter, '-q:v', String(q), outPath];
+      spec.format === 'png'
+        ? ['-y', '-i', rawPath, flag, filter, outPath]
+        : spec.format === 'webp'
+          ? ['-y', '-i', rawPath, flag, filter, '-c:v', 'libwebp', '-quality', String(q), outPath]
+          : ['-y', '-i', rawPath, flag, filter, '-q:v', String(q), outPath];
 
     const res = spawnSync('ffmpeg', args, { encoding: 'utf8' });
     if (res.error) {
@@ -61,7 +96,7 @@ export function normalizeGeneratedImage(
     }
 
     lastBytes = fs.statSync(outPath).size;
-    if (lastBytes <= spec.maxBytes) {
+    if (spec.format === 'png' || lastBytes <= spec.maxBytes) {
       return { bytes: lastBytes, width: spec.width, height: spec.height };
     }
   }
@@ -72,6 +107,7 @@ export function normalizeGeneratedImage(
 interface CliOptions {
   check: boolean;
   autoStart: boolean;
+  ps2: boolean;
   preset: ComfyPreset;
   kind: GenAssetKind;
   prompt?: string;
@@ -90,7 +126,8 @@ function parseArgs(argv: string[]): CliOptions {
   const opts: CliOptions = {
     check: false,
     autoStart: false,
-    preset: 'qwen',
+    ps2: false,
+    preset: 'z-image-turbo',
     kind: 'concept',
   };
 
@@ -105,18 +142,24 @@ function parseArgs(argv: string[]): CliOptions {
       opts.autoStart = true;
       continue;
     }
+    if (arg === '--ps2') {
+      opts.ps2 = true;
+      continue;
+    }
 
     const next = argv[i + 1];
     if (arg === '--preset') {
       if (!next || !VALID_PRESETS.has(next as ComfyPreset)) {
-        throw new Error(`无效 --preset: ${next ?? '(空)'}（可选：qwen | qwen-edit | flux-klein | sdxl）`);
+        throw new Error(
+          `无效 --preset: ${next ?? '(空)'}（可选：${[...VALID_PRESETS].join(' | ')}）`,
+        );
       }
       opts.preset = next as ComfyPreset;
       i++;
     } else if (arg === '--kind') {
       if (!next || !VALID_KINDS.has(next as GenAssetKind)) {
         throw new Error(
-          `无效 --kind: ${next ?? '(空)'}（可选：concept | scene | closeup | puzzle | portrait | icon | raw）`,
+          `无效 --kind: ${next ?? '(空)'}（可选：${[...VALID_KINDS].join(' | ')}）`,
         );
       }
       opts.kind = next as GenAssetKind;
@@ -205,9 +248,9 @@ async function main() {
   }
 
   let inputImageName: string | undefined;
-  if (opts.preset === 'qwen-edit') {
+  if (IMAGE_EDIT_PRESETS.has(opts.preset)) {
     if (!opts.input) {
-      throw new Error('preset "qwen-edit" 必须传入 --input <image-path>');
+      throw new Error(`preset "${opts.preset}" 必须传入 --input <image-path>`);
     }
     inputImageName = await uploadImage(config.url, path.resolve(opts.input));
   }
@@ -240,7 +283,7 @@ async function main() {
     const rawPath = path.join(tmpDir, fetched.filename || 'raw.png');
     fs.writeFileSync(rawPath, fetched.buffer);
     const outPath = path.resolve(opts.out);
-    const finalInfo = normalizeGeneratedImage(rawPath, outPath, opts.kind);
+    const finalInfo = normalizeGeneratedImage(rawPath, outPath, opts.kind, { ps2: opts.ps2 });
     const elapsedSec = Math.round(((Date.now() - startedAt) / 1000) * 10) / 10;
 
     console.log(
@@ -249,6 +292,7 @@ async function main() {
           ok: true,
           preset: opts.preset,
           kind: opts.kind,
+          ps2: opts.ps2,
           seed,
           promptId: fetched.promptId,
           out: outPath,

@@ -1,4 +1,13 @@
-export type ComfyPreset = 'qwen' | 'qwen-edit' | 'flux-klein' | 'sdxl';
+export type ComfyPreset =
+  | 'z-image-turbo'
+  | 'krea-horror'
+  | 'krea-turbo'
+  | 'flux-kontext'
+  | 'qwen'
+  | 'qwen-edit'
+  | 'flux-klein'
+  | 'sdxl';
+
 export type GenAssetKind = 'concept' | 'scene' | 'closeup' | 'puzzle' | 'portrait' | 'icon' | 'raw';
 
 export interface WorkflowBuildOptions {
@@ -99,10 +108,298 @@ export function getKindSpec(kind: GenAssetKind): KindSpec {
 }
 
 export function buildWorkflow(options: WorkflowBuildOptions): ComfyWorkflow {
-  const { preset, prompt, negativePrompt, width, height, seed, steps, cfg, inputImageName, filenamePrefix } =
-    options;
+  const {
+    preset,
+    prompt,
+    negativePrompt,
+    width,
+    height,
+    seed,
+    steps,
+    cfg,
+    inputImageName,
+    filenamePrefix,
+  } = options;
+
+  const w16 = roundToMultiple(width, 16);
+  const h16 = roundToMultiple(height, 16);
 
   switch (preset) {
+    case 'z-image-turbo':
+      return {
+        '1': {
+          class_type: 'UNETLoader',
+          inputs: {
+            unet_name: 'z_image_turbo_bf16.safetensors',
+            weight_dtype: 'default',
+          },
+        },
+        '2': {
+          class_type: 'ModelSamplingAuraFlow',
+          inputs: { model: ['1', 0], shift: 3.0 },
+        },
+        '3': {
+          class_type: 'CLIPLoader',
+          inputs: {
+            clip_name: 'qwen_3_4b.safetensors',
+            type: 'lumina2',
+            device: 'default',
+          },
+        },
+        '4': {
+          class_type: 'VAELoader',
+          inputs: { vae_name: 'ae.safetensors' },
+        },
+        '5': {
+          class_type: 'CLIPTextEncode',
+          inputs: { clip: ['3', 0], text: prompt },
+        },
+        '6': {
+          class_type: 'ConditioningZeroOut',
+          inputs: { conditioning: ['5', 0] },
+        },
+        '7': {
+          class_type: 'EmptySD3LatentImage',
+          inputs: { width: w16, height: h16, batch_size: 1 },
+        },
+        '8': {
+          class_type: 'KSampler',
+          inputs: {
+            model: ['2', 0],
+            positive: ['5', 0],
+            negative: ['6', 0],
+            latent_image: ['7', 0],
+            seed,
+            steps: steps ?? 8,
+            cfg: cfg ?? 1.0,
+            sampler_name: 'res_multistep',
+            scheduler: 'simple',
+            denoise: 1.0,
+          },
+        },
+        '9': {
+          class_type: 'VAEDecode',
+          inputs: { samples: ['8', 0], vae: ['4', 0] },
+        },
+        '10': {
+          class_type: 'SaveImage',
+          inputs: { images: ['9', 0], filename_prefix: filenamePrefix ?? 'ruinalike_z_image' },
+        },
+      };
+
+    case 'krea-horror':
+      return {
+        '1': {
+          class_type: 'UNETLoader',
+          inputs: {
+            unet_name: 'Moody-Krea-Mix-v6_00001__clean_fp8.safetensors',
+            weight_dtype: 'default',
+          },
+        },
+        '2': {
+          class_type: 'LoraLoaderModelOnly',
+          inputs: {
+            model: ['1', 0],
+            lora_name: 'realism_engine_krea2_v3.1.safetensors',
+            strength_model: 0.6,
+          },
+        },
+        '3': {
+          class_type: 'LoraLoaderModelOnly',
+          inputs: {
+            model: ['2', 0],
+            lora_name: 'AfterveilWornMemoryStylev1.0Krea.safetensors',
+            strength_model: 0.4,
+          },
+        },
+        '4': {
+          class_type: 'CLIPLoader',
+          inputs: {
+            clip_name: 'qwen3vl_4b_fp8_scaled.safetensors',
+            type: 'krea2',
+            device: 'default',
+          },
+        },
+        '5': {
+          class_type: 'VAELoader',
+          inputs: { vae_name: 'qwen_image_vae.safetensors' },
+        },
+        '6': {
+          class_type: 'CLIPTextEncode',
+          inputs: { clip: ['4', 0], text: prompt },
+        },
+        '7': {
+          class_type: 'ConditioningZeroOut',
+          inputs: { conditioning: ['6', 0] },
+        },
+        '8': {
+          class_type: 'EmptySD3LatentImage',
+          inputs: { width: w16, height: h16, batch_size: 1 },
+        },
+        '9': {
+          class_type: 'KSampler',
+          inputs: {
+            model: ['3', 0],
+            positive: ['6', 0],
+            negative: ['7', 0],
+            latent_image: ['8', 0],
+            seed,
+            steps: steps ?? 8,
+            cfg: cfg ?? 1.0,
+            sampler_name: 'euler',
+            scheduler: 'simple',
+            denoise: 1.0,
+          },
+        },
+        '10': {
+          class_type: 'VAEDecode',
+          inputs: { samples: ['9', 0], vae: ['5', 0] },
+        },
+        '11': {
+          class_type: 'SaveImage',
+          inputs: { images: ['10', 0], filename_prefix: filenamePrefix ?? 'ruinalike_krea_horror' },
+        },
+      };
+
+    case 'krea-turbo':
+      return {
+        '1': {
+          class_type: 'UNETLoader',
+          inputs: {
+            unet_name: 'krea2_turbo_fp8_scaled.safetensors',
+            weight_dtype: 'default',
+          },
+        },
+        '4': {
+          class_type: 'CLIPLoader',
+          inputs: {
+            clip_name: 'qwen3vl_4b_fp8_scaled.safetensors',
+            type: 'krea2',
+            device: 'default',
+          },
+        },
+        '5': {
+          class_type: 'VAELoader',
+          inputs: { vae_name: 'qwen_image_vae.safetensors' },
+        },
+        '6': {
+          class_type: 'CLIPTextEncode',
+          inputs: { clip: ['4', 0], text: prompt },
+        },
+        '7': {
+          class_type: 'ConditioningZeroOut',
+          inputs: { conditioning: ['6', 0] },
+        },
+        '8': {
+          class_type: 'EmptySD3LatentImage',
+          inputs: { width: w16, height: h16, batch_size: 1 },
+        },
+        '9': {
+          class_type: 'KSampler',
+          inputs: {
+            model: ['1', 0],
+            positive: ['6', 0],
+            negative: ['7', 0],
+            latent_image: ['8', 0],
+            seed,
+            steps: steps ?? 8,
+            cfg: cfg ?? 1.0,
+            sampler_name: 'euler',
+            scheduler: 'simple',
+            denoise: 1.0,
+          },
+        },
+        '10': {
+          class_type: 'VAEDecode',
+          inputs: { samples: ['9', 0], vae: ['5', 0] },
+        },
+        '11': {
+          class_type: 'SaveImage',
+          inputs: { images: ['10', 0], filename_prefix: filenamePrefix ?? 'ruinalike_krea_turbo' },
+        },
+      };
+
+    case 'flux-kontext': {
+      if (!inputImageName?.trim()) {
+        throw new Error(
+          'preset "flux-kontext" 需要先上传参考图并传入 inputImageName（CLI 使用 --input <path>）',
+        );
+      }
+      return {
+        '1': {
+          class_type: 'UNETLoader',
+          inputs: {
+            unet_name: 'Flux\\Kontext\\flux1-dev-kontext_fp8_scaled.safetensors',
+            weight_dtype: 'default',
+          },
+        },
+        '2': {
+          class_type: 'DualCLIPLoader',
+          inputs: {
+            clip_name1: 'Flux\\clip_l.safetensors',
+            clip_name2: 'Flux\\t5xxl_fp8_e4m3fn.safetensors',
+            type: 'flux',
+            device: 'default',
+          },
+        },
+        '3': {
+          class_type: 'VAELoader',
+          inputs: { vae_name: 'ae.safetensors' },
+        },
+        '4': {
+          class_type: 'LoadImage',
+          inputs: { image: inputImageName },
+        },
+        '5': {
+          class_type: 'FluxKontextImageScale',
+          inputs: { image: ['4', 0] },
+        },
+        '6': {
+          class_type: 'VAEEncode',
+          inputs: { pixels: ['5', 0], vae: ['3', 0] },
+        },
+        '7': {
+          class_type: 'CLIPTextEncode',
+          inputs: { clip: ['2', 0], text: prompt },
+        },
+        '8': {
+          class_type: 'ReferenceLatent',
+          inputs: { conditioning: ['7', 0], latent: ['6', 0] },
+        },
+        '9': {
+          class_type: 'FluxGuidance',
+          inputs: { conditioning: ['8', 0], guidance: cfg ?? 2.5 },
+        },
+        '10': {
+          class_type: 'ConditioningZeroOut',
+          inputs: { conditioning: ['7', 0] },
+        },
+        '11': {
+          class_type: 'KSampler',
+          inputs: {
+            model: ['1', 0],
+            positive: ['9', 0],
+            negative: ['10', 0],
+            latent_image: ['6', 0],
+            seed,
+            steps: steps ?? 20,
+            cfg: 1.0,
+            sampler_name: 'euler',
+            scheduler: 'simple',
+            denoise: 1.0,
+          },
+        },
+        '12': {
+          class_type: 'VAEDecode',
+          inputs: { samples: ['11', 0], vae: ['3', 0] },
+        },
+        '13': {
+          class_type: 'SaveImage',
+          inputs: { images: ['12', 0], filename_prefix: filenamePrefix ?? 'ruinalike_kontext' },
+        },
+      };
+    }
+
     case 'qwen':
       return {
         '1': {
@@ -138,11 +435,7 @@ export function buildWorkflow(options: WorkflowBuildOptions): ComfyWorkflow {
         },
         '7': {
           class_type: 'EmptySD3LatentImage',
-          inputs: {
-            width: roundToMultiple(width, 16),
-            height: roundToMultiple(height, 16),
-            batch_size: 1,
-          },
+          inputs: { width: w16, height: h16, batch_size: 1 },
         },
         '8': {
           class_type: 'KSampler',
@@ -171,7 +464,9 @@ export function buildWorkflow(options: WorkflowBuildOptions): ComfyWorkflow {
 
     case 'qwen-edit': {
       if (!inputImageName?.trim()) {
-        throw new Error('preset "qwen-edit" 需要先上传参考图并传入 inputImageName（CLI 使用 --input <path>）');
+        throw new Error(
+          'preset "qwen-edit" 需要先上传参考图并传入 inputImageName（CLI 使用 --input <path>）',
+        );
       }
       return {
         '1': {
@@ -216,11 +511,7 @@ export function buildWorkflow(options: WorkflowBuildOptions): ComfyWorkflow {
         },
         '8': {
           class_type: 'EmptySD3LatentImage',
-          inputs: {
-            width: roundToMultiple(width, 16),
-            height: roundToMultiple(height, 16),
-            batch_size: 1,
-          },
+          inputs: { width: w16, height: h16, batch_size: 1 },
         },
         '9': {
           class_type: 'KSampler',
@@ -279,34 +570,46 @@ export function buildWorkflow(options: WorkflowBuildOptions): ComfyWorkflow {
         },
         '6': {
           class_type: 'EmptyFlux2LatentImage',
-          inputs: {
-            width: roundToMultiple(width, 16),
-            height: roundToMultiple(height, 16),
-            batch_size: 1,
-          },
+          inputs: { width: w16, height: h16, batch_size: 1 },
         },
         '7': {
-          class_type: 'KSampler',
+          class_type: 'CFGGuider',
           inputs: {
             model: ['1', 0],
             positive: ['4', 0],
             negative: ['5', 0],
-            latent_image: ['6', 0],
-            seed,
-            steps: steps ?? 20,
-            cfg: cfg ?? 4.0,
-            sampler_name: 'euler',
-            scheduler: 'simple',
-            denoise: 1.0,
+            cfg: cfg ?? 5.0,
           },
         },
         '8': {
-          class_type: 'VAEDecode',
-          inputs: { samples: ['7', 0], vae: ['3', 0] },
+          class_type: 'KSamplerSelect',
+          inputs: { sampler_name: 'euler' },
         },
         '9': {
+          class_type: 'Flux2Scheduler',
+          inputs: { steps: steps ?? 20, width: w16, height: h16 },
+        },
+        '10': {
+          class_type: 'RandomNoise',
+          inputs: { noise_seed: seed },
+        },
+        '11': {
+          class_type: 'SamplerCustomAdvanced',
+          inputs: {
+            noise: ['10', 0],
+            guider: ['7', 0],
+            sampler: ['8', 0],
+            sigmas: ['9', 0],
+            latent_image: ['6', 0],
+          },
+        },
+        '12': {
+          class_type: 'VAEDecode',
+          inputs: { samples: ['11', 0], vae: ['3', 0] },
+        },
+        '13': {
           class_type: 'SaveImage',
-          inputs: { images: ['8', 0], filename_prefix: filenamePrefix ?? 'ruinalike_flux_klein' },
+          inputs: { images: ['12', 0], filename_prefix: filenamePrefix ?? 'ruinalike_flux_klein' },
         },
       };
 
