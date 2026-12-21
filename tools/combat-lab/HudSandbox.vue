@@ -21,6 +21,8 @@ function send(event: HudIntent) {
     <nav class="sandbox-nav">
       <strong class="sandbox-brand">COMBAT HUD <span>/ RE·0.4</span></strong>
       <div class="sandbox-links">
+        <a href="/re4-arena">RE4R 2D FPS</a>
+        <a href="/range">全谱系靶场</a>
         <a href="/hud-sandbox?live">真实战斗 ↻</a>
         <a href="/hud-sandbox?live=mixed">多怪</a>
         <a href="/hud-sandbox?live=elite">精英</a>
