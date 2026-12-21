@@ -47,6 +47,30 @@ function split(uid: string) {
     statusToast.value = '已拆出一份至托盘';
   }
 }
+const fittings = computed(() => {
+  void revision.value;
+  const b = board.value;
+  const links = b.beltLinks();
+  return [...b.placed, ...b.tray].flatMap(item => {
+    const def = b.getDef(item);
+    const ids = def?.adjacencyMod?.targetIds;
+    if (!def?.beltEffect || !ids || b.cells(item).length !== 1) return [];
+    const targets = b.placed.filter(i => ids.includes(i.id) && b.getDef(i)?.grip);
+    return [{ item, def, targets: targets.map((t, index) => ({
+      ...t, label: b.getDef(t)?.grip?.label + (targets.filter(i => i.id === t.id).length > 1 ? String(index + 1) : ''),
+      active: links.some(l => l.sourceUid === item.uid && l.targetUid === t.uid),
+    })) }];
+  });
+});
+function fit(item: CaseInstance, target: CaseInstance) {
+  setPreview(null, '');
+  if (board.value.fitAttachment(item.uid, target.uid)) {
+    saveBoard();
+    statusToast.value = board.value.getDef(item)?.name + ' 已生效 · 可撤销';
+  } else {
+    statusToast.value = '请先移开武器旁的配件，留出一格';
+  }
+}
 const grips = computed(() => {
   void revision.value;
   return display.value.placed
@@ -62,6 +86,11 @@ const grips = computed(() => {
           uid: i.uid,
           label: g.label,
           linked: g.linked,
+          effects: [
+            g.precisionBonus && '精准 +' + Math.round(g.precisionBonus * 100) + '%',
+            g.interruptDamage && '打断 +' + g.interruptDamage,
+            g.guardSaving && '格挡消耗 −' + g.guardSaving,
+          ].filter(Boolean).join(' · '),
           interval: stat(g.cooldown / 1000, base && base.cooldown / 1000),
           cost: stat(g.stamina, base?.stamina),
         },
@@ -571,6 +600,16 @@ onUnmounted(() => {
             </div>
           </div>
           <aside class="grid-case-right">
+            <div v-if="fittings.length && !bagLayer" class="grid-case-panel">
+              <h4>快速装配 · 亮色已生效</h4>
+              <div v-for="f in fittings" :key="f.item.uid" class="case-fit" :title="f.def.description">
+                <span>{{ f.def.name }}<br /><small>{{ f.def.adjacencyMod?.description }}</small></span>
+                <button v-for="t in f.targets" :key="t.uid" class="btn-mini"
+                  :data-testid="'fit-' + f.item.id + '-' + t.id"
+                  :aria-pressed="t.active" :disabled="!!picking || t.active"
+                  @click="fit(f.item, t)">{{ t.active ? '✓ ' : '' }}{{ t.label }}</button>
+              </div>
+            </div>
             <div v-if="detail" class="grid-case-panel case-detail">
               <img v-if="detail.icon" :src="resolveAsset(detail.icon)" width="72" height="72" alt="" />
               <div>
@@ -607,11 +646,11 @@ onUnmounted(() => {
                   class="case-weapon"
                   :class="{ 'grid-case-ready': g.linked }"
                 >
-                  <strong>{{ g.label }}</strong
+                  <strong>{{ g.label }} {{ g.effects }}</strong
                   ><span>{{ g.interval }} 秒 / 次</span><span>体力 {{ g.cost }}</span>
                 </div>
                 <div class="grid-case-hover-name">{{ activeLabels.join(' · ') || '暂无生效配件' }}</div>
-                <div>
+                <div v-if="!grips.length">
                   <strong>手枪：</strong>
                   <span
                     >弹容 +{{ weaponMods.pistol.magBonus }} · 散布 ×{{
@@ -623,7 +662,7 @@ onUnmounted(() => {
                   <span>换弹 ×{{ weaponMods.pistol.reloadTimeMult.toFixed(2) }}</span> ·
                   <span>伤害 ×{{ weaponMods.pistol.dmgMult.toFixed(2) }}</span>
                 </div>
-                <div>
+                <div v-if="!grips.length">
                   <strong>霰弹：</strong>
                   <span>散布 ×{{ weaponMods.shotgun.spreadMult.toFixed(2) }}</span> ·
                   <span>换弹 ×{{ weaponMods.shotgun.reloadTimeMult.toFixed(2) }}</span> ·
@@ -797,6 +836,10 @@ onUnmounted(() => {
   gap: 4px;
 }
 
+.case-fit { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+.case-fit span { flex: 1; }
+.case-fit small { color: var(--text-muted); }
+.case-fit button[aria-pressed="true"] { color: var(--accent-emerald); opacity: 1; }
 .grid-case-mods {
   display: flex;
   flex-direction: column;

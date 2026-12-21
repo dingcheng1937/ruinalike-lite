@@ -270,6 +270,45 @@ export class AttacheCaseBoard {
       : 1;
   }
 
+  // Prefer empty sockets. A loose supply can move, but never displace a weapon or a live link.
+  fitAttachment(uid: string, targetUid: string): boolean {
+    if (this.craftTx.pending) return false;
+    const item = [...this.placed, ...this.tray].find(i => i.uid === uid);
+    const target = this.placed.find(i => i.uid === targetUid);
+    const def = item && this.getDef(item);
+    if (!item || !target || !def?.adjacencyMod || this.cells(item).length !== 1) return false;
+    const links = this.beltLinks();
+    for (const relocate of [false, true]) {
+      for (let rotation = 0; rotation < 4; rotation++) {
+        const shape = shapeGeometry(def.shapePattern, rotation, 0, 0);
+        for (const star of shape.buffPoints) for (const cell of this.cells(target)) {
+          const x = cell.x - star.x, y = cell.y - star.y;
+          if (!this.unlockedCells.has(x + ',' + y)) continue;
+          const owner = this.occupancy.ownerOf(x, y);
+          const other = this.placed.find(i => i.uid === owner && i.uid !== uid);
+          if (!!other !== relocate) continue;
+          const trial = this.fork();
+          if (other) {
+            if (this.getDef(other)?.grip || this.cells(other).length !== 1 ||
+                links.some(l => l.sourceUid === other.uid || l.targetUid === other.uid)) continue;
+            trial.moveToTray(other.uid);
+          }
+          if (!trial.drop(uid, x, y, rotation).ok) continue;
+          if (other) {
+            const slot = [...trial.unlockedCells].map(k => k.split(',').map(Number))
+              .find(([cx, cy]) => trial.canPlaceDefAt(other.id, cx, cy, other.rotation).ok);
+            if (!slot || !trial.drop(other.uid, slot[0], slot[1], other.rotation).ok) continue;
+          }
+          if (!trial.beltLinks().some(l => l.sourceUid === uid && l.targetUid === targetUid)) continue;
+          this.history.push(this.snapshotLayout());
+          this.restoreLayout(trial.snapshotLayout());
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   stowTray() {
     const before = this.snapshotLayout();
     if (this.craftTx.pending) return false;
