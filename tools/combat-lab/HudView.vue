@@ -3,8 +3,10 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import art from '@combat-art';
 import type { HudIntent, HudSnapshot } from '../../packages/modules/depth-combat/hud';
 import { labels, type Part } from '../../packages/modules/depth-combat/engine/track';
+import HudItemIcon from './HudItemIcon.vue';
 import {
   StrikeTracker,
+  buildCaseItemLayouts,
   clamp,
   defenseResultText,
   distanceBandHint,
@@ -17,6 +19,7 @@ import {
   resolveWeaponVisual,
   windupRatio,
   windupTone,
+  type CaseItemCategory,
   type HudEnemy,
   type PartButtonLayout,
 } from './hudProjection';
@@ -32,10 +35,10 @@ const backdropMode = computed(() => props.backdrop);
 const isPs2 = computed(() => backdropMode.value !== 'realistic');
 
 const stageEl = ref<HTMLElement | null>(null);
-const stageSize = ref({ width: 1180, height: 520 });
+const stageSize = ref({ width: 1180, height: 580 });
 const lightPos = ref({ x: 0.5, y: 0.45 });
 const hoverTarget = ref<{ enemy: string; part?: Part } | null>(null);
-const bindSlot = ref(0);
+const selectedCaseUid = ref('');
 const reducedMotion = ref(false);
 let withdrawCaptured = false;
 let resizeObserver: ResizeObserver | null = null;
@@ -51,7 +54,7 @@ watch(
 );
 
 const stageAspect = computed(() =>
-  stageSize.value.height > 0 ? stageSize.value.width / stageSize.value.height : 2.1,
+  stageSize.value.height > 0 ? stageSize.value.width / stageSize.value.height : 2.0,
 );
 
 const spriteUrls: Record<'default' | 'brute', string> = {
@@ -94,6 +97,10 @@ const partLayoutMap = computed(() => {
   return map;
 });
 
+const focusedEnemyUid = computed(
+  () => hoverTarget.value?.enemy ?? props.state.preselected?.enemy ?? null,
+);
+
 const hpPct = computed(() =>
   props.state.maxHp > 0 ? clamp((props.state.hp / props.state.maxHp) * 100, 0, 100) : 0,
 );
@@ -108,24 +115,6 @@ const ecgTone = computed<'fine' | 'caution' | 'danger'>(() => {
   if (hpPct.value <= 60) return 'caution';
   return 'fine';
 });
-
-const radarBlips = computed(() =>
-  livingEnemies.value.map((enemy) => {
-    const p = projectedMap.value.get(enemy.uid);
-    const dist = clamp(enemy.distance, 0.5, 10);
-    // Map 10m (top=10) down to 0.5m (bottom=70)
-    const y = 10 + (1 - dist / 10) * 60;
-    const x = clamp((p?.baseX ?? 0.5) * 100 + 10, 18, 102);
-    return {
-      uid: enemy.uid,
-      x,
-      y,
-      charging: enemy.charge > 0 && !enemy.defended,
-      down: enemy.down > 0,
-      unknown: isUnknownEnemy(enemy),
-    };
-  }),
-);
 
 const maxThreatTone = computed<'idle' | 'warm' | 'hot' | 'critical'>(() => {
   if (props.state.paused || props.state.outcome) return 'idle';
@@ -190,27 +179,34 @@ const isWeaponReady = computed(() => {
   return w.ammo !== 0 && w.draw <= 0 && w.remaining <= 0 && w.status === '就绪';
 });
 
-const preselectLine = computed(() => {
+/** Only show a leader line for the active hovered or preselected part (zero cobweb noise). */
+const activeLeader = computed(() => {
   const pre = props.state.preselected;
-  const wv = weaponVisual.value;
-  if (!pre || !wv) return null;
-  const target = partLayoutMap.value.get(`${pre.enemy}-${pre.part}`);
-  if (!target) return null;
+  const hov = hoverTarget.value;
+  const key = hov?.part
+    ? `${hov.enemy}-${hov.part}`
+    : pre
+      ? `${pre.enemy}-${pre.part}`
+      : null;
+  if (!key) return null;
+  const item = partLayoutMap.value.get(key);
+  if (!item) return null;
   return {
-    x1: wv.muzzleX * stageSize.value.width,
-    y1: wv.muzzleY * stageSize.value.height,
-    x2: target.anchorX * stageSize.value.width,
-    y2: target.anchorY * stageSize.value.height,
+    x1: item.x * stageSize.value.width,
+    y1: item.y * stageSize.value.height,
+    x2: item.anchorX * stageSize.value.width,
+    y2: item.anchorY * stageSize.value.height,
   };
 });
 
 const laserLine = computed(() => {
   const wv = weaponVisual.value;
   if (!wv || wv.kind === 'knife' || props.state.paused || props.state.outcome) return null;
-  if (preselectLine.value) return preselectLine.value;
+  const pre = props.state.preselected;
   const hov = hoverTarget.value;
-  if (!hov?.part) return null;
-  const target = partLayoutMap.value.get(`${hov.enemy}-${hov.part}`);
+  const key = pre ? `${pre.enemy}-${pre.part}` : hov?.part ? `${hov.enemy}-${hov.part}` : null;
+  if (!key) return null;
+  const target = partLayoutMap.value.get(key);
   if (!target) return null;
   return {
     x1: wv.muzzleX * stageSize.value.width,
@@ -228,13 +224,13 @@ const gripStyle = computed(() => {
   const shot = weaponRecentShot.value;
   const recoilT = !reducedMotion.value && shot ? 1 - clamp(shot.age / 320, 0, 1) : 0;
   const lowerPct =
-    (w.draw > 0 ? 18 : 0) +
-    (props.state.withdrawing ? 28 : 0) +
-    (w.ammo === 0 ? 12 : 0) +
-    recoilT * 6;
+    (w.draw > 0 ? 14 : 0) +
+    (props.state.withdrawing ? 24 : 0) +
+    (w.ammo === 0 ? 10 : 0) +
+    recoilT * 5;
   const rotateDeg = guarding
     ? -18
-    : recoilT * (wv.kind === 'spread' ? 14 : wv.kind === 'knife' ? 28 : 9);
+    : recoilT * (wv.kind === 'spread' ? 12 : wv.kind === 'knife' ? 24 : 8);
   return {
     backgroundImage: `url(${handsUrl})`,
     left: `${wv.x * 100}%`,
@@ -291,9 +287,9 @@ function enemyBadgeStyle(enemy: HudEnemy) {
   const p = projectedMap.value.get(enemy.uid);
   if (!p) return {};
   return {
-    left: pct(clamp(p.baseX, 0.14, 0.86)),
-    top: pct(clamp(p.headY - 0.018, 0.19, 0.62)),
-    zIndex: 98 + Math.round(p.zIndex / 30),
+    left: pct(clamp(p.baseX, 0.16, 0.84)),
+    top: pct(clamp(p.headY - 0.015, 0.18, 0.62)),
+    zIndex: 96 + Math.round(p.zIndex / 30),
   };
 }
 
@@ -310,8 +306,8 @@ function executeBtnStyle(enemy: HudEnemy) {
   const p = projectedMap.value.get(enemy.uid);
   if (!p) return {};
   return {
-    left: pct(clamp(p.x, 0.16, 0.84)),
-    top: pct(clamp(p.footY - 0.09, 0.56, 0.86)),
+    left: pct(clamp(p.x, 0.18, 0.82)),
+    top: pct(clamp(p.footY - 0.09, 0.56, 0.84)),
   };
 }
 
@@ -350,8 +346,8 @@ function onStagePointerMove(event: PointerEvent) {
   const rect = stageEl.value.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return;
   lightPos.value = {
-    x: clamp((event.clientX - rect.left) / rect.width, 0.12, 0.88),
-    y: clamp((event.clientY - rect.top) / rect.height, 0.12, 0.88),
+    x: clamp((event.clientX - rect.left) / rect.width, 0.14, 0.86),
+    y: clamp((event.clientY - rect.top) / rect.height, 0.14, 0.86),
   };
 }
 
@@ -385,51 +381,69 @@ function endWithdraw() {
   emit('intent', { type: 'release' });
 }
 
-const bindableItems = computed(() =>
-  props.state.board.items.filter((item) => item.bindable && !item.consumed),
+/* ---------- Multi-Cell 7x5 Attache Case ---------- */
+const caseLayout = computed(() => buildCaseItemLayouts(props.state));
+const caseBgCells = computed(() => props.state.board.cols * props.state.board.rows);
+const occupiedCells = computed(() => {
+  const seen = new Set<string>();
+  for (const item of props.state.board.items) {
+    for (const c of item.cells) seen.add(`${c.x},${c.y}`);
+  }
+  return seen.size;
+});
+
+watch(
+  () => [props.state.paused, caseLayout.value.items] as const,
+  ([paused, items]) => {
+    if (!paused) return;
+    if (selectedCaseUid.value && items.some((i) => i.uid === selectedCaseUid.value)) return;
+    const preferred =
+      items.find((i) => i.isActiveWeapon) ??
+      items.find((i) => i.bindable && !i.consumed) ??
+      items[0];
+    selectedCaseUid.value = preferred?.uid ?? '';
+  },
+  { immediate: true },
 );
 
-const bladeItems = computed(() =>
-  props.state.board.items.filter(
-    (item) => item.durability !== undefined && !item.consumed,
-  ),
+const selectedCaseItem = computed(() =>
+  caseLayout.value.items.find((i) => i.uid === selectedCaseUid.value) ?? null,
 );
+
+const categoryLabels: Record<CaseItemCategory, string> = {
+  weapon: '主武器',
+  blade: '近战刀刃',
+  medical: '医疗补给',
+  attachment: '改装机芯',
+  tactical: '战术道具',
+  ammo: '弹药补给',
+  other: '物资',
+};
 
 const guardStatusText = computed(() => {
   if (props.state.guardRemaining > 0) return '格挡中';
-  if (props.state.guardRecovery > 0)
-    return `收势 ${formatSeconds(props.state.guardRecovery)}`;
+  if (props.state.guardRecovery > 0) return formatSeconds(props.state.guardRecovery);
   if (!props.state.blade) return '徒手';
-  if (props.state.knife <= 0) return '刀已损';
-  return props.state.canGuard ? '就绪' : '不可用';
+  if (props.state.knife <= 0) return '已损';
+  return `${props.state.knife}`;
+});
+
+const activeBladeName = computed(() => {
+  if (!props.state.blade) return '短刀';
+  return (
+    props.state.board.items.find((i) => i.uid === props.state.blade)?.name ?? '短刀'
+  );
 });
 
 const outcomeMeta = computed(() => {
   if (props.state.outcome === 'victory')
-    return { title: '威胁已清除', desc: '区域暂时安全，可查看战果或重新开始。' };
+    return { title: '威胁已清除', desc: '区域暂时安全，可查看战果或重新部署。' };
   if (props.state.outcome === 'evacuated')
     return { title: '已脱离接触', desc: '成功撤出战斗走廊。' };
   if (props.state.outcome === 'defeated')
     return { title: '重伤倒地', desc: '生命耗尽，请重新部署。' };
   return null;
 });
-
-function enemyTagList(enemy: HudEnemy) {
-  const tags: { label: string; cls: string }[] = [];
-  if (enemy.down > 0) tags.push({ label: `跪倒 ${formatSeconds(enemy.down)}`, cls: 'is-down' });
-  if (enemy.pursuing) tags.push({ label: '狂暴追击', cls: 'is-pursuit' });
-  if (enemy.ranged) tags.push({ label: '远程', cls: 'is-ranged' });
-  if (enemy.defended && enemy.charge > 0) {
-    tags.push({ label: '已格挡', cls: 'is-defended' });
-  } else if (enemy.charge > 0) {
-    const tone = windupTone(enemy);
-    tags.push({
-      label: tone === 'critical' ? '即将命中 · 空格' : '攻击前摇',
-      cls: tone === 'critical' ? 'is-critical' : 'is-warn',
-    });
-  }
-  return tags;
-}
 
 function partNames(enemy: HudEnemy) {
   return enemy.parts.map((p) => labels[p.part]).join('/');
@@ -442,6 +456,13 @@ function updateStageSize() {
     stageSize.value = { width: rect.width, height: rect.height };
   }
 }
+
+watch(
+  () => props.state.paused,
+  (paused) => {
+    if (!paused) requestAnimationFrame(() => updateStageSize());
+  },
+);
 
 onMounted(() => {
   reducedMotion.value =
@@ -472,204 +493,234 @@ onUnmounted(() => {
     }"
     @contextmenu.prevent="onContextCancel"
   >
-    <!-- Top Survival Header -->
-    <header class="hud-header">
-      <div class="hud-vital" :class="{ 'is-low': isLowHp, [`ecg-${ecgTone}`]: true }">
-        <span class="hud-vital-label">生命</span>
+    <!-- Floating Corner Survival HUD (No Bulky Top Web Header) -->
+    <div class="hud-top-overlay">
+      <div class="hud-vitals-float" :class="{ 'is-low': isLowHp, [`ecg-${ecgTone}`]: true }">
         <div class="hud-ecg" aria-hidden="true">
-          <svg viewBox="0 0 64 20" preserveAspectRatio="none">
+          <svg viewBox="0 0 64 22" preserveAspectRatio="none">
             <polyline
-              points="0,11 10,11 14,9 18,11 23,11 26,15 30,2 34,18 38,10 43,10 47,7 51,11 64,11"
+              points="0,12 10,12 14,9 18,12 23,12 26,17 30,2 34,20 38,11 43,11 47,7 51,12 64,12"
             />
           </svg>
         </div>
-        <div class="hud-bar hp" role="progressbar" :aria-valuenow="state.hp" aria-valuemin="0" :aria-valuemax="state.maxHp">
-          <i :style="{ width: hpPct + '%' }" />
+        <div class="hud-vitals-bars">
+          <div class="hud-vital-row">
+            <span>HP</span>
+            <div class="hud-bar hp" role="progressbar" :aria-valuenow="state.hp" aria-valuemin="0" :aria-valuemax="state.maxHp">
+              <i :style="{ width: hpPct + '%' }" />
+            </div>
+            <b>{{ state.hp }}</b>
+          </div>
+          <div class="hud-vital-row">
+            <span>STA</span>
+            <div class="hud-bar stamina" role="progressbar" :aria-valuenow="Math.floor(state.stamina)" aria-valuemin="0" :aria-valuemax="state.maxStamina">
+              <i :style="{ width: staminaPct + '%' }" />
+            </div>
+            <b>{{ Math.floor(state.stamina) }}</b>
+          </div>
         </div>
-        <span class="hud-vital-num">{{ state.hp }}<small> / {{ state.maxHp }}</small></span>
+        <span class="hud-ctrl-pill" title="武器控制点数">控制 {{ state.used }}/{{ state.capacity }}</span>
       </div>
 
-      <div class="hud-vital">
-        <span class="hud-vital-label">体力</span>
-        <div class="hud-bar stamina" role="progressbar" :aria-valuenow="Math.floor(state.stamina)" aria-valuemin="0" :aria-valuemax="state.maxStamina">
-          <i :style="{ width: staminaPct + '%' }" />
+      <div class="hud-top-center">
+        <div v-if="urgentEnemy" class="hud-threat-banner is-alert">
+          <strong>{{ urgentEnemy.uid }} {{ urgentEnemy.pursuing ? '狂暴逼近' : '即将命中' }}</strong>
+          <span>{{ formatSeconds(urgentEnemy.windup - urgentEnemy.charge) }}</span>
+          <em class="hud-parry-key">空格 弹反</em>
         </div>
-        <span class="hud-vital-num">{{ Math.floor(state.stamina) }}<small> / {{ state.maxStamina }}</small></span>
-      </div>
-
-      <div class="hud-header-mid">
-        <span v-if="urgentEnemy" class="hud-chip is-alert">
-          {{ urgentEnemy.uid }} {{ urgentEnemy.pursuing ? '狂暴' : '来袭' }} · {{ formatSeconds(urgentEnemy.windup - urgentEnemy.charge) }}
-        </span>
-        <span v-else-if="state.guardRemaining > 0" class="hud-chip is-guard">
-          格挡姿态 {{ formatSeconds(state.guardRemaining) }}
-        </span>
-        <span v-else-if="state.preselected" class="hud-chip is-preselect">
-          预选 {{ state.preselected.enemy }} · {{ labels[state.preselected.part] }}（右键取消）
-        </span>
-        <span class="hud-chip">
-          控制 <strong>{{ state.used }}</strong>/{{ state.capacity }}
-        </span>
+        <div v-else-if="state.guardRemaining > 0" class="hud-threat-banner is-guard">
+          <strong>格挡姿态</strong>
+          <span>{{ formatSeconds(state.guardRemaining) }}</span>
+        </div>
+        <div v-else-if="state.preselected" class="hud-threat-banner is-preselect">
+          <strong>预选 {{ state.preselected.enemy }} · {{ labels[state.preselected.part] }}</strong>
+          <span>右键取消</span>
+        </div>
       </div>
 
       <button
         type="button"
-        class="hud-pause-btn"
+        class="hud-case-btn"
         :class="{ 'is-paused': state.paused }"
         @click="emit('intent', { type: 'pause' })"
       >
-        {{ state.paused ? '继续 · Tab' : '暂停 · 手提箱' }}
+        <span class="hud-key">TAB</span>
+        {{ state.paused ? '返回战斗' : '手提箱' }}
       </button>
-    </header>
+    </div>
 
-    <!-- Paused 7x5 Locked Attache Case -->
+    <!-- Paused 7x5 True Multi-Cell Interactive Attache Case -->
     <div v-if="state.paused" class="hud-pause" role="dialog" aria-label="战术暂停 · 手提箱">
-      <div class="hud-pause-pane">
-        <h3 class="hud-pause-title">
-          手提箱 · {{ state.board.cols }}×{{ state.board.rows }}
-          <span>战中布局锁定</span>
-        </h3>
-        <div
-          class="board"
-          :style="{
-            gridTemplateColumns: `repeat(${state.board.cols}, minmax(0, 1fr))`,
-            gridTemplateRows: `repeat(${state.board.rows}, minmax(0, 1fr))`,
-          }"
-        >
-          <template v-for="item in state.board.items" :key="item.uid">
-            <span
-              v-for="cell in item.cells"
-              :key="`${item.uid}-${cell.x}-${cell.y}`"
-              :style="{ gridColumn: cell.x + 1, gridRow: cell.y + 1 }"
-              :class="{
-                'is-bindable': item.bindable && !item.consumed,
-                'is-blade': item.uid === state.blade,
-                'is-consumed': item.consumed,
+      <div class="hud-case-pane">
+        <div class="hud-case-head">
+          <h2>手提箱 · {{ state.board.cols }}×{{ state.board.rows }}</h2>
+          <span>已占用 {{ occupiedCells }} / {{ caseBgCells }} 格 · 战中布局锁定</span>
+        </div>
+
+        <div class="hud-case-wrap">
+          <!-- Layer 1: Recessed 7x5 empty slot grid (.board keeps E2E 35-slot contract) -->
+          <div
+            class="board hud-case-bg-grid"
+            :style="{
+              gridTemplateColumns: `repeat(${state.board.cols}, minmax(0, 1fr))`,
+              gridTemplateRows: `repeat(${state.board.rows}, minmax(0, 1fr))`,
+            }"
+            aria-hidden="true"
+          >
+            <span v-for="n in caseBgCells" :key="n" class="hud-case-slot-cell" />
+          </div>
+
+          <!-- Layer 2: Merged multi-cell interactive item tiles -->
+          <div
+            class="hud-case-item-grid"
+            :style="{
+              gridTemplateColumns: `repeat(${state.board.cols}, minmax(0, 1fr))`,
+              gridTemplateRows: `repeat(${state.board.rows}, minmax(0, 1fr))`,
+            }"
+          >
+            <button
+              v-for="item in caseLayout.items"
+              :key="item.uid"
+              type="button"
+              class="hud-case-tile"
+              :class="[
+                `cat-${item.category}`,
+                {
+                  'is-selected': selectedCaseUid === item.uid,
+                  'is-blade': item.isBlade,
+                  'is-active-weapon': item.isActiveWeapon,
+                  'is-linked': item.isAdjacentToActiveWeapon,
+                  'is-consumed': item.consumed,
+                },
+              ]"
+              :style="{
+                gridColumn: `${item.minX + 1} / span ${item.spanW}`,
+                gridRow: `${item.minY + 1} / span ${item.spanH}`,
               }"
-              :title="item.name"
+              :title="`${item.name} (${item.spanW}×${item.spanH})`"
+              @click="selectedCaseUid = item.uid"
             >
-              {{ item.name }}
-              <em v-if="item.durability !== undefined">耐久 {{ item.durability }}</em>
-            </span>
-          </template>
+              <span v-if="item.boundSlots.length" class="tile-slot-badges">
+                <b v-for="s in item.boundSlots" :key="s">{{ s }}</b>
+              </span>
+              <span v-if="item.isBlade" class="tile-flag is-blade-flag">防</span>
+              <span v-else-if="item.isActiveWeapon" class="tile-flag is-grip-flag">握</span>
+              <span v-else-if="item.isAdjacentToActiveWeapon" class="tile-flag is-link-flag">✦</span>
+
+              <HudItemIcon
+                :name="item.name"
+                :durability="item.durability"
+                :size="item.spanW >= 2 || item.spanH >= 2 ? 'lg' : 'md'"
+              />
+              <span class="tile-name">{{ item.name }}</span>
+              <em v-if="item.durability !== undefined" class="tile-meta">{{ item.durability }}</em>
+              <em v-else-if="item.consumed" class="tile-meta">已耗尽</em>
+            </button>
+          </div>
+
+          <!-- Layer 3: Orthogonal adjacency links to active weapon -->
+          <svg
+            v-if="caseLayout.adjacencyLinks.length"
+            class="hud-case-links"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <line
+              v-for="link in caseLayout.adjacencyLinks"
+              :key="`${link.fromUid}-${link.toUid}`"
+              :x1="link.x1 * 100"
+              :y1="link.y1 * 100"
+              :x2="link.x2 * 100"
+              :y2="link.y2 * 100"
+            />
+          </svg>
         </div>
       </div>
 
-      <div class="hud-pause-pane">
-        <h3 class="hud-pause-title">
-          快捷栏改绑
-          <span>先选槽位再绑定</span>
-        </h3>
-        <div class="hud-bind-slots">
+      <!-- Direct Tactical Inspector -->
+      <aside class="hud-inspector-pane">
+        <div v-if="selectedCaseItem" class="hud-inspector-card">
+          <div class="hud-inspector-hero" :class="`cat-${selectedCaseItem.category}`">
+            <HudItemIcon :name="selectedCaseItem.name" :durability="selectedCaseItem.durability" size="lg" />
+            <div class="hud-inspector-info">
+              <strong>{{ selectedCaseItem.name }}</strong>
+              <small>
+                {{ categoryLabels[selectedCaseItem.category] }} · {{ selectedCaseItem.spanW }}×{{ selectedCaseItem.spanH }} 格
+                <template v-if="selectedCaseItem.durability !== undefined"> · 耐久 {{ selectedCaseItem.durability }}</template>
+                <template v-if="selectedCaseItem.isAdjacentToActiveWeapon"> · 已邻接生效</template>
+              </small>
+            </div>
+          </div>
+
+          <template v-if="selectedCaseItem.bindable && !selectedCaseItem.consumed">
+            <div class="hud-inspector-sub">点击槽位直接绑定至快捷栏</div>
+            <div class="hud-bind-grid">
+              <button
+                v-for="(slot, idx) in state.slots"
+                :key="idx"
+                type="button"
+                class="hud-bind-cell"
+                :class="{ 'is-bound': slot.uid === selectedCaseItem.uid }"
+                @click="emit('intent', { type: 'bind', index: idx, uid: selectedCaseItem.uid })"
+              >
+                <span class="hud-key">{{ idx + 1 }}</span>
+                <span class="hud-bind-cell-name">{{ slot.disabled ? '空槽' : slot.name }}</span>
+              </button>
+            </div>
+          </template>
+          <div v-else class="hud-inspector-note">
+            {{
+              selectedCaseItem.consumed
+                ? '该物品已耗尽，无法绑定快捷栏。'
+                : selectedCaseItem.isAdjacentToActiveWeapon
+                  ? '正交邻接当前握持武器，被动效果已激活。'
+                  : '此物品不可绑定至快捷栏。'
+            }}
+          </div>
+
           <button
-            v-for="(slot, idx) in state.slots"
-            :key="idx"
+            v-if="selectedCaseItem.durability !== undefined && !selectedCaseItem.consumed"
             type="button"
-            class="hud-mini-btn"
-            :class="{ 'is-active': bindSlot === idx }"
-            @click="bindSlot = idx"
+            class="hud-blade-action"
+            :disabled="selectedCaseItem.isBlade"
+            @click="emit('intent', { type: 'blade', uid: selectedCaseItem.uid })"
           >
-            {{ idx + 1 }} · {{ slot.disabled ? '空' : slot.name }}
+            {{ selectedCaseItem.isBlade ? '当前防御刀（格挡中）' : '设为防御刀（空格格挡）' }}
           </button>
         </div>
 
-        <div class="hud-pause-list">
-          <div v-for="item in bindableItems" :key="item.uid" class="hud-pause-row">
-            <b>{{ item.name }}</b>
-            <small v-if="item.durability !== undefined">{{ item.durability }}</small>
-            <div class="hud-pause-row-actions">
+        <div class="hud-intel-card">
+          <div class="hud-case-head">
+            <h3>敌人情报</h3>
+            <span>{{ state.enemies.length }} 目标</span>
+          </div>
+          <div class="hud-intel-list">
+            <div v-for="enemy in state.enemies" :key="enemy.uid" class="hud-intel-row">
+              <div>
+                <b>{{ enemy.uid }} {{ isUnknownEnemy(enemy) ? '未知躯壳' : enemy.name }}</b>
+                <small v-if="!isUnknownEnemy(enemy)">{{ partNames(enemy) }}</small>
+              </div>
               <button
+                v-if="isUnknownEnemy(enemy)"
                 type="button"
                 class="hud-mini-btn"
-                @click="emit('intent', { type: 'bind', index: bindSlot, uid: item.uid })"
+                @click="emit('intent', { type: 'intel', enemy: enemy.uid })"
               >
-                绑至 {{ bindSlot + 1 }}
+                解锁情报
               </button>
+              <span v-else class="hud-intel-hp">{{ enemy.hp }}/{{ enemy.maxHp }}</span>
             </div>
           </div>
         </div>
-
-        <template v-if="bladeItems.length">
-          <h3 class="hud-pause-title">
-            防御刀
-            <span>当前耐久 {{ state.knife }}</span>
-          </h3>
-          <div class="hud-pause-list">
-            <div v-for="item in bladeItems" :key="item.uid" class="hud-pause-row">
-              <b>{{ item.name }}</b>
-              <small>耐久 {{ item.durability }}</small>
-              <button
-                type="button"
-                class="hud-mini-btn"
-                :disabled="item.uid === state.blade"
-                @click="emit('intent', { type: 'blade', uid: item.uid })"
-              >
-                {{ item.uid === state.blade ? '防御中' : '换刀' }}
-              </button>
-            </div>
-          </div>
-        </template>
-
-        <h3 class="hud-pause-title">
-          敌人情报
-          <span>{{ state.enemies.length }} 个目标</span>
-        </h3>
-        <div class="hud-pause-list">
-          <div v-for="enemy in state.enemies" :key="enemy.uid" class="hud-pause-row">
-            <b>{{ enemy.uid }} {{ isUnknownEnemy(enemy) ? '未知躯壳' : enemy.name }}</b>
-            <button
-              v-if="isUnknownEnemy(enemy)"
-              type="button"
-              class="hud-mini-btn"
-              @click="emit('intent', { type: 'intel', enemy: enemy.uid })"
-            >
-              解锁情报
-            </button>
-            <small v-else>{{ partNames(enemy) }}</small>
-          </div>
-        </div>
-      </div>
+      </aside>
     </div>
 
     <!-- Live / Simulated Corridor Stage -->
     <div v-else ref="stageEl" class="hud-stage" @pointermove="onStagePointerMove">
-      <!-- Real RTX 4090-generated Corridor Backdrop (PS2 Dither / Realistic) -->
       <div class="hud-corridor" aria-hidden="true">
         <img v-if="backdropUrl" class="hud-corridor-img" :src="backdropUrl" alt="" />
         <div class="hud-corridor-vignette" />
-        <div v-if="isPs2" class="hud-crt-overlay" />
-      </div>
-
-      <!-- Compact Top-Left Corridor Depth Radar -->
-      <div class="hud-radar" aria-hidden="true">
-        <div class="hud-radar-head">
-          <span>纵深雷达</span>
-          <span>10M</span>
-        </div>
-        <svg class="hud-radar-svg" viewBox="0 0 120 82">
-          <!-- Corridor cone -->
-          <polygon points="32,8 88,8 106,74 14,74" class="radar-cone" />
-          <line x1="25" y1="26" x2="95" y2="26" class="radar-grid" />
-          <line x1="20" y1="44" x2="100" y2="44" class="radar-grid" />
-          <!-- 2m proximity danger line -->
-          <line x1="16" y1="58" x2="104" y2="58" class="radar-danger" />
-          <!-- Enemy blips -->
-          <g v-for="blip in radarBlips" :key="`r-${blip.uid}`">
-            <circle
-              :cx="blip.x"
-              :cy="blip.y"
-              :r="blip.charging ? 4.2 : 3.2"
-              class="radar-blip"
-              :class="{
-                'is-charging': blip.charging,
-                'is-down': blip.down,
-                'is-unknown': blip.unknown,
-              }"
-            />
-          </g>
-          <!-- Player chevron -->
-          <polygon points="60,67 54,76 66,76" class="radar-player" />
-        </svg>
       </div>
 
       <!-- Pointer-tracking warm halogen flashlight cone -->
@@ -677,39 +728,29 @@ onUnmounted(() => {
         class="hud-flashlight"
         aria-hidden="true"
         :style="{
-          background: `radial-gradient(ellipse 34% 46% at ${pct(lightPos.x)} ${pct(lightPos.y)}, rgba(255, 224, 162, 0.14) 0%, transparent 56%, rgba(4, 3, 2, 0.56) 100%)`,
+          background: `radial-gradient(ellipse 34% 48% at ${pct(lightPos.x)} ${pct(lightPos.y)}, rgba(255, 224, 162, 0.14) 0%, transparent 56%, rgba(4, 3, 2, 0.56) 100%)`,
         }"
       />
 
-      <!-- Leader lines & Tactical Laser Sight (pixel viewBox for razor-sharp strokes) -->
+      <!-- Focus-only Leader Line & Barrel-tip Tactical Laser Sight -->
       <svg
         class="hud-leaders"
         :viewBox="`0 0 ${stageSize.width} ${stageSize.height}`"
         aria-hidden="true"
       >
-        <template v-for="item in partLayouts" :key="`lead-${item.key}`">
+        <template v-if="activeLeader">
           <line
-            class="hud-leader-line"
-            :class="{
-              'is-active':
-                isHoveredPart(item.enemy, item.part) ||
-                isPreselectedPart(item.enemy, item.part),
-            }"
-            :x1="item.x * stageSize.width"
-            :y1="item.y * stageSize.height"
-            :x2="item.anchorX * stageSize.width"
-            :y2="item.anchorY * stageSize.height"
+            class="hud-leader-line is-active"
+            :x1="activeLeader.x1"
+            :y1="activeLeader.y1"
+            :x2="activeLeader.x2"
+            :y2="activeLeader.y2"
           />
           <circle
-            class="hud-leader-dot"
-            :class="{
-              'is-active':
-                isHoveredPart(item.enemy, item.part) ||
-                isPreselectedPart(item.enemy, item.part),
-            }"
-            :cx="item.anchorX * stageSize.width"
-            :cy="item.anchorY * stageSize.height"
-            r="3"
+            class="hud-leader-dot is-active"
+            :cx="activeLeader.x2"
+            :cy="activeLeader.y2"
+            r="3.5"
           />
         </template>
         <template v-if="laserLine">
@@ -720,25 +761,19 @@ onUnmounted(() => {
             :x2="laserLine.x2"
             :y2="laserLine.y2"
           />
-          <circle
-            class="hud-laser-dot"
-            :cx="laserLine.x2"
-            :cy="laserLine.y2"
-            r="4"
-          />
+          <circle class="hud-laser-dot" :cx="laserLine.x2" :cy="laserLine.y2" r="4" />
         </template>
       </svg>
 
-      <!-- Enemies (strictly one <article> per living enemy) -->
+      <!-- Enemies (one <article> per living enemy) -->
       <article v-for="enemy in livingEnemies" :key="enemy.uid" class="hud-enemy">
-        <!-- Enemy silhouette / sprite + body local hitzones -->
         <div
           class="hud-actor"
           :class="{
             'is-unknown': enemyVisual(enemy).unknown,
             'is-defended': enemy.defended && enemy.charge > 0,
             'is-down': enemy.down > 0,
-            'is-hovered': hoverTarget?.enemy === enemy.uid,
+            'is-hovered': focusedEnemyUid === enemy.uid,
           }"
           :style="enemyActorStyle(enemy)"
         >
@@ -766,7 +801,7 @@ onUnmounted(() => {
         </div>
         <span v-if="enemyVisual(enemy).unknown" class="hud-unknown-mark" :style="unknownMarkStyle(enemy)">?</span>
 
-        <!-- Enemy overhead badge + continuous HP & windup bar -->
+        <!-- Minimal Overhead Enemy Status Plate -->
         <div
           class="hud-enemy-badge"
           :class="{
@@ -775,21 +810,13 @@ onUnmounted(() => {
             'is-critical': windupTone(enemy) === 'critical',
             'is-defended': windupTone(enemy) === 'defended',
             'is-down': enemy.down > 0,
+            'is-dimmed': focusedEnemyUid !== null && focusedEnemyUid !== enemy.uid && windupTone(enemy) !== 'critical',
           }"
           :style="enemyBadgeStyle(enemy)"
         >
-          <div class="hud-badge-top">
-            <span>{{ enemy.uid }} · {{ enemy.distance.toFixed(1) }}m</span>
-            <span
-              class="hud-badge-band"
-              :class="`tone-${distanceBandHint(enemy.distance).tone}`"
-            >
-              {{ distanceBandHint(enemy.distance).label }}
-            </span>
-          </div>
-          <div class="hud-badge-name">
-            {{ enemy.name }}
-            <span>{{ enemy.hp }}/{{ enemy.maxHp }}</span>
+          <div class="hud-badge-line">
+            <span class="hud-badge-name">{{ enemy.name }}</span>
+            <span class="hud-badge-dist">{{ enemy.distance.toFixed(1) }}m</span>
           </div>
           <div class="hud-enemy-hp">
             <i :style="{ width: clamp((enemy.hp / Math.max(1, enemy.maxHp)) * 100, 0, 100) + '%' }" />
@@ -797,19 +824,15 @@ onUnmounted(() => {
           <div v-if="enemy.charge > 0 || enemy.windup > 0" class="hud-windup" :class="`tone-${windupTone(enemy)}`">
             <i :style="{ width: windupRatio(enemy) * 100 + '%' }" />
           </div>
-          <div v-if="enemyTagList(enemy).length" class="hud-badge-tags">
-            <span
-              v-for="(tag, idx) in enemyTagList(enemy)"
-              :key="idx"
-              class="hud-tag"
-              :class="tag.cls"
-            >
-              {{ tag.label }}
-            </span>
+          <div v-if="enemy.down > 0 || enemy.pursuing || (enemy.charge > 0 && windupTone(enemy) === 'critical')" class="hud-badge-alert">
+            <span v-if="enemy.down > 0" class="is-down">跪倒 {{ formatSeconds(enemy.down) }}</span>
+            <span v-else-if="enemy.pursuing" class="is-pursuit">狂暴追击</span>
+            <span v-else class="is-critical">空格 · 弹反</span>
           </div>
+          <span v-else-if="enemy.ranged" class="hud-badge-hint">{{ distanceBandHint(enemy.distance).label }} · 远程</span>
         </div>
 
-        <!-- Reachable, collision-avoided part buttons -->
+        <!-- Low-Noise Reachable Part Buttons (brighten on focus, dim otherwise) -->
         <button
           v-for="item in enemyPartsForLayout(enemy.uid)"
           :key="item.key"
@@ -820,6 +843,8 @@ onUnmounted(() => {
             'is-shell': item.part === 'shell',
             'is-hovered': isHoveredPart(enemy.uid, item.part),
             'is-preselected': isPreselectedPart(enemy.uid, item.part),
+            'is-enemy-focused': focusedEnemyUid === enemy.uid,
+            'is-enemy-dim': focusedEnemyUid !== null && focusedEnemyUid !== enemy.uid,
           }"
           :style="{ left: pct(item.x), top: pct(item.y) }"
           :data-testid="`hud-${enemy.uid}-${item.part}`"
@@ -831,7 +856,7 @@ onUnmounted(() => {
           {{ labels[item.part] }}
         </button>
 
-        <!-- Execution trigger -->
+        <!-- Execution Trigger -->
         <button
           v-if="enemy.executable"
           type="button"
@@ -843,7 +868,7 @@ onUnmounted(() => {
         </button>
       </article>
 
-      <!-- Strike VFX Layer (deduplicated by seq, aligned to simulated ms) -->
+      <!-- Strike VFX Layer -->
       <div v-if="activeStrikes.length" class="hud-vfx" aria-hidden="true">
         <svg class="hud-tracer-svg" :viewBox="`0 0 ${stageSize.width} ${stageSize.height}`">
           <template v-for="entry in activeStrikes" :key="`tr-${entry.strike.seq}`">
@@ -945,7 +970,7 @@ onUnmounted(() => {
         </template>
       </div>
 
-      <!-- First-person Weapon Layer -->
+      <!-- First-person Weapon Layer (compact bottom-right, never blocks center enemy) -->
       <div v-if="gripStyle && weaponVisual" class="hud-foreground" aria-hidden="true">
         <div
           class="hud-grip"
@@ -961,7 +986,10 @@ onUnmounted(() => {
         />
       </div>
 
-      <!-- Active Weapon Attached Status Card -->
+      <!-- Unified Post-Process Atmosphere Overlay (fuses backdrop, sprites & hands into one world) -->
+      <div class="hud-stage-atmosphere" aria-hidden="true" />
+
+      <!-- Compact Adjacent Weapon Hardware Readout -->
       <div
         v-if="state.weapon"
         class="hud-weapon-dock"
@@ -969,7 +997,10 @@ onUnmounted(() => {
         data-testid="hud-weapon"
       >
         <div class="hud-weapon-head">
-          <span class="hud-weapon-name">{{ state.weapon.name }}</span>
+          <div class="hud-weapon-title">
+            <HudItemIcon :name="state.weapon.name" size="sm" />
+            <span class="hud-weapon-name">{{ state.weapon.name }}</span>
+          </div>
           <span
             class="hud-weapon-ammo"
             :class="{
@@ -977,13 +1008,11 @@ onUnmounted(() => {
               'is-low': state.weapon.ammo !== null && state.weapon.ammo > 0 && state.weapon.ammo <= 3,
             }"
           >
-            {{ state.weapon.ammo ?? '—' }}<small>{{ state.weapon.ammo !== null ? '发' : '冷兵' }}</small>
+            {{ state.weapon.ammo ?? '—' }}<small>{{ state.weapon.ammo !== null ? '发' : '' }}</small>
           </span>
         </div>
         <div class="hud-weapon-meta">
-          <span class="hud-weapon-status">
-            {{ state.weapon.draw > 0 ? '举枪' : state.weapon.status }}
-          </span>
+          <span>{{ state.weapon.draw > 0 ? '举枪' : state.weapon.status }}</span>
           <span>{{ Math.ceil(state.weapon.draw || state.weapon.remaining) }} ms</span>
         </div>
         <div class="hud-weapon-bar">
@@ -996,16 +1025,9 @@ onUnmounted(() => {
             class="hud-core"
             :class="{ 'is-cooling': core.remaining > 0 }"
           >
-            {{ core.name }}
-            {{ core.remaining > 0 ? formatSeconds(core.remaining) : '就绪' }}
+            ✦ {{ core.name }} {{ core.remaining > 0 ? formatSeconds(core.remaining) : '就绪' }}
           </span>
         </div>
-      </div>
-
-      <!-- Preselect reminder chip -->
-      <div v-if="state.preselected" class="hud-preselect-banner">
-        <strong>预选 {{ state.preselected.enemy }} · {{ labels[state.preselected.part] }}</strong>
-        <small>举枪完成即发 · 右键取消</small>
       </div>
 
       <!-- Withdraw Progress Overlay -->
@@ -1032,7 +1054,7 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- Bottom Tactical Dock: Knife/Guard · 6-Slot Belt · Hold Withdraw -->
+    <!-- Sleek Icon-First Bottom Tactical Equipment Dock -->
     <footer class="hud-footer" :inert="state.paused || !!state.outcome">
       <button
         type="button"
@@ -1041,8 +1063,12 @@ onUnmounted(() => {
         :disabled="!state.canGuard"
         @click="emit('intent', { type: 'guard' })"
       >
-        <span class="hud-dock-title"><span class="hud-key">空格</span>格挡 · {{ state.knife }}</span>
-        <span class="hud-dock-sub">{{ guardStatusText }}</span>
+        <span class="hud-key">空格</span>
+        <HudItemIcon :name="activeBladeName" :durability="state.knife" size="md" />
+        <div class="hud-dock-copy">
+          <b>格挡</b>
+          <small>{{ guardStatusText }}</small>
+        </div>
       </button>
 
       <div class="hud-belt">
@@ -1053,20 +1079,13 @@ onUnmounted(() => {
           class="hud-dock-btn is-slot"
           :class="{ 'is-picked': slot.uid === state.selected && !slot.disabled }"
           :disabled="slot.disabled"
+          :title="slot.name"
           @click="emit('intent', { type: 'slot', index })"
         >
-          <span class="hud-dock-title">
-            <span class="hud-key">{{ index + 1 }}</span>{{ slot.name }}
-          </span>
-          <span class="hud-dock-sub">
-            {{
-              slot.disabled
-                ? '不可用'
-                : slot.uid === state.selected
-                  ? '握持中'
-                  : '待命'
-            }}
-          </span>
+          <span class="hud-slot-key">{{ index + 1 }}</span>
+          <HudItemIcon v-if="!slot.disabled" :name="slot.name" size="md" />
+          <span v-else class="hud-slot-empty">—</span>
+          <span class="hud-slot-label">{{ slot.disabled ? '空' : slot.name }}</span>
         </button>
       </div>
 
@@ -1080,18 +1099,11 @@ onUnmounted(() => {
         @pointercancel="endWithdraw"
         @lostpointercapture="endWithdraw"
       >
-        <span class="hud-dock-title">
-          <span class="hud-key">S</span>{{ state.withdrawing ? '撤离中' : '按住撤离' }}
-        </span>
-        <span class="hud-dock-sub">
-          {{
-            state.retreat > 0
-              ? `${formatSeconds(state.retreat)} / ${formatSeconds(state.exit)}`
-              : state.canWithdraw
-                ? '松开取消'
-                : '不可撤离'
-          }}
-        </span>
+        <span class="hud-key">S</span>
+        <div class="hud-dock-copy">
+          <b>{{ state.withdrawing ? '撤离中' : '按住撤离' }}</b>
+          <small v-if="state.retreat > 0">{{ formatSeconds(state.retreat) }} / {{ formatSeconds(state.exit) }}</small>
+        </div>
         <div v-if="state.retreat > 0" class="hud-dock-mini-bar">
           <i :style="{ width: clamp((state.retreat / Math.max(1, state.exit)) * 100, 0, 100) + '%' }" />
         </div>
