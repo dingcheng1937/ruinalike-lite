@@ -1,3 +1,4 @@
+import { headAnchors } from '@combat-art';
 import type { HudSnapshot } from '../../packages/modules/depth-combat/hud';
 import type { Part } from '../../packages/modules/depth-combat/engine/track';
 
@@ -33,6 +34,14 @@ export interface PartButtonLayout {
   anchorX: number;
   anchorY: number;
   side: -1 | 1;
+}
+
+export interface EnemyPartRegion {
+  part: Part;
+  x: number; // center in 160x300 sprite space
+  y: number;
+  w: number;
+  h: number;
 }
 
 export interface ActiveStrike {
@@ -160,12 +169,12 @@ export function resolveEnemyVisual(
  */
 export function resolveWeaponVisual(weapon: HudWeapon): WeaponVisualInfo {
   if (weapon.ammo === null) {
-    return { kind: 'knife', x: 0.80, width: 0.24, muzzleX: 0.72, muzzleY: 0.64 };
+    return { kind: 'knife', x: 0.85, width: 0.22, muzzleX: 0.78, muzzleY: 0.72 };
   }
   if (/霰弹|shotgun|m870|散弹/i.test(weapon.name)) {
-    return { kind: 'spread', x: 0.72, width: 0.33, muzzleX: 0.58, muzzleY: 0.56 };
+    return { kind: 'spread', x: 0.83, width: 0.29, muzzleX: 0.70, muzzleY: 0.60 };
   }
-  return { kind: 'shot', x: 0.81, width: 0.23, muzzleX: 0.73, muzzleY: 0.65 };
+  return { kind: 'shot', x: 0.88, width: 0.22, muzzleX: 0.80, muzzleY: 0.68 };
 }
 
 /**
@@ -187,8 +196,8 @@ export function projectEnemy(
   const chargeBoost = !reducedMotion && enemy.charge > 0 && !enemy.ranged
     ? Math.pow(windupRatio(enemy), 3) * 0.08
     : 0;
-  const height = clamp(2.85 / (d + 3.2) + chargeBoost, 0.30, 0.62);
-  const width = height * SPRITE_ASPECT * clamp(stageAspect, 0.4, 1.1);
+  const height = clamp(2.85 / (d + 3.2) + chargeBoost, 0.34, 0.68);
+  const width = (height * SPRITE_ASPECT) / clamp(stageAspect, 0.8, 3.0);
   const depthPull = clamp(0.76 + 1.8 / (d + 3.2), 0.72, 1.02);
   const stride = !reducedMotion && enemy.down <= 0 && enemy.charge <= 0 && d > 1.8;
   const strideX = stride ? Math.sin(d * 5.2 + index * 1.4) * height * 0.01 : 0;
@@ -219,6 +228,26 @@ export function projectEnemy(
   };
 }
 
+/**
+ * Quantized stable hit-target projection so continuously walking enemies
+ * never wobble clickboxes under the cursor or fail click stability checks.
+ */
+export function projectEnemyStable(
+  enemy: HudEnemy,
+  index: number,
+  total: number,
+  stageAspect: number,
+): ProjectedEnemy {
+  const quantizedDistance = Math.round(enemy.distance * 2) / 2;
+  return projectEnemy(
+    { ...enemy, distance: quantizedDistance, charge: 0 },
+    index,
+    total,
+    stageAspect,
+    true,
+  );
+}
+
 /** Map a normalized enemy-local part coord into normalized corridor coords. */
 export function partAnchor(
   projected: ProjectedEnemy,
@@ -227,6 +256,107 @@ export function partAnchor(
   return {
     x: clamp(projected.x + (part.x - 0.5) * projected.width, 0.04, 0.96),
     y: clamp(projected.y + part.y * projected.height, 0.12, 0.92),
+  };
+}
+
+/**
+ * Computes anatomical part hit regions in 160x300 sprite space aligned with
+ * headAnchors and TrackField.vue's region() coordinates.
+ * Order goes back-to-front for hit layering: body -> legs -> head -> hand -> weak.
+ */
+export function enemyPartBoxes(
+  sheet: 'default' | 'brute',
+  pose: number,
+  parts: readonly HudEnemy['parts'][number][],
+): EnemyPartRegion[] {
+  const safePose = clamp(pose, 0, 3);
+  const head = headAnchors[sheet]?.[safePose] ?? [80, 92];
+  const kneel = safePose === 3;
+  const special = sheet === 'brute';
+  const regionFor = (part: Part): EnemyPartRegion => {
+    const a = parts.find((p) => p.part === part);
+    switch (part) {
+      case 'shell':
+        return { part, x: 80, y: 150, w: 128, h: 256 };
+      case 'head':
+        return {
+          part,
+          x: head[0],
+          y: kneel ? head[1] : clamp(head[1] - 6, 48, 180),
+          w: special ? 52 : 46,
+          h: special ? 52 : 48,
+        };
+      case 'legs': {
+        const top = kneel ? 228 : special ? 204 : 186;
+        return { part, x: 80, y: (300 + top) / 2, w: 94, h: 300 - top - 6 };
+      }
+      case 'hand': {
+        const [x, y] = (special
+          ? [
+              [70, 170],
+              [38, 96],
+              [45, 183],
+              [56, 244],
+            ]
+          : [
+              [42, 182],
+              [87, 56],
+              [57, 166],
+              [74, 254],
+            ])[safePose] ?? [80, 150];
+        return { part, x, y, w: safePose === 1 ? 66 : 48, h: safePose === 1 ? 58 : 48 };
+      }
+      case 'weak': {
+        const defaultX = special ? 104 : 96;
+        const defaultY = kneel ? 198 : 138;
+        return {
+          part,
+          x: clamp(a ? defaultX : defaultX, 42, 120),
+          y: defaultY,
+          w: 36,
+          h: 36,
+        };
+      }
+      case 'body':
+        return {
+          part,
+          x: kneel ? 80 : 88,
+          y: kneel ? 210 : 168,
+          w: 58,
+          h: 52,
+        };
+    }
+  };
+
+  // Back-to-front draw order so precision targets (head/hand/weak) always sit above torso.
+  const order: Part[] = ['shell', 'body', 'legs', 'head', 'hand', 'weak'];
+  const present = new Set(parts.map((p) => p.part));
+  return order.filter((p) => present.has(p)).map(regionFor);
+}
+
+/** Convert a 160x300 sprite-local box center into normalized stage coordinates. */
+export function spriteRegionAnchor(
+  projected: ProjectedEnemy,
+  region: EnemyPartRegion,
+): { x: number; y: number } {
+  return {
+    x: clamp(projected.x + (region.x / 160 - 0.5) * projected.width, 0.04, 0.96),
+    y: clamp(projected.y + (region.y / 300) * projected.height, 0.08, 0.92),
+  };
+}
+
+/** Compute clean floating placement for the single RE4R hover/preselect reticle tooltip. */
+export function partTooltipPoint(
+  projected: ProjectedEnemy,
+  region: EnemyPartRegion,
+): { x: number; y: number; side: 'left' | 'right' } {
+  const anchor = spriteRegionAnchor(projected, region);
+  const side: 'left' | 'right' = anchor.x > 0.68 ? 'left' : 'right';
+  const offsetX = side === 'right' ? 0.028 : -0.028;
+  return {
+    x: clamp(anchor.x + offsetX, 0.08, 0.92),
+    y: clamp(anchor.y, 0.14, 0.84),
+    side,
   };
 }
 
