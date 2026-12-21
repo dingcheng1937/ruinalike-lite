@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -424,4 +425,37 @@ test('queueAndFetchImage recovers from hostbuf_file_reader_read failed via /free
   assert.deepEqual(res.buffer, pngBytes);
   assert.equal(promptCount, 2, '应提交两次 /prompt（首次失败 + 一次重试）');
   assert.ok(calls.some((u) => u.endsWith('/free')), '失败后应调用 /free');
+});
+
+test('detectAlphaCrop trims transparent borders and returns undefined on invalid input', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruinalike-alpha-crop-'));
+  try {
+    assert.equal(detectAlphaCrop(path.join(tmpDir, 'missing.png')), undefined);
+
+    const opaque = path.join(tmpDir, 'opaque.png');
+    const mk = spawnSync('ffmpeg', [
+      '-y', '-hide_banner', '-loglevel', 'error',
+      '-f', 'lavfi', '-i', 'color=c=red@1:s=40x40,format=rgba,pad=64:64:8:8:color=black@0',
+      '-frames:v', '1', opaque,
+    ]);
+    assert.equal(mk.status, 0, 'ffmpeg 应能生成 RGBA 测试图');
+    const crop = detectAlphaCrop(opaque);
+    assert.ok(crop, '应检测到非透明区域');
+    const m = /^(\d+):(\d+):(\d+):(\d+)$/.exec(crop!);
+    assert.ok(m, `crop 格式应为 w:h:x:y，实际 ${crop}`);
+    const [w, h, x, y] = [Number(m![1]), Number(m![2]), Number(m![3]), Number(m![4])];
+    assert.ok(w <= 40 && h <= 40 && w >= 16 && h >= 16, `宽高应裁到内容附近: ${crop}`);
+    assert.ok(x >= 8 && y >= 8, `偏移应不小于留边: ${crop}`);
+
+    const empty = path.join(tmpDir, 'empty.png');
+    const mkEmpty = spawnSync('ffmpeg', [
+      '-y', '-hide_banner', '-loglevel', 'error',
+      '-f', 'lavfi', '-i', 'color=c=black@0.0:s=64x64,format=rgba',
+      '-frames:v', '1', empty,
+    ]);
+    assert.equal(mkEmpty.status, 0);
+    assert.equal(detectAlphaCrop(empty), undefined, '全透明图应返回 undefined');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
