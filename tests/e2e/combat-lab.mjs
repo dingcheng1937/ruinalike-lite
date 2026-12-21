@@ -334,9 +334,23 @@ try {
   assert.ok(runAfterMiss.combat && runAfterMiss.combat.stats.misses >= 1, 'fps-run true miss recorded');
   assert.equal(runAfterMiss.combat.hasLaser, true, 'precision_exec preset should have laser sight active');
 
+  // Shoot the corridor explosive barrel prop to trigger burn AOE
+  const barrel = runAfterMiss.combat.props?.find((p) => p.kind === 'barrel');
+  assert.ok(barrel, 'stage 1 must include an explosive barrel prop');
+  await page.mouse.move(barrel.x, barrel.y);
+  await page.waitForTimeout(100);
+  await page.mouse.click(barrel.x, barrel.y);
+  await page.waitForTimeout(90);
+  await page.screenshot({ path: path.join(runDir, 'fps-run-combat.png') });
+  const runAfterBarrel = await page.evaluate(() => window.__fpsRunDebug());
+  assert.ok(
+    runAfterBarrel.combat && runAfterBarrel.combat.stats.propsTriggered >= 1,
+    'shooting explosive barrel must trigger prop explosion',
+  );
+
   // Aim real ADS laser shots at Stage 1 enemies until cleared into dual-dimension report
   await page.mouse.down({ button: 'right' });
-  let capturedCombatShot = false;
+  let capturedCombatShot = true;
   for (let i = 0; i < 42; i++) {
     const st = await page.evaluate(() => window.__fpsRunDebug());
     if (st.phase === 'report' || st.combat?.outcome === 'victory') break;
@@ -366,16 +380,37 @@ try {
     await page.screenshot({ path: path.join(runDir, 'fps-run-combat.png') });
   }
   await page.waitForFunction(() => window.__fpsRunDebug?.().phase === 'report', { timeout: 6000 });
+  const reportState = await page.evaluate(() => window.__fpsRunDebug());
+  assert.ok(
+    reportState.latestReport?.report?.buildSide?.modTriggers >= 1,
+    'stage 1 report must credit active star attachment triggers',
+  );
+  assert.ok(
+    (reportState.latestReport?.report?.tacticalNotes?.length ?? 0) >= 1,
+    'stage 1 report must include factual tacticalNotes',
+  );
   await page.screenshot({ path: path.join(runDir, 'fps-run-report.png') });
 
-  // Advance to branching route selection and pick Armory route into Stage 2 prep
-  await page.getByTestId('run-to-route').click();
+  // Advance to 3-choice blueprint draft, pick one, then route selection with 16:9 corridor header
+  await page.getByTestId('run-to-draft').click();
+  await page.getByTestId('run-draft').waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForFunction(
+    () => [...document.querySelectorAll('[data-testid="run-draft"] img')].every((img) => img.complete && img.naturalWidth > 0),
+    { timeout: 5000 },
+  );
+  await page.screenshot({ path: path.join(runDir, 'fps-run-draft.png') });
+  await page.getByTestId('run-draft-0').click();
   await page.getByTestId('run-route').waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForFunction(
+    () => [...document.querySelectorAll('[data-testid="run-route"] img')].every((img) => img.complete && img.naturalWidth > 0),
+    { timeout: 5000 },
+  );
   await page.screenshot({ path: path.join(runDir, 'fps-run-route.png') });
   await page.getByTestId('run-route-0').click();
   await page.getByTestId('run-prep').waitFor({ state: 'visible', timeout: 5000 });
   const stage2State = await page.evaluate(() => window.__fpsRunDebug());
   assert.equal(stage2State.stageIndex, 1, 'should advance to stage 2 prep');
+  assert.equal(await page.getByTestId('run-preset-scifi_breaker').count(), 0, 'preset switcher must hide in stage 2');
 
   await page.setViewportSize({ width: 900, height: 720 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

@@ -7,8 +7,9 @@ import { FpsArenaEngine, ENEMY_SPECS } from '../packages/modules/depth-combat/en
 import {
   FPS_RUN_PRESETS,
   createFpsRunCatalog,
+  diagnoseCaseAttachments,
 } from '../packages/modules/depth-combat/engine/fps-run-catalog.ts';
-import { FpsRunController } from '../packages/modules/depth-combat/engine/fps-run.ts';
+import { BENCHMARK_SEEDS, FpsRunController } from '../packages/modules/depth-combat/engine/fps-run.ts';
 
 test('createFpsRunCatalog passes strict GridCaseCatalogSchema with 7x4 grid and competitive recipes', () => {
   const catalog = createFpsRunCatalog();
@@ -179,10 +180,13 @@ test('competitive recipes enforce mutual exclusion on shared flux_core', () => {
   assert.equal(second.ok, false);
 });
 
-test('FpsRunController progresses cleanly through 3 stages to victory', () => {
+test('FpsRunController progresses cleanly through 3 stages (report -> draft -> route) to victory and S/A/B/C summary', () => {
   const run = new FpsRunController(7);
   for (let stage = 0; stage < 3; stage++) {
     assert.equal(run.phase, 'prep');
+    if (stage > 0) {
+      assert.equal(run.applyPreset('scifi_breaker'), false, 'mid-run preset switch must be locked');
+    }
     const c = run.startCombat();
     assert.equal(run.phase, 'combat');
     for (const e of c.livingEnemies) {
@@ -195,6 +199,9 @@ test('FpsRunController progresses cleanly through 3 stages to victory', () => {
     if (stage < 2) {
       assert.equal(run.phase, 'report');
       run.advanceFromReport();
+      assert.equal(run.phase, 'draft');
+      assert.equal(run.currentDrafts.length, 3);
+      assert.equal(run.chooseDraft(run.currentDrafts[0].id), true);
       assert.equal(run.phase, 'route');
       assert.equal(run.chooseRoute(run.currentRoutes[0].id), true);
     } else {
@@ -203,6 +210,147 @@ test('FpsRunController progresses cleanly through 3 stages to victory', () => {
     }
   }
   assert.equal(run.reports.length, 3);
+  const summary = run.buildRunSummary();
+  assert.equal(summary.outcome, 'victory');
+  assert.ok(['S', 'A', 'B', 'C'].includes(summary.grade));
+});
+
+test('diagnoseCaseAttachments detects active, unlinked, and wrong-target star links', () => {
+  const run = new FpsRunController(42);
+  run.applyPreset('precision_exec');
+  const active = diagnoseCaseAttachments(run.board);
+  assert.ok(active.length >= 3);
+  assert.ok(active.every((d) => d.status === 'active'));
+
+  // Rotate laser_sight to point away into empty space
+  const laser = run.board.placed.find((i) => i.id === 'laser_sight')!;
+  laser.rotation = 0;
+  const diag = diagnoseCaseAttachments(run.board).find((d) => d.uid === laser.uid)!;
+  assert.notEqual(diag.status, 'active');
+
+  // Place stagger_muzzle pointing into combat_knife (wrong target)
+  const muzzle = run.board.placed.find((i) => i.id === 'stagger_muzzle')!;
+  muzzle.x = 5;
+  muzzle.y = 0;
+  muzzle.rotation = 0;
+  run.board.rebuildOccupancy();
+  const wrong = diagnoseCaseAttachments(run.board).find((d) => d.uid === muzzle.uid)!;
+  assert.equal(wrong.status, 'wrong_target');
+});
+
+test('corridor props, regenerator suppression, shield guard AP shred, and brute enrage work deterministically', () => {
+  const catalog = createFpsRunCatalog();
+  const c = new FpsArenaEngine(catalog, {
+    ammoMode: 'pool',
+    customWave: {
+      key: 'test_vertical',
+      label: '机关与精英测试',
+      desc: '',
+      mutator: 'wet_conduit',
+      props: [
+        { kind: 'barrel', distance: 5.5, lane: -1 },
+        { kind: 'electric_box', distance: 6.5, lane: 1 },
+      ],
+      enemies: [
+        { spec: ENEMY_SPECS.regenerator, distance: 5.0 },
+        { spec: ENEMY_SPECS.shield_guard, distance: 6.0 },
+        { spec: ENEMY_SPECS.brute, distance: 7.5 },
+      ],
+    },
+    rng: () => 0.4,
+  });
+
+  const regen = c.enemies[0];
+  const shield = c.enemies[1];
+  const brute = c.enemies[2];
+
+  // Regenerator heals when not burning/frozen
+  regen.hp = 120;
+  c.step(0.6);
+  assert.ok(regen.hp > 120, 'regenerator must heal when healthy');
+
+  // Trigger barrel -> burns regenerator and suppresses regen
+  const barrelEvs = c.triggerProp(c.props[0].id);
+  assert.ok(barrelEvs.some((e) => e.kind === 'prop'));
+  assert.ok(regen.burnTimer > 0);
+  const regenHpBurning = regen.hp;
+  const burnStepEvs = c.step(0.6);
+  assert.equal(burnStepEvs.some((e) => e.kind === 'regen'), false);
+  assert.ok(regen.hp <= regenHpBurning);
+
+  // Trigger electric box -> stuns enemies and triggers overload on burning foes
+  const boxEvs = c.triggerProp(c.props[1].id);
+  assert.ok(boxEvs.some((e) => e.kind === 'overload'));
+  assert.ok(shield.shieldHp < ENEMY_SPECS.shield_guard.maxShield!);
+  assert.ok(c.stats.propsTriggered === 2);
+
+  // Brute half-HP triggers phase 2 enrage (reset state since props may have already injured brute)
+  brute.enraged = false;
+  brute.hp = Math.round(ENEMY_SPECS.brute.maxHp * 0.52);
+  const hitEvs = c.fireWeapon(c.activeSpecs.x09_railgun, [{ enemyUid: brute.uid, part: 'body' }], {
+    consumeResource: false,
+  });
+  assert.equal(brute.enraged, true);
+  assert.ok(hitEvs.some((e) => e.kind === 'enrage'));
+});
+
+test('cross-spectrum relics (frost_mag, flux_conduit), tray salvage, and 6 benchmark seeds work reliably', () => {
+  const seenMutators = new Set<string>();
+  for (const seed of BENCHMARK_SEEDS) {
+    const r = new FpsRunController(seed);
+    assert.ok(r.nextWave.mutator);
+    seenMutators.add(r.nextWave.mutator!);
+  }
+  assert.ok(seenMutators.size >= 2, 'benchmark seeds must vary mutators');
+
+  const run = new FpsRunController(42);
+  run.applyPreset('precision_exec');
+  // Salvage tray precision_parts into ammo
+  const parts = run.board.tray.find((t) => t.id === 'precision_parts')!;
+  assert.equal(run.salvageTrayItem(parts.uid, 'ammo').ok, true);
+
+  // Equip L-shape frost_mag & T-shape flux_conduit on a custom test board
+  const custom = new FpsRunController(17);
+  custom.board.placed = [];
+  custom.board.tray = [];
+  custom.board.rebuildOccupancy();
+  const addPlace = (id: string, x: number, y: number, rotation = 0) => {
+    const added = custom.board.addItemToTray(id, 1);
+    const res = custom.board.placeFromTray(added[0].uid, x, y, rotation);
+    assert.equal(res.ok, true, `failed to place ${id} at (${x},${y})`);
+  };
+  addPlace('sls_pistol', 0, 0, 0); // (0..1, 0..1)
+  addPlace('flux_conduit', 2, 0, 0); // body (2,0)(2,1), stars (1,0) & (3,0)
+  addPlace('frost_mag', 3, 2, 2); // star left -> WAIT put at (0,2) rot 0 star right? No put at (2,2)
+  custom.board.placed = custom.board.placed.filter((p) => p.id !== 'frost_mag');
+  custom.board.rebuildOccupancy();
+  // Place frost_mag at (2,1)? No, use x=0,y=2 pistol? Keep it simple: put pistol at (0,0) and frost_mag at (2,0)
+  const fmRun = new FpsRunController(17);
+  fmRun.board.placed = [];
+  fmRun.board.tray = [];
+  fmRun.board.rebuildOccupancy();
+  const p2 = fmRun.board.addItemToTray('sls_pistol', 1)[0];
+  fmRun.board.placeFromTray(p2.uid, 0, 0, 0);
+  const fc = fmRun.board.addItemToTray('flux_conduit', 1)[0];
+  fmRun.board.placeFromTray(fc.uid, 2, 0, 0); // star left hits (1,0) pistol!
+  const fm = fmRun.board.addItemToTray('frost_mag', 1)[0];
+  fmRun.board.placeFromTray(fm.uid, 0, 2, 3); // rot 3: cell (0,2)(1,2), star up at (0,1) pistol!
+  const c = fmRun.startCombat();
+  const foe = c.livingEnemies[0];
+  const evs = c.fireWeapon(c.activeSpecs.sls_pistol, [{ enemyUid: foe.uid, part: 'head' }], {
+    consumeResource: false,
+  });
+  assert.ok(foe.chill >= 26, 'frost_mag must apply chill on firearm hit');
+  assert.ok(evs.some((e) => e.secondaryRefund?.mana === 22), 'flux_conduit must refund mana on headshot');
+  assert.ok(c.stats.modBreakdown['寒霜弹匣'] >= 1);
+  assert.ok(c.stats.modBreakdown['聚能转接环'] >= 1);
+
+  // M79 & Astral Wand salvo check
+  const salvo = c.resolveAstralSalvo([foe.uid], 42);
+  assert.ok(salvo.length >= 1);
+  const rep = c.buildBattleReport();
+  assert.ok(rep.tacticalNotes.length >= 1);
+  assert.ok(Object.keys(rep.buildSide.modBreakdown).length >= 2);
 });
 
 test('zero-audio redline covers all new spectrum run and UI files', () => {
@@ -214,6 +362,7 @@ test('zero-audio redline covers all new spectrum run and UI files', () => {
     'packages/modules/depth-combat/components/hud/fps-sprite-collider.ts',
     'packages/modules/depth-combat/components/hud/fps-viewmodel.ts',
     'packages/modules/depth-combat/components/hud/fps-vfx.ts',
+    'packages/modules/depth-combat/components/hud/combat-art/spectrum.ts',
     'tools/combat-lab/FpsRunLab.vue',
   ];
   const forbidden = /\b(AudioContext|webkitAudioContext|createOscillator|HTMLAudioElement)\b|\.(mp3|wav|ogg)\b/i;
