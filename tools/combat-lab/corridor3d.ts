@@ -1,4 +1,13 @@
 import * as THREE from 'three';
+import { CORRIDOR_TEXTURES } from './combat-art/corridor';
+
+export const CORRIDOR_CAMERA_SPEC = {
+  fovDeg: 58,
+  eyeY: 1.56,
+  halfWidth: 2.3,
+  ceilingH: 3.25,
+  humanH: 1.82,
+} as const;
 
 export interface CorridorFrameState {
   timeMs: number;
@@ -35,8 +44,8 @@ function webglSupported(): boolean {
 
 /**
  * Pure Three.js 3D wet concrete RPD-style survival horror corridor.
- * Drives forward-pressure camera push/FOV tightening, breathing sway,
- * recoil kick, muzzle wall flash, directional hit shake and parry flash.
+ * Uses local RTX 4090 seamless PBR-style WebP textures for floors, walls,
+ * pilasters, institutional steel doors, and acoustic ceilings.
  */
 export class Corridor3D {
   private readonly host: HTMLElement;
@@ -54,12 +63,12 @@ export class Corridor3D {
   private readonly redAlarmLight: THREE.PointLight;
 
   private readonly disposables: Array<{ dispose(): void }> = [];
+  private readonly loader = new THREE.TextureLoader();
   private disposed = false;
   private smoothedLightX = 0.5;
   private smoothedLightY = 0.45;
   private smoothedZ = 0;
-  private smoothedFov = 58;
-  private seedRand = 1337;
+  private smoothedFov = CORRIDOR_CAMERA_SPEC.fovDeg;
 
   constructor(host: HTMLElement) {
     if (!webglSupported()) {
@@ -67,15 +76,15 @@ export class Corridor3D {
     }
     this.host = host;
 
-    this.scene.background = new THREE.Color(0x06080b);
-    this.fog = new THREE.FogExp2(0x06080b, 0.088);
+    this.scene.background = new THREE.Color(0x050709);
+    this.fog = new THREE.FogExp2(0x050709, 0.082);
     this.scene.fog = this.fog;
 
-    const w = Math.max(320, host.clientWidth || 1180);
-    const h = Math.max(180, host.clientHeight || 580);
+    const w = Math.max(320, host.clientWidth || 1280);
+    const h = Math.max(180, host.clientHeight || 720);
 
-    this.camera = new THREE.PerspectiveCamera(58, w / h, 0.1, 48);
-    this.camera.position.set(0, 1.56, 0);
+    this.camera = new THREE.PerspectiveCamera(CORRIDOR_CAMERA_SPEC.fovDeg, w / h, 0.1, 48);
+    this.camera.position.set(0, CORRIDOR_CAMERA_SPEC.eyeY, 0);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
 
@@ -87,19 +96,23 @@ export class Corridor3D {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(w, h, false);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.05;
     const dom = this.renderer.domElement;
     dom.style.width = '100%';
     dom.style.height = '100%';
     dom.style.display = 'block';
     host.appendChild(dom);
 
-    // Cold moody RE2R base lighting
-    this.ambientLight = new THREE.AmbientLight(0x283440, 0.36);
+    // Cold moody RE2R ambient fill
+    this.ambientLight = new THREE.AmbientLight(0x2d3b46, 0.52);
     this.scene.add(this.ambientLight);
 
+    // Subtle cool hemisphere bounce from ceiling fluorescent wash to wet tiles
+    const hemi = new THREE.HemisphereLight(0x4b6268, 0x16191c, 0.36);
+    this.scene.add(hemi);
+
     // Player flashlight tracking aim/pointer
-    this.flashlight = new THREE.SpotLight(0xfff0d8, 4.6, 28, Math.PI / 4.2, 0.68, 1.35);
+    this.flashlight = new THREE.SpotLight(0xffe9c8, 5.4, 30, Math.PI / 4.1, 0.65, 1.25);
     this.flashlight.position.set(0.16, 1.44, 0.08);
     this.flashTarget = new THREE.Object3D();
     this.flashTarget.position.set(0, 1.35, -10);
@@ -107,8 +120,8 @@ export class Corridor3D {
     this.flashlight.target = this.flashTarget;
     this.scene.add(this.flashlight);
 
-    // Gunfire muzzle flash lighting up wet walls and tiled floor
-    this.muzzleLight = new THREE.PointLight(0xffb454, 0, 14, 1.6);
+    // Gunfire muzzle flash lighting up textured walls and damp floor
+    this.muzzleLight = new THREE.PointLight(0xffb454, 0, 15, 1.5);
     this.muzzleLight.position.set(0.28, 1.32, -0.65);
     this.scene.add(this.muzzleLight);
 
@@ -118,16 +131,11 @@ export class Corridor3D {
     this.scene.add(this.parryLight);
 
     // Faint crimson emergency wash at the far end of the corridor
-    this.redAlarmLight = new THREE.PointLight(0xd9382e, 1.35, 16, 1.5);
+    this.redAlarmLight = new THREE.PointLight(0xd9382e, 1.5, 18, 1.45);
     this.redAlarmLight.position.set(0, 2.75, -19.5);
     this.scene.add(this.redAlarmLight);
 
     this.buildCorridor();
-  }
-
-  private rand(): number {
-    this.seedRand = (this.seedRand * 16807) % 2147483647;
-    return (this.seedRand - 1) / 2147483646;
   }
 
   private track<T extends { dispose(): void }>(item: T): T {
@@ -135,195 +143,74 @@ export class Corridor3D {
     return item;
   }
 
-  private createFloorTexture(): { map: THREE.CanvasTexture; roughnessMap: THREE.CanvasTexture } {
-    const size = 512;
-    const colorCanvas = document.createElement('canvas');
-    colorCanvas.width = size;
-    colorCanvas.height = size;
-    const c = colorCanvas.getContext('2d')!;
-
-    const roughCanvas = document.createElement('canvas');
-    roughCanvas.width = size;
-    roughCanvas.height = size;
-    const r = roughCanvas.getContext('2d')!;
-
-    // Base grout
-    c.fillStyle = '#0e1114';
-    c.fillRect(0, 0, size, size);
-    r.fillStyle = '#c8c8c8'; // rough dry grout
-    r.fillRect(0, 0, size, size);
-
-    // Checkered worn RPD tiles (8x8 per tile sheet)
-    const step = 64;
-    for (let y = 0; y < size; y += step) {
-      for (let x = 0; x < size; x += step) {
-        const dark = ((x / step) + (y / step)) % 2 === 0;
-        const jitter = Math.floor((this.rand() - 0.5) * 14);
-        const base = dark ? 28 + jitter : 52 + jitter;
-        c.fillStyle = `rgb(${base}, ${base + 3}, ${base + 6})`;
-        c.fillRect(x + 2, y + 2, step - 4, step - 4);
-
-        // Tile roughness variation
-        const rv = dark ? 110 + Math.floor(this.rand() * 45) : 130 + Math.floor(this.rand() * 40);
-        r.fillStyle = `rgb(${rv},${rv},${rv})`;
-        r.fillRect(x + 2, y + 2, step - 4, step - 4);
-      }
-    }
-
-    // Grime & scuffs
-    for (let i = 0; i < 480; i++) {
-      const px = this.rand() * size;
-      const py = this.rand() * size;
-      const pw = 6 + this.rand() * 28;
-      const ph = 4 + this.rand() * 18;
-      c.fillStyle = this.rand() > 0.35 ? 'rgba(6,7,9,0.22)' : 'rgba(68,58,46,0.12)';
-      c.fillRect(px, py, pw, ph);
-    }
-
-    // Glossy rain/water puddles (low roughness -> specular streak reflections!)
-    for (let i = 0; i < 9; i++) {
-      const px = this.rand() * size;
-      const py = this.rand() * size;
-      const rx = 38 + this.rand() * 88;
-      const ry = 28 + this.rand() * 72;
-      const gradR = r.createRadialGradient(px, py, rx * 0.15, px, py, rx);
-      gradR.addColorStop(0, 'rgba(18,18,18,0.95)');
-      gradR.addColorStop(0.65, 'rgba(34,34,34,0.8)');
-      gradR.addColorStop(1, 'rgba(140,140,140,0)');
-      r.fillStyle = gradR;
-      r.beginPath();
-      r.ellipse(px, py, rx, ry, this.rand() * Math.PI, 0, Math.PI * 2);
-      r.fill();
-
-      const gradC = c.createRadialGradient(px, py, rx * 0.1, px, py, rx);
-      gradC.addColorStop(0, 'rgba(8,10,13,0.45)');
-      gradC.addColorStop(1, 'rgba(8,10,13,0)');
-      c.fillStyle = gradC;
-      c.beginPath();
-      c.ellipse(px, py, rx, ry, this.rand() * Math.PI, 0, Math.PI * 2);
-      c.fill();
-    }
-
-    const map = this.track(new THREE.CanvasTexture(colorCanvas));
-    map.wrapS = THREE.RepeatWrapping;
-    map.wrapT = THREE.RepeatWrapping;
-    map.repeat.set(1.6, 8);
-    map.encoding = THREE.sRGBEncoding;
-
-    const roughnessMap = this.track(new THREE.CanvasTexture(roughCanvas));
-    roughnessMap.wrapS = THREE.RepeatWrapping;
-    roughnessMap.wrapT = THREE.RepeatWrapping;
-    roughnessMap.repeat.set(1.6, 8);
-
-    return { map, roughnessMap };
-  }
-
-  private createWallTexture(): THREE.CanvasTexture {
-    const size = 512;
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const g = canvas.getContext('2d')!;
-
-    // Upper raw aged concrete
-    g.fillStyle = '#363b3e';
-    g.fillRect(0, 0, size, 286);
-
-    // Mold & subtle water streaks down upper wall
-    for (let i = 0; i < 48; i++) {
-      const sx = this.rand() * size;
-      const sw = 4 + this.rand() * 20;
-      const sh = 60 + this.rand() * 220;
-      const grad = g.createLinearGradient(0, 0, 0, sh);
-      grad.addColorStop(0, 'rgba(10,12,13,0.45)');
-      grad.addColorStop(1, 'rgba(10,12,13,0)');
-      g.fillStyle = grad;
-      g.fillRect(sx, 0, sw, sh);
-    }
-
-    // Dark-green institutional wainscot lower half (RPD vibe)
-    g.fillStyle = '#1e2c2a';
-    g.fillRect(0, 294, size, 218);
-
-    // Dado rail molding strip
-    g.fillStyle = '#121818';
-    g.fillRect(0, 282, size, 16);
-    g.fillStyle = '#485254';
-    g.fillRect(0, 284, size, 3);
-
-    // Vertical paneling seams on wainscot
-    g.strokeStyle = 'rgba(0,0,0,0.42)';
-    g.lineWidth = 2;
-    for (let x = 0; x < size; x += 64) {
-      g.beginPath();
-      g.moveTo(x, 298);
-      g.lineTo(x, size);
-      g.stroke();
-    }
-
-    // Hairline concrete cracks & grime patches
-    g.strokeStyle = 'rgba(8,9,10,0.5)';
-    g.lineWidth = 1.5;
-    for (let i = 0; i < 16; i++) {
-      let cx = this.rand() * size;
-      let cy = 30 + this.rand() * 220;
-      g.beginPath();
-      g.moveTo(cx, cy);
-      for (let s = 0; s < 5; s++) {
-        cx += (this.rand() - 0.5) * 32;
-        cy += this.rand() * 28;
-        g.lineTo(cx, cy);
-      }
-      g.stroke();
-    }
-
-    // Baseboard shadow & splash grime
-    const baseGrad = g.createLinearGradient(0, 420, 0, size);
-    baseGrad.addColorStop(0, 'rgba(0,0,0,0)');
-    baseGrad.addColorStop(1, 'rgba(0,0,0,0.68)');
-    g.fillStyle = baseGrad;
-    g.fillRect(0, 420, size, 92);
-
-    const tex = this.track(new THREE.CanvasTexture(canvas));
+  private loadTiledTexture(url: string, repX: number, repY: number, isColor = true): THREE.Texture {
+    const tex = this.track(this.loader.load(url));
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(8, 1);
-    tex.encoding = THREE.sRGBEncoding;
+    tex.repeat.set(repX, repY);
+    tex.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
+    if (isColor) tex.encoding = THREE.sRGBEncoding;
     return tex;
   }
 
-  private createCeilingTexture(): THREE.CanvasTexture {
-    const size = 256;
+  /**
+   * Subtle streaked damp roughness map (NO circular dark polka-dot blobs).
+   * Gives wet linear specular sheen along the worn center walkway tiles.
+   */
+  private createDampRoughnessMap(): THREE.CanvasTexture {
+    const w = 256;
+    const h = 256;
     const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
+    canvas.width = w;
+    canvas.height = h;
     const g = canvas.getContext('2d')!;
-    g.fillStyle = '#15191d';
-    g.fillRect(0, 0, size, size);
-    g.strokeStyle = 'rgba(0,0,0,0.58)';
-    g.lineWidth = 3;
-    for (let y = 0; y < size; y += 64) {
-      for (let x = 0; x < size; x += 64) {
-        g.strokeRect(x + 2, y + 2, 60, 60);
-      }
+
+    // Slightly damp center walkway, drier dusty edges
+    const grad = g.createLinearGradient(0, 0, w, 0);
+    grad.addColorStop(0.0, '#d8d8d8');
+    grad.addColorStop(0.25, '#a2a2a2');
+    grad.addColorStop(0.5, '#686868');
+    grad.addColorStop(0.75, '#a0a0a0');
+    grad.addColorStop(1.0, '#d8d8d8');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, w, h);
+
+    // Subtle lengthwise scuff streaks
+    let seed = 7919;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    for (let i = 0; i < 64; i++) {
+      const sx = rand() * w;
+      const sy = rand() * h;
+      const sw = 6 + rand() * 24;
+      const sh = 40 + rand() * 120;
+      const v = rand() > 0.45 ? 58 : 176;
+      g.fillStyle = `rgba(${v},${v},${v},0.18)`;
+      g.fillRect(sx, sy, sw, sh);
     }
+
     const tex = this.track(new THREE.CanvasTexture(canvas));
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(3, 12);
-    tex.encoding = THREE.sRGBEncoding;
+    tex.repeat.set(1, 5);
     return tex;
   }
 
   private buildCorridor(): void {
-    const CW = 4.6;
-    const CH = 3.25;
+    const CW = CORRIDOR_CAMERA_SPEC.halfWidth * 2;
+    const CH = CORRIDOR_CAMERA_SPEC.ceilingH;
     const LEN = 26;
     const Z_CENTER = -10.5;
 
-    const { map: floorMap, roughnessMap: floorRough } = this.createFloorTexture();
-    const wallMap = this.createWallTexture();
-    const ceilMap = this.createCeilingTexture();
+    const floorMap = this.loadTiledTexture(CORRIDOR_TEXTURES.floor, 2.2, 11);
+    const floorRough = this.createDampRoughnessMap();
+    const wallMap = this.loadTiledTexture(CORRIDOR_TEXTURES.wall, 9, 1);
+    const pillarMap = this.loadTiledTexture(CORRIDOR_TEXTURES.pillar, 1, 2.6);
+    const beamMap = this.loadTiledTexture(CORRIDOR_TEXTURES.pillar, 4, 0.5);
+    const doorMap = this.loadTiledTexture(CORRIDOR_TEXTURES.door, 1, 1);
+    const ceilMap = this.loadTiledTexture(CORRIDOR_TEXTURES.ceiling, 2.6, 12);
 
     // Wet reflective floor
     const floorGeo = this.track(new THREE.PlaneGeometry(CW, LEN));
@@ -331,8 +218,9 @@ export class Corridor3D {
       new THREE.MeshStandardMaterial({
         map: floorMap,
         roughnessMap: floorRough,
-        roughness: 0.72,
-        metalness: 0.24,
+        roughness: 0.78,
+        metalness: 0.28,
+        color: 0xd0d6dc,
       }),
     );
     const floor = new THREE.Mesh(floorGeo, floorMat);
@@ -345,8 +233,9 @@ export class Corridor3D {
     const ceilMat = this.track(
       new THREE.MeshStandardMaterial({
         map: ceilMap,
-        roughness: 0.92,
-        metalness: 0.05,
+        roughness: 0.94,
+        metalness: 0.04,
+        color: 0x9aa4ac,
       }),
     );
     const ceil = new THREE.Mesh(ceilGeo, ceilMat);
@@ -354,13 +243,14 @@ export class Corridor3D {
     ceil.position.set(0, CH, Z_CENTER);
     this.scene.add(ceil);
 
-    // Left & right walls
+    // Left & right walls (concrete + dado rail + dark green wainscot)
     const wallGeo = this.track(new THREE.PlaneGeometry(LEN, CH));
     const wallMat = this.track(
       new THREE.MeshStandardMaterial({
         map: wallMap,
-        roughness: 0.84,
-        metalness: 0.08,
+        roughness: 0.88,
+        metalness: 0.06,
+        color: 0xbac2c0,
       }),
     );
     const leftWall = new THREE.Mesh(wallGeo, wallMat);
@@ -373,101 +263,119 @@ export class Corridor3D {
     rightWall.position.set(CW / 2, CH / 2, Z_CENTER);
     this.scene.add(rightWall);
 
-    // Far bulkhead wall + reinforced double steel door
+    // Far bulkhead wall + weathered steel door
     const endGeo = this.track(new THREE.PlaneGeometry(CW, CH));
     const endMat = this.track(
       new THREE.MeshStandardMaterial({
-        color: 0x1a1f23,
-        roughness: 0.88,
-        metalness: 0.14,
+        map: pillarMap,
+        roughness: 0.9,
+        metalness: 0.1,
+        color: 0x5c6468,
       }),
     );
     const endWall = new THREE.Mesh(endGeo, endMat);
     endWall.position.set(0, CH / 2, -23.4);
     this.scene.add(endWall);
 
-    const endDoorMat = this.track(
-      new THREE.MeshStandardMaterial({ color: 0x1c2529, roughness: 0.62, metalness: 0.55 }),
+    const doorMat = this.track(
+      new THREE.MeshStandardMaterial({
+        map: doorMap,
+        roughness: 0.62,
+        metalness: 0.36,
+        color: 0xbac2c6,
+      }),
     );
-    const endDoor = new THREE.Mesh(this.track(new THREE.BoxGeometry(1.9, 2.38, 0.14)), endDoorMat);
-    endDoor.position.set(0, 1.19, -23.34);
+    const endDoor = new THREE.Mesh(this.track(new THREE.PlaneGeometry(1.18, 2.28)), doorMat);
+    endDoor.position.set(0, 1.14, -23.32);
     this.scene.add(endDoor);
 
-    // Structural dark concrete pilasters, ceiling cross-beams & recessed metal doors
+    // Textured concrete pilasters, ceiling cross-beams & recessed steel doors
     const pillarMat = this.track(
-      new THREE.MeshStandardMaterial({ color: 0x15191d, roughness: 0.9, metalness: 0.14 }),
+      new THREE.MeshStandardMaterial({
+        map: pillarMap,
+        roughness: 0.9,
+        metalness: 0.08,
+        color: 0x6c747a,
+      }),
+    );
+    const beamMat = this.track(
+      new THREE.MeshStandardMaterial({
+        map: beamMap,
+        roughness: 0.92,
+        metalness: 0.08,
+        color: 0x586066,
+      }),
     );
     const doorFrameMat = this.track(
-      new THREE.MeshStandardMaterial({ color: 0x0d1013, roughness: 0.78, metalness: 0.4 }),
-    );
-    const doorLeafMat = this.track(
-      new THREE.MeshStandardMaterial({ color: 0x1c2327, roughness: 0.56, metalness: 0.52 }),
+      new THREE.MeshStandardMaterial({ color: 0x101316, roughness: 0.72, metalness: 0.45 }),
     );
     const pipeMat = this.track(
-      new THREE.MeshStandardMaterial({ color: 0x222021, roughness: 0.72, metalness: 0.5 }),
+      new THREE.MeshStandardMaterial({ color: 0x1e1e20, roughness: 0.65, metalness: 0.58 }),
     );
 
     const pillarGeo = this.track(new THREE.BoxGeometry(0.24, CH, 0.28));
     const beamGeo = this.track(new THREE.BoxGeometry(CW, 0.18, 0.22));
-    const doorFrameGeo = this.track(new THREE.BoxGeometry(0.12, 2.24, 1.08));
-    const doorLeafGeo = this.track(new THREE.BoxGeometry(0.06, 2.12, 0.92));
+    const doorFrameGeo = this.track(new THREE.BoxGeometry(0.08, 2.26, 1.08));
+    const sideDoorGeo = this.track(new THREE.PlaneGeometry(0.96, 2.16));
 
-    for (let z = -3.4; z >= -20.5; z -= 4.2) {
+    for (let z = -3.6; z >= -20.6; z -= 4.2) {
       for (const side of [-1, 1]) {
         const pillar = new THREE.Mesh(pillarGeo, pillarMat);
         pillar.position.set(side * (CW / 2 - 0.1), CH / 2, z);
         this.scene.add(pillar);
       }
-      const beam = new THREE.Mesh(beamGeo, pillarMat);
+      const beam = new THREE.Mesh(beamGeo, beamMat);
       beam.position.set(0, CH - 0.09, z);
       this.scene.add(beam);
 
-      // Alternating recessed side steel doors between pilasters
+      // Alternating recessed institutional steel doors between pilasters
       const doorZ = z - 2.1;
       const side = Math.abs(Math.round(z)) % 2 === 0 ? -1 : 1;
       const frame = new THREE.Mesh(doorFrameGeo, doorFrameMat);
-      frame.position.set(side * (CW / 2 - 0.03), 1.12, doorZ);
+      frame.position.set(side * (CW / 2 - 0.02), 1.13, doorZ);
       this.scene.add(frame);
-      const leaf = new THREE.Mesh(doorLeafGeo, doorLeafMat);
-      leaf.position.set(side * (CW / 2 - 0.05), 1.06, doorZ);
+
+      const leaf = new THREE.Mesh(sideDoorGeo, doorMat);
+      leaf.position.set(side * (CW / 2 - 0.068), 1.08, doorZ);
+      leaf.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
       this.scene.add(leaf);
     }
 
-    // Subtle thin conduit pipes tucked tight into the upper-left ceiling corner
-    const pipe = new THREE.Mesh(this.track(new THREE.CylinderGeometry(0.032, 0.032, LEN, 8)), pipeMat);
+    // Subtle dark steel conduit tucked cleanly in the upper-left corner
+    const pipe = new THREE.Mesh(this.track(new THREE.CylinderGeometry(0.028, 0.028, LEN, 8)), pipeMat);
     pipe.rotation.x = Math.PI / 2;
-    pipe.position.set(-CW / 2 + 0.12, CH - 0.12, Z_CENTER);
+    pipe.position.set(-CW / 2 + 0.11, CH - 0.11, Z_CENTER);
     this.scene.add(pipe);
 
-    const pipe2 = new THREE.Mesh(this.track(new THREE.CylinderGeometry(0.022, 0.022, LEN, 8)), pipeMat);
+    const pipe2 = new THREE.Mesh(this.track(new THREE.CylinderGeometry(0.018, 0.018, LEN, 8)), pipeMat);
     pipe2.rotation.x = Math.PI / 2;
-    pipe2.position.set(-CW / 2 + 0.2, CH - 0.16, Z_CENTER);
+    pipe2.position.set(-CW / 2 + 0.18, CH - 0.14, Z_CENTER);
     this.scene.add(pipe2);
 
-    // Fluorescent ceiling light fixtures & cold-sodium point lights
-    const housingGeo = this.track(new THREE.BoxGeometry(0.32, 0.08, 1.45));
-    const tubeGeo = this.track(new THREE.PlaneGeometry(0.16, 1.32));
+    // Fluorescent ceiling fixtures with moody decay & subtle flicker
+    const housingGeo = this.track(new THREE.BoxGeometry(0.3, 0.06, 1.38));
+    const tubeGeo = this.track(new THREE.PlaneGeometry(0.14, 1.26));
     const housingMat = this.track(
-      new THREE.MeshStandardMaterial({ color: 0x1e2226, roughness: 0.7, metalness: 0.4 }),
+      new THREE.MeshStandardMaterial({ color: 0x16191d, roughness: 0.65, metalness: 0.5 }),
     );
     const tubeSpecs = [
-      { z: -4.2, color: 0x9ec0b8, intensity: 1.55, phase: 0.3 },
-      { z: -10.2, color: 0x8db2aa, intensity: 1.25, phase: 2.1 },
-      { z: -16.4, color: 0xd4a46e, intensity: 0.95, phase: 4.4 },
+      { z: -4.4, color: 0xa4c8be, intensity: 1.65, phase: 0.3 },
+      { z: -10.5, color: 0x8fb4ab, intensity: 1.35, phase: 2.1 },
+      { z: -16.8, color: 0xd1a26c, intensity: 1.0, phase: 4.4 },
     ];
     for (const spec of tubeSpecs) {
       const housing = new THREE.Mesh(housingGeo, housingMat);
-      housing.position.set(0, CH - 0.04, spec.z);
+      housing.position.set(0, CH - 0.03, spec.z);
       this.scene.add(housing);
 
       const tubeMat = this.track(new THREE.MeshBasicMaterial({ color: spec.color }));
       const tube = new THREE.Mesh(tubeGeo, tubeMat);
       tube.rotation.x = Math.PI / 2;
-      tube.position.set(0, CH - 0.086, spec.z);
+      tube.position.set(0, CH - 0.064, spec.z);
       this.scene.add(tube);
 
-      const pt = new THREE.PointLight(spec.color, spec.intensity, 12.5, 1.6);
-      pt.position.set(0, CH - 0.35, spec.z);
+      const pt = new THREE.PointLight(spec.color, spec.intensity, 13.5, 1.55);
+      pt.position.set(0, CH - 0.34, spec.z);
       this.scene.add(pt);
       this.overheadLights.push({ light: pt, base: spec.intensity, phase: spec.phase });
     }
@@ -491,10 +399,10 @@ export class Corridor3D {
     const pressure = clamp((8 - state.closestDistance) / 6.5, 0, 1);
     const targetZ = state.withdrawing
       ? 0.42 + state.retreatRatio * 0.45
-      : -pressure * 0.62 * motion;
+      : -pressure * 0.56 * motion;
     const targetFov = state.withdrawing
       ? 61
-      : 58 - pressure * 7.5 * motion - state.recoilKick * 1.4 * motion;
+      : CORRIDOR_CAMERA_SPEC.fovDeg - pressure * 6.5 * motion - state.recoilKick * 1.4 * motion;
 
     this.smoothedZ += (targetZ - this.smoothedZ) * 0.14;
     this.smoothedFov += (targetFov - this.smoothedFov) * 0.14;
@@ -503,52 +411,56 @@ export class Corridor3D {
       this.camera.updateProjectionMatrix();
     }
 
-    // Subtle handheld breathing + withdraw pull-back sway
-    const breathX = Math.sin(t * 1.15) * 0.024 * motion;
-    const breathY = Math.cos(t * 1.85) * 0.018 * motion;
-    const stepBob = state.withdrawing ? Math.sin(t * 11.5) * 0.048 * motion : 0;
+    const breathX = Math.sin(t * 1.15) * 0.022 * motion;
+    const breathY = Math.cos(t * 1.85) * 0.016 * motion;
+    const stepBob = state.withdrawing ? Math.sin(t * 11.5) * 0.044 * motion : 0;
 
-    // Multi-axis directional trauma shake when hit
     const shakeAmt = state.hitShake * state.hitShake * motion;
     const shakeX = Math.sin(t * 68) * shakeAmt * 0.11;
     const shakeY = Math.cos(t * 54) * shakeAmt * 0.08;
-    const shakeRoll = Math.sin(t * 43) * shakeAmt * 0.042;
+    const shakeRoll = Math.sin(t * 43) * shakeAmt * 0.04;
 
-    // Crisp upward pitch kick on gunfire
-    const recoilPitch = state.recoilKick * 0.042 * motion;
+    const recoilPitch = state.recoilKick * 0.04 * motion;
     const recoilYaw = Math.sin(t * 31) * state.recoilKick * 0.012 * motion;
 
-    this.camera.position.set(breathX + shakeX, 1.56 + breathY + stepBob + shakeY, this.smoothedZ);
+    this.camera.position.set(
+      breathX + shakeX,
+      CORRIDOR_CAMERA_SPEC.eyeY + breathY + stepBob + shakeY,
+      this.smoothedZ,
+    );
     this.camera.rotation.set(
-      recoilPitch + (state.withdrawing ? -0.025 : 0),
-      recoilYaw + (state.withdrawing ? Math.sin(t * 4.5) * 0.02 : 0),
+      recoilPitch + (state.withdrawing ? -0.022 : 0),
+      recoilYaw + (state.withdrawing ? Math.sin(t * 4.5) * 0.018 : 0),
       shakeRoll,
     );
 
     // Smooth mouse-tracked flashlight cone
     this.smoothedLightX += (state.lightX - this.smoothedLightX) * 0.16;
     this.smoothedLightY += (state.lightY - this.smoothedLightY) * 0.16;
-    const lx = (this.smoothedLightX - 0.5) * 5.2;
-    const ly = 1.56 + (0.45 - this.smoothedLightY) * 3.4;
-    this.flashlight.position.set(this.camera.position.x + 0.16, this.camera.position.y - 0.14, this.camera.position.z - 0.08);
+    const lx = (this.smoothedLightX - 0.5) * 4.8;
+    const ly = CORRIDOR_CAMERA_SPEC.eyeY + (0.45 - this.smoothedLightY) * 3.2;
+    this.flashlight.position.set(
+      this.camera.position.x + 0.16,
+      this.camera.position.y - 0.14,
+      this.camera.position.z - 0.08,
+    );
     this.flashTarget.position.set(lx, ly, this.camera.position.z - 10);
 
     // Flickering overhead fluorescent tubes
     for (const item of this.overheadLights) {
       const wave = Math.sin(t * 2.3 + item.phase) * Math.sin(t * 17.3 + item.phase * 2.1);
-      const drop = wave > 0.88 ? 0.32 : 1.0;
-      item.light.intensity = item.base * (0.86 + 0.14 * Math.sin(t * 1.4 + item.phase)) * drop;
+      const drop = wave > 0.89 ? 0.34 : 1.0;
+      item.light.intensity = item.base * (0.88 + 0.12 * Math.sin(t * 1.4 + item.phase)) * drop;
     }
 
-    // Muzzle flash bounces warm amber off the wet walls & floor
-    this.muzzleLight.position.set(this.camera.position.x + 0.3, this.camera.position.y - 0.22, this.camera.position.z - 0.72);
-    this.muzzleLight.intensity = state.muzzleFlash * 11.5;
-
-    // Parry spark cool-steel bounce
-    this.parryLight.intensity = state.parryFlash * 5.5;
-
-    // Danger pulse intensifies far crimson emergency lamp subtly
-    this.redAlarmLight.intensity = 1.25 + state.dangerIntensity * 1.65 * (0.6 + 0.4 * Math.sin(t * 6.2));
+    this.muzzleLight.position.set(
+      this.camera.position.x + 0.3,
+      this.camera.position.y - 0.22,
+      this.camera.position.z - 0.72,
+    );
+    this.muzzleLight.intensity = state.muzzleFlash * 12.5;
+    this.parryLight.intensity = state.parryFlash * 5.8;
+    this.redAlarmLight.intensity = 1.35 + state.dangerIntensity * 1.65 * (0.6 + 0.4 * Math.sin(t * 6.2));
 
     this.renderer.render(this.scene, this.camera);
   }

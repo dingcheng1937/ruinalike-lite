@@ -1,6 +1,7 @@
 import { headAnchors } from '@combat-art';
 import type { HudSnapshot } from '../../packages/modules/depth-combat/hud';
 import type { Part } from '../../packages/modules/depth-combat/engine/track';
+import { CORRIDOR_CAMERA_SPEC } from './corridor3d';
 
 export type HudEnemy = HudSnapshot['enemies'][number];
 export type HudWeapon = NonNullable<HudSnapshot['weapon']>;
@@ -60,8 +61,12 @@ export interface EnemyVisualInfo {
 
 export interface WeaponVisualInfo {
   kind: 'shot' | 'spread' | 'knife';
-  x: number;
-  width: number;
+  x: number; // horizontal center fraction (0..1)
+  width: number; // square sprite width fraction of stageWidth
+  bottomPx: number; // CSS bottom offset in px
+  muzzleLocalX: number; // 0..1 inside the 2x2 quadrant
+  muzzleLocalY: number; // 0..1 inside the 2x2 quadrant
+  /** Fallback normalized coords used when stage dims aren't supplied. */
   muzzleX: number;
   muzzleY: number;
 }
@@ -105,6 +110,16 @@ export interface CaseAdjacencyLink {
   fromUid: string;
   toUid: string;
   x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+/** Luminous shared grid seam bar between an adjacent mod and the active weapon. */
+export interface CaseBorderConnector {
+  key: string;
+  orientation: 'h' | 'v';
+  x1: number; // normalized 0..1 inside board
   y1: number;
   x2: number;
   y2: number;
@@ -166,20 +181,82 @@ export function resolveEnemyVisual(
 
 /**
  * Pure visual fallback mapping for the held weapon foreground sprite.
+ * Local muzzle coordinates match the 2x2 hands.png quadrant artwork precisely.
  */
 export function resolveWeaponVisual(weapon: HudWeapon): WeaponVisualInfo {
   if (weapon.ammo === null) {
-    return { kind: 'knife', x: 0.85, width: 0.22, muzzleX: 0.78, muzzleY: 0.72 };
+    return {
+      kind: 'knife',
+      x: 0.84,
+      width: 0.21,
+      bottomPx: -18,
+      muzzleLocalX: 0.1,
+      muzzleLocalY: 0.08,
+      muzzleX: 0.76,
+      muzzleY: 0.71,
+    };
   }
   if (/霰弹|shotgun|m870|散弹/i.test(weapon.name)) {
-    return { kind: 'spread', x: 0.83, width: 0.29, muzzleX: 0.70, muzzleY: 0.60 };
+    return {
+      kind: 'spread',
+      x: 0.78,
+      width: 0.28,
+      bottomPx: -26,
+      muzzleLocalX: 0.058,
+      muzzleLocalY: 0.062,
+      muzzleX: 0.656,
+      muzzleY: 0.59,
+    };
   }
-  return { kind: 'shot', x: 0.88, width: 0.22, muzzleX: 0.80, muzzleY: 0.68 };
+  return {
+    kind: 'shot',
+    x: 0.84,
+    width: 0.215,
+    bottomPx: -6,
+    muzzleLocalX: 0.175,
+    muzzleLocalY: 0.072,
+    muzzleX: 0.77,
+    muzzleY: 0.68,
+  };
 }
 
 /**
- * Continuous depth projection for up to 3 corridor enemies.
- * Grounds enemies onto the walkable perspective corridor floor (avoiding side walls).
+ * Exact real-time pixel muzzle position derived from the rendered square `.hud-grip` box,
+ * including CSS `bottomPx`, `lowerPct` translateY and `rotateDeg` around `transform-origin: 50% 85%`.
+ */
+export function computeWeaponMuzzle(
+  wv: WeaponVisualInfo,
+  stageWidth: number,
+  stageHeight: number,
+  lowerPct = 0,
+  rotateDeg = 0,
+): { x: number; y: number } {
+  const sw = Math.max(320, stageWidth);
+  const sh = Math.max(200, stageHeight);
+  const sizePx = wv.width * sw;
+  const cx = wv.x * sw;
+  const leftPx = cx - sizePx / 2;
+  const topPx = sh - wv.bottomPx - sizePx + (lowerPct / 100) * sizePx;
+
+  // Pivot matches CSS `transform-origin: 50% 85%`
+  const pivotX = leftPx + sizePx * 0.5;
+  const pivotY = topPx + sizePx * 0.85;
+  const dx = leftPx + wv.muzzleLocalX * sizePx - pivotX;
+  const dy = topPx + wv.muzzleLocalY * sizePx - pivotY;
+  const rad = (rotateDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+
+  return {
+    x: pivotX + dx * cos - dy * sin,
+    y: pivotY + dx * sin + dy * cos,
+  };
+}
+
+/**
+ * True pinhole 3D perspective projection matching CORRIDOR_CAMERA_SPEC.
+ * Grounds enemies onto the real corridor floor and pulls far lanes cleanly
+ * toward the vanishing point so distant enemies never clip into foreground doors.
  */
 export function projectEnemy(
   enemy: HudEnemy,
@@ -189,27 +266,54 @@ export function projectEnemy(
   reducedMotion = false,
 ): ProjectedEnemy {
   const count = Math.max(1, total);
-  // Keep outer lanes inside the walkable corridor floor width, not on side walls.
-  const laneSpan = count === 1 ? 0 : count === 2 ? 0.36 : 0.44;
-  const lane = count === 1 ? 0 : ((index / (count - 1)) * 2 - 1) * laneSpan;
-  const d = Math.max(0.6, enemy.distance);
-  const chargeBoost = !reducedMotion && enemy.charge > 0 && !enemy.ranged
-    ? Math.pow(windupRatio(enemy), 3) * 0.08
-    : 0;
-  const height = clamp(2.85 / (d + 3.2) + chargeBoost, 0.34, 0.68);
-  const width = (height * SPRITE_ASPECT) / clamp(stageAspect, 0.8, 3.0);
-  const depthPull = clamp(0.76 + 1.8 / (d + 3.2), 0.72, 1.02);
-  const stride = !reducedMotion && enemy.down <= 0 && enemy.charge <= 0 && d > 1.8;
-  const strideX = stride ? Math.sin(d * 5.2 + index * 1.4) * height * 0.01 : 0;
-  const strideY = stride ? Math.abs(Math.sin(d * 5.2 + index * 1.4)) * height * 0.012 : 0;
-  const baseX = clamp(0.5 + lane * 0.56 * depthPull, 0.26, 0.74);
-  const baseFootY = clamp(0.68 + height * 0.36, 0.62, 0.91);
+  const safeAspect = clamp(stageAspect, 0.9, 2.6);
+  const tanHalfV = Math.tan(((CORRIDOR_CAMERA_SPEC.fovDeg / 2) * Math.PI) / 180);
+
+  // World lane X kept well inside walkable floor width (corridor half-width = 2.3m)
+  const worldX =
+    count === 1
+      ? 0
+      : count === 2
+        ? index === 0
+          ? -0.78
+          : 0.78
+        : index === 0
+          ? -1.16
+          : index === 1
+            ? 0
+            : 1.16;
+  const lane = count === 1 ? 0 : worldX / 1.16;
+
+  // Gentle depth mapping keeps 10m visibly far inside the vanishing corridor
+  const z = Math.max(1.25, enemy.distance);
+  const chargeBoost =
+    !reducedMotion && enemy.charge > 0 && !enemy.ranged
+      ? Math.pow(windupRatio(enemy), 3) * 0.08
+      : 0;
+
+  // Scale slightly up near combat (2m) for dramatic presence, shrink realistically at 8-12m
+  const rawHeight = CORRIDOR_CAMERA_SPEC.humanH / (2 * z * tanHalfV);
+  const height = clamp(rawHeight * 0.88 + chargeBoost, 0.14, 0.72);
+  const width = (height * SPRITE_ASPECT) / safeAspect;
+
+  // Ground line anchored accurately to camera horizon (y=0.5)
+  const rawFootY = 0.5 + CORRIDOR_CAMERA_SPEC.eyeY / (2 * z * tanHalfV);
+  const baseFootY = clamp(rawFootY * 0.95 + 0.04, 0.59, 0.93);
   const baseY = baseFootY - height;
-  const x = clamp(baseX + strideX, 0.26, 0.74);
-  const footY = clamp(baseFootY - strideY, 0.60, 0.91);
+
+  // Vanishing-point horizontal convergence
+  const screenOffset = worldX / (2 * z * tanHalfV * safeAspect);
+  const baseX = clamp(0.5 + screenOffset * 1.18, 0.18, 0.82);
+
+  const stride = !reducedMotion && enemy.down <= 0 && enemy.charge <= 0 && z > 1.8;
+  const strideX = stride ? Math.sin(z * 5.2 + index * 1.4) * height * 0.01 : 0;
+  const strideY = stride ? Math.abs(Math.sin(z * 5.2 + index * 1.4)) * height * 0.012 : 0;
+  const x = clamp(baseX + strideX, 0.16, 0.84);
+  const footY = clamp(baseFootY - strideY, 0.58, 0.93);
   const y = footY - height;
   const headY = clamp(baseY, 0.09, 0.62);
-  const zIndex = 40 + Math.round((12 - Math.min(12, d)) * 4) + (enemy.charge > 0 ? 6 : 0);
+  const zIndex = 40 + Math.round((14 - Math.min(14, z)) * 4) + (enemy.charge > 0 ? 6 : 0);
+
   return {
     uid: enemy.uid,
     x,
@@ -222,7 +326,7 @@ export function projectEnemy(
     headY,
     zIndex,
     lane,
-    scale: height / 0.78,
+    scale: height / 0.72,
     strideX,
     strideY,
   };
@@ -549,7 +653,10 @@ export class StrikeTracker {
   private cache = new Map<number, HudStrike>();
 
   sync(state: HudSnapshot): ActiveStrike[] {
-    if (state.time < this.lastTime || (state.strikes.length === 0 && state.time === 0)) {
+    if (
+      state.time < this.lastTime ||
+      (state.strikes.length === 0 && (state.time === 0 || this.cache.size > 0))
+    ) {
       this.seen.clear();
       this.cache.clear();
     }
@@ -635,6 +742,7 @@ function areCellsAdjacent(
 export function buildCaseItemLayouts(state: HudSnapshot): {
   items: CaseItemLayout[];
   adjacencyLinks: CaseAdjacencyLink[];
+  borderConnectors: CaseBorderConnector[];
 } {
   const { cols, rows } = state.board;
   const safeCols = Math.max(1, cols);
@@ -690,6 +798,8 @@ export function buildCaseItemLayouts(state: HudSnapshot): {
     : items.filter((item) => item.category === 'weapon');
 
   const adjacencyLinks: CaseAdjacencyLink[] = [];
+  const borderConnectors: CaseBorderConnector[] = [];
+  const seenSeams = new Set<string>();
   for (const mod of items) {
     if (mod.category !== 'attachment' || mod.consumed) continue;
     for (const weapon of targetWeapons) {
@@ -704,9 +814,35 @@ export function buildCaseItemLayouts(state: HudSnapshot): {
           x2: weapon.centerX,
           y2: weapon.centerY,
         });
+        for (const a of mod.cells) {
+          for (const b of weapon.cells) {
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            if (Math.abs(dx) + Math.abs(dy) !== 1) continue;
+            if (dx !== 0) {
+              const seamX = Math.max(a.x, b.x) / safeCols;
+              const y1 = a.y / safeRows;
+              const y2 = (a.y + 1) / safeRows;
+              const key = `v:${seamX.toFixed(4)}:${y1.toFixed(4)}`;
+              if (!seenSeams.has(key)) {
+                seenSeams.add(key);
+                borderConnectors.push({ key, orientation: 'v', x1: seamX, y1, x2: seamX, y2 });
+              }
+            } else {
+              const seamY = Math.max(a.y, b.y) / safeRows;
+              const x1 = a.x / safeCols;
+              const x2 = (a.x + 1) / safeCols;
+              const key = `h:${x1.toFixed(4)}:${seamY.toFixed(4)}`;
+              if (!seenSeams.has(key)) {
+                seenSeams.add(key);
+                borderConnectors.push({ key, orientation: 'h', x1, y1: seamY, x2, y2: seamY });
+              }
+            }
+          }
+        }
       }
     }
   }
 
-  return { items, adjacencyLinks };
+  return { items, adjacencyLinks, borderConnectors };
 }
