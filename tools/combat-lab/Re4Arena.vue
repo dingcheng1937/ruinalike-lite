@@ -8,13 +8,14 @@ import { Corridor3D } from '../../packages/modules/depth-combat/components/hud/c
 import fallbackBackdropUrl from '../../packages/modules/depth-combat/components/hud/combat-art/corridor_realistic.jpg?url';
 import { FOAM_BG, resolveItemArt } from '../../packages/modules/depth-combat/components/hud/combat-art/items';
 import {
-  computeWeaponMuzzle,
-  enemyPartBoxes,
   projectEnemy,
   resolveEnemyVisual,
-  resolveWeaponVisual,
   type HudEnemy,
 } from '../../packages/modules/depth-combat/components/hud/hudProjection';
+import {
+  SpriteAssetBank,
+  type SpriteSheetKey,
+} from '../../packages/modules/depth-combat/components/hud/fps-sprite-collider';
 import {
   FPS_JUICE_PRESETS,
   type FpsJuiceConfig,
@@ -26,17 +27,19 @@ import {
   computeZoom,
   createFpsAimState,
   getAimScreenPos,
-  queryHitboxes,
   samplePelletPoints,
+  screenToWorld,
   stepFpsAim,
   stepProjectiles,
+  worldToScreen,
+  type FpsCamera,
   type FpsViewport,
-  type HitboxTarget,
 } from '../../packages/modules/depth-combat/engine/fps-ballistics';
 import { FpsVfxPool } from '../../packages/modules/depth-combat/components/hud/fps-vfx';
 import {
   drawDynamicReticle,
   drawGrenadeArcPreview,
+  drawHandsViewmodel,
   drawLockOnReticles,
   drawSniperScopeOverlay,
   drawSpectrumViewmodel,
@@ -47,15 +50,20 @@ import {
   Re4ArenaEngine,
   type ArenaEnemy,
   type ArenaEvent,
+  type ArenaIncomingAxe,
   type ArenaWaveKey,
   type ArenaWeaponPack,
 } from './re4-arena-engine';
 
+const WORLD_W = 1280;
+const WORLD_H = 720;
+
 const props = defineProps<{ catalog: GridCaseCatalog }>();
 
 const engine = new Re4ArenaEngine(props.catalog, 'mixed', 'rpd_case');
-const aim = createFpsAimState(1280, 720);
+const aim = createFpsAimState(WORLD_W, WORLD_H);
 const vfx = new FpsVfxPool();
+const spriteBank = new SpriteAssetBank();
 const juice = reactive<FpsJuiceConfig>({ ...FPS_JUICE_PRESETS.tactical });
 
 const stageEl = ref<HTMLElement | null>(null);
@@ -70,6 +78,7 @@ const waveKey = ref<ArenaWaveKey>('mixed');
 const weaponPack = ref<ArenaWeaponPack>('rpd_case');
 const uiTick = ref(0);
 const stageSize = ref({ width: 960, height: 640 });
+const baseScale = ref(1);
 const animTimeMs = ref(0);
 const pick = ref<{ mode: 'board' | 'tray' | 'craft'; uid: string; itemId: string; rotation: number } | null>(null);
 const caseHint = ref('拖拽或点选左侧托盘配件，将星标(☆)贴近手枪/霰弹枪，立即改变 2D FPS 散布与弹容！');
@@ -84,25 +93,11 @@ let adsToggleTarget = false;
 let shiftDown = false;
 let mouseX = 480;
 let mouseY = 300;
+let lastMuzzle = { x: 760, y: 460 };
 let lockedEnemyUids: string[] = [];
 let lockScanCooldown = 0;
 let damageLog: Array<{ time: number; dmg: number }> = [];
 const pendingTimers = new Set<number>();
-
-const spriteUrls: Record<'default' | 'brute', string> = {
-  default: art.default,
-  brute: art.brute,
-};
-const handsUrl = (art as Record<string, string>).hands ?? '';
-
-const PART_PRIORITY: Record<Part, number> = {
-  weak: 5,
-  hand: 4,
-  head: 3,
-  legs: 2,
-  body: 1,
-  shell: 0,
-};
 
 function later(fn: () => void, ms: number): void {
   const id = window.setTimeout(() => {
@@ -116,14 +111,24 @@ function getViewport(): FpsViewport {
   return {
     width: stageSize.value.width,
     height: stageSize.value.height,
-    worldW: stageSize.value.width,
-    worldH: stageSize.value.height,
-    baseScale: 1,
+    worldW: WORLD_W,
+    worldH: WORLD_H,
+    baseScale: baseScale.value,
   };
 }
 
 function currentWeapon(): FpsWeaponSpec {
   return engine.activeWeapon;
+}
+
+function getCam(): FpsCamera {
+  return {
+    camX: aim.camX,
+    camY: aim.camY,
+    zoom: computeZoom(currentWeapon(), aim.adsProgress),
+    shakeX: aim.shakeX,
+    shakeY: aim.shakeY,
+  };
 }
 
 function enemyToHudShape(e: ArenaEnemy): HudEnemy {
@@ -133,7 +138,8 @@ function enemyToHudShape(e: ArenaEnemy): HudEnemy {
     name: e.revealed ? e.spec.name : '未知',
     hp: e.hp,
     maxHp: e.spec.maxHp,
-    distance: e.distance,
+    // Use smoothly interpolated visualDistance so knockback slides smoothly in Canvas space!
+    distance: e.visualDistance,
     down: e.downMs,
     ranged: e.spec.ranged,
     pursuing: false,
@@ -147,132 +153,145 @@ function enemyToHudShape(e: ArenaEnemy): HudEnemy {
   };
 }
 
-function computeEnemyProjections() {
-  const living = engine.livingEnemies;
-  const aspect = stageSize.value.height > 0 ? stageSize.value.width / stageSize.value.height : 1.5;
-  const list = living.map((e, idx) => {
-    const hud = enemyToHudShape(e);
-    const proj = projectEnemy(hud, idx, living.length, aspect, !juice.sway);
-    const vis = resolveEnemyVisual(hud, e.recentHitMs > 0);
-    const boxes = enemyPartBoxes(vis.sheet, vis.pose, hud.parts);
-    return { enemy: e, hud, proj, vis, boxes };
-  });
-  return list;
+interface WorldEnemyLayout {
+  enemy: ArenaEnemy;
+  hud: HudEnemy;
+  sheet: SpriteSheetKey;
+  pose: number;
+  parts: Part[];
+  x: number; // world X (feet center)
+  y: number; // world Y (feet bottom)
+  width: number;
+  height: number;
 }
 
-/**
- * Converts enemy sprite-local part boxes to current viewport screen pixels
- * accounting for live ADS zoom centered on the stage.
- */
-function buildScreenHitboxes(projections: ReturnType<typeof computeEnemyProjections>): Array<HitboxTarget<string, Part>> {
-  const zoom = computeZoom(currentWeapon(), aim.adsProgress);
-  const w = stageSize.value.width;
-  const h = stageSize.value.height;
-  const cx = w / 2;
-  const cy = h / 2;
-  const panX = (mouseX - cx) * 0.08 * aim.adsProgress;
-  const panY = (mouseY - cy) * 0.06 * aim.adsProgress;
-
-  return projections.map(({ enemy, proj, boxes }) => {
-    const spriteH = proj.height * h;
-    const spriteW = proj.width * w;
-    const baseLeft = (proj.x - proj.width / 2) * w;
-    const baseTop = proj.y * h;
+function computeWorldEnemies(): WorldEnemyLayout[] {
+  const living = [...engine.livingEnemies].sort((a, b) => b.visualDistance - a.visualDistance);
+  return living.map((e, idx) => {
+    const hud = enemyToHudShape(e);
+    const proj = projectEnemy(hud, idx, living.length, WORLD_W / WORLD_H, !juice.sway);
+    const vis = resolveEnemyVisual(hud, e.recentHitMs > 0);
     return {
-      id: enemy.uid,
-      depth: enemy.distance,
-      boxes: boxes.map((r) => {
-        const lx = baseLeft + ((r.x - r.w / 2) / 160) * spriteW;
-        const ly = baseTop + ((r.y - r.h / 2) / 300) * spriteH;
-        const lw = (r.w / 160) * spriteW;
-        const lh = (r.h / 300) * spriteH;
-        const sx = cx + (lx - cx - panX) * zoom + aim.shakeX;
-        const sy = cy + (ly - cy - panY) * zoom + aim.shakeY;
-        return {
-          part: r.part,
-          x: sx,
-          y: sy,
-          w: lw * zoom,
-          h: lh * zoom,
-          priority: PART_PRIORITY[r.part],
-        };
-      }),
+      enemy: e,
+      hud,
+      sheet: vis.sheet,
+      pose: vis.pose,
+      parts: e.revealed ? e.spec.parts : ['shell'],
+      x: proj.x * WORLD_W,
+      y: proj.footY * WORLD_H,
+      width: proj.width * WORLD_W,
+      height: proj.height * WORLD_H,
     };
   });
 }
 
-function getEnemyCenterScreen(uid: string): { x: number; y: number } | null {
-  const projs = computeEnemyProjections();
-  const hit = buildScreenHitboxes(projs).find((t) => t.id === uid);
-  if (!hit || hit.boxes.length === 0) return null;
-  const body = hit.boxes.find((b) => b.part === 'body') ?? hit.boxes[0];
-  return { x: body.x + body.w / 2, y: body.y + body.h / 2 };
+function getWorldEnemyCenter(uid: string): { x: number; y: number } | null {
+  const layout = computeWorldEnemies().find((item) => item.enemy.uid === uid);
+  if (!layout) return null;
+  return { x: layout.x, y: layout.y - layout.height * 0.52 };
 }
 
-function getMuzzleScreen(): { x: number; y: number } {
-  const w = currentWeapon();
-  const wv = resolveWeaponVisual({
-    uid: w.id,
-    name: w.name,
-    ammo: w.resType === 'durability' ? null : 10,
-    draw: 0,
-    cooldown: 1000,
-    remaining: 0,
-    status: '就绪',
-    cores: [],
-  });
-  return computeWeaponMuzzle(wv, stageSize.value.width, stageSize.value.height, aim.vmKick * 0.25, aim.vmKick * 0.2);
+function getAxeWorldState(axe: ArenaIncomingAxe): { x: number; y: number; r: number } {
+  const thrower = computeWorldEnemies().find((l) => l.enemy.uid === axe.enemyUid);
+  const startX = thrower ? thrower.x : WORLD_W * 0.5;
+  const startY = thrower ? thrower.y - thrower.height * 0.72 : WORLD_H * 0.35;
+  const t = Math.min(1, axe.progress);
+  const x = startX + (WORLD_W * 0.5 + axe.xOffset - startX) * t;
+  const arc = Math.sin(t * Math.PI) * -70;
+  const y = startY + (WORLD_H * 0.52 - startY) * t + arc;
+  const r = 14 + t * 28;
+  return { x, y, r };
+}
+
+function hitTestWorldAll(
+  wx: number,
+  wy: number,
+  penetrate = false,
+): { axe?: ArenaIncomingAxe; hits: Array<{ layout: WorldEnemyLayout; part: Part; lx: number; ly: number }> } {
+  // Check incoming flying axes first so shooting an axe out of the air feels snappy!
+  for (const axe of engine.incomingAxes) {
+    const st = getAxeWorldState(axe);
+    if (Math.hypot(wx - st.x, wy - st.y) <= st.r + 8) {
+      return { axe, hits: [] };
+    }
+  }
+
+  // Front-to-back pixel-accurate alpha + anatomy sprite hit testing
+  const layouts = [...computeWorldEnemies()].sort((a, b) => a.enemy.visualDistance - b.enemy.visualDistance);
+  const hits: Array<{ layout: WorldEnemyLayout; part: Part; lx: number; ly: number }> = [];
+  for (const l of layouts) {
+    const res = spriteBank.hitTestSprite(wx, wy, l.sheet, l.pose, l.parts, {
+      x: l.x,
+      y: l.y,
+      width: l.width,
+      height: l.height,
+      swayAngle: l.enemy.swayAngle,
+    });
+    if (res) {
+      hits.push({ layout: l, part: res.part, lx: res.lx, ly: res.ly });
+      if (!penetrate) break;
+    }
+  }
+  return { hits };
 }
 
 function hexColorToNumber(hex: string): number {
-  const clean = hex.replace('#', '');
-  const n = Number.parseInt(clean, 16);
+  const n = Number.parseInt(hex.replace('#', ''), 16);
   return Number.isFinite(n) ? n : 0xffb454;
 }
 
-function spawnEventFeedback(events: ArenaEvent[], screenX: number, screenY: number): void {
+function spawnEventFeedback(events: ArenaEvent[], fallbackWx: number, fallbackWy: number): void {
   for (const ev of events) {
     if (ev.dmg && ev.kind !== 'hurt' && ev.kind !== 'block') {
       damageLog.push({ time: performance.now(), dmg: ev.dmg });
     }
-    const anchor = (ev.enemyUid ? getEnemyCenterScreen(ev.enemyUid) : null) ?? { x: screenX, y: screenY };
+    const enemyCenter = ev.enemyUid ? getWorldEnemyCenter(ev.enemyUid) : null;
+    const wx = ev.wx ?? enemyCenter?.x ?? fallbackWx;
+    const wy = ev.wy ?? enemyCenter?.y ?? fallbackWy;
+
     if (ev.kind === 'miss') {
       aim.hitmarkerTimer = 0.12;
       aim.hitmarkerType = 'miss';
       if (juice.vfx) {
-        vfx.spawnSparks(screenX, screenY, 5, '#94a3b8', 'screen');
-        vfx.spawnText(screenX, screenY - 12, ev.label, ev.color, false, 0.55);
+        vfx.spawnSparks(wx, wy, 5, '#94a3b8', 'world');
+        vfx.spawnText(wx, wy - 14, ev.label, ev.color, false, 0.55);
       }
       continue;
     }
     if (ev.kind === 'hurt') {
       if (juice.shakeScale > 0) aim.shakePower = Math.max(aim.shakePower, 18 * juice.shakeScale);
-      if (juice.vfx) vfx.spawnText(stageSize.value.width * 0.5, stageSize.value.height * 0.3, ev.label, ev.color, true);
+      if (juice.vfx) vfx.spawnText(WORLD_W * 0.5, WORLD_H * 0.28, ev.label, ev.color, true);
       continue;
     }
-    if (ev.kind === 'parry') {
-      if (juice.hitstop) aim.hitstopTimer = 0.05;
+    if (ev.kind === 'parry' || ev.kind === 'axe_intercept') {
+      if (juice.hitstop) aim.hitstopTimer = 0.045;
       if (juice.vfx) {
-        vfx.spawnShockwave(anchor.x, anchor.y, 120, '#7dd3fc', 0.3);
-        vfx.spawnSparks(anchor.x, anchor.y, 20, '#bae6fd', 'screen');
-        vfx.spawnText(anchor.x, anchor.y - 24, ev.label, ev.color, true);
+        vfx.spawnShockwave(wx, wy, 90, ev.kind === 'axe_intercept' ? '#fbbf24' : '#7dd3fc', 0.3);
+        vfx.spawnSparks(wx, wy, 18, ev.color, 'world');
+        vfx.spawnText(wx, wy - 20, ev.label, ev.color, true);
       }
       continue;
     }
     if (ev.kind === 'flash') {
       if (juice.vfx) {
-        vfx.spawnShockwave(stageSize.value.width / 2, stageSize.value.height / 2, stageSize.value.width * 0.65, '#f8fafc', 0.45);
-        vfx.spawnText(stageSize.value.width / 2, stageSize.value.height * 0.35, ev.label, ev.color, true, 1.1);
+        vfx.spawnShockwave(WORLD_W / 2, WORLD_H / 2, 520, '#f8fafc', 0.45);
+        vfx.spawnText(WORLD_W / 2, WORLD_H * 0.34, ev.label, ev.color, true, 1.1);
       }
       continue;
     }
-    if (ev.kind === 'execute' || ev.kind === 'shatter' || ev.kind === 'hit' || ev.kind === 'aoe' || ev.kind === 'burn') {
+    if (
+      ev.kind === 'execute' ||
+      ev.kind === 'shatter' ||
+      ev.kind === 'hit' ||
+      ev.kind === 'aoe' ||
+      ev.kind === 'burn'
+    ) {
       aim.hitmarkerTimer = 0.16;
       aim.hitmarkerType = ev.isArmor ? 'armor' : ev.isCrit ? 'crit' : 'hit';
       if (ev.isCrit && juice.hitstop) aim.hitstopTimer = 0.03;
       if (juice.vfx) {
-        vfx.spawnSparks(anchor.x, anchor.y, ev.isCrit ? 14 : 6, ev.isArmor ? '#7dd3fc' : ev.color, 'screen');
-        vfx.spawnText(anchor.x + (Math.random() - 0.5) * 18, anchor.y - 20, ev.label, ev.color, !!ev.big);
+        vfx.spawnSparks(wx, wy, ev.isCrit ? 14 : 6, ev.isArmor ? '#7dd3fc' : ev.color, 'world');
+        vfx.spawnText(wx + (Math.random() - 0.5) * 14, wy - 16, ev.label, ev.color, !!ev.big);
       }
     }
   }
@@ -284,7 +303,7 @@ function startReload(): void {
     if (aim.heat > 5) {
       aim.heat = 0;
       aim.overheated = false;
-      if (juice.vfx) vfx.spawnSmoke(stageSize.value.width * 0.6, stageSize.value.height * 0.72, 12, 'steam');
+      if (juice.vfx) vfx.spawnSmoke(lastMuzzle.x, lastMuzzle.y, 12, 'steam');
     }
     return;
   }
@@ -304,7 +323,7 @@ function firePrimary(): void {
   const slot = engine.activeSlot;
   if (slot.kind === 'heal') {
     const ev = engine.useHeal();
-    if (ev) spawnEventFeedback([ev], stageSize.value.width / 2, stageSize.value.height / 2);
+    if (ev) spawnEventFeedback([ev], WORLD_W / 2, WORLD_H / 2);
     uiTick.value++;
     return;
   }
@@ -328,38 +347,44 @@ function firePrimary(): void {
   }
 
   aim.fireCooldown = 60 / w.rpm;
+  const vp = getViewport();
+  const cam = getCam();
   const screenAim = getAimScreenPos({ mouseX, mouseY }, aim);
-  const muzzle = getMuzzleScreen();
+  const worldAim = screenToWorld(screenAim.x, screenAim.y, vp, cam);
   applyRecoilImpulse(aim, w, juice);
 
   if (w.optic === 'ghost_ring') {
     aim.vmPump = 1;
     later(() => {
-      if (juice.vfx) vfx.spawnShell('12g', muzzle.x + 18, muzzle.y + 18);
+      if (juice.vfx) vfx.spawnShell('12g', lastMuzzle.x + 22, lastMuzzle.y + 22);
     }, 200);
   } else if (w.optic === 'scope') {
     aim.vmBolt = 1;
     later(() => {
-      if (juice.vfx && w.shell) vfx.spawnShell(w.shell, muzzle.x + 18, muzzle.y + 18);
+      if (juice.vfx && w.shell) vfx.spawnShell(w.shell, lastMuzzle.x + 22, lastMuzzle.y + 22);
     }, 260);
   } else if (w.shell && juice.vfx) {
-    vfx.spawnShell(w.shell, muzzle.x + 14, muzzle.y + 16);
+    vfx.spawnShell(w.shell, lastMuzzle.x + 18, lastMuzzle.y + 18);
   }
 
   if (juice.flash && juice.vfx && w.paradigm !== 'melee') {
-    vfx.spawnSmoke(muzzle.x, muzzle.y, w.optic === 'ghost_ring' ? 8 : 3, 'smoke');
+    vfx.spawnSmoke(lastMuzzle.x, lastMuzzle.y, w.optic === 'ghost_ring' ? 8 : 3, 'smoke');
   }
 
-  const projections = computeEnemyProjections();
-  const hitboxes = buildScreenHitboxes(projections);
-
   if (w.paradigm === 'melee') {
-    const hits = queryHitboxes(screenAim.x, screenAim.y, hitboxes, false);
+    const q = hitTestWorldAll(worldAim.x, worldAim.y, false);
     const evs = engine.fireWeapon(
       w,
-      hits.map((h) => ({ enemyUid: h.targetId, part: h.part })),
+      q.hits.map((h) => ({
+        enemyUid: h.layout.enemy.uid,
+        part: h.part,
+        lx: h.lx,
+        ly: h.ly,
+        wx: worldAim.x,
+        wy: worldAim.y,
+      })),
     );
-    spawnEventFeedback(evs, screenAim.x, screenAim.y);
+    spawnEventFeedback(evs, worldAim.x, worldAim.y);
   } else if (w.id === 'flare' || w.id === 'm79_launcher' || w.id === 'fire_tome') {
     if (w.resType === 'ammo' && w.ammoPool) {
       const pool = engine.ammoPools[w.ammoPool];
@@ -370,14 +395,15 @@ function firePrimary(): void {
       engine.stats.shotsFired++;
       engine.selectSlot(0);
     }
+    const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
     const flightTime = w.id === 'fire_tome' ? 0.34 : 0.48;
     const g = w.id === 'fire_tome' ? 0 : 760;
     vfx.projectiles.push({
       type: w.id === 'flare' ? 'flashbang' : w.id === 'fire_tome' ? 'fireball' : 'grenade',
-      x: muzzle.x,
-      y: muzzle.y,
-      vx: (screenAim.x - muzzle.x) / flightTime,
-      vy: (screenAim.y - muzzle.y - 0.5 * g * flightTime * flightTime) / flightTime,
+      x: startW.x,
+      y: startW.y,
+      vx: (worldAim.x - startW.x) / flightTime,
+      vy: (worldAim.y - startW.y - 0.5 * g * flightTime * flightTime) / flightTime,
       g,
       life: flightTime,
       maxLife: flightTime,
@@ -386,30 +412,32 @@ function firePrimary(): void {
       aoeRadius: w.aoeRadius ?? 160,
     });
   } else if (w.id === 'storm_staff') {
-    const hits = queryHitboxes(screenAim.x, screenAim.y, hitboxes, false);
-    const targetId = hits[0]?.targetId ?? engine.livingEnemies[0]?.uid;
+    const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
+    const q = hitTestWorldAll(worldAim.x, worldAim.y, false);
+    const targetId = q.hits[0]?.layout.enemy.uid ?? engine.livingEnemies[0]?.uid;
     if (targetId) {
-      const c = getEnemyCenterScreen(targetId) ?? screenAim;
-      if (juice.vfx) vfx.spawnLightning(muzzle.x, muzzle.y, c.x, c.y, '#38bdf8', 3);
+      const c = getWorldEnemyCenter(targetId) ?? worldAim;
+      if (juice.vfx) vfx.spawnLightning(startW.x, startW.y, c.x, c.y, '#38bdf8', 3);
       const evs = engine.resolveChainLightning(targetId, w.damage, 3);
       spawnEventFeedback(evs, c.x, c.y);
     }
   } else if (w.id === 'astral_wand') {
     if (lockedEnemyUids.length > 0) fireLockedMissiles();
     else {
+      const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
       const targetId = engine.livingEnemies[0]?.uid ?? null;
-      const dest = targetId ? getEnemyCenterScreen(targetId) ?? screenAim : screenAim;
+      const dest = targetId ? getWorldEnemyCenter(targetId) ?? worldAim : worldAim;
       vfx.projectiles.push({
         type: 'missile',
-        p0x: muzzle.x,
-        p0y: muzzle.y,
-        cx: (muzzle.x + dest.x) / 2 - 120,
-        cy: Math.min(muzzle.y, dest.y) - 100,
+        p0x: startW.x,
+        p0y: startW.y,
+        cx: (startW.x + dest.x) / 2 - 120,
+        cy: Math.min(startW.y, dest.y) - 100,
         tx: dest.x,
         ty: dest.y,
         targetId,
-        x: muzzle.x,
-        y: muzzle.y,
+        x: startW.x,
+        y: startW.y,
         vx: 0,
         vy: 0,
         g: 0,
@@ -424,17 +452,49 @@ function firePrimary(): void {
       });
     }
   } else {
-    // Hitscan single bullet or 8-pellet shotgun
+    // Hitscan single bullet or 8-pellet shotgun using unified world coordinates + pixel collider
     const pellets = samplePelletPoints(screenAim, w, aim, juice);
-    const hitList: Array<{ enemyUid: string; part: Part }> = [];
+    const hitList: Array<{ enemyUid: string; part: Part; lx: number; ly: number; wx: number; wy: number }> = [];
+    let interceptedAxe: ArenaIncomingAxe | null = null;
+    let interceptPt = worldAim;
+
     for (const p of pellets) {
-      const res = queryHitboxes(p.sx, p.sy, hitboxes, !!w.pierce);
-      for (const h of res) {
-        hitList.push({ enemyUid: h.targetId, part: h.part });
+      const wp = screenToWorld(p.sx, p.sy, vp, cam);
+      const q = hitTestWorldAll(wp.x, wp.y, !!w.pierce);
+      if (q.axe && !interceptedAxe) {
+        interceptedAxe = q.axe;
+        interceptPt = wp;
+        continue;
+      }
+      if (q.hits.length > 0) {
+        for (const h of q.hits) {
+          hitList.push({
+            enemyUid: h.layout.enemy.uid,
+            part: h.part,
+            lx: h.lx,
+            ly: h.ly,
+            wx: wp.x,
+            wy: wp.y,
+          });
+        }
+      } else if (juice.vfx) {
+        // Wall / background spark at exact missed bullet landing point!
+        vfx.spawnSparks(wp.x, wp.y, 4, '#94a3b8', 'world');
       }
     }
-    const evs = engine.fireWeapon(w, hitList);
-    spawnEventFeedback(evs, screenAim.x, screenAim.y);
+
+    if (interceptedAxe) {
+      if (w.resType === 'ammo' && w.ammoPool) {
+        const pool = engine.ammoPools[w.ammoPool];
+        if (pool) pool.mag = Math.max(0, pool.mag - 1);
+      }
+      engine.stats.shotsFired++;
+      const ev = engine.interceptAxe(interceptedAxe.id, interceptPt.x, interceptPt.y);
+      if (ev) spawnEventFeedback([ev], interceptPt.x, interceptPt.y);
+    } else {
+      const evs = engine.fireWeapon(w, hitList);
+      spawnEventFeedback(evs, worldAim.x, worldAim.y);
+    }
   }
   uiTick.value++;
 }
@@ -442,22 +502,22 @@ function firePrimary(): void {
 function fireLockedMissiles(): void {
   const list = [...lockedEnemyUids];
   lockedEnemyUids = [];
-  const muzzle = getMuzzleScreen();
+  const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, getViewport(), getCam());
   list.forEach((uid, i) => {
     later(() => {
       if (aim.mana >= 8) aim.mana -= 8;
-      const dest = getEnemyCenterScreen(uid) ?? { x: stageSize.value.width / 2, y: stageSize.value.height / 2 };
+      const dest = getWorldEnemyCenter(uid) ?? { x: WORLD_W / 2, y: WORLD_H / 2 };
       vfx.projectiles.push({
         type: 'missile',
-        p0x: muzzle.x,
-        p0y: muzzle.y,
-        cx: (muzzle.x + dest.x) / 2 + (i % 2 === 0 ? -130 : 130),
-        cy: Math.min(muzzle.y, dest.y) - 110,
+        p0x: startW.x,
+        p0y: startW.y,
+        cx: (startW.x + dest.x) / 2 + (i % 2 === 0 ? -130 : 130),
+        cy: Math.min(startW.y, dest.y) - 110,
         tx: dest.x,
         ty: dest.y,
         targetId: uid,
-        x: muzzle.x,
-        y: muzzle.y,
+        x: startW.x,
+        y: startW.y,
         vx: 0,
         vy: 0,
         g: 0,
@@ -478,20 +538,23 @@ function fireRailgun(charge: number): void {
   const w = currentWeapon();
   if (charge < 0.25) return;
   aim.fireCooldown = 0.65;
+  const vp = getViewport();
+  const cam = getCam();
   const sa = getAimScreenPos({ mouseX, mouseY }, aim);
-  const muzzle = getMuzzleScreen();
-  if (juice.shakeScale > 0) aim.shakePower = Math.max(aim.shakePower, 20 * juice.shakeScale);
+  const wp = screenToWorld(sa.x, sa.y, vp, cam);
+  const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
+  if (juice.shakeScale > 0) aim.shakePower = Math.max(aim.shakePower, 22 * juice.shakeScale);
+  aim.recoilPitch -= 38 * juice.shakeScale;
   if (juice.hitstop) aim.hitstopTimer = 0.04;
-  if (juice.vfx) vfx.spawnRailBeam(muzzle.x, muzzle.y, sa.x, sa.y);
+  if (juice.vfx) vfx.spawnRailBeam(startW.x, startW.y, wp.x, wp.y);
 
-  const hitboxes = buildScreenHitboxes(computeEnemyProjections());
-  const hits = queryHitboxes(sa.x, sa.y, hitboxes, true);
+  const q = hitTestWorldAll(wp.x, wp.y, true);
   const evs = engine.fireWeapon(
     w,
-    hits.map((h) => ({ enemyUid: h.targetId, part: h.part })),
+    q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y })),
     { damageMult: 0.55 + charge * 0.7, apOverride: true, consumeResource: true },
   );
-  spawnEventFeedback(evs, sa.x, sa.y);
+  spawnEventFeedback(evs, wp.x, wp.y);
   uiTick.value++;
 }
 
@@ -513,7 +576,6 @@ function toggleCase(open?: boolean): void {
 
 function autoEquipBestMods(): void {
   const board = engine.board;
-  // Move core weapons + laser/speed_loader/shotgun_choke onto board if in tray
   const placements: Array<{ id: string; x: number; y: number; rot: number }> = [
     { id: 'sls_pistol', x: 0, y: 0, rot: 0 },
     { id: 'laser_sight', x: 2, y: 0, rot: 2 },
@@ -540,11 +602,9 @@ function autoEquipBestMods(): void {
 function onPickBoard(inst: CaseInstance): void {
   pick.value = { mode: 'board', uid: inst.uid, itemId: inst.id, rotation: inst.rotation };
 }
-
 function onPickTray(inst: CaseInstance): void {
   pick.value = { mode: 'tray', uid: inst.uid, itemId: inst.id, rotation: inst.rotation };
 }
-
 function onPlaceAt(x: number, y: number): void {
   const p = pick.value;
   if (!p) return;
@@ -562,7 +622,6 @@ function onPlaceAt(x: number, y: number): void {
     caseHint.value = '格位不足或重叠，请旋转 (R) 或换位置。';
   }
 }
-
 function rotatePick(): void {
   if (pick.value) pick.value.rotation = (pick.value.rotation + 1) % 4;
 }
@@ -577,6 +636,10 @@ function resetWave(key: ArenaWaveKey = waveKey.value): void {
   aim.heat = 0;
   aim.overheated = false;
   aim.mana = 100;
+  aim.camX = WORLD_W / 2;
+  aim.camY = WORLD_H / 2;
+  aim.recoilPitch = 0;
+  aim.recoilYaw = 0;
   uiTick.value++;
 }
 
@@ -603,6 +666,7 @@ function updateSizes(): void {
   const rect = stageEl.value.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return;
   stageSize.value = { width: rect.width, height: rect.height };
+  baseScale.value = Math.max(rect.width / WORLD_W, rect.height / WORLD_H);
   corridor3d?.resize(rect.width, rect.height);
   const c = fpsCanvasEl.value;
   if (c) {
@@ -634,6 +698,7 @@ function tick(now: number): void {
   const w = currentWeapon();
   const rmbActive = !caseOpen.value && !aim.reloading && (juice.adsMode === 'hold' ? rmbDown : adsToggleTarget);
 
+  // Restrained camera pan keeps the narrow 3D corridor & enemies cleanly framed while preserving live ADS pan & recoil pull-up.
   const aimStep = stepFpsAim(
     aim,
     w,
@@ -641,7 +706,7 @@ function tick(now: number): void {
     { mouseX, mouseY, mouseDown: mouseDown && !caseOpen.value, rmbActive, shiftDown },
     rawDt,
     getViewport(),
-    { allowPan: false, canHoldBreath: w.optic === 'scope' || aim.adsProgress > 0.6 },
+    { allowPan: true, panScale: 0.2, canHoldBreath: w.optic === 'scope' || aim.adsProgress > 0.6 },
   );
 
   if (aimStep.reloadCompleted) {
@@ -650,15 +715,18 @@ function tick(now: number): void {
   }
   if (aimStep.firedRailCharge >= 0.25) fireRailgun(aimStep.firedRailCharge);
   if (aimStep.firedMeteorCharge > 0.15) {
+    const vp = getViewport();
+    const cam = getCam();
     const sa = getAimScreenPos({ mouseX, mouseY }, aim);
-    const muzzle = getMuzzleScreen();
+    const wp = screenToWorld(sa.x, sa.y, vp, cam);
+    const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
     aim.mana = Math.max(0, aim.mana - 28);
     vfx.projectiles.push({
       type: 'fireball',
-      x: muzzle.x,
-      y: muzzle.y,
-      vx: (sa.x - muzzle.x) / 0.42,
-      vy: (sa.y - muzzle.y) / 0.42,
+      x: startW.x,
+      y: startW.y,
+      vx: (wp.x - startW.x) / 0.42,
+      vy: (wp.y - startW.y) / 0.42,
       g: 0,
       life: 0.42,
       maxLife: 0.42,
@@ -679,19 +747,20 @@ function tick(now: number): void {
       if (aim.heat >= 100) {
         aim.heat = 100;
         aim.overheated = true;
-        if (juice.vfx) vfx.spawnSmoke(stageSize.value.width * 0.6, stageSize.value.height * 0.72, 10, 'steam');
+        if (juice.vfx) vfx.spawnSmoke(lastMuzzle.x, lastMuzzle.y, 10, 'steam');
       }
       aim.beamTickTimer -= dt;
       if (aim.beamTickTimer <= 0) {
         aim.beamTickTimer = 0.08;
         const sa = getAimScreenPos({ mouseX, mouseY }, aim);
-        const hits = queryHitboxes(sa.x, sa.y, buildScreenHitboxes(computeEnemyProjections()), false);
+        const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
+        const q = hitTestWorldAll(wp.x, wp.y, false);
         const evs = engine.fireWeapon(
           w,
-          hits.map((h) => ({ enemyUid: h.targetId, part: h.part })),
+          q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y })),
           { consumeResource: false, damageMult: overdrive ? 1.6 : 1, apOverride: overdrive },
         );
-        spawnEventFeedback(evs, sa.x, sa.y);
+        spawnEventFeedback(evs, wp.x, wp.y);
         uiTick.value++;
       }
     }
@@ -703,13 +772,14 @@ function tick(now: number): void {
       if (aim.beamTickTimer <= 0) {
         aim.beamTickTimer = 0.09;
         const sa = getAimScreenPos({ mouseX, mouseY }, aim);
-        const hits = queryHitboxes(sa.x, sa.y, buildScreenHitboxes(computeEnemyProjections()), false);
+        const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
+        const q = hitTestWorldAll(wp.x, wp.y, false);
         const evs = engine.fireWeapon(
           w,
-          hits.map((h) => ({ enemyUid: h.targetId, part: h.part })),
+          q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y })),
           { consumeResource: false, chillAdd: 26 },
         );
-        spawnEventFeedback(evs, sa.x, sa.y);
+        spawnEventFeedback(evs, wp.x, wp.y);
         uiTick.value++;
       }
     }
@@ -719,9 +789,10 @@ function tick(now: number): void {
         lockScanCooldown -= rawDt;
         if (lockScanCooldown <= 0) {
           const sa = getAimScreenPos({ mouseX, mouseY }, aim);
-          const hit = queryHitboxes(sa.x, sa.y, buildScreenHitboxes(computeEnemyProjections()), false)[0];
-          if (hit) {
-            lockedEnemyUids.push(hit.targetId);
+          const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
+          const q = hitTestWorldAll(wp.x, wp.y, false);
+          if (q.hits[0]) {
+            lockedEnemyUids.push(q.hits[0].layout.enemy.uid);
             lockScanCooldown = 0.16;
           }
         }
@@ -736,7 +807,7 @@ function tick(now: number): void {
       firePrimary();
     }
 
-    const impacts = stepProjectiles(vfx.projectiles, dt, (id) => getEnemyCenterScreen(id));
+    const impacts = stepProjectiles(vfx.projectiles, dt, (id) => getWorldEnemyCenter(id));
     for (const ev of impacts) {
       const p = ev.projectile;
       if (p.type === 'flashbang') {
@@ -751,17 +822,17 @@ function tick(now: number): void {
         if (juice.vfx) vfx.spawnShockwave(ev.x, ev.y, p.aoeRadius || 140, '#f97316');
         spawnEventFeedback(res, ev.x, ev.y);
       } else if (p.type === 'icelance') {
-        const hits = queryHitboxes(ev.x, ev.y, buildScreenHitboxes(computeEnemyProjections()), false);
+        const q = hitTestWorldAll(ev.x, ev.y, false);
         const res = engine.fireWeapon(
           w,
-          hits.map((h) => ({ enemyUid: h.targetId, part: h.part })),
+          q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: ev.x, wy: ev.y })),
           { consumeResource: false, damageMult: 4.5, apOverride: true, shatter: true, chillAdd: 40 },
         );
         spawnEventFeedback(res, ev.x, ev.y);
       } else if (p.type === 'missile' && p.targetId) {
         const res = engine.fireWeapon(
           w,
-          [{ enemyUid: p.targetId, part: 'body' }],
+          [{ enemyUid: p.targetId, part: 'body', wx: ev.x, wy: ev.y }],
           { consumeResource: false, apOverride: true },
         );
         spawnEventFeedback(res, ev.x, ev.y);
@@ -771,16 +842,16 @@ function tick(now: number): void {
 
     const simEvents = engine.step(dt);
     if (simEvents.length > 0) {
-      spawnEventFeedback(simEvents, stageSize.value.width / 2, stageSize.value.height / 2);
+      spawnEventFeedback(simEvents, WORLD_W / 2, WORLD_H / 2);
       uiTick.value++;
     }
 
     vfx.step(dt, rawDt);
   }
 
-  // Render 3D corridor synced with live ADS zoom & recoil
+  // Sync 3D corridor camera with the exact same live ADS zoom, pan, and recoil!
   const living = engine.livingEnemies;
-  const closestDist = living[0]?.distance ?? 9;
+  const closestDist = living[0]?.visualDistance ?? 9;
   const zoom = computeZoom(w, aim.adsProgress);
   if (corridor3d && !caseOpen.value) {
     corridor3d.render({
@@ -794,23 +865,28 @@ function tick(now: number): void {
       recoilKick: Math.min(1, aim.vmKick / 40),
       hitShake: Math.min(1, aim.shakePower / 18),
       parryFlash: 0,
-      dangerIntensity: engine.hp <= 35 ? 0.85 : living.some((e) => engine.isEnemyInYellowWindow(e)) ? 0.7 : 0,
+      dangerIntensity:
+        engine.hp <= 35 || engine.incomingAxes.length > 0
+          ? 0.9
+          : living.some((e) => engine.isEnemyInYellowWindow(e))
+            ? 0.7
+            : 0,
       reducedMotion: !juice.sway,
       adsZoom: zoom,
-      aimPanX: stageSize.value.width > 0 ? ((mouseX - stageSize.value.width / 2) / (stageSize.value.width / 2)) * aim.adsProgress : 0,
-      aimPanY: stageSize.value.height > 0 ? ((mouseY - stageSize.value.height / 2) / (stageSize.value.height / 2)) * aim.adsProgress : 0,
-      recoilPitch: -aim.recoilPitch * 0.0014,
-      recoilYaw: aim.recoilYaw * 0.0014,
+      aimPanX: (aim.camX - WORLD_W / 2) / (WORLD_W * 0.45),
+      aimPanY: (aim.camY - WORLD_H / 2) / (WORLD_H * 0.45),
+      recoilPitch: -aim.recoilPitch * 0.0022,
+      recoilYaw: aim.recoilYaw * 0.0022,
       flashColorHex: hexColorToNumber(w.flashColor),
     });
   }
 
-  renderOverlayCanvas(now);
+  renderUnifiedCanvas(now);
   damageLog = damageLog.filter((d) => now - d.time <= 2000);
   rafId = requestAnimationFrame(tick);
 }
 
-function renderOverlayCanvas(now: number): void {
+function renderUnifiedCanvas(now: number): void {
   const c = fpsCanvasEl.value;
   if (!c) return;
   const ctx = c.getContext('2d');
@@ -821,41 +897,171 @@ function renderOverlayCanvas(now: number): void {
   ctx.clearRect(0, 0, width, height);
 
   const w = currentWeapon();
+  const vp = getViewport();
+  const cam = getCam();
+  const scale = baseScale.value * cam.zoom;
   const screenAim = getAimScreenPos({ mouseX, mouseY }, aim);
-  const muzzle = getMuzzleScreen();
-  const inScope = w.optic === 'scope' && aim.adsProgress > 0.58;
+  const worldAim = screenToWorld(screenAim.x, screenAim.y, vp, cam);
 
+  // Hover detection in unified world space (non-locking visual aid only!)
+  const hoverCheck = hitTestWorldAll(worldAim.x, worldAim.y, false);
+  const hoveredHit = hoverCheck.hits[0];
+
+  // ============== UNIFIED WORLD SPACE PASS ==============
+  ctx.save();
+  ctx.translate(width / 2 + cam.shakeX, height / 2 + cam.shakeY);
+  ctx.scale(scale, scale);
+  ctx.translate(-cam.camX, -cam.camY);
+
+  // 1. Living enemies (back-to-front) with pixel-accurate sprites, decals & sway physics
+  const layouts = computeWorldEnemies();
+  for (const l of layouts) {
+    const e = l.enemy;
+    spriteBank.drawSpriteTarget(
+      ctx,
+      l.sheet,
+      l.pose,
+      {
+        x: l.x,
+        y: l.y,
+        width: l.width,
+        height: l.height,
+        swayAngle: e.swayAngle,
+        hitFlash: e.hitFlash,
+        chill: e.chill,
+        frozen: e.frozenTimer > 0,
+        burning: e.burnTimer > 0,
+        down: e.downMs > 0,
+        unknown: !e.revealed,
+      },
+      e.decals,
+      {
+        nowMs: now,
+        parts: l.parts,
+        hoverPart: hoveredHit?.layout.enemy.uid === e.uid ? hoveredHit.part : null,
+      },
+    );
+
+    // Overhead compact status bar anchored directly in world space above head
+    const bx = l.x;
+    const by = l.y - l.height - 10;
+    const bw = 96;
+    ctx.save();
+    ctx.fillStyle = 'rgba(4, 7, 12, 0.78)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.3)';
+    ctx.lineWidth = 1;
+    ctx.fillRect(bx - bw / 2, by - 26, bw, 24);
+    ctx.strokeRect(bx - bw / 2, by - 26, bw, 24);
+
+    ctx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
+    ctx.fillStyle = '#f1f5f9';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${e.uid} ${e.revealed ? e.spec.name : '未知'}`, bx - bw / 2 + 5, by - 14);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText(`${e.distance.toFixed(1)}m`, bx + bw / 2 - 5, by - 14);
+
+    // HP bar
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(bx - bw / 2 + 5, by - 9, bw - 10, 4);
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(bx - bw / 2 + 5, by - 9, (bw - 10) * Math.max(0, e.hp / e.spec.maxHp), 4);
+
+    // Yellow-window parry progress bar when winding up
+    if (e.chargeMs > 0 && e.downMs <= 0) {
+      const yellow = engine.isEnemyInYellowWindow(e);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(bx - bw / 2 + 5, by - 36, bw - 10, 6);
+      ctx.fillStyle = yellow ? '#fef08a' : '#f59e0b';
+      ctx.fillRect(bx - bw / 2 + 5, by - 36, (bw - 10) * Math.min(1, e.chargeMs / e.spec.windupMs), 6);
+      ctx.font = 'bold 9px "JetBrains Mono", Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = yellow ? '#fef08a' : '#fcd34d';
+      ctx.fillText(yellow ? '[SPACE] 弹反!' : '前摇蓄力', bx, by - 40);
+    } else if (e.downMs > 0) {
+      ctx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#facc15';
+      ctx.fillText('[F] 体术处决', bx, by - 32);
+    }
+    ctx.restore();
+  }
+
+  // 2. Incoming rotating thrown axes (shoot down or SPACE parry!)
+  for (const axe of engine.incomingAxes) {
+    const st = getAxeWorldState(axe);
+    const inYellow = engine.isAxeInYellowWindow(axe);
+    ctx.save();
+    ctx.translate(st.x, st.y);
+    // High-contrast incoming danger ring
+    ctx.strokeStyle = inYellow ? '#fef08a' : '#f97316';
+    ctx.lineWidth = inYellow ? 3 : 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, st.r + 5, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.rotate(now * 0.022);
+    ctx.fillStyle = '#92400e';
+    ctx.fillRect(-3, -st.r * 0.8, 6, st.r * 1.6);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.moveTo(0, -st.r * 0.65);
+    ctx.lineTo(st.r * 0.72, -st.r * 0.25);
+    ctx.lineTo(st.r * 0.55, st.r * 0.25);
+    ctx.lineTo(0, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = inYellow ? '#fef08a' : '#fdba74';
+    ctx.fillText(inYellow ? '[SPACE] 弹斧!' : '射击拦截', st.x, st.y + st.r + 15);
+    ctx.restore();
+  }
+
+  // 3. Beams, projectiles, world sparks, floating damage texts (all in SAME world space!)
   const beamDraw = aim.beamActive
     ? {
-        x1: muzzle.x,
-        y1: muzzle.y,
-        x2: screenAim.x,
-        y2: screenAim.y,
+        x1: screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam).x,
+        y1: screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam).y,
+        x2: worldAim.x,
+        y2: worldAim.y,
         frost: w.id === 'frost_prism',
         focused: aim.adsProgress > 0.5,
       }
     : undefined;
   vfx.drawBeamsAndProjectiles(ctx, beamDraw);
   vfx.drawParticles(ctx, 'world');
+  vfx.drawTexts(ctx);
+  ctx.restore();
+
+  // ============== SCREEN SPACE PASS ==============
   vfx.drawShells(ctx);
   vfx.drawParticles(ctx, 'screen');
-  vfx.drawTexts(ctx);
 
-  // Use procedural canvas viewmodel for scope/experimental weapons, photoreal hands.png for RE4R weapons
+  const inScope = w.optic === 'scope' && aim.adsProgress > 0.58;
+  const handsImg = spriteBank.handsImage;
   if (inScope) {
     drawSniperScopeOverlay(ctx, aim, screenAim, { width, height }, now);
-  } else if (!w.re4HandKind) {
+    lastMuzzle = { x: width * 0.55, y: height * 0.8 };
+  } else if (handsImg && w.re4HandKind) {
+    const m = drawHandsViewmodel(
+      ctx,
+      handsImg,
+      w.re4HandKind,
+      w,
+      aim,
+      screenAim,
+      { width, height },
+      juice,
+      engine.guardRemainingMs > 0,
+    );
+    lastMuzzle = { x: m.muzzleX, y: m.muzzleY };
+  } else {
     drawSpectrumViewmodel(ctx, w, aim, screenAim, { width, height }, juice, now);
-  } else if (aim.flashTimer > 0 && juice.flash) {
-    const fr = w.re4HandKind === 'spread' ? 88 : 56;
-    const fg = ctx.createRadialGradient(muzzle.x, muzzle.y, 4, muzzle.x, muzzle.y, fr);
-    fg.addColorStop(0, '#ffffff');
-    fg.addColorStop(0.35, w.flashColor);
-    fg.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = fg;
-    ctx.beginPath();
-    ctx.arc(muzzle.x, muzzle.y, fr, 0, Math.PI * 2);
-    ctx.fill();
+    lastMuzzle = { x: width * 0.62, y: height * 0.72 };
   }
 
   if ((w.id === 'flare' || w.id === 'm79_launcher') && aim.adsProgress > 0.25) {
@@ -870,80 +1076,34 @@ function renderOverlayCanvas(now: number): void {
 
   if (w.id === 'astral_wand' && lockedEnemyUids.length > 0) {
     const pts = lockedEnemyUids
-      .map((id) => getEnemyCenterScreen(id))
-      .filter((p): p is { x: number; y: number } => !!p);
+      .map((id) => getWorldEnemyCenter(id))
+      .filter((p): p is { x: number; y: number } => !!p)
+      .map((wp) => worldToScreen(wp.x, wp.y, vp, cam));
     drawLockOnReticles(ctx, pts);
   }
 
-  // Hover inspection hint (non-locking!)
-  const hovered = queryHitboxes(screenAim.x, screenAim.y, buildScreenHitboxes(computeEnemyProjections()), false)[0];
   let hoverLabel = '';
   let isOutOfRange = false;
-  if (hovered) {
-    const foe = engine.livingEnemies.find((e) => e.uid === hovered.targetId);
-    if (foe) {
-      isOutOfRange = foe.distance > w.range;
-      hoverLabel = `${foe.uid} ${labels[hovered.part]} · ${foe.distance.toFixed(1)}m${isOutOfRange ? ' 超距' : ''}`;
-    }
+  if (hoverCheck.axe) {
+    hoverLabel = '飞斧 · 射击击落!';
+  } else if (hoveredHit) {
+    const foe = hoveredHit.layout.enemy;
+    isOutOfRange = foe.distance > w.range;
+    hoverLabel = `${foe.uid} ${labels[hoveredHit.part]} · ${foe.distance.toFixed(1)}m${isOutOfRange ? ' 超距' : ''}`;
   }
 
   const ammoPool = engine.activeAmmo;
   drawDynamicReticle(ctx, w, aim, screenAim, juice, {
     inScope,
     re4Style: true,
-    muzzleOrigin: muzzle,
+    muzzleOrigin: lastMuzzle,
     isEmpty: w.resType === 'ammo' && !!ammoPool && ammoPool.mag <= 0,
     isOutOfRange,
     hoverLabel,
   });
 }
 
-// Computed view bindings
-const projectedEnemies = computed(() => {
-  void uiTick.value;
-  return computeEnemyProjections();
-});
-
-const worldTransformStyle = computed(() => {
-  const w = currentWeapon();
-  const zoom = computeZoom(w, aim.adsProgress);
-  const cx = stageSize.value.width / 2;
-  const cy = stageSize.value.height / 2;
-  const panX = (mouseX - cx) * 0.08 * aim.adsProgress;
-  const panY = (mouseY - cy) * 0.06 * aim.adsProgress;
-  return {
-    transform: `translate3d(${(aim.shakeX - panX * zoom).toFixed(1)}px, ${(aim.shakeY - panY * zoom).toFixed(1)}px, 0) scale(${zoom.toFixed(3)})`,
-  };
-});
-
-const gripStyle = computed(() => {
-  void uiTick.value;
-  const w = currentWeapon();
-  if (!handsUrl || !w.re4HandKind) return null;
-  const wv = resolveWeaponVisual({
-    uid: w.id,
-    name: w.name,
-    ammo: w.resType === 'durability' ? null : 10,
-    draw: 0,
-    cooldown: 1000,
-    remaining: 0,
-    status: '就绪',
-    cores: [],
-  });
-  const lower = aim.vmKick * 0.4 + (aim.reloading ? 24 : 0) + Math.sin(aim.vmPump * Math.PI) * 18;
-  const rot = aim.vmKick * (w.re4HandKind === 'spread' ? 0.32 : 0.2);
-  return {
-    backgroundImage: `url(${handsUrl})`,
-    left: `${wv.x * 100}%`,
-    bottom: `${wv.bottomPx}px`,
-    width: `${wv.width * 100}%`,
-    transform:
-      engine.guardRemainingMs > 0
-        ? undefined
-        : `translate(-50%, ${lower.toFixed(1)}%) rotate(${rot.toFixed(1)}deg)`,
-  };
-});
-
+// UI Computed bindings
 const ecgTone = computed(() => (engine.hp <= 35 ? 'danger' : engine.hp <= 60 ? 'caution' : 'fine'));
 const ecgPolyline = computed(() => {
   const speed = ecgTone.value === 'danger' ? 0.0022 : ecgTone.value === 'caution' ? 0.0015 : 0.001;
@@ -1016,6 +1176,7 @@ const slotShortLabel = (label: string): string => {
   if (/M870/i.test(label)) return '霰弹';
   return label.slice(0, 4);
 };
+
 const execTarget = computed(() => {
   void uiTick.value;
   return engine.getExecutionTarget();
@@ -1023,6 +1184,10 @@ const execTarget = computed(() => {
 const urgentEnemy = computed(() => {
   void uiTick.value;
   return engine.livingEnemies.find((e) => e.chargeMs > 0 && !e.defended) ?? null;
+});
+const urgentAxe = computed(() => {
+  void uiTick.value;
+  return engine.incomingAxes[0] ?? null;
 });
 
 function onMouseMove(e: MouseEvent): void {
@@ -1042,20 +1207,24 @@ function onMouseDown(e: MouseEvent): void {
     if (w.id === 'storm_staff') {
       if (aim.mana >= 28) {
         aim.mana -= 28;
-        const hits = queryHitboxes(mouseX, mouseY, buildScreenHitboxes(computeEnemyProjections()), false);
-        const tid = hits[0]?.targetId ?? engine.livingEnemies[0]?.uid;
-        if (tid) spawnEventFeedback(engine.resolveChainLightning(tid, 75, 4), mouseX, mouseY);
+        const wp = screenToWorld(mouseX, mouseY, getViewport(), getCam());
+        const q = hitTestWorldAll(wp.x, wp.y, false);
+        const tid = q.hits[0]?.layout.enemy.uid ?? engine.livingEnemies[0]?.uid;
+        if (tid) spawnEventFeedback(engine.resolveChainLightning(tid, 75, 4), wp.x, wp.y);
       }
       return;
     }
     if (w.id === 'frost_prism') {
-      const muzzle = getMuzzleScreen();
+      const vp = getViewport();
+      const cam = getCam();
+      const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
+      const wp = screenToWorld(mouseX, mouseY, vp, cam);
       vfx.projectiles.push({
         type: 'icelance',
-        x: muzzle.x,
-        y: muzzle.y,
-        vx: (mouseX - muzzle.x) / 0.2,
-        vy: (mouseY - muzzle.y) / 0.2,
+        x: startW.x,
+        y: startW.y,
+        vx: (wp.x - startW.x) / 0.2,
+        vy: (wp.y - startW.y) / 0.2,
         g: 0,
         life: 0.2,
         maxLife: 0.2,
@@ -1098,11 +1267,11 @@ function onKeyDown(e: KeyboardEvent): void {
   } else if (e.code === 'Space') {
     e.preventDefault();
     const ev = engine.triggerGuard();
-    if (ev) spawnEventFeedback([ev], stageSize.value.width / 2, stageSize.value.height / 2);
+    if (ev) spawnEventFeedback([ev], WORLD_W / 2, WORLD_H / 2);
     uiTick.value++;
   } else if (e.code === 'KeyF') {
     const ev = engine.triggerExecute();
-    if (ev) spawnEventFeedback([ev], stageSize.value.width / 2, stageSize.value.height / 2);
+    if (ev) spawnEventFeedback([ev], WORLD_W / 2, WORLD_H / 2);
     uiTick.value++;
   } else if (e.code === 'KeyS') {
     engine.withdrawing = true;
@@ -1127,6 +1296,12 @@ function togglePanel(): void {
 
 const debugHost = window as unknown as Record<string, unknown>;
 onMounted(() => {
+  spriteBank.load({
+    default: art.default,
+    brute: art.brute,
+    hands: (art as Record<string, string>).hands,
+    corridor: fallbackBackdropUrl,
+  });
   initCorridor();
   updateSizes();
   if (typeof ResizeObserver !== 'undefined' && stageEl.value) {
@@ -1138,16 +1313,19 @@ onMounted(() => {
   window.addEventListener('keyup', onKeyUp);
   debugHost.__re4ArenaDebug = () => {
     const rect = stageEl.value?.getBoundingClientRect();
-    const hitboxes = buildScreenHitboxes(computeEnemyProjections());
+    const vp = getViewport();
+    const cam = getCam();
     return {
       waveKey: waveKey.value,
       weaponPack: weaponPack.value,
       activeWeaponId: currentWeapon().id,
+      assetsReady: spriteBank.spritesReady && !!spriteBank.handsImage,
       hp: engine.hp,
       knife: engine.knife,
       paused: engine.paused,
       caseOpen: caseOpen.value,
       outcome: engine.outcome,
+      incomingAxes: engine.incomingAxes.length,
       ammo: engine.activeAmmo ? { ...engine.activeAmmo } : null,
       stats: { ...engine.stats },
       enemies: engine.livingEnemies.map((e) => ({
@@ -1156,13 +1334,22 @@ onMounted(() => {
         stance: e.stance,
         distance: e.distance,
         downMs: e.downMs,
+        decals: e.decals.length,
         frozenTimer: e.frozenTimer,
       })),
       partPoint: (uid: string, part: Part) => {
-        const t = hitboxes.find((h) => h.id === uid);
-        const box = t?.boxes.find((b) => b.part === part) ?? t?.boxes[0];
-        if (!box || !rect) return null;
-        return { x: rect.left + box.x + box.w / 2, y: rect.top + box.y + box.h / 2 };
+        const l = computeWorldEnemies().find((item) => item.enemy.uid === uid);
+        if (!l || !rect) return null;
+        const local = spriteBank.getPartLocalCenter(l.sheet, l.pose, l.parts, part);
+        const rx = (local.lx / 160 - 0.5) * l.width;
+        const ry = (local.ly / 300 - 1) * l.height;
+        const rad = l.enemy.swayAngle * 0.08;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        const wx = l.x + rx * cos - ry * sin;
+        const wy = l.y + rx * sin + ry * cos;
+        const sp = worldToScreen(wx, wy, vp, cam);
+        return { x: rect.left + sp.x, y: rect.top + sp.y };
       },
     };
   };
@@ -1191,7 +1378,6 @@ onUnmounted(() => {
     :style="{ '--foam-bg': `url(${FOAM_BG})` }"
     data-testid="re4-arena"
   >
-    <!-- Main 3D Corridor + RE4R 2D FPS Stage -->
     <main class="ra-main">
       <div
         ref="stageEl"
@@ -1209,7 +1395,11 @@ onUnmounted(() => {
             <span class="ra-dim">{{ currentWeapon().name }}</span>
           </div>
 
-          <div v-if="urgentEnemy" class="ra-alert" :class="{ 'is-yellow': engine.isEnemyInYellowWindow(urgentEnemy) }">
+          <div v-if="urgentAxe" class="ra-alert is-yellow">
+            <b>飞斧来袭!</b>
+            <span>左键凌空击落 / [SPACE] 弹反</span>
+          </div>
+          <div v-else-if="urgentEnemy" class="ra-alert" :class="{ 'is-yellow': engine.isEnemyInYellowWindow(urgentEnemy) }">
             <b>{{ urgentEnemy.uid }} {{ urgentEnemy.spec.ranged ? '飞斧蓄力' : '近身前摇' }}</b>
             <span>[SPACE] {{ engine.isEnemyInYellowWindow(urgentEnemy) ? '完美弹反' : '短刀格挡' }}</span>
           </div>
@@ -1228,64 +1418,13 @@ onUnmounted(() => {
           </div>
         </header>
 
-        <!-- World Layer: Corridor3D + Ganado/Chainsaw 5-pose Sprites + Foreground hands.png -->
-        <div class="ra-world" :style="worldTransformStyle">
-          <div ref="corridorHostEl" class="ra-corridor-3d" />
-          <img v-if="useFallback && fallbackBackdropUrl" class="ra-corridor-fallback" :src="fallbackBackdropUrl" alt="" />
-          <div class="ra-vignette" />
-
-          <!-- Living Enemies -->
-          <div
-            v-for="item in projectedEnemies"
-            :key="item.enemy.uid"
-            class="ra-enemy"
-            :class="{
-              'is-hit': item.enemy.hitFlash > 0.2,
-              'is-down': item.enemy.downMs > 0,
-              'is-frozen': item.enemy.frozenTimer > 0,
-              'is-chilled': item.enemy.chill > 20,
-              'is-burning': item.enemy.burnTimer > 0,
-            }"
-            :style="{
-              left: (item.proj.x * 100).toFixed(2) + '%',
-              top: (item.proj.y * 100).toFixed(2) + '%',
-              height: (item.proj.height * 100).toFixed(2) + '%',
-              zIndex: item.proj.zIndex,
-              backgroundImage: `url(${spriteUrls[item.vis.sheet]})`,
-              backgroundPosition: `${item.vis.pose * 25}% bottom`,
-            }"
-          >
-            <div class="ra-enemy-badge">
-              <span>{{ item.enemy.uid }} {{ item.enemy.revealed ? item.enemy.spec.name : '未知' }}</span>
-              <small>{{ item.enemy.distance.toFixed(1) }}m</small>
-              <div class="ra-enemy-hp">
-                <i :style="{ width: Math.max(0, (item.enemy.hp / item.enemy.spec.maxHp) * 100) + '%' }" />
-              </div>
-              <div v-if="item.enemy.chargeMs > 0" class="ra-windup">
-                <i
-                  :class="{ 'is-yellow': engine.isEnemyInYellowWindow(item.enemy) }"
-                  :style="{ width: Math.min(100, (item.enemy.chargeMs / item.enemy.spec.windupMs) * 100) + '%' }"
-                />
-              </div>
-              <em v-if="item.enemy.downMs > 0" class="ra-down-tag">跪倒 [F] 处决</em>
-              <em v-else-if="item.enemy.frozenTimer > 0" class="ra-ice-tag">冻结</em>
-            </div>
-          </div>
-
-          <!-- Photorealistic RE4R foreground hands.png for standard firearms/knife -->
-          <div v-if="gripStyle && currentWeapon().optic !== 'scope'" class="ra-hands-layer">
-            <div
-              class="ra-grip"
-              :class="[`kind-${currentWeapon().re4HandKind}`, { 'is-guard': engine.guardRemainingMs > 0 }]"
-              :style="gripStyle"
-            />
-          </div>
-        </div>
-
-        <!-- Flashbang whiteout veil -->
+        <!-- Layer 1: 3D Wet Concrete PBR Corridor -->
+        <div ref="corridorHostEl" class="ra-corridor-3d" />
+        <img v-if="useFallback && fallbackBackdropUrl" class="ra-corridor-fallback" :src="fallbackBackdropUrl" alt="" />
+        <div class="ra-vignette" />
         <div v-if="engine.blindMs > 0" class="ra-flash-veil" />
 
-        <!-- Top 2D FPS Canvas Overlay (reticle, laser, shells, smoke, sparks, beams, projectiles, scope) -->
+        <!-- Layer 2: Unified Single-Canvas World + Pixel Colliders + Viewmodel + VFX + Reticle -->
         <canvas ref="fpsCanvasEl" class="ra-fps-canvas" />
 
         <!-- Outcome Banner -->
@@ -1295,7 +1434,7 @@ onUnmounted(() => {
               {{ engine.outcome === 'victory' ? '威胁已清除' : engine.outcome === 'evacuated' ? '已脱离走廊' : '重伤倒地' }}
             </h2>
             <p>
-              命中率 {{ accuracyPct }}% · 爆头 {{ engine.stats.headshots }} · 脱靶 {{ engine.stats.misses }} · 弹反 {{ engine.stats.parries }} · 处决 {{ engine.stats.executions }}
+              命中率 {{ accuracyPct }}% · 爆头 {{ engine.stats.headshots }} · 脱靶 {{ engine.stats.misses }} · 弹反 {{ engine.stats.parries }} · 击落飞斧 {{ engine.stats.axesShotDown }} · 处决 {{ engine.stats.executions }}
             </p>
             <button type="button" class="ra-btn is-amber" @click="resetWave()">再来一局</button>
           </div>
@@ -1351,7 +1490,7 @@ onUnmounted(() => {
       </div>
     </main>
 
-    <!-- RE4R Attache Case Pause Modal (reuses CaseCanvas.vue) -->
+    <!-- RE4R Attache Case Pause Modal -->
     <div v-if="caseOpen" class="ra-case-modal" role="dialog" aria-label="RE4R 手提箱整备">
       <div class="ra-case-card">
         <header>
@@ -1413,7 +1552,7 @@ onUnmounted(() => {
       <div class="ra-panel-head">
         <div>
           <h1>RE4R 演练场控制</h1>
-          <p>实时 2D FPS · 纯视觉手感</p>
+          <p>统一 Canvas · 像素碰撞</p>
         </div>
         <span class="ra-tag">ARENA</span>
       </div>
@@ -1475,7 +1614,7 @@ onUnmounted(() => {
           <div><span>脱靶</span><b class="c-red" data-testid="arena-misses">{{ engine.stats.misses }}</b></div>
           <div><span>爆头</span><b class="c-amber">{{ engine.stats.headshots }}</b></div>
           <div><span>弹反</span><b class="c-cyan">{{ engine.stats.parries }}</b></div>
-          <div><span>处决</span><b class="c-amber">{{ engine.stats.executions }}</b></div>
+          <div><span>击落斧</span><b class="c-amber">{{ engine.stats.axesShotDown }}</b></div>
           <div><span>DPS</span><b class="c-green">{{ liveDps }}</b></div>
         </section>
 
@@ -1517,12 +1656,6 @@ onUnmounted(() => {
 }
 .ra-stage.is-paused { cursor: default; }
 
-.ra-world {
-  position: absolute;
-  inset: 0;
-  transform-origin: center center;
-  will-change: transform;
-}
 .ra-corridor-3d,
 .ra-corridor-fallback {
   position: absolute;
@@ -1535,75 +1668,16 @@ onUnmounted(() => {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(circle at center, transparent 42%, rgba(2, 4, 7, 0.72) 100%);
+  background: radial-gradient(circle at center, transparent 42%, rgba(2, 4, 7, 0.7) 100%);
 }
 .ra-shell.is-low-hp .ra-vignette {
   box-shadow: inset 0 0 90px rgba(220, 38, 38, 0.45);
 }
-
-.ra-enemy {
-  position: absolute;
-  aspect-ratio: 160 / 300;
-  transform: translateX(-50%);
-  background-repeat: no-repeat;
-  background-size: 500% 100%;
-  pointer-events: none;
-  transition: filter 0.08s ease;
-}
-.ra-enemy.is-hit { filter: brightness(1.85) contrast(1.1); }
-.ra-enemy.is-chilled { filter: saturate(0.6) hue-rotate(155deg) brightness(1.15); }
-.ra-enemy.is-frozen { filter: saturate(1.4) hue-rotate(175deg) brightness(1.35) drop-shadow(0 0 12px #38bdf8); }
-.ra-enemy.is-burning { filter: drop-shadow(0 0 14px #f97316); }
-
-.ra-enemy-badge {
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 4px);
-  transform: translateX(-50%);
-  min-width: 104px;
-  padding: 3px 6px;
-  border-radius: 5px;
-  background: rgba(5, 8, 13, 0.78);
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  font-size: 10px;
-  white-space: nowrap;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.ra-enemy-badge small { color: #94a3b8; font-family: ui-monospace, Consolas, monospace; }
-.ra-enemy-hp,
-.ra-windup { height: 4px; background: rgba(15, 23, 42, 0.9); overflow: hidden; border-radius: 2px; }
-.ra-enemy-hp i { display: block; height: 100%; background: #ef4444; }
-.ra-windup i { display: block; height: 100%; background: #f59e0b; }
-.ra-windup i.is-yellow { background: #fef08a; box-shadow: 0 0 8px #fef08a; }
-.ra-down-tag { color: #facc15; font-style: normal; font-weight: 700; }
-.ra-ice-tag { color: #7dd3fc; font-style: normal; font-weight: 700; }
-
-.ra-hands-layer {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 90;
-}
-.ra-grip {
-  position: absolute;
-  aspect-ratio: 1 / 1;
-  background-repeat: no-repeat;
-  background-size: 200% 200%;
-  transform-origin: 50% 85%;
-  filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.65));
-}
-.ra-grip.kind-shot { background-position: 0% 0%; }
-.ra-grip.kind-spread { background-position: 100% 0%; }
-.ra-grip.kind-knife { background-position: 0% 100%; }
-.ra-grip.is-guard { background-position: 100% 100%; transform: translate(-50%, 6%) scale(1.06); }
-
 .ra-flash-veil {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: rgba(248, 250, 252, 0.16);
+  background: rgba(248, 250, 252, 0.22);
   z-index: 120;
 }
 .ra-fps-canvas {
@@ -1641,13 +1715,13 @@ onUnmounted(() => {
 .ra-alert {
   padding: 5px 12px;
   border-radius: 8px;
-  background: rgba(127, 29, 29, 0.85);
+  background: rgba(127, 29, 29, 0.86);
   border: 1px solid rgba(248, 113, 113, 0.6);
   font-size: 11px;
   display: flex;
   gap: 8px;
 }
-.ra-alert.is-yellow { background: rgba(161, 98, 7, 0.92); border-color: #fef08a; color: #fef9c3; }
+.ra-alert.is-yellow { background: rgba(161, 98, 7, 0.94); border-color: #fef08a; color: #fef9c3; }
 .ra-alert.is-exec { background: rgba(20, 83, 45, 0.9); border-color: #facc15; color: #fef08a; }
 
 .ra-btn {

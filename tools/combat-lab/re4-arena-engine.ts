@@ -35,27 +35,52 @@ export interface ArenaEnemySpec {
   parts: Part[];
 }
 
+export interface ArenaEnemyDecal {
+  lx: number;
+  ly: number;
+  kind: 'hole' | 'scorch' | 'blood';
+}
+
+export interface ArenaIncomingAxe {
+  id: string;
+  enemyUid: string;
+  startDist: number;
+  progress: number; // 0 (at thrower) -> 1 (hits player)
+  durationMs: number;
+  damage: number;
+  xOffset: number;
+  defended: 'perfect' | 'normal' | null;
+}
+
 export interface ArenaEnemy extends TargetStatusState {
   uid: string;
   spec: ArenaEnemySpec;
   hp: number;
   stance: number;
   distance: number;
+  /** Smoothly interpolated distance for visual knockback sliding. */
+  visualDistance: number;
   chargeMs: number;
   restMs: number;
   slowMs: number;
   downMs: number;
   hitFlash: number;
+  swayAngle: number;
+  swayVel: number;
+  decals: ArenaEnemyDecal[];
+  recentHitPart?: Part;
   defended: 'perfect' | 'normal' | null;
   revealed: boolean;
   recentHitMs: number;
 }
 
 export interface ArenaEvent {
-  kind: 'shot' | 'hit' | 'miss' | 'hurt' | 'parry' | 'block' | 'execute' | 'flash' | 'burn' | 'shatter' | 'reload' | 'heal' | 'aoe' | 'chain';
+  kind: 'shot' | 'hit' | 'miss' | 'hurt' | 'parry' | 'block' | 'execute' | 'flash' | 'burn' | 'shatter' | 'reload' | 'heal' | 'aoe' | 'chain' | 'axe_throw' | 'axe_intercept';
   enemyUid?: string;
   part?: Part;
   dmg?: number;
+  wx?: number;
+  wy?: number;
   label: string;
   color: string;
   big?: boolean;
@@ -192,6 +217,10 @@ export const ARENA_WAVES: readonly ArenaWaveDef[] = [
 export interface PelletHitInput {
   enemyUid: string;
   part: Part;
+  lx?: number;
+  ly?: number;
+  wx?: number;
+  wy?: number;
 }
 
 export interface ArenaStats {
@@ -202,6 +231,7 @@ export interface ArenaStats {
   parries: number;
   blocks: number;
   executions: number;
+  axesShotDown: number;
   shatters: number;
   damageDealt: number;
   damageTaken: number;
@@ -235,6 +265,8 @@ export class Re4ArenaEngine {
   withdrawing = false;
 
   enemies: ArenaEnemy[] = [];
+  incomingAxes: ArenaIncomingAxe[] = [];
+  private axeSeq = 0;
   ammoPools: Record<string, ArenaAmmoPool> = {};
   flashCount = 2;
   healCount = 2;
@@ -289,6 +321,7 @@ export class Re4ArenaEngine {
       parries: 0,
       blocks: 0,
       executions: 0,
+      axesShotDown: 0,
       shatters: 0,
       damageDealt: 0,
       damageTaken: 0,
@@ -470,16 +503,22 @@ export class Re4ArenaEngine {
       hp: item.spec.maxHp,
       stance: item.spec.maxStance,
       distance: item.distance,
+      visualDistance: item.distance,
       chargeMs: 0,
       restMs: 400 + idx * 350,
       slowMs: 0,
       downMs: 0,
       hitFlash: 0,
+      swayAngle: 0,
+      swayVel: 0,
+      decals: [],
       defended: null,
       revealed: !item.spec.hidden,
       recentHitMs: 0,
       ...createTargetStatus(),
     }));
+    this.incomingAxes = [];
+    this.axeSeq = 0;
     this.hp = this.maxHp;
     this.stamina = this.maxStamina;
     this.knife = this.maxKnife;
@@ -549,6 +588,32 @@ export class Re4ArenaEngine {
     return e.spec.windupMs - e.chargeMs <= perfectMs;
   }
 
+  isAxeInYellowWindow(axe: ArenaIncomingAxe): boolean {
+    return !axe.defended && axe.progress >= 0.6;
+  }
+
+  /** Shoot a flying axe out of midair (RE4R signature skill moment). */
+  interceptAxe(axeId: string, wx?: number, wy?: number): ArenaEvent | null {
+    const idx = this.incomingAxes.findIndex((a) => a.id === axeId);
+    if (idx < 0) return null;
+    const axe = this.incomingAxes[idx];
+    this.incomingAxes.splice(idx, 1);
+    this.stats.axesShotDown++;
+    this.stats.interrupts++;
+    this.stats.shotsHit++;
+    this.pushLog(`凌空击落飞斧 (${axe.enemyUid})`);
+    return {
+      kind: 'axe_intercept',
+      enemyUid: axe.enemyUid,
+      wx,
+      wy,
+      label: '击落飞斧!',
+      color: '#fbbf24',
+      big: true,
+      isCrit: true,
+    };
+  }
+
   triggerGuard(): ArenaEvent | null {
     if (this.paused || this.outcome || this.guardRecoveryMs > 0) return null;
     this.guardRemainingMs = this.guardDurationMs;
@@ -558,6 +623,13 @@ export class Re4ArenaEngine {
       if (e.chargeMs > 0 && !e.defended) {
         const perfect = this.isEnemyInYellowWindow(e);
         e.defended = perfect ? 'perfect' : 'normal';
+        if (perfect) markedPerfect = true;
+      }
+    }
+    for (const axe of this.incomingAxes) {
+      if (!axe.defended) {
+        const perfect = this.isAxeInYellowWindow(axe);
+        axe.defended = perfect ? 'perfect' : 'normal';
         if (perfect) markedPerfect = true;
       }
     }
@@ -659,6 +731,8 @@ export class Re4ArenaEngine {
         isArmor: boolean;
         interrupted: boolean;
         shattered: boolean;
+        lastWx?: number;
+        lastWy?: number;
       }
     >();
 
@@ -678,9 +752,13 @@ export class Re4ArenaEngine {
           isArmor: false,
           interrupted: false,
           shattered: false,
+          lastWx: hit.wx,
+          lastWy: hit.wy,
         };
         perEnemy.set(foe.uid, agg);
       }
+      if (hit.wx !== undefined) agg.lastWx = hit.wx;
+      if (hit.wy !== undefined) agg.lastWy = hit.wy;
 
       const part = hit.part;
       agg.parts.add(part);
@@ -690,7 +768,17 @@ export class Re4ArenaEngine {
         agg.totalDmg += Math.max(1, dmgPerPellet * 0.22);
         agg.totalStance += 2;
         agg.isArmor = true;
+        if (hit.lx !== undefined && hit.ly !== undefined) {
+          foe.decals.push({ lx: hit.lx, ly: hit.ly, kind: 'hole' });
+          if (foe.decals.length > 32) foe.decals.shift();
+        }
         continue;
+      }
+
+      if (hit.lx !== undefined && hit.ly !== undefined) {
+        const decalKind = weapon.id === 'helios' || weapon.id === 'x09' || opts?.burn ? 'scorch' : 'blood';
+        foe.decals.push({ lx: hit.lx, ly: hit.ly, kind: decalKind });
+        if (foe.decals.length > 32) foe.decals.shift();
       }
 
       let pelletDmg = dmgPerPellet;
@@ -742,6 +830,18 @@ export class Re4ArenaEngine {
       foe.stance = Math.max(0, foe.stance - finalStance);
       foe.hitFlash = 1;
       foe.recentHitMs = 260;
+      foe.recentHitPart = agg.parts.has('head')
+        ? 'head'
+        : agg.parts.has('weak')
+          ? 'weak'
+          : agg.parts.has('hand')
+            ? 'hand'
+            : agg.parts.has('legs')
+              ? 'legs'
+              : 'body';
+      // 2d_fps_v2 spring recoil impulse scaled by impact severity
+      const swayDir = Math.random() > 0.5 ? 1 : -1;
+      foe.swayVel += swayDir * (agg.isCrit ? 6.5 : agg.isArmor ? 1.8 : 3.5);
       this.stats.damageDealt += finalDmg;
 
       if (agg.parts.has('head') && agg.isCrit) this.stats.headshots++;
@@ -815,6 +915,8 @@ export class Re4ArenaEngine {
         kind: agg.shattered ? 'shatter' : 'hit',
         enemyUid: foe.uid,
         dmg: finalDmg,
+        wx: agg.lastWx,
+        wy: agg.lastWy,
         label: tag,
         color,
         big: agg.isCrit || agg.interrupted || agg.shattered,
@@ -937,6 +1039,14 @@ export class Re4ArenaEngine {
       if (foe.recentHitMs > 0) foe.recentHitMs = Math.max(0, foe.recentHitMs - dtMs);
       if (foe.slowMs > 0) foe.slowMs = Math.max(0, foe.slowMs - dtMs);
 
+      // Spring-damped hit sway recoil (matching 2d_fps_v2 physics)
+      foe.swayVel += -foe.swayAngle * 46 * dtSec;
+      foe.swayVel *= Math.pow(0.06, dtSec);
+      foe.swayAngle += foe.swayVel * dtSec;
+
+      // Smooth knockback sliding instead of teleporting
+      foe.visualDistance += (foe.distance - foe.visualDistance) * Math.min(1, dtSec * 9.5);
+
       const { burnDamage, slowMult } = stepTargetStatus(foe, dtSec);
       if (burnDamage > 0) {
         foe.hp = Math.max(0, foe.hp - burnDamage);
@@ -972,8 +1082,31 @@ export class Re4ArenaEngine {
         if (foe.chargeMs >= foe.spec.windupMs) {
           foe.chargeMs = 0;
           foe.restMs = foe.spec.restMs;
-          const ev = this.resolveEnemyAttack(foe);
-          events.push(ev);
+          if (foe.spec.ranged) {
+            // Thrower launches a physical rotating axe that can be shot down or parried!
+            const axe: ArenaIncomingAxe = {
+              id: `axe_${++this.axeSeq}`,
+              enemyUid: foe.uid,
+              startDist: foe.distance,
+              progress: 0,
+              durationMs: 950,
+              damage: foe.spec.damage,
+              xOffset: (Math.random() - 0.5) * 40,
+              defended: foe.defended,
+            };
+            foe.defended = null;
+            this.incomingAxes.push(axe);
+            this.pushLog(`${foe.uid} 掷出飞斧！`);
+            events.push({
+              kind: 'axe_throw',
+              enemyUid: foe.uid,
+              label: '飞斧来袭!',
+              color: '#fbbf24',
+            });
+          } else {
+            const ev = this.resolveEnemyAttack(foe);
+            events.push(ev);
+          }
         }
         continue;
       }
@@ -985,8 +1118,57 @@ export class Re4ArenaEngine {
       }
     }
 
+    // Advance incoming thrown axes
+    for (let i = this.incomingAxes.length - 1; i >= 0; i--) {
+      const axe = this.incomingAxes[i];
+      axe.progress += dtMs / axe.durationMs;
+      if (axe.progress >= 1) {
+        this.incomingAxes.splice(i, 1);
+        const ev = this.resolveIncomingAxeHit(axe);
+        events.push(ev);
+      }
+    }
+
     this.checkVictory();
     return events;
+  }
+
+  private resolveIncomingAxeHit(axe: ArenaIncomingAxe): ArenaEvent {
+    if (axe.defended === 'perfect' && this.knife >= 2) {
+      this.knife = Math.max(0, this.knife - 2);
+      this.stats.parries++;
+      this.pushLog(`完美弹开飞斧 (${axe.enemyUid})`);
+      return {
+        kind: 'parry',
+        enemyUid: axe.enemyUid,
+        label: '弹开飞斧!',
+        color: '#7dd3fc',
+        big: true,
+        isCrit: true,
+      };
+    }
+    if (axe.defended === 'normal') {
+      const chip = Math.ceil(axe.damage * (this.knife >= 2 ? 0.3 : 0.65));
+      if (this.knife >= 2) this.knife = Math.max(0, this.knife - 2);
+      this.stats.blocks++;
+      this.hp = Math.max(0, this.hp - chip);
+      this.stats.damageTaken += chip;
+      if (this.hp <= 0) this.outcome = 'defeated';
+      return { kind: 'block', enemyUid: axe.enemyUid, dmg: chip, label: `挡斧 −${chip}`, color: '#e2e8f0' };
+    }
+
+    const hasWard = this.hasCore('sls_pistol', 'ward') || this.hasCore('m870_shotgun', 'ward');
+    if (hasWard && this.shieldReadyMs <= 0) {
+      this.shieldReadyMs = 8500;
+      this.pushLog('护盾机芯抵挡飞斧');
+      return { kind: 'block', enemyUid: axe.enemyUid, label: '护盾挡斧!', color: '#c084fc', big: true };
+    }
+
+    this.hp = Math.max(0, this.hp - axe.damage);
+    this.stats.damageTaken += axe.damage;
+    if (this.hp <= 0) this.outcome = 'defeated';
+    this.pushLog(`被飞斧命中 −${axe.damage} HP`);
+    return { kind: 'hurt', enemyUid: axe.enemyUid, dmg: axe.damage, label: `飞斧 −${axe.damage}`, color: '#f87171', big: true };
   }
 
   private resolveEnemyAttack(foe: ArenaEnemy): ArenaEvent {
