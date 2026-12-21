@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readGame } from '../tools/release/sprint-kit.ts';
+import { Run, seeds } from '../games/rpd-last-roll/sprint/run.ts';
+import { catalog as kit, readGame, waves } from '../tools/release/sprint-kit.ts';
 import { DepthCombatCatalogSchema } from '../packages/schema/combat.ts';
 import { GridCaseCatalogSchema } from '../packages/schema/grid-case.ts';
 import { AttacheCaseBoard } from '../packages/shared/case/engine/case-board.ts';
@@ -38,10 +39,13 @@ function run(
   tactic: Tactic,
   guard: boolean,
   encounter = scenes[scene],
+  board = new AttacheCaseBoard(catalog),
 ) {
-  const board = new AttacheCaseBoard(catalog);
-  const initial = trialLoad(catalog, 0);
-  const f = new ActionFight(encounter, board, initial);
+  return simulate(scene, tactic, guard, new ActionFight(encounter, board, trialLoad(catalog, 0)));
+}
+function simulate(scene: keyof typeof scenes, tactic: Tactic, guard: boolean, f: ActionFight) {
+  const board = f.board;
+  const initial = { ammo: { ...f.ammo } };
   for (const e of f.living) if (f.unknown(e)) f.unlock(e);
   f.toggle();
   const exit = ['exit', 'slowExit', 'kneeExit', 'flashExit'].includes(tactic);
@@ -56,7 +60,8 @@ function run(
   assert.ok(f.switchTo(gun.uid));
   let low = f.stamina,
     firstDown = 0,
-    firstExecution = 0;
+    firstExecution = 0,
+    exhaustedMs = 0;
   while (!f.outcome && f.time < 60000) {
     const front = f.living[0];
     if (guard && f.living.some((e) => e.charge && f.windup(e) - e.charge <= f.perfectWindow(e)))
@@ -117,6 +122,15 @@ function run(
         if (target.down && !firstDown) firstDown = gun.shots;
       }
     }
+    if (
+      !gun.ammo &&
+      front.distance <= gun.range &&
+      !gun.delay &&
+      gun.progress >= gun.cooldown &&
+      f.stamina < gun.stamina &&
+      !f.outcome
+    )
+      exhaustedMs += 50;
     low = Math.min(low, f.stamina);
     const canSwap =
       (tactic === 'switch' && gun.ammo === 'shotgun') ||
@@ -130,11 +144,6 @@ function run(
       !(tactic === 'legs' && f.executionTarget())
     )
       break;
-    if (tactic === 'precision' && gun.ammo === 'pistol' && !f.ammo.pistol) {
-      gun = f.guns.find((g) => g.ammo === 'shotgun')!;
-      assert.ok(f.switchTo(gun.uid));
-    }
-
     if (!gun.ammo && !f.durability[gun.uid]) break;
 
     f.advance(50);
@@ -151,6 +160,7 @@ function run(
     hurt: f.damageTaken,
     knife: f.stats.knifeSpent,
     staminaMin: Math.round(low),
+    exhaustedMs,
     staminaEnd: Math.round(f.stamina),
     exec: f.stats.executions,
     interrupts: f.interrupts,
@@ -191,4 +201,280 @@ test('fixed strategy matrix records resource tradeoffs and retreat outcomes', ()
   assert.ok(run('mixed', 'flashExit', false).hurt < run('mixed', 'exit', false).hurt);
   if (!process.env.NODE_TEST_CONTEXT) console.table({ old, tuned });
   assert.ok(run('elite', 'weak', false).remaining < run('elite', 'body', false).remaining);
+});
+
+const builds = [
+  'stock',
+  'speed_loader',
+  'precision_core',
+  'disrupt_core',
+  'ward',
+  'guard_grip',
+  'training_bracer',
+  'training_drink',
+] as const;
+type Build = (typeof builds)[number];
+
+// One shared inventory. Only the fitted item changes; the rest stay in the tray.
+function buildBoard(build: Build) {
+  const board = new AttacheCaseBoard({
+    ...kit,
+    initialLoadout: {
+      placed: [...kit.initialLoadout.placed, { id: 'field_notes', x: 4, y: 2, rotation: 0 }],
+      tray: [...kit.initialLoadout.tray, 'speed_loader'],
+    },
+  });
+  fit(board, build);
+  return board;
+}
+function fit(board: AttacheCaseBoard, build: Build) {
+  if (build !== 'stock') {
+    const knife = build === 'guard_grip' || build === 'training_bracer';
+    const item = board.tray.find((i) => i.id === build)!;
+    assert.ok(board.placeFromTray(item.uid, knife ? 6 : 0, knife ? 2 : 0, knife ? 3 : 0).ok);
+    if (build !== 'training_drink')
+      assert.ok(
+        board.beltLinks().some((l) => l.sourceUid === item.uid),
+        build,
+      );
+  }
+}
+
+test('same inventory, different placements change different combat costs', () => {
+  const rows: (ReturnType<typeof run> & { build: Build })[] = [];
+  for (const scene of ['solo', 'mixed', 'elite'] as const)
+    for (const tactic of ['precision', 'nearHead', 'interrupt', 'legs', 'knife'] as const)
+      for (const guard of [false, true])
+        for (const build of builds) {
+          const row = run(scene, tactic, guard, scenes[scene], buildBoard(build));
+          rows.push({ build, ...row });
+        }
+  if (!process.env.NODE_TEST_CONTEXT)
+    console.table(
+      rows.map(
+        ({
+          build,
+          scene,
+          tactic,
+          guard,
+          result,
+          seconds,
+          pistol,
+          shotgun,
+          hurt,
+          knife,
+          staminaMin,
+          exhaustedMs,
+          remaining,
+        }) => ({
+          build,
+          scene,
+          tactic,
+          guard,
+          result,
+          seconds,
+          pistol,
+          shotgun,
+          hurt,
+          knife,
+          staminaMin,
+          exhaustedMs,
+          remaining,
+        }),
+      ),
+    );
+  assert.equal(rows.length, 240);
+  function compare(scene: keyof typeof scenes, tactic: Tactic, guard: boolean, build: Build) {
+    const match = rows.filter((r) => r.scene === scene && r.tactic === tactic && r.guard === guard);
+    return [
+      match.find((r) => r.build === 'stock')!,
+      match.find((r) => r.build === build)!,
+    ] as const;
+  }
+  const [base, precise] = compare('elite', 'precision', true, 'precision_core');
+  assert.equal(precise.result, 'victory');
+  assert.ok(precise.pistol < base.pistol && precise.seconds < base.seconds);
+  const [stock, fitted] = compare('mixed', 'interrupt', true, 'disrupt_core');
+  assert.equal(fitted.interrupts, stock.interrupts);
+  assert.ok(fitted.remaining < stock.remaining);
+  const [unshielded, shielded] = compare('mixed', 'legs', false, 'ward');
+  assert.ok(shielded.hurt < unshielded.hurt);
+  const [regular, durable] = compare('mixed', 'legs', true, 'guard_grip');
+  assert.equal(durable.exec, regular.exec);
+  assert.equal(durable.knife, regular.knife - regular.blocks);
+  assert.ok(compare('mixed', 'legs', true, 'speed_loader')[1].seconds < regular.seconds);
+  for (const build of ['training_bracer', 'training_drink'] as const) {
+    const [bare, assisted] = compare('mixed', 'knife', true, build);
+    assert.ok(assisted.exhaustedMs < bare.exhaustedMs && assisted.staminaMin > bare.staminaMin);
+  }
+  // No precision or interrupt bonus on a plain leg shot.
+  for (const build of ['precision_core', 'disrupt_core'] as const)
+    assert.deepEqual(compare('mixed', 'legs', true, build)[1], { ...regular, build });
+});
+
+test('matching stars take the strongest bonus once and rebuild from positions after storage', () => {
+  const board = buildBoard('precision_core');
+  const pistol = board.placed.find((i) => i.id === 'sls_pistol')!;
+  const core = board.placed.find((i) => i.id === 'precision_core')!;
+  const add = (id: string, x: number, y: number, r: number) => {
+    const i = board.tray.find((t) => t.id === id)!;
+    assert.ok(board.placeFromTray(i.uid, x, y, r).ok);
+  };
+  add('disrupt_core', 0, 1, 0);
+  add('speed_loader', 1, 2, 3);
+  const stock = board.serialize();
+  const copy = structuredClone(kit);
+  copy.items.weaker = {
+    ...kit.items.precision_core,
+    id: 'weaker',
+    beltEffect: { precisionBonus: 0.15 },
+  };
+  const second = new AttacheCaseBoard({
+    ...copy,
+    initialLoadout: {
+      placed: [
+        { id: 'sls_pistol', x: 1, y: 0, rotation: 0 },
+        { id: 'weaker', x: 0, y: 0, rotation: 0 },
+        { id: 'precision_core', x: 0, y: 1, rotation: 0 },
+      ],
+      tray: [],
+    },
+  });
+  const gun = second.placed.find((i) => i.id === 'sls_pistol')!;
+  assert.equal(second.resolveGrip(gun)?.precisionBonus, 0.35);
+  assert.ok(second.moveToTray(second.placed.find((i) => i.id === 'precision_core')!.uid).ok);
+  assert.equal(second.resolveGrip(gun)?.precisionBonus, 0.15);
+  const f = new ActionFight(office, board, trialLoad(catalog, 0));
+  const g = f.guns.find((t) => t.uid === pistol.uid)!;
+  assert.equal(g.cooldown, 1200);
+  assert.equal(g.precisionBonus, 0.35);
+  assert.equal(g.interruptDamage, 20);
+  assert.ok(board.moveToTray(core.uid).ok);
+  assert.equal(board.resolveGrip(pistol)?.precisionBonus, 0);
+  const restored = AttacheCaseBoard.deserialize(stock, kit);
+  assert.equal(
+    restored.resolveGrip(restored.placed.find((i) => i.uid === pistol.uid)!)?.precisionBonus,
+    0.35,
+  );
+});
+
+test('precision respects distance and hidden parts; hand damage requires a real interrupt', () => {
+  const damage = (build: Build, part: Part, distance: number, charge = 0) => {
+    const f = new ActionFight(office, buildBoard(build), trialLoad(catalog, 0));
+    const e = f.foes[2];
+    e.distance = distance;
+    e.charge = charge;
+    f.hit(f.guns[0], e, part);
+    return [e.spec.hp - e.hp, f.interrupts];
+  };
+  assert.deepEqual(damage('precision_core', 'head', 5), [40, 0]);
+  assert.deepEqual(damage('precision_core', 'head', 5.01), damage('stock', 'head', 5.01));
+  assert.deepEqual(damage('disrupt_core', 'hand', 6), [5, 0]);
+  assert.deepEqual(damage('disrupt_core', 'hand', 6, 100), [25, 1]);
+  const f = new ActionFight(store, buildBoard('precision_core'), trialLoad(catalog, 0));
+  const e = f.foes[1];
+  e.distance = 5;
+  f.hit(f.guns[0], e, 'weak');
+  assert.equal(e.hp, e.spec.hp);
+  f.hit(f.guns[0], e, 'shell');
+  assert.equal(e.hp, e.spec.hp - 1);
+  f.unlock(e);
+  f.hit(f.guns[0], e, 'weak');
+  assert.equal(e.hp, e.spec.hp - 1 - 64);
+});
+
+test('guard saving follows the defensive knife, including the last point and changing blades', () => {
+  const board = buildBoard('guard_grip');
+  assert.ok(board.autoPlaceInBoard('combat_knife').ok);
+  const f = new ActionFight(office, board, trialLoad(catalog, 0));
+  const linked = f.blades.find((g) => g.guardSaving)!;
+  const spare = f.blades.find((g) => !g.guardSaving)!;
+  f.swapBlade(spare.uid);
+  assert.equal(f.tuning.guardCost, 2);
+  f.swapBlade(linked.uid);
+  assert.equal(f.tuning.guardCost, 1);
+  f.spend(f.knife - 1);
+  f.readyWeapon();
+  f.toggle();
+  const e = f.foes[0];
+  e.charge = f.windup(e) - 50;
+  assert.ok(f.defend());
+  assert.equal(f.incoming(e, 15, []), 0);
+  assert.equal(f.knife, 0);
+  assert.equal(f.yellow(e), false);
+  assert.equal(f.tuning.executeCost, 8);
+});
+
+test('all sprint practice seeds allow fitting the new cores and conserve the expected resources', () => {
+  const reports = [];
+  for (const seed of seeds) {
+    for (const [build, tactic] of [
+      ['precision_core', 'precision'],
+      ['guard_grip', 'legs'],
+      ['disrupt_core', 'interrupt'],
+    ] as const) {
+      function play(equipped: boolean) {
+        const r = new Run(kit, waves, seed, true);
+        const material = r.board.placed.find((i) => i.id === 'core')!;
+        assert.ok(r.board.moveToTray(material.uid).ok);
+        if (equipped) fit(r.board, build);
+        r.start();
+        const row = simulate('mixed', tactic, true, r.fight);
+        if (!r.fight.outcome) return row;
+        r.finish(r.fight);
+        assert.equal(r.load.knife, 30 - row.knife);
+        assert.equal(r.load.ammo.pistol, 16 - row.pistol);
+        return row;
+      }
+      const base = play(false),
+        linked = play(true);
+      if (build === 'guard_grip') {
+        assert.equal(linked.result, 'victory');
+        assert.equal(linked.knife, base.knife - base.blocks);
+      } else if (build === 'precision_core') {
+        assert.equal(linked.result, 'victory');
+        assert.ok(linked.pistol <= base.pistol);
+      } else {
+        assert.ok(linked.interrupts > 0);
+        assert.ok(linked.remaining < base.remaining);
+      }
+      reports.push({
+        seed,
+        build,
+        before: base.result,
+        after: linked.result,
+        baseShots: base.pistol,
+        shots: linked.pistol,
+        baseKnife: base.knife,
+        knife: linked.knife,
+        baseSeconds: base.seconds,
+        seconds: linked.seconds,
+        hurt: linked.hurt,
+        interrupts: linked.interrupts,
+      });
+    }
+  }
+  assert.ok(
+    reports.some(
+      (r) => r.build === 'disrupt_core' && r.before === 'empty' && r.after === 'victory',
+    ),
+  );
+  assert.ok(reports.some((r) => r.build === 'precision_core' && r.shots < r.baseShots));
+  if (!process.env.NODE_TEST_CONTEXT) console.table(reports);
+});
+
+test('consuming the stamina drink removes the passive recovery exactly once', () => {
+  const f = new ActionFight(office, buildBoard('training_drink'), trialLoad(catalog, 0));
+  f.toggle();
+  const drink = f.supplies.find((i) => i.id === 'training_drink')!;
+  assert.equal(f.regen, f.rules.regen + 4);
+  f.stamina = 0;
+  f.orderAction(drink.uid);
+  f.advance(10);
+  assert.ok(f.stamina >= 35 && f.stamina < 36);
+  assert.equal(f.regen, f.rules.regen);
+  f.orderAction(drink.uid);
+  f.advance(10);
+  assert.equal(f.consumed.filter((id) => id === drink.uid).length, 1);
+  assert.ok(f.stamina < 36);
 });

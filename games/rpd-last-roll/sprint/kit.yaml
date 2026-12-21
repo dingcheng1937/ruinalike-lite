@@ -23,4 +23,4 @@ initialLoadout:
     - { id: m870_shotgun, x: 3, y: 0 }
     - { id: combat_knife, x: 6, y: 0 }
     - { id: green_herb, x: 3, y: 2 }
-  tray: []
+  tray: [precision_core, disrupt_core, guard_grip, training_bracer, training_drink, ward]

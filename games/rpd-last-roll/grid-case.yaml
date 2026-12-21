@@ -151,6 +151,33 @@ items:
     shapePattern: "▣"
     icon: img/icons/lr_mixed_herb.webp
     glyph: "🧪"
+  precision_core:
+    id: precision_core
+    name: 精准机芯
+    type: attachment
+    glyph: "◎"
+    description: 星标指向枪械，近距爆头或命中已知弱点时伤害提高 35%。同类取最高。
+    shapePattern: "▣☆"
+    adjacencyMod: { targetIds: [sls_pistol, m870_shotgun], description: 精准伤害 +35% }
+    beltEffect: { precisionBonus: 0.35 }
+  disrupt_core:
+    id: disrupt_core
+    name: 截击机芯
+    type: attachment
+    glyph: "↯"
+    description: 星标指向枪械，打手中断蓄力时额外造成 20 点伤害。同类取最高。
+    shapePattern: "▣☆"
+    adjacencyMod: { targetIds: [sls_pistol, m870_shotgun], description: 打断伤害 +20 }
+    beltEffect: { interruptDamage: 20 }
+  guard_grip:
+    id: guard_grip
+    name: 耐用刀柄
+    type: attachment
+    glyph: "◇"
+    description: 星标指向防御刀，每次格挡少消耗 1 点耐久，最低消耗 1 点。同类取最高。
+    shapePattern: "▣☆"
+    adjacencyMod: { targetIds: [combat_knife], description: 格挡耐久消耗 −1 }
+    beltEffect: { guardSaving: 1 }
   training_bracer:
     id: training_bracer
     name: 护腕
