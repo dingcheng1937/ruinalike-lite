@@ -50,10 +50,11 @@ pnpm validate -- --all --strict && pnpm export:schemas -- --check && pnpm graph 
 
 - AI 编写关卡数据前必须对照 [schemas/](schemas/region.schema.json) 下的导出 JSON Schema，并严格遵循 [AI 分步关卡生产规范](docs/ai-level-production-sop.md)（脚手架 → 世界清单 → 无环拓扑 → Ink 脚本 → 通关脚本 → 三合一门禁）。
 - 修改 `packages/schema/` 后必须同步执行 `pnpm export:schemas` 更新 JSON Schema。
+- 本地出图优先使用 `pnpm gen:image` 接入本地 ComfyUI（本机路径通过 `.comfy-gen.local.json` 或环境变量 `COMFYUI_URL` / `COMFYUI_ROOT` / `COMFYUI_PYTHON` 配置，不入库；默认 `z-image-turbo`，支持 `z-image-turbo` / `krea-horror` / `krea-turbo` / `flux-kontext` / `qwen` / `qwen-edit` / `flux-klein` / `sdxl` / `asset-sam` / `hq-flux2dev-turbo` 预设；`qwen` / `qwen-edit` 默认走 Lightning 加速，加 `--no-lightning` 回退原版 24 步；后处理支持 `--ps2` 像素抖动与 `--postprocess none|ps2|ps2-crt`；`asset-sam` 走 SAM2 自动抠图输出透明 WebP，配 `--kind sprite`；`hq-flux2dev-turbo` 为高写实精修，勿与 33GB bf16 同时加载；批量出图用 `pnpm gen:batch --manifest <path.json>`，按 preset 聚类并在切底模边界自动 `/free`；`.comfy-gen.local.json` 的 `launchArgs` 建议仅配 `["--disable-pinned-memory"]`，勿加 `--disable-dynamic-vram`）。参考图导入与规格压图使用 `pnpm ingest:ref`，统一遵循 [docs/art-spec.md](docs/art-spec.md)。
 
 ## 4. Git 规范
 
-仅做本地按职责拆分的原子提交，撰写清晰中文说明（本批做什么 / 为什么单独成批 / 怎么验证没坏），未经要求不推送远程。
+按职责拆分为原子提交，撰写清晰中文说明（本批做什么 / 为什么单独成批 / 怎么验证没坏）；每次任务完成并通过验证门禁完成本地提交后，自动推送当前分支到远程 `origin`（除非用户在当次指令中明确要求暂不提交或暂不推送）。
 
 ## 5. Walkthrough 交付报告规范
 
