@@ -310,16 +310,86 @@ try {
   await page.setViewportSize({ width: 900, height: 720 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
+  // 6. Spectrum Tactical 2D FPS Roguelite Run (/fps-run): prep -> craft -> combat -> report -> route -> stage 2
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(url + 'fps-run', { waitUntil: 'networkidle' });
+  await page.getByTestId('run-prep').waitFor({ state: 'visible', timeout: 5000 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.getByTestId('run-preset-precision_exec').click();
+  await page.getByTestId('run-craft-craft_shield').click();
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: path.join(runDir, 'fps-run-prep.png') });
+
+  // Enter Stage 1 real-time 2D FPS combat
+  await page.getByTestId('run-start-combat').click();
+  await page.getByTestId('run-combat').waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForFunction(() => window.__fpsRunDebug?.().assetsReady === true, { timeout: 5000 });
+  await page.waitForTimeout(220);
+
+  // Verify true miss on empty corridor wall
+  await page.mouse.move(80, 120);
+  await page.mouse.click(80, 120);
+  await page.waitForTimeout(90);
+  const runAfterMiss = await page.evaluate(() => window.__fpsRunDebug());
+  assert.ok(runAfterMiss.combat && runAfterMiss.combat.stats.misses >= 1, 'fps-run true miss recorded');
+  assert.equal(runAfterMiss.combat.hasLaser, true, 'precision_exec preset should have laser sight active');
+
+  // Aim real ADS laser shots at Stage 1 enemies until cleared into dual-dimension report
+  await page.mouse.down({ button: 'right' });
+  let capturedCombatShot = false;
+  for (let i = 0; i < 42; i++) {
+    const st = await page.evaluate(() => window.__fpsRunDebug());
+    if (st.phase === 'report' || st.combat?.outcome === 'victory') break;
+    const target = st.combat?.enemies?.[0];
+    if (!target) break;
+    const pt = await page.evaluate((uid) => window.__fpsRunDebug().combat.partPoint(uid, 'head'), target.uid);
+    if (pt) {
+      await page.mouse.move(pt.x, pt.y);
+      await page.waitForTimeout(90);
+      await page.mouse.click(pt.x, pt.y);
+      await page.waitForTimeout(95);
+      if (!capturedCombatShot) {
+        const mid = await page.evaluate(() => window.__fpsRunDebug());
+        if (mid.combat && mid.combat.stats.shotsHit >= 1) {
+          await page.screenshot({ path: path.join(runDir, 'fps-run-combat.png') });
+          capturedCombatShot = true;
+        }
+      }
+      if (st.combat?.ammo?.mag === 0) {
+        await page.keyboard.press('KeyR');
+        await page.waitForTimeout(1250);
+      }
+    }
+  }
+  await page.mouse.up({ button: 'right' });
+  if (!capturedCombatShot) {
+    await page.screenshot({ path: path.join(runDir, 'fps-run-combat.png') });
+  }
+  await page.waitForFunction(() => window.__fpsRunDebug?.().phase === 'report', { timeout: 6000 });
+  await page.screenshot({ path: path.join(runDir, 'fps-run-report.png') });
+
+  // Advance to branching route selection and pick Armory route into Stage 2 prep
+  await page.getByTestId('run-to-route').click();
+  await page.getByTestId('run-route').waitFor({ state: 'visible', timeout: 5000 });
+  await page.screenshot({ path: path.join(runDir, 'fps-run-route.png') });
+  await page.getByTestId('run-route-0').click();
+  await page.getByTestId('run-prep').waitFor({ state: 'visible', timeout: 5000 });
+  const stage2State = await page.evaluate(() => window.__fpsRunDebug());
+  assert.equal(stage2State.stageIndex, 1, 'should advance to stage 2 prep');
+
+  await page.setViewportSize({ width: 900, height: 720 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
   assert.deepEqual(errors, [], `browser errors: ${errors.join('; ')}`);
 
   const summary = {
     runId,
-    routes: ['hud-sandbox', 'hud-sandbox?live=mixed', 'hud-sandbox?live', '?track', 'range', 're4-arena'],
+    routes: ['hud-sandbox', 'hud-sandbox?live=mixed', 'hud-sandbox?live', '?track', 'range', 're4-arena', 'fps-run'],
     errors,
     serverLog: serverLog.trim(),
   };
   fs.writeFileSync(path.join(runDir, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
-  console.log(`PASS combat-lab: hud-sandbox + live + track + range + re4-arena verified, artifacts -> ${runDir}`);
+  console.log(`PASS combat-lab: hud-sandbox + live + track + range + re4-arena + fps-run verified, artifacts -> ${runDir}`);
 } finally {
   await browser?.close();
   if (server && !server.killed) server.kill('SIGTERM');
