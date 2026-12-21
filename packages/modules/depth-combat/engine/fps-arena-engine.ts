@@ -23,6 +23,88 @@ export type ArenaWaveKey = 'mixed' | 'near' | 'elite' | 'gauntlet';
 export type ArenaWeaponPack = 'rpd_case' | 're4_expanded' | 'v2_experimental' | 'grid_loadout';
 export type ArenaAmmoMode = 'pool' | 'grid';
 
+export type CorridorMutatorId =
+  | 'blackout'
+  | 'red_alert'
+  | 'wet_conduit'
+  | 'cryo_leak'
+  | 'crossfire_axes';
+
+export interface CorridorMutatorDef {
+  id: CorridorMutatorId;
+  name: string;
+  tag: string;
+  desc: string;
+  atmosphere: 'standard' | 'blackout' | 'red_alert' | 'cryo' | 'storm';
+  headshotMult?: number;
+  enemySpeedMult?: number;
+  enemyStanceMult?: number;
+  overloadSplashMult?: number;
+  chillAddMult?: number;
+  shatterBonusMult?: number;
+  throwerRestMult?: number;
+  axeBonusAmmo?: number;
+  axeBonusMana?: number;
+}
+
+export const CORRIDOR_MUTATORS: Record<CorridorMutatorId, CorridorMutatorDef> = {
+  blackout: {
+    id: 'blackout',
+    name: '断电暗廊',
+    tag: '视野压暗 / 爆头+15%',
+    desc: '应急供电失效，照明压暗；但专注瞄准头部额外 +15% 伤害。',
+    atmosphere: 'blackout',
+    headshotMult: 1.15,
+  },
+  red_alert: {
+    id: 'red_alert',
+    name: '应急红灯',
+    tag: '敌速+12% / 架势-20%',
+    desc: '封锁警报激活，敌人移速提升 12%，但失衡架势上限降低 20%。',
+    atmosphere: 'red_alert',
+    enemySpeedMult: 1.12,
+    enemyStanceMult: 0.8,
+  },
+  wet_conduit: {
+    id: 'wet_conduit',
+    name: '潮湿导电',
+    tag: '过载溅射+35%',
+    desc: '积水覆盖走廊地面，燃烧过载与高压电箱连锁溅射伤害提升 35%。',
+    atmosphere: 'storm',
+    overloadSplashMult: 1.35,
+  },
+  cryo_leak: {
+    id: 'cryo_leak',
+    name: '冷库寒流',
+    tag: '寒意+40% / 碎冰+15%',
+    desc: '冷气管道泄漏，寒意累积速度提升 40%，碎冰暴击再增伤 15%。',
+    atmosphere: 'cryo',
+    chillAddMult: 1.4,
+    shatterBonusMult: 1.15,
+  },
+  crossfire_axes: {
+    id: 'crossfire_axes',
+    name: '双斧压制',
+    tag: '飞斧高频 / 断斧多返',
+    desc: '投掷手出手频率提高 20%，凌空击落飞斧额外返还 1 发弹药或 12 魔力。',
+    atmosphere: 'standard',
+    throwerRestMult: 0.8,
+    axeBonusAmmo: 1,
+    axeBonusMana: 12,
+  },
+};
+
+export interface ArenaEnvPropSpec {
+  kind: 'barrel' | 'electric_box';
+  distance: number;
+  lane: -1 | 1;
+}
+
+export interface ArenaEnvProp extends ArenaEnvPropSpec {
+  id: string;
+  triggered: boolean;
+}
+
 export interface ArenaEnemySpec {
   id: string;
   name: string;
@@ -37,6 +119,10 @@ export interface ArenaEnemySpec {
   elite: boolean;
   hidden: boolean;
   parts: Part[];
+  regenPerSec?: number;
+  maxShield?: number;
+  shieldRegenDelayMs?: number;
+  enrageAtRatio?: number;
 }
 
 export interface ArenaEnemyDecal {
@@ -76,6 +162,11 @@ export interface ArenaEnemy extends TargetStatusState {
   defended: 'perfect' | 'normal' | null;
   revealed: boolean;
   recentHitMs: number;
+  shieldHp: number;
+  shieldRegenTimerMs: number;
+  enraged: boolean;
+  stunMs: number;
+  regenTick: number;
 }
 
 export interface ArenaEvent {
@@ -97,7 +188,11 @@ export interface ArenaEvent {
     | 'aoe'
     | 'chain'
     | 'axe_throw'
-    | 'axe_intercept';
+    | 'axe_intercept'
+    | 'prop'
+    | 'regen'
+    | 'shield_absorb'
+    | 'enrage';
   enemyUid?: string;
   part?: Part;
   dmg?: number;
@@ -108,7 +203,9 @@ export interface ArenaEvent {
   big?: boolean;
   isArmor?: boolean;
   isCrit?: boolean;
+  laneSide?: 'left' | 'center' | 'right';
   resourceRefund?: { kind: 'ammo' | 'mana' | 'heat'; amount: number };
+  secondaryRefund?: { mana?: number; heat?: number };
 }
 
 export interface ArenaAmmoPool {
@@ -131,6 +228,8 @@ export interface ArenaWaveDef {
   label: string;
   desc: string;
   enemies: Array<{ spec: ArenaEnemySpec; distance: number }>;
+  mutator?: CorridorMutatorId;
+  props?: ArenaEnvPropSpec[];
 }
 
 export interface ArenaInjuryEntry {
@@ -138,6 +237,7 @@ export interface ArenaInjuryEntry {
   source: string;
   dmg: number;
   note: string;
+  laneSide: 'left' | 'center' | 'right';
 }
 
 export interface ArenaStats {
@@ -153,6 +253,8 @@ export interface ArenaStats {
   shatters: number;
   elementalCombos: number;
   modTriggers: number;
+  modBreakdown: Record<string, number>;
+  propsTriggered: number;
   ricochets: number;
   damageDealt: number;
   damageTaken: number;
@@ -163,12 +265,15 @@ export interface ArenaStats {
 export interface ArenaBattleReport {
   outcome: 'victory' | 'defeated' | 'evacuated';
   durationSec: number;
+  mutator?: CorridorMutatorDef;
   buildSide: {
     activeWeapons: string[];
     activeModLinks: string[];
     modTriggers: number;
+    modBreakdown: Record<string, number>;
     elementalCombos: number;
     shatters: number;
+    propsTriggered: number;
     remainingAmmo: Record<string, number>;
     remainingHp: number;
     remainingKnife: number;
@@ -191,9 +296,13 @@ export interface ArenaBattleReport {
     damageTaken: number;
     injuries: ArenaInjuryEntry[];
   };
+  tacticalNotes: string[];
 }
 
-export const ENEMY_SPECS: Record<'infected' | 'thrower' | 'latcher' | 'brute', ArenaEnemySpec> = {
+export const ENEMY_SPECS: Record<
+  'infected' | 'thrower' | 'latcher' | 'brute' | 'regenerator' | 'shield_guard',
+  ArenaEnemySpec
+> = {
   infected: {
     id: 'infected',
     name: '感染者',
@@ -253,6 +362,40 @@ export const ENEMY_SPECS: Record<'infected' | 'thrower' | 'latcher' | 'brute', A
     elite: true,
     hidden: true,
     parts: ['body', 'legs', 'head', 'hand', 'weak'],
+    enrageAtRatio: 0.5,
+  },
+  regenerator: {
+    id: 'regenerator',
+    name: '再生体精英',
+    maxHp: 210,
+    maxStance: 48,
+    speed: 0.72,
+    range: 1.7,
+    damage: 19,
+    windupMs: 1250,
+    restMs: 1700,
+    ranged: false,
+    elite: true,
+    hidden: false,
+    parts: ['body', 'legs', 'head', 'weak'],
+    regenPerSec: 18,
+  },
+  shield_guard: {
+    id: 'shield_guard',
+    name: '能量盾卫',
+    maxHp: 170,
+    maxStance: 55,
+    speed: 0.68,
+    range: 1.85,
+    damage: 24,
+    windupMs: 1450,
+    restMs: 1850,
+    ranged: false,
+    elite: true,
+    hidden: false,
+    parts: ['body', 'legs', 'head', 'weak'],
+    maxShield: 110,
+    shieldRegenDelayMs: 4200,
   },
 };
 
@@ -366,8 +509,11 @@ export class FpsArenaEngine {
   withdrawing = false;
 
   enemies: ArenaEnemy[] = [];
+  props: ArenaEnvProp[] = [];
+  mutator: CorridorMutatorDef | null = null;
   incomingAxes: ArenaIncomingAxe[] = [];
   private axeSeq = 0;
+  private propSeq = 0;
   ammoPools: Record<string, ArenaAmmoPool> = {};
   flashCount = 2;
   healCount = 2;
@@ -434,11 +580,52 @@ export class FpsArenaEngine {
       shatters: 0,
       elementalCombos: 0,
       modTriggers: 0,
+      modBreakdown: {},
+      propsTriggered: 0,
       ricochets: 0,
       damageDealt: 0,
       damageTaken: 0,
       interrupts: 0,
       injuries: [],
+    };
+  }
+
+  private recordModTrigger(label: string): void {
+    this.stats.modTriggers++;
+    this.stats.modBreakdown[label] = (this.stats.modBreakdown[label] ?? 0) + 1;
+  }
+
+  private getEnemyLaneSide(uid?: string): 'left' | 'center' | 'right' {
+    if (!uid) return 'center';
+    const living = this.livingEnemies;
+    const idx = living.findIndex((e) => e.uid === uid);
+    if (living.length <= 1 || idx < 0) return 'center';
+    if (living.length === 2) return idx === 0 ? 'left' : 'right';
+    return idx === 0 ? 'left' : idx === 1 ? 'center' : 'right';
+  }
+
+  private hasAnyFluxConduit(): boolean {
+    return this.board.beltLinks().some((l) => {
+      const src = this.board.placed.find((i) => i.uid === l.sourceUid);
+      return src?.id === 'flux_conduit';
+    });
+  }
+
+  private triggerEnrageIfNeeded(foe: ArenaEnemy): ArenaEvent | null {
+    const ratio = foe.spec.enrageAtRatio;
+    if (!ratio || foe.enraged || foe.hp <= 0 || foe.hp > foe.spec.maxHp * ratio) return null;
+    foe.enraged = true;
+    foe.restMs = 0;
+    foe.downMs = 0;
+    foe.hitFlash = 1;
+    this.pushLog(`${foe.uid} ${foe.spec.name} 进入狂暴二阶段！`);
+    return {
+      kind: 'enrage',
+      enemyUid: foe.uid,
+      label: '二阶段狂暴!',
+      color: '#ef4444',
+      big: true,
+      isCrit: true,
     };
   }
 
@@ -770,26 +957,41 @@ export class FpsArenaEngine {
     if (customWave) this.customWave = customWave;
     const def =
       customWave ?? this.customWave ?? ARENA_WAVES.find((w) => w.key === waveKey) ?? ARENA_WAVES[0];
-    this.enemies = def.enemies.map((item, idx) => ({
-      uid: `E${idx + 1}`,
-      spec: item.spec,
-      hp: item.spec.maxHp,
-      stance: item.spec.maxStance,
-      distance: item.distance,
-      visualDistance: item.distance,
-      chargeMs: 0,
-      restMs: 420 + idx * 360,
-      slowMs: 0,
-      downMs: 0,
-      hitFlash: 0,
-      swayAngle: 0,
-      swayVel: 0,
-      legStagger: 0,
-      decals: [],
-      defended: null,
-      revealed: !item.spec.hidden,
-      recentHitMs: 0,
-      ...createTargetStatus(),
+    this.mutator = def.mutator ? CORRIDOR_MUTATORS[def.mutator] : null;
+    const stanceMult = this.mutator?.enemyStanceMult ?? 1;
+    this.enemies = def.enemies.map((item, idx) => {
+      const maxStance = Math.max(10, Math.round(item.spec.maxStance * stanceMult));
+      return {
+        uid: `E${idx + 1}`,
+        spec: item.spec,
+        hp: item.spec.maxHp,
+        stance: maxStance,
+        distance: item.distance,
+        visualDistance: item.distance,
+        chargeMs: 0,
+        restMs: 420 + idx * 360,
+        slowMs: 0,
+        downMs: 0,
+        hitFlash: 0,
+        swayAngle: 0,
+        swayVel: 0,
+        legStagger: 0,
+        decals: [],
+        defended: null,
+        revealed: !item.spec.hidden,
+        recentHitMs: 0,
+        shieldHp: item.spec.maxShield ?? 0,
+        shieldRegenTimerMs: 0,
+        enraged: false,
+        stunMs: 0,
+        regenTick: 0,
+        ...createTargetStatus(),
+      };
+    });
+    this.props = (def.props ?? []).map((p) => ({
+      ...p,
+      id: `prop_${++this.propSeq}`,
+      triggered: false,
     }));
     this.incomingAxes = [];
     this.axeSeq = 0;
@@ -863,6 +1065,9 @@ export class FpsArenaEngine {
     const load = Math.min(needed, pool.reserve);
     pool.mag += load;
     pool.reserve -= load;
+    if (this.hasCore(this.activeWeapon.id, 'speed_loader')) {
+      this.recordModTrigger('快速装弹器');
+    }
     this.pushLog(`换弹 +${load}（余备弹 ${pool.reserve}）`);
     return load;
   }
@@ -928,18 +1133,21 @@ export class FpsArenaEngine {
 
     const w = this.activeWeapon;
     const hasDisrupt = this.hasCore(w.id, 'disrupt_core');
+    const bonusAmmo = this.mutator?.axeBonusAmmo ?? 0;
+    const bonusMana = this.mutator?.axeBonusMana ?? 0;
     let refund: ArenaEvent['resourceRefund'];
     if (hasDisrupt) {
-      this.stats.modTriggers++;
+      this.recordModTrigger('截击机芯');
       if (w.resType === 'ammo') {
         const key = this.getPoolKey(w);
         if (key && this.ammoPools[key]) {
-          this.ammoPools[key].mag = Math.min(this.ammoPools[key].magMax, this.ammoPools[key].mag + 2);
-          if (this.ammoMode === 'grid' && w.caseAmmoId) this.refundGridAmmo(w.caseAmmoId, 2);
-          refund = { kind: 'ammo', amount: 2 };
+          const amt = 2 + bonusAmmo;
+          this.ammoPools[key].mag = Math.min(this.ammoPools[key].magMax, this.ammoPools[key].mag + amt);
+          if (this.ammoMode === 'grid' && w.caseAmmoId) this.refundGridAmmo(w.caseAmmoId, amt);
+          refund = { kind: 'ammo', amount: amt };
         }
       } else if (w.resType === 'mana') {
-        refund = { kind: 'mana', amount: 24 };
+        refund = { kind: 'mana', amount: 24 + bonusMana };
       } else if (w.resType === 'heat') {
         refund = { kind: 'heat', amount: 25 };
       }
@@ -948,6 +1156,21 @@ export class FpsArenaEngine {
         thrower.restMs = Math.max(thrower.restMs, 2600);
         thrower.stance = Math.max(0, thrower.stance - 15);
       }
+    } else if (bonusAmmo > 0 && w.resType === 'ammo') {
+      const key = this.getPoolKey(w);
+      if (key && this.ammoPools[key]) {
+        this.ammoPools[key].mag = Math.min(this.ammoPools[key].magMax, this.ammoPools[key].mag + bonusAmmo);
+        if (this.ammoMode === 'grid' && w.caseAmmoId) this.refundGridAmmo(w.caseAmmoId, bonusAmmo);
+        refund = { kind: 'ammo', amount: bonusAmmo };
+      }
+    } else if (bonusMana > 0 && w.resType === 'mana') {
+      refund = { kind: 'mana', amount: bonusMana };
+    }
+
+    let secondaryRefund: ArenaEvent['secondaryRefund'];
+    if (this.hasAnyFluxConduit()) {
+      this.recordModTrigger('聚能转接环');
+      secondaryRefund = { mana: 22, heat: 28 };
     }
 
     this.pushLog(`凌空击落飞斧 (${axe.enemyUid})${hasDisrupt ? ' · 截击返弹' : ''}`);
@@ -956,11 +1179,12 @@ export class FpsArenaEngine {
       enemyUid: axe.enemyUid,
       wx,
       wy,
-      label: hasDisrupt ? '截击断斧! +资源' : '击落飞斧!',
+      label: hasDisrupt ? '截击断斧! +资源' : secondaryRefund ? '断斧聚能! +魔/散热' : '击落飞斧!',
       color: '#fbbf24',
       big: true,
       isCrit: true,
       resourceRefund: refund,
+      secondaryRefund,
     };
   }
 
@@ -1103,10 +1327,14 @@ export class FpsArenaEngine {
     const totalPellets = Math.max(1, weapon.pellets);
     const dmgPerPellet = (weapon.damage * (opts?.damageMult ?? 1)) / totalPellets;
     const isAp = opts?.apOverride ?? weapon.ap;
+    const hasLaser = this.hasCore(weapon.id, 'laser_sight');
     const hasPrecision = this.hasCore(weapon.id, 'precision_core');
     const hasDisrupt = this.hasCore(weapon.id, 'disrupt_core');
     const hasStagger = this.hasCore(weapon.id, 'stagger_muzzle');
     const hasSuper = this.hasCore(weapon.id, 'superconductor_coil');
+    const hasChoke = this.hasCore(weapon.id, 'shotgun_choke');
+    const hasFrostMag = this.hasCore(weapon.id, 'frost_mag');
+    const hasFlux = this.hasAnyFluxConduit();
     const canShatterWeapon =
       Boolean(opts?.shatter) ||
       weapon.optic === 'ghost_ring' ||
@@ -1122,9 +1350,11 @@ export class FpsArenaEngine {
         enemy: ArenaEnemy;
         totalDmg: number;
         totalStance: number;
+        pelletsLanded: number;
         parts: Set<Part>;
         isCrit: boolean;
         isArmor: boolean;
+        shielded: boolean;
         interrupted: boolean;
         shattered: boolean;
         overloaded: boolean;
@@ -1144,9 +1374,11 @@ export class FpsArenaEngine {
           enemy: foe,
           totalDmg: 0,
           totalStance: 0,
+          pelletsLanded: 0,
           parts: new Set<Part>(),
           isCrit: false,
           isArmor: false,
+          shielded: false,
           interrupted: false,
           shattered: false,
           overloaded: false,
@@ -1155,6 +1387,7 @@ export class FpsArenaEngine {
         };
         perEnemy.set(foe.uid, agg);
       }
+      agg.pelletsLanded++;
       if (hit.wx !== undefined) agg.lastWx = hit.wx;
       if (hit.wy !== undefined) agg.lastWy = hit.wy;
 
@@ -1187,21 +1420,21 @@ export class FpsArenaEngine {
 
       if (part === 'head') {
         const near = foe.distance <= 5.5;
-        pelletDmg *= near ? 1.85 : 1.1;
+        pelletDmg *= (near ? 1.85 : 1.1) * (this.mutator?.headshotMult ?? 1);
         if (near && hasPrecision) {
           pelletDmg *= 1.35;
-          this.stats.modTriggers++;
+          this.recordModTrigger('精准机芯');
         }
         stanceLoss = 14 / totalPellets;
         agg.isCrit = true;
       } else if (part === 'weak') {
         pelletDmg *= 2.4 * (hasPrecision ? 1.35 : 1);
-        if (hasPrecision) this.stats.modTriggers++;
+        if (hasPrecision) this.recordModTrigger('精准机芯');
         stanceLoss = 22 / totalPellets;
         agg.isCrit = true;
       } else if (part === 'legs') {
         pelletDmg *= 0.65;
-        stanceLoss = 26 / totalPellets;
+        stanceLoss = (26 + (hasStagger && foe.distance <= 5.5 ? 14 : 0)) / totalPellets;
         foe.slowMs = Math.max(foe.slowMs, 2200);
         foe.legStagger = 1;
       } else if (part === 'hand') {
@@ -1209,7 +1442,7 @@ export class FpsArenaEngine {
         if (foe.chargeMs > 0) {
           if (hasDisrupt) {
             pelletDmg += 20 / totalPellets;
-            this.stats.modTriggers++;
+            this.recordModTrigger('截击机芯');
           }
           agg.interrupted = true;
         }
@@ -1226,8 +1459,17 @@ export class FpsArenaEngine {
       const foe = agg.enemy;
       if (agg.parts.has('legs')) this.stats.legHits++;
       if (agg.isArmor) this.stats.ricochets++;
-      if (agg.parts.has('body') && hasStagger && foe.distance <= 5.5) {
-        this.stats.modTriggers++;
+      if (hasLaser && (agg.parts.has('head') || agg.parts.has('weak') || agg.parts.has('hand'))) {
+        this.recordModTrigger('激光瞄具');
+      }
+      if (hasStagger && foe.distance <= 5.5 && (agg.parts.has('body') || agg.parts.has('legs'))) {
+        this.recordModTrigger('破势枪口');
+      }
+      if (hasChoke && totalPellets >= 4 && agg.pelletsLanded >= 5) {
+        this.recordModTrigger('霰弹收束器');
+      }
+      if (hasSuper && (weapon.resType === 'heat' || weapon.resType === 'mana')) {
+        this.recordModTrigger('超导线圈');
       }
 
       let totalDmg = agg.totalDmg;
@@ -1235,7 +1477,8 @@ export class FpsArenaEngine {
 
       // Cross-system Combo 1: Frost Shatter (2.8x for ice lance, 2.2x for heavy/melee weapon shatter)
       if (!agg.isArmor && canShatterWeapon && foe.frozenTimer > 0) {
-        totalDmg *= opts?.shatter ? 2.8 : 2.2;
+        const cryoBonus = this.mutator?.shatterBonusMult ?? 1;
+        totalDmg *= (opts?.shatter ? 2.8 : 2.2) * cryoBonus;
         totalStance += 24;
         foe.frozenTimer = 0;
         foe.chill = 0;
@@ -1247,25 +1490,71 @@ export class FpsArenaEngine {
 
       // Cross-system Combo 2: Burn Overload (shock/plasma/superconductor detonates burning enemy)
       if (!agg.isArmor && canOverloadWeapon && foe.burnTimer > 0) {
-        totalDmg += 42;
+        const splashMult = this.mutator?.overloadSplashMult ?? 1;
+        totalDmg += 42 * splashMult;
         totalStance += 25;
         foe.burnTimer = 0;
         agg.overloaded = true;
         agg.isCrit = true;
         this.stats.elementalCombos++;
-        if (hasSuper) this.stats.modTriggers++;
+        if (hasSuper) this.recordModTrigger('超导线圈');
         for (const other of this.livingEnemies) {
           if (other.uid === foe.uid) continue;
-          const splash = 28;
-          other.hp = Math.max(0, other.hp - splash);
+          const splash = Math.round(28 * splashMult);
+          if (other.shieldHp > 0 && this.blindMs <= 0) {
+            other.shieldHp = Math.max(0, other.shieldHp - Math.round(splash * 2.5));
+          } else {
+            other.hp = Math.max(0, other.hp - splash);
+          }
           other.stance = Math.max(0, other.stance - 25);
           other.hitFlash = 0.85;
           this.stats.damageDealt += splash;
+          const enrageEv = this.triggerEnrageIfNeeded(other);
+          if (enrageEv) events.push(enrageEv);
         }
       }
 
-      const finalDmg = Math.max(1, Math.round(totalDmg));
+      let finalDmg = Math.max(1, Math.round(totalDmg));
       const finalStance = Math.round(totalStance);
+
+      // Shield Guard front energy barrier (bypassed when blinded; AP/overload shreds 2.5x)
+      if (foe.shieldHp > 0 && this.blindMs <= 0) {
+        const shieldDmg = isAp || agg.overloaded || agg.shattered ? Math.round(finalDmg * 2.5) : Math.max(1, Math.round(finalDmg * 0.3));
+        const absorbed = Math.min(foe.shieldHp, shieldDmg);
+        foe.shieldHp = Math.max(0, foe.shieldHp - shieldDmg);
+        foe.shieldRegenTimerMs = foe.spec.shieldRegenDelayMs ?? 4200;
+        foe.hitFlash = 0.7;
+        agg.shielded = true;
+        this.stats.damageDealt += absorbed;
+        if (foe.shieldHp <= 0) {
+          foe.downMs = Math.max(foe.downMs, 2400);
+          events.push({
+            kind: 'overload',
+            enemyUid: foe.uid,
+            dmg: absorbed,
+            wx: agg.lastWx,
+            wy: agg.lastWy,
+            label: `护盾击破!`,
+            color: '#38bdf8',
+            big: true,
+            isCrit: true,
+          });
+          this.pushLog(`${foe.uid} 能量护盾被击破！`);
+        } else {
+          events.push({
+            kind: 'shield_absorb',
+            enemyUid: foe.uid,
+            dmg: absorbed,
+            wx: agg.lastWx,
+            wy: agg.lastWy,
+            label: isAp ? `破盾 −${absorbed}` : `能量盾 −${absorbed}`,
+            color: '#38bdf8',
+            isArmor: !isAp,
+          });
+          continue;
+        }
+        finalDmg = Math.max(1, Math.round(finalDmg * 0.25));
+      }
 
       foe.hp = Math.max(0, foe.hp - finalDmg);
       foe.stance = Math.max(0, foe.stance - finalStance);
@@ -1284,7 +1573,14 @@ export class FpsArenaEngine {
       foe.swayVel += swayDir * (agg.isCrit ? 6.8 : agg.isArmor ? 1.8 : 3.5);
       this.stats.damageDealt += finalDmg;
 
-      if (agg.parts.has('head') && agg.isCrit) this.stats.headshots++;
+      let secondaryRefund: ArenaEvent['secondaryRefund'];
+      if (agg.parts.has('head') && agg.isCrit) {
+        this.stats.headshots++;
+        if (hasFlux && weapon.resType === 'ammo') {
+          this.recordModTrigger('聚能转接环');
+          secondaryRefund = { mana: 22, heat: 28 };
+        }
+      }
 
       if (opts?.burn || weapon.element === 'fire') {
         if (!agg.overloaded) {
@@ -1292,8 +1588,11 @@ export class FpsArenaEngine {
           foe.burnTick = 0.4;
         }
       }
-      if (opts?.chillAdd && opts.chillAdd > 0) {
-        foe.chill = Math.min(100, foe.chill + opts.chillAdd);
+
+      const chillGain = (opts?.chillAdd ?? 0) + (hasFrostMag && weapon.resType === 'ammo' ? 26 : 0);
+      if (chillGain > 0) {
+        if (hasFrostMag && weapon.resType === 'ammo') this.recordModTrigger('寒霜弹匣');
+        foe.chill = Math.min(100, foe.chill + chillGain * (this.mutator?.chillAddMult ?? 1));
         if (foe.chill >= 100 && foe.frozenTimer <= 0) {
           foe.frozenTimer = 4.0;
           events.push({
@@ -1305,6 +1604,9 @@ export class FpsArenaEngine {
           });
         }
       }
+
+      const enrageEv = this.triggerEnrageIfNeeded(foe);
+      if (enrageEv) events.push(enrageEv);
 
       let refund: ArenaEvent['resourceRefund'];
       if (agg.interrupted && foe.chargeMs > 0) {
@@ -1405,6 +1707,7 @@ export class FpsArenaEngine {
         isArmor: agg.isArmor,
         isCrit: agg.isCrit,
         resourceRefund: refund,
+        secondaryRefund,
       });
       this.pushLog(`${foe.uid} ${tag}`);
     }
@@ -1463,6 +1766,125 @@ export class FpsArenaEngine {
       });
     }
     this.checkVictory();
+    return out;
+  }
+
+  /** Triggers an interactive corridor prop (explosive barrel burn AOE or electric box stun/overload). */
+  triggerProp(propId: string, wx?: number, wy?: number): ArenaEvent[] {
+    const prop = this.props.find((p) => p.id === propId && !p.triggered);
+    if (!prop) return [];
+    prop.triggered = true;
+    this.stats.propsTriggered++;
+
+    const events: ArenaEvent[] = [];
+    if (prop.kind === 'barrel') {
+      this.pushLog('引爆燃爆油桶！范围火焰爆发');
+      events.push({
+        kind: 'prop',
+        wx,
+        wy,
+        label: '油桶爆燃!',
+        color: '#f97316',
+        big: true,
+        isCrit: true,
+      });
+      for (const foe of this.livingEnemies) {
+        const distDiff = Math.abs(foe.distance - prop.distance);
+        const falloff = distDiff <= 2.8 ? 1 : distDiff <= 5.2 ? 0.68 : 0.4;
+        const dmg = Math.round(88 * falloff);
+        const stanceLoss = Math.round(36 * falloff);
+        if (foe.shieldHp > 0 && this.blindMs <= 0) {
+          foe.shieldHp = Math.max(0, foe.shieldHp - Math.round(dmg * 1.4));
+        } else {
+          foe.hp = Math.max(0, foe.hp - dmg);
+        }
+        foe.stance = Math.max(0, foe.stance - stanceLoss);
+        foe.burnTimer = 4.0;
+        foe.burnTick = 0.4;
+        foe.hitFlash = 1;
+        foe.recentHitMs = 260;
+        if (foe.hp > 0 && foe.stance <= 0 && foe.downMs <= 0) {
+          foe.downMs = 3000;
+          foe.stance = foe.spec.maxStance;
+          foe.chargeMs = 0;
+        }
+        this.stats.damageDealt += dmg;
+        events.push({
+          kind: 'aoe',
+          enemyUid: foe.uid,
+          dmg,
+          label: `爆燃 −${dmg}`,
+          color: '#fb923c',
+          big: true,
+          isCrit: true,
+        });
+        const enrageEv = this.triggerEnrageIfNeeded(foe);
+        if (enrageEv) events.push(enrageEv);
+      }
+    } else {
+      const splashMult = this.mutator?.overloadSplashMult ?? 1;
+      this.pushLog('击爆高压电箱！全场电弧麻痹');
+      events.push({
+        kind: 'prop',
+        wx,
+        wy,
+        label: '高压电弧!',
+        color: '#38bdf8',
+        big: true,
+        isCrit: true,
+      });
+      for (const foe of this.livingEnemies) {
+        let dmg = Math.round(45 * splashMult);
+        const overloaded = foe.burnTimer > 0;
+        if (overloaded) {
+          dmg += Math.round(42 * splashMult);
+          foe.burnTimer = 0;
+          this.stats.elementalCombos++;
+        }
+        if (foe.shieldHp > 0 && this.blindMs <= 0) {
+          foe.shieldHp = Math.max(0, foe.shieldHp - Math.round(dmg * 2.2));
+        } else {
+          foe.hp = Math.max(0, foe.hp - dmg);
+        }
+        foe.stunMs = Math.max(foe.stunMs, 2200);
+        foe.chargeMs = 0;
+        foe.defended = null;
+        foe.hitFlash = 1;
+        this.stats.damageDealt += dmg;
+        events.push({
+          kind: overloaded ? 'overload' : 'chain',
+          enemyUid: foe.uid,
+          dmg,
+          label: overloaded ? `连锁过载 −${dmg}!` : `麻痹 −${dmg}`,
+          color: overloaded ? '#c084fc' : '#38bdf8',
+          big: true,
+          isCrit: true,
+        });
+        const enrageEv = this.triggerEnrageIfNeeded(foe);
+        if (enrageEv) events.push(enrageEv);
+      }
+    }
+    this.checkVictory();
+    return events;
+  }
+
+  /** Fires 1-6 homing astral missiles at locked targets (triggers burn overload). */
+  resolveAstralSalvo(targetUids: readonly string[], damagePerMissile = 42): ArenaEvent[] {
+    const out: ArenaEvent[] = [];
+    const wand = this.activeSpecs.astral_wand;
+    if (!wand) return out;
+    const validTargets =
+      targetUids.length > 0
+        ? targetUids
+        : this.livingEnemies.slice(0, 3).map((e) => e.uid);
+    validTargets.forEach((uid, idx) => {
+      const evs = this.fireWeapon(wand, [{ enemyUid: uid, part: 'body' }], {
+        consumeResource: idx === 0,
+        damageMult: damagePerMissile / Math.max(1, wand.damage),
+        apOverride: true,
+      });
+      out.push(...evs);
+    });
     return out;
   }
 
@@ -1550,20 +1972,62 @@ export class FpsArenaEngine {
         foe.downMs = Math.max(0, foe.downMs - dtMs);
         continue;
       }
+      if (foe.stunMs > 0) {
+        foe.stunMs = Math.max(0, foe.stunMs - dtMs);
+        continue;
+      }
       if (this.blindMs > 0) continue;
+
+      // Regenerator elite heals steadily unless suppressed by burn or freeze
+      if (
+        foe.spec.regenPerSec &&
+        foe.spec.regenPerSec > 0 &&
+        foe.hp < foe.spec.maxHp &&
+        foe.burnTimer <= 0 &&
+        foe.frozenTimer <= 0
+      ) {
+        foe.regenTick += dtSec;
+        if (foe.regenTick >= 0.5) {
+          foe.regenTick -= 0.5;
+          const heal = Math.round(foe.spec.regenPerSec * 0.5);
+          foe.hp = Math.min(foe.spec.maxHp, foe.hp + heal);
+          events.push({
+            kind: 'regen',
+            enemyUid: foe.uid,
+            dmg: heal,
+            label: `再生 +${heal}`,
+            color: '#4ade80',
+          });
+        }
+      }
+
+      // Shield guard recharges depleted barrier after quiet delay
+      if (foe.spec.maxShield && foe.shieldHp < foe.spec.maxShield) {
+        foe.shieldRegenTimerMs = Math.max(0, foe.shieldRegenTimerMs - dtMs);
+        if (foe.shieldRegenTimerMs <= 0) {
+          foe.shieldHp = Math.min(foe.spec.maxShield, foe.shieldHp + 22 * dtSec);
+        }
+      }
+
       if (foe.restMs > 0) {
         foe.restMs = Math.max(0, foe.restMs - dtMs);
         continue;
       }
 
       const legSlow = foe.slowMs > 0 ? 0.6 : 1;
-      const effSpeed = foe.spec.speed * slowMult * legSlow;
+      const enrageSpeed = foe.enraged ? 1.45 : 1;
+      const effSpeed =
+        foe.spec.speed * slowMult * legSlow * enrageSpeed * (this.mutator?.enemySpeedMult ?? 1);
+      const effWindupMs = foe.spec.windupMs * (foe.enraged ? 0.72 : 1);
 
       if (foe.chargeMs > 0) {
         foe.chargeMs += dtMs;
-        if (foe.chargeMs >= foe.spec.windupMs) {
+        if (foe.chargeMs >= effWindupMs) {
           foe.chargeMs = 0;
-          foe.restMs = foe.spec.restMs;
+          foe.restMs =
+            foe.spec.restMs *
+            (foe.spec.ranged ? (this.mutator?.throwerRestMult ?? 1) : 1) *
+            (foe.enraged ? 0.75 : 1);
           if (foe.spec.ranged) {
             const axe: ArenaIncomingAxe = {
               id: `axe_${++this.axeSeq}`,
@@ -1611,12 +2075,18 @@ export class FpsArenaEngine {
     return events;
   }
 
-  private recordInjury(source: string, dmg: number, note: string): void {
+  private recordInjury(
+    source: string,
+    dmg: number,
+    note: string,
+    laneSide: 'left' | 'center' | 'right' = 'center',
+  ): void {
     this.stats.injuries.push({
       timeSec: Number((this.elapsedMs / 1000).toFixed(1)),
       source,
       dmg,
       note,
+      laneSide,
     });
   }
 
@@ -1627,7 +2097,7 @@ export class FpsArenaEngine {
       this.board.placed = this.board.placed.filter((i) => i.uid !== shieldInst.uid);
       this.board.rebuildOccupancy();
       this.shieldConsumed = true;
-      this.stats.modTriggers++;
+      this.recordModTrigger('一次性护盾');
       this.pushLog(`一次性护盾吸收 ${sourceLabel} −${dmg}`);
       return {
         kind: 'block',
@@ -1640,7 +2110,7 @@ export class FpsArenaEngine {
     const hasWard = this.hasCore('sls_pistol', 'ward') || this.hasCore('m870_shotgun', 'ward');
     if (hasWard && this.shieldReadyMs <= 0) {
       this.shieldReadyMs = 8500;
-      this.stats.modTriggers++;
+      this.recordModTrigger('护盾机芯');
       this.pushLog(`护盾机芯抵挡 ${sourceLabel}`);
       return { kind: 'block', label: '护盾吸收!', color: '#c084fc', big: true };
     }
@@ -1649,6 +2119,7 @@ export class FpsArenaEngine {
 
   private resolveIncomingAxeHit(axe: ArenaIncomingAxe): ArenaEvent {
     const cost = this.getGuardKnifeCost();
+    const laneSide = this.getEnemyLaneSide(axe.enemyUid);
     if (axe.defended === 'perfect' && this.knife >= cost) {
       this.knife = Math.max(0, this.knife - cost);
       this.stats.parries++;
@@ -1664,13 +2135,13 @@ export class FpsArenaEngine {
     }
     if (axe.defended === 'normal') {
       const hasDurable = this.hasCore('combat_knife', 'durable_grip');
-      if (hasDurable) this.stats.modTriggers++;
+      if (hasDurable) this.recordModTrigger('耐用刀柄');
       const chip = Math.ceil(axe.damage * (this.knife >= cost ? 0.3 : 0.65));
       if (this.knife >= cost) this.knife = Math.max(0, this.knife - cost);
       this.stats.blocks++;
       this.hp = Math.max(0, this.hp - chip);
       this.stats.damageTaken += chip;
-      this.recordInjury(`${axe.enemyUid} 飞斧`, chip, '普通格挡残伤');
+      this.recordInjury(`${axe.enemyUid} 飞斧`, chip, '普通格挡残伤', laneSide);
       if (this.hp <= 0) this.outcome = 'defeated';
       return {
         kind: 'block',
@@ -1678,6 +2149,7 @@ export class FpsArenaEngine {
         dmg: chip,
         label: `挡斧 −${chip}`,
         color: '#e2e8f0',
+        laneSide,
       };
     }
 
@@ -1686,7 +2158,7 @@ export class FpsArenaEngine {
 
     this.hp = Math.max(0, this.hp - axe.damage);
     this.stats.damageTaken += axe.damage;
-    this.recordInjury(`${axe.enemyUid} 飞斧`, axe.damage, '未格挡或未击落');
+    this.recordInjury(`${axe.enemyUid} 飞斧`, axe.damage, '未格挡或未击落', laneSide);
     if (this.hp <= 0) this.outcome = 'defeated';
     this.pushLog(`被飞斧命中 −${axe.damage} HP`);
     return {
@@ -1696,6 +2168,7 @@ export class FpsArenaEngine {
       label: `飞斧 −${axe.damage}`,
       color: '#f87171',
       big: true,
+      laneSide,
     };
   }
 
@@ -1703,6 +2176,7 @@ export class FpsArenaEngine {
     const def = foe.defended;
     foe.defended = null;
     const cost = this.getGuardKnifeCost();
+    const laneSide = this.getEnemyLaneSide(foe.uid);
 
     if (def === 'perfect' && this.knife >= cost) {
       this.knife = Math.max(0, this.knife - cost);
@@ -1728,13 +2202,13 @@ export class FpsArenaEngine {
 
     if (def === 'normal') {
       const hasDurable = this.hasCore('combat_knife', 'durable_grip');
-      if (hasDurable) this.stats.modTriggers++;
+      if (hasDurable) this.recordModTrigger('耐用刀柄');
       const chip = Math.ceil(foe.spec.damage * (this.knife >= cost ? 0.3 : 0.65));
       if (this.knife >= cost) this.knife = Math.max(0, this.knife - cost);
       this.stats.blocks++;
       this.hp = Math.max(0, this.hp - chip);
       this.stats.damageTaken += chip;
-      this.recordInjury(`${foe.uid} ${foe.spec.name}`, chip, '普通格挡残伤');
+      this.recordInjury(`${foe.uid} ${foe.spec.name}`, chip, '普通格挡残伤', laneSide);
       if (this.hp <= 0) this.outcome = 'defeated';
       return {
         kind: 'block',
@@ -1742,6 +2216,7 @@ export class FpsArenaEngine {
         dmg: chip,
         label: `格挡 −${chip}`,
         color: '#e2e8f0',
+        laneSide,
       };
     }
 
@@ -1750,7 +2225,7 @@ export class FpsArenaEngine {
 
     this.hp = Math.max(0, this.hp - foe.spec.damage);
     this.stats.damageTaken += foe.spec.damage;
-    this.recordInjury(`${foe.uid} ${foe.spec.name}`, foe.spec.damage, '未防御近战命中');
+    this.recordInjury(`${foe.uid} ${foe.spec.name}`, foe.spec.damage, '未防御近战命中', laneSide);
     if (this.hp <= 0) this.outcome = 'defeated';
     this.pushLog(`${foe.uid} 命中 −${foe.spec.damage} HP`);
     return {
@@ -1760,6 +2235,7 @@ export class FpsArenaEngine {
       label: `受击 −${foe.spec.damage}`,
       color: '#f87171',
       big: true,
+      laneSide,
     };
   }
 
@@ -1774,15 +2250,39 @@ export class FpsArenaEngine {
         remainingAmmo[k] = v.mag + v.reserve;
       }
     }
+
+    const notes: string[] = [];
+    const topMod = Object.entries(this.stats.modBreakdown).sort((a, b) => b[1] - a[1])[0];
+    if (topMod) {
+      notes.push(`配件「${topMod[0]}」本战共触发 ${topMod[1]} 次。`);
+    }
+    if (this.stats.propsTriggered > 0) {
+      notes.push(`本战引爆/触发走廊机关 ${this.stats.propsTriggered} 次，联动爆发 ${this.stats.elementalCombos} 次。`);
+    }
+    if (this.stats.axesShotDown > 0) {
+      notes.push(`凌空击落飞斧 ${this.stats.axesShotDown} 次，成功化解远程施压。`);
+    }
+    if (this.stats.injuries.length > 0) {
+      const worst = [...this.stats.injuries].sort((a, b) => b.dmg - a.dmg)[0];
+      notes.push(`${worst.timeSec}s 因「${worst.note}」承受 ${worst.source} −${worst.dmg} HP。`);
+    } else if (this.stats.misses >= 4) {
+      notes.push(`本战零受伤，但脱靶消耗了 ${this.stats.misses} 发资源。`);
+    } else {
+      notes.push('本战零受伤完成清场。');
+    }
+
     return {
       outcome: this.outcome ?? 'victory',
       durationSec: Number((this.elapsedMs / 1000).toFixed(1)),
+      mutator: this.mutator ?? undefined,
       buildSide: {
         activeWeapons: this.slots.filter((s) => s.kind === 'weapon').map((s) => s.label),
         activeModLinks: [...this.activeModLinks],
         modTriggers: this.stats.modTriggers,
+        modBreakdown: { ...this.stats.modBreakdown },
         elementalCombos: this.stats.elementalCombos,
         shatters: this.stats.shatters,
+        propsTriggered: this.stats.propsTriggered,
         remainingAmmo,
         remainingHp: this.hp,
         remainingKnife: this.knife,
@@ -1808,6 +2308,7 @@ export class FpsArenaEngine {
         damageTaken: this.stats.damageTaken,
         injuries: [...this.stats.injuries],
       },
+      tacticalNotes: notes.slice(0, 4),
     };
   }
 

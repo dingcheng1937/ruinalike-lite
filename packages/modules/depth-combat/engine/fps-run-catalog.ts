@@ -1,5 +1,6 @@
 import { GridCaseCatalogSchema, type GridCaseCatalog } from '../../../schema/grid-case.ts';
 import type { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
+import { shapeGeometry } from '../../../shared/case/engine/shape.ts';
 
 export type FpsRunPresetId = 'precision_exec' | 'scifi_breaker' | 'elemental_combo';
 
@@ -47,8 +48,7 @@ export const FPS_RUN_PRESETS: readonly FpsRunPresetDef[] = [
       { id: 'combat_knife', x: 6, y: 0, rotation: 0 },
       { id: 'flare', x: 4, y: 2, rotation: 0 },
       { id: 'green_herb', x: 5, y: 2, rotation: 0 },
-      { id: 'sls_pistol', x: 3, y: 2, rotation: 0 }, // fallback sidearm? wait overlaps x=4 -> put pistol_round instead!
-    ].filter((p) => p.id !== 'sls_pistol'),
+    ],
     tray: ['flux_core', 'precision_parts', 'red_herb'],
   },
   {
@@ -130,6 +130,16 @@ export function createFpsRunCatalog(): GridCaseCatalog {
         glyph: '狙击',
         color: '#fde047',
       },
+      m79_launcher: {
+        id: 'm79_launcher',
+        name: 'M79 榴弹发射器',
+        type: 'weapon',
+        weaponId: 'shotgun',
+        description: '占格重弹 · 重力抛射高爆榴弹，范围破势破盾清线。',
+        shapePattern: '▣▣▣\n▣▣▣',
+        glyph: '榴弹',
+        color: '#f59e0b',
+      },
       combat_knife: {
         id: 'combat_knife',
         name: '制式战术小刀',
@@ -187,6 +197,15 @@ export function createFpsRunCatalog(): GridCaseCatalog {
         shapePattern: '▣\n▣\n▣',
         glyph: '电',
         color: '#a78bfa',
+      },
+      astral_wand: {
+        id: 'astral_wand',
+        name: '星界魔杖',
+        type: 'weapon',
+        description: '魔力 · 右键扫瞄锁定最多 6 个目标，松开齐射追踪飞弹。',
+        shapePattern: '▣▣\n▣▣',
+        glyph: '星',
+        color: '#c084fc',
       },
 
       // ===== Grid Ammo Stacks =====
@@ -300,6 +319,73 @@ export function createFpsRunCatalog(): GridCaseCatalog {
         shapePattern: '▣\n▣',
         glyph: '盾',
         color: '#c084fc',
+      },
+      speed_loader: {
+        id: 'speed_loader',
+        name: '快速装弹器',
+        type: 'attachment',
+        description: '星标(☆)指向现代枪械：换弹时间 ×0.72，后坐回正加速。',
+        shapePattern: '▣☆',
+        glyph: '速',
+        color: '#facc15',
+        adjacencyMod: {
+          targetIds: ['sls_pistol', 'm870_shotgun', 'vector_smg', 'm24_sniper', 'm79_launcher'],
+          reloadTimeMult: 0.72,
+          description: '换弹×0.72 · 后坐恢复加速',
+        },
+      },
+      shotgun_choke: {
+        id: 'shotgun_choke',
+        name: '霰弹收束器',
+        type: 'attachment',
+        description: '星标(☆)指向霰弹枪/手枪/冲锋：大幅收束散布圈 ×0.68。',
+        shapePattern: '▣☆',
+        glyph: '束',
+        color: '#fb923c',
+        adjacencyMod: {
+          targetIds: ['m870_shotgun', 'sls_pistol', 'vector_smg'],
+          spreadMult: 0.68,
+          description: '散布×0.68 · 弹丸密集命中',
+        },
+      },
+      precision_core: {
+        id: 'precision_core',
+        name: '精准机芯',
+        type: 'attachment',
+        description: '星标(☆)指向任意武器：近距爆头与弱点伤害 ×1.35。',
+        shapePattern: '▣☆',
+        glyph: '精',
+        color: '#f43f5e',
+        adjacencyMod: {
+          targetTypes: ['weapon'],
+          description: '近距爆头/弱点 ×1.35',
+        },
+      },
+      frost_mag: {
+        id: 'frost_mag',
+        name: '寒霜弹匣',
+        type: 'attachment',
+        description: 'L 型跨系遗物：星标(☆)指向实弹枪械，命中叠加 +26 寒意，冻结后接碎冰。',
+        shapePattern: '▣☆\n▣.',
+        glyph: '霜匣',
+        color: '#38bdf8',
+        adjacencyMod: {
+          targetIds: ['sls_pistol', 'm870_shotgun', 'vector_smg', 'm24_sniper'],
+          description: '实弹附寒 +26 · 跨系冻结碎冰',
+        },
+      },
+      flux_conduit: {
+        id: 'flux_conduit',
+        name: '聚能转接环',
+        type: 'attachment',
+        description: 'T 型双星跨系遗物：星标(☆)指向武器，实弹爆头或断斧时回魔 +22 且散热 -28%。',
+        shapePattern: '☆▣☆\n.▣.',
+        glyph: '转接',
+        color: '#2dd4bf',
+        adjacencyMod: {
+          targetTypes: ['weapon'],
+          description: '爆头/断斧回魔+22 · 重火散热-28%',
+        },
       },
 
       // ===== Consumables & Shared Craft Components =====
@@ -447,4 +533,89 @@ export function applyFpsRunPresetToBoard(board: AttacheCaseBoard, presetId: FpsR
     board.addItemToTray(id, 1);
   }
   return true;
+}
+
+export interface CaseAttachmentDiagnostic {
+  uid: string;
+  itemId: string;
+  name: string;
+  status: 'active' | 'unlinked' | 'wrong_target';
+  linkedTargets: string[];
+  reason: string;
+}
+
+/**
+ * Inspects every placed directional attachment (`adjacencyMod`) on the board and reports
+ * whether its star(s) actively link a compatible target or explain why it is inactive.
+ */
+export function diagnoseCaseAttachments(board: AttacheCaseBoard): CaseAttachmentDiagnostic[] {
+  const links = board.beltLinks();
+  const out: CaseAttachmentDiagnostic[] = [];
+
+  for (const inst of board.placed) {
+    const def = board.getDef(inst);
+    if (!def?.adjacencyMod) continue;
+
+    const activeLinks = links.filter((l) => l.sourceUid === inst.uid);
+    if (activeLinks.length > 0) {
+      const targetNames = activeLinks
+        .map((l) => {
+          const t = board.placed.find((p) => p.uid === l.targetUid);
+          return t ? (board.getDef(t)?.name ?? t.id) : l.targetUid;
+        })
+        .filter(Boolean);
+      out.push({
+        uid: inst.uid,
+        itemId: inst.id,
+        name: def.name,
+        status: 'active',
+        linkedTargets: targetNames,
+        reason: `已连接 ${targetNames.join('、')}`,
+      });
+      continue;
+    }
+
+    const geom = shapeGeometry(def.shapePattern, inst.rotation, inst.x, inst.y);
+    const pointedOwners: string[] = [];
+    for (const bp of geom.buffPoints) {
+      if (bp.x < 0 || bp.y < 0 || bp.x >= board.cols || bp.y >= board.rows) continue;
+      const owner = board.occupancy.ownerOf(bp.x, bp.y);
+      if (owner && owner !== inst.uid && !pointedOwners.includes(owner)) {
+        pointedOwners.push(owner);
+      }
+    }
+
+    if (pointedOwners.length === 0) {
+      out.push({
+        uid: inst.uid,
+        itemId: inst.id,
+        name: def.name,
+        status: 'unlinked',
+        linkedTargets: [],
+        reason: '星标(☆)指向空位或箱壁，按 R 旋转对准目标武器',
+      });
+      continue;
+    }
+
+    const hitNames = pointedOwners.map((uid) => {
+      const p = board.placed.find((i) => i.uid === uid);
+      return p ? (board.getDef(p)?.name ?? p.id) : uid;
+    });
+    const allowed =
+      def.adjacencyMod.targetIds
+        ?.map((id) => board.getDef(id)?.name ?? id)
+        .slice(0, 3)
+        .join('/') ??
+      (def.adjacencyMod.targetTypes?.includes('weapon') ? '任意武器' : '适配目标');
+    out.push({
+      uid: inst.uid,
+      itemId: inst.id,
+      name: def.name,
+      status: 'wrong_target',
+      linkedTargets: hitNames,
+      reason: `星标指向了「${hitNames.join('、')}」，仅适配 ${allowed}`,
+    });
+  }
+
+  return out;
 }

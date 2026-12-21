@@ -922,6 +922,10 @@ export interface SpectrumModSummary extends Re4ModSummary {
   hasPrecisionCore: boolean;
   hasDurableGrip: boolean;
   hasOneShotShield: boolean;
+  hasSpeedLoader: boolean;
+  hasShotgunChoke: boolean;
+  hasFrostMag: boolean;
+  hasFluxConduit: boolean;
 }
 
 export function resolveRe4ModSummary(mod?: Partial<ResolvedWeaponMod> | null): Re4ModSummary {
@@ -957,6 +961,10 @@ export function resolveSpectrumModSummary(
     hasPrecisionCore: has('precision_core', /精准|precision/i),
     hasDurableGrip: has('durable_grip', /耐用刀柄|durable/i),
     hasOneShotShield: has('one_shot_shield', /一次性护盾|shield/i),
+    hasSpeedLoader: has('speed_loader', /快速装弹|loader/i),
+    hasShotgunChoke: has('shotgun_choke', /收束|choke/i),
+    hasFrostMag: has('frost_mag', /寒霜弹匣|frost_mag/i),
+    hasFluxConduit: has('flux_conduit', /聚能转接|flux_conduit/i),
   };
 }
 
