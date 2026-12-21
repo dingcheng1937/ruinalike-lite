@@ -238,10 +238,59 @@ test('v2 paradigms: pierce, chain lightning, flashbang, freeze+shatter, burn DoT
   assert.equal(projs.length, 0);
 });
 
+test('spring sway recoil, smooth knockback visualDistance, decals, and incoming axe intercept/parry', () => {
+  const arena = new Re4ArenaEngine(catalog, 'mixed', 'rpd_case');
+  const e1 = arena.enemies[0];
+  const distBefore = e1.distance;
+
+  arena.fireWeapon(arena.activeWeapon, [
+    { enemyUid: e1.uid, part: 'head', lx: 90, ly: 95, wx: 420, wy: 290 },
+  ]);
+  assert.ok(Math.abs(e1.swayVel) > 0, 'hit must impart spring sway velocity');
+  assert.equal(e1.decals.length, 1, 'hit must store local body decal');
+  assert.ok(e1.distance > distBefore, 'target distance increases on knockback');
+  assert.ok(e1.visualDistance < e1.distance, 'visualDistance smoothly lags behind target distance');
+
+  // Step simulation so sway rotates and visualDistance catches up smoothly
+  arena.step(0.08);
+  assert.ok(Math.abs(e1.swayAngle) > 0);
+  assert.ok(e1.visualDistance > distBefore && e1.visualDistance < e1.distance);
+
+  // Thrower launches a physical rotating axe -> shoot down midair
+  const thrower = arena.enemies[1];
+  thrower.distance = thrower.spec.range;
+  thrower.restMs = 0;
+  thrower.chargeMs = thrower.spec.windupMs - 20;
+  const throwEvs = arena.step(0.04);
+  assert.ok(throwEvs.some((e) => e.kind === 'axe_throw'));
+  assert.equal(arena.incomingAxes.length, 1);
+
+  const axeId = arena.incomingAxes[0].id;
+  const intEv = arena.interceptAxe(axeId, 640, 320);
+  assert.equal(intEv?.kind, 'axe_intercept');
+  assert.equal(arena.incomingAxes.length, 0);
+  assert.equal(arena.stats.axesShotDown, 1);
+
+  // Launch second axe -> SPACE perfect parry deflects with zero damage
+  thrower.restMs = 0;
+  thrower.chargeMs = thrower.spec.windupMs - 20;
+  arena.step(0.04);
+  assert.equal(arena.incomingAxes.length, 1);
+  arena.incomingAxes[0].progress = 0.85;
+  assert.equal(arena.isAxeInYellowWindow(arena.incomingAxes[0]), true);
+  arena.triggerGuard();
+  const hpBefore = arena.hp;
+  const parryEvs = arena.step(0.25);
+  assert.ok(parryEvs.some((e) => e.kind === 'parry'));
+  assert.equal(arena.hp, hpBefore);
+  assert.equal(arena.stats.parries, 1);
+});
+
 test('audio freeze redline: zero Web Audio API or volume/SFX controls in new 2D FPS files', () => {
   const files = [
     'packages/modules/depth-combat/engine/fps-weapons.ts',
     'packages/modules/depth-combat/engine/fps-ballistics.ts',
+    'packages/modules/depth-combat/components/hud/fps-sprite-collider.ts',
     'packages/modules/depth-combat/components/hud/fps-vfx.ts',
     'packages/modules/depth-combat/components/hud/fps-viewmodel.ts',
     'tools/combat-lab/range-targets.ts',

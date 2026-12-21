@@ -218,10 +218,11 @@ try {
   await page.getByText('耗尽防御刀').click();
   assert.equal((await state()).knife, 0);
 
-  // 4. Full-spectrum 12-weapon shooting range (/range)
+  // 4. Full-spectrum 12-weapon shooting range (/range) with unified realistic art assets
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(url + 'range', { waitUntil: 'networkidle' });
   await page.getByTestId('range-lab').waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForFunction(() => window.__rangeLabState?.().assetsReady === true, { timeout: 5000 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.getByTestId('range-tab-1').click();
   assert.equal((await page.evaluate(() => window.__rangeLabState())).tab, 1);
@@ -232,32 +233,34 @@ try {
   await page.getByTestId('range-preset-arcade').click();
   assert.equal((await page.evaluate(() => window.__rangeLabState())).preset, 'arcade');
   await page.getByTestId('range-preset-tactical').click();
+  await page.mouse.down({ button: 'right' });
+  await page.waitForTimeout(260);
   const paperPt = await page.evaluate(() => window.__rangeLabState().targetScreen('paper10'));
   assert.ok(paperPt, 'paper10 target screen point exists');
   await page.mouse.move(paperPt.x, paperPt.y);
-  await page.mouse.down({ button: 'right' });
-  await page.waitForTimeout(220);
+  await page.waitForTimeout(100);
   const ammoBeforeRange = (await page.evaluate(() => window.__rangeLabState())).ammo;
   await page.mouse.click(paperPt.x, paperPt.y);
-  await page.waitForTimeout(80);
+  await page.waitForTimeout(90);
+  await page.screenshot({ path: path.join(runDir, 'range-modern.png') });
   await page.mouse.up({ button: 'right' });
   const afterRangeShot = await page.evaluate(() => window.__rangeLabState());
   assert.equal(afterRangeShot.ammo, ammoBeforeRange - 1);
-  await page.screenshot({ path: path.join(runDir, 'range-modern.png') });
   await page.keyboard.press('KeyR');
   assert.equal((await page.evaluate(() => window.__rangeLabState())).reloading, true);
   await page.keyboard.press('Space');
   assert.equal((await page.evaluate(() => window.__rangeLabState())).slowMo, true);
   await page.keyboard.press('Space');
 
-  // 5. RE4R Real-Time 2D FPS Arena (/re4-arena)
+  // 5. RE4R Real-Time 2D FPS Arena (/re4-arena) unified single-Canvas world + pixel collider
   await page.goto(url + 're4-arena', { waitUntil: 'networkidle' });
   await page.getByTestId('re4-arena').waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForFunction(() => window.__re4ArenaDebug?.().assetsReady === true, { timeout: 5000 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(200);
   await page.screenshot({ path: path.join(runDir, 're4-arena-live.png') });
 
-  // Verify true miss consumes ammo without dealing damage
+  // Verify true miss on transparent corridor wall consumes ammo without dealing damage
   const arenaStart = await page.evaluate(() => window.__re4ArenaDebug());
   const e1HpStart = arenaStart.enemies[0].hp;
   const arenaMagStart = arenaStart.ammo.mag;
@@ -269,24 +272,27 @@ try {
   assert.ok(arenaAfterMiss.stats.misses >= 1, 'true miss must increment misses counter');
   assert.equal(arenaAfterMiss.enemies[0].hp, e1HpStart, 'true miss must not damage enemy');
 
-  // Aim real mouse at E1 body with ADS and fire (retry up to 3x in case of breathing sway/bloom)
+  // Aim real mouse at E1 opaque body pixel with ADS raise and fire
   let arenaAfterHit = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    await page.mouse.down({ button: 'right' });
-    await page.waitForTimeout(450);
+  await page.mouse.down({ button: 'right' });
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await page.waitForTimeout(380);
     const enemyPt = await page.evaluate(() => window.__re4ArenaDebug().partPoint('E1', 'body'));
-    assert.ok(enemyPt, 'E1 body point exists');
+    assert.ok(enemyPt, 'E1 body pixel point exists');
     await page.mouse.move(enemyPt.x, enemyPt.y);
-    await page.waitForTimeout(60);
+    await page.waitForTimeout(120);
     await page.mouse.click(enemyPt.x, enemyPt.y);
-    await page.waitForTimeout(80);
+    await page.waitForTimeout(70);
     arenaAfterHit = await page.evaluate(() => window.__re4ArenaDebug());
-    await page.mouse.up({ button: 'right' });
     if (arenaAfterHit.stats.shotsHit >= 1) break;
-    await page.waitForTimeout(260);
   }
-  assert.ok(arenaAfterHit && arenaAfterHit.stats.shotsHit >= 1, 'aimed ADS shot must hit enemy');
   await page.screenshot({ path: path.join(runDir, 're4-arena-combat.png') });
+  await page.mouse.up({ button: 'right' });
+  assert.ok(arenaAfterHit && arenaAfterHit.stats.shotsHit >= 1, 'aimed ADS shot must hit opaque enemy pixel');
+  assert.ok(
+    arenaAfterHit.enemies.some((e) => e.decals >= 1),
+    'hit enemy must store body-anchored decal',
+  );
 
   // Open & close RE4R Attache Case modal
   await page.getByTestId('arena-case-btn').click();
