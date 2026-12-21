@@ -1,0 +1,109 @@
+import { ITEM_ART, resolveItemArt } from './items';
+
+import handsScifi from './spectrum/hands_scifi.webp?url';
+import handsArcane from './spectrum/hands_arcane.webp?url';
+import latcherSheet from './spectrum/latcher_sheet_5poses.webp?url';
+
+import barrelExplosive from './spectrum/props/barrel_explosive.webp?url';
+import electricBox from './spectrum/props/electric_box.webp?url';
+import flyingAxe from './spectrum/props/flying_axe.webp?url';
+
+import routeArmory from './spectrum/routes/armory.webp?url';
+import routeArcane from './spectrum/routes/arcane.webp?url';
+import routeSafehouse from './spectrum/routes/safehouse.webp?url';
+
+import x09Railgun from './spectrum/items/x09_railgun.webp?url';
+import heliosLaser from './spectrum/items/helios_laser.webp?url';
+import vectorSmg from './spectrum/items/vector_smg.webp?url';
+import m24Sniper from './spectrum/items/m24_sniper.webp?url';
+import m79Launcher from './spectrum/items/m79_launcher.webp?url';
+import fireTome from './spectrum/items/fire_tome.webp?url';
+import frostPrism from './spectrum/items/frost_prism.webp?url';
+import stormStaff from './spectrum/items/storm_staff.webp?url';
+import astralWand from './spectrum/items/astral_wand.webp?url';
+import ammoAp from './spectrum/items/ammo_ap.webp?url';
+import superconductorCoil from './spectrum/items/superconductor_coil.webp?url';
+import staggerMuzzle from './spectrum/items/stagger_muzzle.webp?url';
+import durableGrip from './spectrum/items/durable_grip.webp?url';
+import fluxCore from './spectrum/items/flux_core.webp?url';
+import precisionParts from './spectrum/items/precision_parts.webp?url';
+import frostMag from './spectrum/items/frost_mag.webp?url';
+import fluxConduit from './spectrum/items/flux_conduit.webp?url';
+
+/**
+ * Isolated full-spectrum art pack for /fps-run & /re4-arena.
+ * NEVER imported by HudView.vue or main story bundles so release packages stay zero-bloat.
+ */
+export const SPECTRUM_HANDS_ART = {
+  scifi: handsScifi,
+  arcane: handsArcane,
+} as const;
+
+export const SPECTRUM_ENEMY_ART = {
+  latcher: latcherSheet,
+} as const;
+
+export const SPECTRUM_PROP_ART = {
+  barrel: barrelExplosive,
+  electricBox,
+  flyingAxe,
+} as const;
+
+export const SPECTRUM_ROUTE_ART = {
+  armory: routeArmory,
+  arcane: routeArcane,
+  safehouse: routeSafehouse,
+} as const;
+
+const SPECTRUM_ITEM_BY_ID: Record<string, string> = {
+  sls_pistol: ITEM_ART.pistol,
+  m870_shotgun: ITEM_ART.shotgun,
+  combat_knife: ITEM_ART.knife,
+  flare: ITEM_ART.flashbang,
+  vector_smg: vectorSmg,
+  m24_sniper: m24Sniper,
+  m79_launcher: m79Launcher,
+  x09_railgun: x09Railgun,
+  helios_laser: heliosLaser,
+  fire_tome: fireTome,
+  frost_prism: frostPrism,
+  storm_staff: stormStaff,
+  astral_wand: astralWand,
+  pistol_round: ITEM_ART.ammo9mm,
+  shell_round: ITEM_ART.ammo12g,
+  heavy_round: ammoAp,
+  laser_sight: ITEM_ART.laserSight,
+  speed_loader: ITEM_ART.speedLoader,
+  shotgun_choke: ITEM_ART.shotgunChoke,
+  precision_core: ITEM_ART.laserSight,
+  stagger_muzzle: staggerMuzzle,
+  disrupt_core: ITEM_ART.shieldCore,
+  superconductor_coil: superconductorCoil,
+  durable_grip: durableGrip,
+  one_shot_shield: ITEM_ART.shieldCore,
+  frost_mag: frostMag,
+  flux_conduit: fluxConduit,
+  green_herb: ITEM_ART.herbGreen,
+  red_herb: ITEM_ART.herbRed,
+  mixed_herb: ITEM_ART.herbMixed,
+  flux_core: fluxCore,
+  precision_parts: precisionParts,
+};
+
+/** Quadrant map for first-person photorealistic 2x2 weapon hand sheets. */
+export const SPECTRUM_HAND_QUAD: Record<string, { sheet: 'scifi' | 'arcane'; qx: 0 | 1; qy: 0 | 1 }> = {
+  x09_railgun: { sheet: 'scifi', qx: 0, qy: 0 },
+  x09: { sheet: 'scifi', qx: 0, qy: 0 },
+  helios_laser: { sheet: 'scifi', qx: 1, qy: 0 },
+  helios: { sheet: 'scifi', qx: 1, qy: 0 },
+  vector_smg: { sheet: 'scifi', qx: 0, qy: 1 },
+  m79_launcher: { sheet: 'scifi', qx: 1, qy: 1 },
+  fire_tome: { sheet: 'arcane', qx: 0, qy: 0 },
+  frost_prism: { sheet: 'arcane', qx: 1, qy: 0 },
+  storm_staff: { sheet: 'arcane', qx: 0, qy: 1 },
+  astral_wand: { sheet: 'arcane', qx: 1, qy: 1 },
+};
+
+export function resolveSpectrumItemArt(itemId: string, fallbackName = ''): string {
+  return SPECTRUM_ITEM_BY_ID[itemId] ?? resolveItemArt(fallbackName || itemId);
+}
