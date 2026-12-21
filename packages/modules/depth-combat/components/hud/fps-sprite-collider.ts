@@ -1,7 +1,7 @@
 import type { Part } from '../../engine/track.ts';
 import { enemyPartBoxes } from './hudProjection.ts';
 
-export type SpriteSheetKey = 'default' | 'brute';
+export type SpriteSheetKey = 'default' | 'brute' | 'latcher';
 
 export interface SpriteDecal {
   /** Local sprite space X (0..160). */
@@ -27,6 +27,11 @@ export interface SpriteRenderTransform {
   unknown: boolean;
   /** 0..1 knee-drop visual offset after leg hit. */
   legStagger?: number;
+  /** Optional visual overlays for elite archetypes (pure visual). */
+  shieldActive?: boolean;
+  regenerating?: boolean;
+  enraged?: boolean;
+  stunned?: boolean;
 }
 
 export interface SpriteHitResult {
@@ -70,20 +75,27 @@ interface CachedMask {
  * and unified Canvas 2D sprite renderer with silhouette hit-flash & body-anchored decals.
  * Strictly zero audio dependencies.
  */
+type SpriteAssetKey =
+  | 'default'
+  | 'brute'
+  | 'latcher'
+  | 'hands'
+  | 'handsScifi'
+  | 'handsArcane'
+  | 'corridor'
+  | 'barrel'
+  | 'electricBox'
+  | 'flyingAxe';
+
 export class SpriteAssetBank {
-  images: Partial<Record<'default' | 'brute' | 'hands' | 'corridor', HTMLImageElement>> = {};
+  images: Partial<Record<SpriteAssetKey, HTMLImageElement>> = {};
   private loaded = new Set<string>();
   private maskCache = new Map<string, CachedMask>();
   private whiteCanvasCache = new Map<string, HTMLCanvasElement>();
   private iceCanvasCache = new Map<string, HTMLCanvasElement>();
 
-  load(urls: { default: string; brute: string; hands?: string; corridor?: string }): void {
-    const entries: Array<[keyof SpriteAssetBank['images'], string | undefined]> = [
-      ['default', urls.default],
-      ['brute', urls.brute],
-      ['hands', urls.hands],
-      ['corridor', urls.corridor],
-    ];
+  load(urls: Partial<Record<SpriteAssetKey, string>>): void {
+    const entries = Object.entries(urls) as Array<[SpriteAssetKey, string | undefined]>;
     for (const [key, url] of entries) {
       if (!url || this.images[key]) continue;
       const img = new Image();
@@ -91,15 +103,13 @@ export class SpriteAssetBank {
       img.onload = () => {
         this.images[key] = img;
         this.loaded.add(key);
-        // Clear cached masks so real pixel alpha takes effect immediately.
-        if (key === 'default' || key === 'brute') {
+        if (key === 'default' || key === 'brute' || key === 'latcher') {
           this.maskCache.clear();
           this.whiteCanvasCache.clear();
           this.iceCanvasCache.clear();
         }
       };
       img.src = url;
-      // Store handle right away so duplicate load() calls don't re-request.
       this.images[key] = img;
     }
   }
@@ -112,12 +122,35 @@ export class SpriteAssetBank {
     return this.loaded.has('hands') ? (this.images.hands ?? null) : null;
   }
 
+  get handsScifiImage(): HTMLImageElement | null {
+    return this.loaded.has('handsScifi') ? (this.images.handsScifi ?? null) : null;
+  }
+
+  get handsArcaneImage(): HTMLImageElement | null {
+    return this.loaded.has('handsArcane') ? (this.images.handsArcane ?? null) : null;
+  }
+
+  get propImages(): {
+    barrel: HTMLImageElement | null;
+    electricBox: HTMLImageElement | null;
+    flyingAxe: HTMLImageElement | null;
+  } {
+    return {
+      barrel: this.loaded.has('barrel') ? (this.images.barrel ?? null) : null,
+      electricBox: this.loaded.has('electricBox') ? (this.images.electricBox ?? null) : null,
+      flyingAxe: this.loaded.has('flyingAxe') ? (this.images.flyingAxe ?? null) : null,
+    };
+  }
+
   get corridorImage(): HTMLImageElement | null {
     return this.loaded.has('corridor') ? (this.images.corridor ?? null) : null;
   }
 
   getSpriteImage(sheet: SpriteSheetKey): HTMLImageElement | null {
-    return this.loaded.has(sheet) ? (this.images[sheet] ?? null) : null;
+    if (this.loaded.has(sheet)) return this.images[sheet] ?? null;
+    // Graceful fallback while optional latcher sheet is absent/loading
+    if (sheet === 'latcher' && this.loaded.has('default')) return this.images.default ?? null;
+    return null;
   }
 
   private getOrBuildMask(
@@ -530,6 +563,51 @@ export class SpriteAssetBank {
       ctx.beginPath();
       ctx.arc(-flick * 0.3, -height * 0.63 + flick, Math.max(3, width * 0.055), 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
+    }
+
+    // 8. Pure-visual elite archetype overlays (shield barrier, regen glow, enrage rim, stun arcs)
+    if (transform.shieldActive) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.14)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(0, -height * 0.52, width * 0.44, height * 0.46, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (transform.regenerating) {
+      const pulse = 0.25 + 0.2 * Math.sin(nowMs * 0.01);
+      ctx.save();
+      ctx.strokeStyle = `rgba(74, 222, 128, ${pulse.toFixed(3)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, -height * 0.5, width * 0.38, height * 0.44, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (transform.enraged) {
+      const pulse = 0.45 + 0.35 * Math.sin(nowMs * 0.02);
+      ctx.save();
+      ctx.strokeStyle = `rgba(239, 68, 68, ${pulse.toFixed(3)})`;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.ellipse(0, -height * 0.5, width * 0.42, height * 0.48, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (transform.stunned) {
+      const a = nowMs * 0.03;
+      ctx.save();
+      ctx.strokeStyle = '#7dd3fc';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * width * 0.25, -height * 0.72);
+      ctx.lineTo(-Math.sin(a) * width * 0.28, -height * 0.55);
+      ctx.lineTo(Math.cos(a + 1.5) * width * 0.25, -height * 0.38);
+      ctx.stroke();
       ctx.restore();
     }
 

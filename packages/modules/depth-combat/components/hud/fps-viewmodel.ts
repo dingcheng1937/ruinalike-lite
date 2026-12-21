@@ -770,3 +770,260 @@ export function drawLaserSightBeam(
   ctx.restore();
 }
 
+/**
+ * Draws photorealistic 2x2 sci-fi (`hands_scifi.webp`) or arcane (`hands_arcane.webp`)
+ * first-person weapon hands inside the unified Canvas 2D world, with grounded bottom anchor,
+ * recoil/charge/hover animation, and elemental muzzle glow overlays.
+ */
+export function drawSpectrumHandsViewmodel(
+  ctx: CanvasRenderingContext2D,
+  sheetImg: HTMLImageElement,
+  quadX: 0 | 1,
+  quadY: 0 | 1,
+  weapon: FpsWeaponSpec,
+  state: FpsAimState,
+  aim: { x: number; y: number },
+  size: CanvasSize,
+  juice: FpsJuiceConfig,
+  nowMs = performance.now(),
+): { muzzleX: number; muzzleY: number } {
+  const ads = easeOutCubic(state.adsProgress);
+  const quadW = Math.max(1, sheetImg.naturalWidth / 2);
+  const quadH = Math.max(1, sheetImg.naturalHeight / 2);
+  const sx = quadX * quadW;
+  const sy = quadY * quadH;
+
+  const isArcane = weapon.resType === 'mana';
+  const baseSize = size.width * (isArcane ? 0.25 : 0.28);
+  const drawSize = baseSize * (1 + ads * 0.16);
+
+  const hipCx = size.width * 0.77 + (aim.x - size.width / 2) * 0.15;
+  const hipCy = size.height * 0.89 + (aim.y - size.height / 2) * 0.08;
+  const minGroundedCy = size.height - drawSize * 0.34;
+  const adsCx = Math.max(
+    size.width * 0.28,
+    Math.min(size.width * 0.84, size.width * 0.62 + (aim.x - size.width / 2) * 0.45),
+  );
+  const adsCy = Math.max(minGroundedCy, Math.min(size.height * 0.94, aim.y + drawSize * 0.32));
+
+  const hoverY = isArcane ? Math.sin(nowMs * 0.005) * 4.5 : 0;
+  const breathY = juice.sway ? Math.sin(state.swayTime * 1.5) * 3 : 0;
+  const reloadProgress =
+    state.reloading && state.reloadDuration > 0
+      ? 1 - state.reloadTimer / state.reloadDuration
+      : 0;
+  const reloadDip = state.reloading ? Math.sin(reloadProgress * Math.PI) * 130 : 0;
+
+  const cx = hipCx * (1 - ads) + adsCx * ads;
+  const cy =
+    Math.max(minGroundedCy, hipCy * (1 - ads) + adsCy * ads) +
+    state.vmKick * 1.05 +
+    reloadDip +
+    breathY +
+    hoverY;
+
+  const pivotX = cx;
+  const pivotY = cy + drawSize * 0.36;
+  const aimYaw = Math.max(-0.2, Math.min(0.2, (aim.x - cx) / Math.max(240, size.width * 0.65))) * ads;
+  const rotRad = (1 - ads) * -0.04 + aimYaw * 0.35 + state.vmKick * 0.003;
+
+  const muzzleLocalX = isArcane ? 0.38 : 0.14;
+  const muzzleLocalY = isArcane ? 0.26 : 0.16;
+  const localMx = (muzzleLocalX - 0.5) * drawSize;
+  const localMy = (muzzleLocalY - 0.85) * drawSize;
+  const cos = Math.cos(rotRad);
+  const sin = Math.sin(rotRad);
+  const muzzleX = pivotX + localMx * cos - localMy * sin;
+  const muzzleY = pivotY + localMx * sin + localMy * cos;
+
+  // Charge / beam / muzzle aura behind tip
+  const chargeBoost =
+    weapon.paradigm === 'charge_pierce'
+      ? state.railCharge
+      : weapon.id === 'fire_tome'
+        ? state.fireCharge
+        : state.beamActive
+          ? 0.7
+          : 0;
+  if ((state.flashTimer > 0 && juice.flash) || chargeBoost > 0.05) {
+    const r = 42 + chargeBoost * 48 + (state.flashTimer > 0 ? 28 : 0);
+    const g = ctx.createRadialGradient(muzzleX, muzzleY, 3, muzzleX, muzzleY, r);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.35, weapon.flashColor);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.save();
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(muzzleX, muzzleY, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.translate(pivotX, pivotY);
+  ctx.rotate(rotRad);
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = 8;
+  ctx.drawImage(
+    sheetImg,
+    sx,
+    sy,
+    quadW,
+    quadH,
+    -drawSize / 2,
+    -drawSize * 0.85,
+    drawSize,
+    drawSize,
+  );
+  ctx.restore();
+
+  return { muzzleX, muzzleY };
+}
+
+/**
+ * Draws the unified enemy tactical overhead HUD: HP, Stance gauge, Shield barrier (optional),
+ * windup + golden perfect-parry window gauge, status pills, and execution countdown.
+ */
+export function drawEnemyTacticalHud(
+  ctx: CanvasRenderingContext2D,
+  opts: {
+    x: number;
+    y: number;
+    label: string;
+    distance: number;
+    hp: number;
+    maxHp: number;
+    stance: number;
+    maxStance: number;
+    shieldHp?: number;
+    maxShield?: number;
+    chargeMs: number;
+    windupMs: number;
+    perfectMs: number;
+    inYellow: boolean;
+    downMs: number;
+    frozen?: boolean;
+    burning?: boolean;
+    enraged?: boolean;
+    stunned?: boolean;
+  },
+): void {
+  const bw = 108;
+  const h = opts.maxShield ? 36 : 30;
+  const left = opts.x - bw / 2;
+  const top = opts.y - h;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(4, 7, 12, 0.84)';
+  ctx.strokeStyle = opts.enraged
+    ? 'rgba(239, 68, 68, 0.82)'
+    : opts.inYellow
+      ? 'rgba(254, 240, 138, 0.9)'
+      : 'rgba(148, 163, 184, 0.34)';
+  ctx.lineWidth = opts.inYellow || opts.enraged ? 1.6 : 1;
+  ctx.fillRect(left, top, bw, h);
+  ctx.strokeRect(left, top, bw, h);
+
+  ctx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
+  ctx.fillStyle = opts.enraged ? '#fca5a5' : '#f1f5f9';
+  ctx.textAlign = 'left';
+  ctx.fillText(opts.label, left + 5, top + 11);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillText(`${opts.distance.toFixed(1)}m`, left + bw - 5, top + 11);
+
+  let barY = top + 16;
+  // HP bar
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(left + 5, barY, bw - 10, 4);
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(left + 5, barY, (bw - 10) * Math.max(0, Math.min(1, opts.hp / Math.max(1, opts.maxHp))), 4);
+  barY += 6;
+
+  // Optional Shield Guard bar
+  if (opts.maxShield && opts.maxShield > 0) {
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(left + 5, barY, bw - 10, 4);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(
+      left + 5,
+      barY,
+      (bw - 10) * Math.max(0, Math.min(1, (opts.shieldHp ?? 0) / opts.maxShield)),
+      4,
+    );
+    barY += 6;
+  }
+
+  // Stance bar
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(left + 5, barY, bw - 10, 3);
+  ctx.fillStyle = opts.downMs > 0 ? '#facc15' : '#fbbf24';
+  ctx.fillRect(
+    left + 5,
+    barY,
+    (bw - 10) * (opts.downMs > 0 ? 1 : Math.max(0, Math.min(1, opts.stance / Math.max(1, opts.maxStance)))),
+    3,
+  );
+
+  // Windup / Golden parry window bar above box
+  if (opts.chargeMs > 0 && opts.downMs <= 0 && opts.windupMs > 0) {
+    const gy = top - 11;
+    const gw = bw;
+    const yellowRatio = Math.max(0.12, Math.min(0.6, opts.perfectMs / opts.windupMs));
+    const fill = Math.max(0, Math.min(1, opts.chargeMs / opts.windupMs));
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+    ctx.fillRect(left, gy, gw, 7);
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.45)';
+    ctx.fillRect(left + gw * (1 - yellowRatio), gy, gw * yellowRatio, 7);
+    ctx.fillStyle = opts.inYellow ? '#fef08a' : '#fb923c';
+    ctx.fillRect(left, gy + 1, gw * fill, 5);
+    ctx.font = 'bold 9.5px "JetBrains Mono", Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = opts.inYellow ? '#fef08a' : '#fcd34d';
+    ctx.fillText(opts.inYellow ? '[SPACE] 弹反!' : '蓄力预警', opts.x, gy - 3);
+  } else if (opts.downMs > 0) {
+    ctx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#facc15';
+    ctx.fillText(`[F] 处决 ${(opts.downMs / 1000).toFixed(1)}s`, opts.x, top - 6);
+  } else {
+    const tags: string[] = [];
+    if (opts.enraged) tags.push('狂暴');
+    if (opts.frozen) tags.push('冻结');
+    if (opts.burning) tags.push('燃烧');
+    if (opts.stunned) tags.push('麻痹');
+    if (tags.length > 0) {
+      ctx.font = 'bold 9px "JetBrains Mono", Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = opts.frozen ? '#7dd3fc' : opts.burning ? '#fb923c' : opts.stunned ? '#c084fc' : '#fca5a5';
+      ctx.fillText(tags.join(' · '), opts.x, top - 5);
+    }
+  }
+  ctx.restore();
+}
+
+/**
+ * Pure-visual directional damage vignette arc along the left/center/right screen edge.
+ */
+export function drawDamageEdgeArc(
+  ctx: CanvasRenderingContext2D,
+  size: CanvasSize,
+  side: 'left' | 'center' | 'right',
+  alpha: number,
+): void {
+  if (alpha <= 0.01) return;
+  ctx.save();
+  ctx.globalAlpha = Math.min(0.85, alpha);
+  const cx = side === 'left' ? 0 : side === 'right' ? size.width : size.width / 2;
+  const cy = side === 'center' ? size.height * 0.92 : size.height * 0.5;
+  const r = Math.min(size.width, size.height) * 0.42;
+  const g = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r);
+  g.addColorStop(0, 'rgba(239, 68, 68, 0.72)');
+  g.addColorStop(0.55, 'rgba(185, 28, 28, 0.25)');
+  g.addColorStop(1, 'rgba(185, 28, 28, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size.width, size.height);
+  ctx.restore();
+}
+

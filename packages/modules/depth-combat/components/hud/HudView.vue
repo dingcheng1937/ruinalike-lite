@@ -495,7 +495,7 @@ function enemyActorStyle(enemy: HudEnemy) {
     top: pct(p.y),
     height: pct(p.height),
     zIndex: p.zIndex,
-    backgroundImage: `url(${spriteUrls[v.sheet]})`,
+    backgroundImage: `url(${spriteUrls[v.sheet === 'brute' ? 'brute' : 'default']})`,
     backgroundPosition: `${v.pose * 25}% bottom`,
     '--lit': lit.toFixed(2),
   };

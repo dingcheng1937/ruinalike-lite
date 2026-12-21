@@ -53,7 +53,7 @@ export interface ActiveStrike {
 }
 
 export interface EnemyVisualInfo {
-  sheet: 'default' | 'brute';
+  sheet: 'default' | 'brute' | 'latcher';
   pose: number;
   unknown: boolean;
   silhouetteLabel: string;
@@ -223,22 +223,25 @@ export function parryWindowSpec(
  */
 export function resolveEnemyVisual(enemy: HudEnemy, hasRecentHit: boolean): EnemyVisualInfo {
   const unknown = isUnknownEnemy(enemy);
-  const isHeavy = /重甲|守卫|电锯|屠夫|brute|heavy/i.test(enemy.name);
+  const isHeavy = /重甲|守卫|电锯|屠夫|盾卫|brute|heavy/i.test(enemy.name);
+  const isLatcher = /幼体|潜伏|猎手|latcher|crawler/i.test(enemy.name);
   let pose = 0;
   if (enemy.down > 0) pose = 3;
   else if (hasRecentHit) pose = 2;
   else if (enemy.charge > 0 || enemy.ranged) pose = 1;
   return {
-    sheet: isHeavy ? 'brute' : 'default',
+    sheet: isLatcher ? 'latcher' : isHeavy ? 'brute' : 'default',
     pose,
     unknown,
     silhouetteLabel: unknown
       ? '未知躯壳'
       : isHeavy
         ? '重型威胁'
-        : enemy.ranged
-          ? '远程威胁'
-          : '近战威胁',
+        : isLatcher
+          ? '疾速威胁'
+          : enemy.ranged
+            ? '远程威胁'
+            : '近战威胁',
   };
 }
 
@@ -432,14 +435,23 @@ export function partAnchor(
  * Order goes back-to-front for hit layering: body -> legs -> head -> hand -> weak.
  */
 export function enemyPartBoxes(
-  sheet: 'default' | 'brute',
+  sheet: 'default' | 'brute' | 'latcher',
   pose: number,
   parts: readonly HudEnemy['parts'][number][],
 ): EnemyPartRegion[] {
   const safePose = clamp(pose, 0, 3);
-  const head = headAnchors[sheet]?.[safePose] ?? [80, 92];
+  const head =
+    sheet === 'latcher'
+      ? ([
+          [82, 118],
+          [80, 102],
+          [84, 128],
+          [80, 186],
+        ][safePose] ?? [80, 118])
+      : (headAnchors[sheet]?.[safePose] ?? [80, 92]);
   const kneel = safePose === 3;
   const special = sheet === 'brute';
+  const lowSlung = sheet === 'latcher';
   const regionFor = (part: Part): EnemyPartRegion => {
     const a = parts.find((p) => p.part === part);
     switch (part) {
@@ -449,12 +461,12 @@ export function enemyPartBoxes(
         return {
           part,
           x: head[0],
-          y: kneel ? head[1] : clamp(head[1] - 6, 48, 180),
-          w: special ? 52 : 46,
-          h: special ? 52 : 48,
+          y: kneel ? head[1] : clamp(head[1] - (lowSlung ? 2 : 6), 48, 196),
+          w: special ? 52 : lowSlung ? 50 : 46,
+          h: special ? 52 : lowSlung ? 44 : 48,
         };
       case 'legs': {
-        const top = kneel ? 228 : special ? 204 : 186;
+        const top = kneel ? 228 : lowSlung ? 206 : special ? 204 : 186;
         return { part, x: 80, y: (300 + top) / 2, w: 94, h: 300 - top - 6 };
       }
       case 'hand': {

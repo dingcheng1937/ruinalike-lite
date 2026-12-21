@@ -20,6 +20,8 @@ const props = defineProps<{
   belt?: boolean;
   organize?: boolean;
   bagLayer?: boolean;
+  foamBgUrl?: string;
+  unlinkedUids?: string[];
   revision: number;
   picking: {
     mode: 'board' | 'tray' | 'craft';
@@ -346,6 +348,32 @@ function draw() {
   // Outer case frame
   ctx.fillStyle = '#0c1017';
   ctx.fillRect(0, 0, logicalW, logicalH);
+  if (props.foamBgUrl) {
+    let foamRec = imageCache.get('__foam_bg__');
+    if (!foamRec) {
+      const fi = new Image();
+      foamRec = { img: fi, loaded: false, failed: false };
+      fi.onload = () => {
+        foamRec!.loaded = true;
+        draw();
+      };
+      fi.onerror = () => {
+        foamRec!.failed = true;
+      };
+      fi.src = props.foamBgUrl;
+      imageCache.set('__foam_bg__', foamRec);
+    }
+    if (foamRec.loaded && !foamRec.failed) {
+      const pat = ctx.createPattern(foamRec.img, 'repeat');
+      if (pat) {
+        ctx.save();
+        ctx.globalAlpha = 0.62;
+        ctx.fillStyle = pat;
+        ctx.fillRect(PAD, PAD, cols * CELL, rows * CELL);
+        ctx.restore();
+      }
+    }
+  }
   ctx.strokeStyle = 'rgba(244, 203, 114, 0.25)';
   ctx.lineWidth = 1.5;
   ctx.strokeRect(2, 2, logicalW - 4, logicalH - 4);
@@ -356,7 +384,13 @@ function draw() {
       const unlocked = props.board.unlockedCells.has(`${x},${y}`);
       const px = PAD + x * CELL;
       const py = PAD + y * CELL;
-      ctx.fillStyle = unlocked ? '#141c29' : '#090c11';
+      ctx.fillStyle = props.foamBgUrl
+        ? unlocked
+          ? 'rgba(14, 20, 29, 0.56)'
+          : 'rgba(6, 9, 14, 0.85)'
+        : unlocked
+          ? '#141c29'
+          : '#090c11';
       ctx.fillRect(px + 1, py + 1, CELL - 2, CELL - 2);
       ctx.strokeStyle = unlocked ? 'rgba(148, 173, 214, 0.22)' : 'rgba(71, 85, 105, 0.16)';
       ctx.lineWidth = 1;
@@ -422,6 +456,7 @@ function draw() {
     const geom = shapeGeometry(def.shapePattern, inst.rotation, inst.x, inst.y);
     const fill = def.color ?? TYPE_COLORS[def.type] ?? 'rgba(71, 85, 105, 0.55)';
     const isSelected = props.selectedUid === inst.uid;
+    const isUnlinked = props.unlinkedUids?.includes(inst.uid) ?? false;
 
     for (const c of geom.cells) {
       const px = PAD + c.x * CELL;
@@ -466,9 +501,27 @@ function draw() {
         ctx.stroke();
         continue;
       }
-      ctx.fillRect(px + 2, py + 2, CELL - 4, CELL - 4);
-      ctx.strokeStyle = blocked ? '#ff7060' : isSelected ? '#f4cb72' : 'rgba(226, 232, 240, 0.45)';
-      ctx.lineWidth = isSelected ? 2 : 1;
+      if (props.foamBgUrl) {
+        ctx.fillStyle = 'rgba(12, 18, 28, 0.8)';
+        ctx.fillRect(px + 2, py + 2, CELL - 4, CELL - 4);
+        ctx.fillStyle = fill;
+        ctx.save();
+        ctx.globalAlpha *= 0.26;
+        ctx.fillRect(px + 2, py + 2, CELL - 4, CELL - 4);
+        ctx.restore();
+      } else {
+        ctx.fillRect(px + 2, py + 2, CELL - 4, CELL - 4);
+      }
+      ctx.strokeStyle = blocked
+        ? '#ff7060'
+        : isUnlinked
+          ? '#f59e0b'
+          : isSelected
+            ? '#f4cb72'
+            : props.foamBgUrl
+              ? 'rgba(203, 213, 225, 0.42)'
+              : 'rgba(226, 232, 240, 0.45)';
+      ctx.lineWidth = isSelected || isUnlinked ? 2 : 1;
       ctx.strokeRect(px + 2, py + 2, CELL - 4, CELL - 4);
     }
 
@@ -477,15 +530,15 @@ function draw() {
       if (bp.x < 0 || bp.y < 0 || bp.x >= cols || bp.y >= rows) continue;
       const cx = PAD + (bp.x + 0.5) * CELL;
       const cy = PAD + (bp.y + 0.5) * CELL;
-      ctx.fillStyle = 'rgba(111, 227, 242, 0.22)';
+      ctx.fillStyle = isUnlinked ? 'rgba(245, 158, 11, 0.26)' : 'rgba(111, 227, 242, 0.22)';
       ctx.beginPath();
       ctx.arc(cx, cy, 8, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#6fe3f2';
+      ctx.fillStyle = isUnlinked ? '#fbbf24' : '#6fe3f2';
       ctx.font = 'bold 11px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('★', cx, cy);
+      ctx.fillText(isUnlinked ? '☆' : '★', cx, cy);
     }
 
     // Bounding box label / icon
@@ -654,7 +707,7 @@ function draw() {
 }
 
 watch(
-  () => [props.revision, props.picking, props.selectedUid, props.bagLayer],
+  () => [props.revision, props.picking, props.selectedUid, props.bagLayer, props.unlinkedUids],
   () => {
     draw();
   },

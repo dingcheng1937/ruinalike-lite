@@ -32,6 +32,8 @@ export interface CorridorFrameState {
   recoilYaw?: number;
   /** Optional dynamic muzzle point light color (hex). */
   flashColorHex?: number;
+  /** Optional corridor atmosphere preset driven by mutators (pure visual lighting). */
+  atmospherePreset?: 'standard' | 'blackout' | 'red_alert' | 'cryo' | 'storm';
 }
 
 function clamp(v: number, min: number, max: number): number {
@@ -480,7 +482,49 @@ export class Corridor3D {
     }
     this.muzzleLight.intensity = state.muzzleFlash * 12.5;
     this.parryLight.intensity = state.parryFlash * 5.8;
-    this.redAlarmLight.intensity = 1.35 + state.dangerIntensity * 1.65 * (0.6 + 0.4 * Math.sin(t * 6.2));
+
+    const atm = state.atmospherePreset ?? 'standard';
+    if (atm === 'blackout') {
+      this.ambientLight.intensity = 0.18;
+      this.ambientLight.color.setHex(0x16202a);
+      this.flashlight.intensity = 6.2;
+      this.fog.color.setHex(0x020305);
+      this.scene.background = new THREE.Color(0x020305);
+      this.redAlarmLight.color.setHex(0xd9382e);
+      this.redAlarmLight.intensity = 0.6 + state.dangerIntensity * 1.4;
+    } else if (atm === 'red_alert') {
+      this.ambientLight.intensity = 0.42;
+      this.ambientLight.color.setHex(0x4b2121);
+      this.flashlight.intensity = 4.9;
+      this.fog.color.setHex(0x0d0404);
+      this.scene.background = new THREE.Color(0x0d0404);
+      this.redAlarmLight.color.setHex(0xff2e2e);
+      this.redAlarmLight.intensity = 2.8 + 1.4 * Math.sin(t * 7.5);
+    } else if (atm === 'cryo') {
+      this.ambientLight.intensity = 0.56;
+      this.ambientLight.color.setHex(0x284d63);
+      this.flashlight.intensity = 5.0;
+      this.fog.color.setHex(0x050c12);
+      this.scene.background = new THREE.Color(0x050c12);
+      this.redAlarmLight.color.setHex(0x38bdf8);
+      this.redAlarmLight.intensity = 1.6 + state.dangerIntensity * 1.2;
+    } else if (atm === 'storm') {
+      this.ambientLight.intensity = 0.48;
+      this.ambientLight.color.setHex(0x26334d);
+      this.flashlight.intensity = 5.2;
+      this.fog.color.setHex(0x04070e);
+      this.scene.background = new THREE.Color(0x04070e);
+      this.redAlarmLight.color.setHex(0x818cf8);
+      this.redAlarmLight.intensity = 1.5 + (Math.sin(t * 14) > 0.9 ? 2.2 : 0.4);
+    } else {
+      this.ambientLight.intensity = 0.52;
+      this.ambientLight.color.setHex(0x2d3b46);
+      this.flashlight.intensity = 5.4;
+      this.fog.color.setHex(0x050709);
+      this.scene.background = new THREE.Color(0x050709);
+      this.redAlarmLight.color.setHex(0xd9382e);
+      this.redAlarmLight.intensity = 1.35 + state.dangerIntensity * 1.65 * (0.6 + 0.4 * Math.sin(t * 6.2));
+    }
 
     this.renderer.render(this.scene, this.camera);
   }
