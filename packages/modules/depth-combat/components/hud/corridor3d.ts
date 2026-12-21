@@ -22,6 +22,16 @@ export interface CorridorFrameState {
   parryFlash: number; // 0..1
   dangerIntensity: number; // 0..1
   reducedMotion: boolean;
+  /** Optional 2D FPS camera ADS zoom (>= 1). */
+  adsZoom?: number;
+  /** Optional normalized aim pan offsets (-1..1). */
+  aimPanX?: number;
+  aimPanY?: number;
+  /** Optional recoil rotation offsets (radians). */
+  recoilPitch?: number;
+  recoilYaw?: number;
+  /** Optional dynamic muzzle point light color (hex). */
+  flashColorHex?: number;
 }
 
 function clamp(v: number, min: number, max: number): number {
@@ -397,15 +407,17 @@ export class Corridor3D {
 
     // Forward-pressure camera push & FOV tightening as closest enemy closes 8m -> 1.5m
     const pressure = clamp((8 - state.closestDistance) / 6.5, 0, 1);
+    const adsZoom = Math.max(1, state.adsZoom ?? 1);
     const targetZ = state.withdrawing
       ? 0.42 + state.retreatRatio * 0.45
       : -pressure * 0.56 * motion;
-    const targetFov = state.withdrawing
+    const baseFov = state.withdrawing
       ? 61
       : CORRIDOR_CAMERA_SPEC.fovDeg - pressure * 6.5 * motion - state.recoilKick * 1.4 * motion;
+    const targetFov = adsZoom > 1.001 ? clamp(baseFov / adsZoom, 18, 66) : baseFov;
 
     this.smoothedZ += (targetZ - this.smoothedZ) * 0.14;
-    this.smoothedFov += (targetFov - this.smoothedFov) * 0.14;
+    this.smoothedFov += (targetFov - this.smoothedFov) * 0.18;
     if (Math.abs(this.camera.fov - this.smoothedFov) > 0.02) {
       this.camera.fov = this.smoothedFov;
       this.camera.updateProjectionMatrix();
@@ -420,17 +432,20 @@ export class Corridor3D {
     const shakeY = Math.cos(t * 54) * shakeAmt * 0.08;
     const shakeRoll = Math.sin(t * 43) * shakeAmt * 0.04;
 
-    const recoilPitch = state.recoilKick * 0.04 * motion;
-    const recoilYaw = Math.sin(t * 31) * state.recoilKick * 0.012 * motion;
+    const aimPanX = clamp(state.aimPanX ?? 0, -1, 1);
+    const aimPanY = clamp(state.aimPanY ?? 0, -1, 1);
+    const recoilPitch = state.recoilKick * 0.04 * motion + (state.recoilPitch ?? 0) * motion;
+    const recoilYaw =
+      Math.sin(t * 31) * state.recoilKick * 0.012 * motion + (state.recoilYaw ?? 0) * motion;
 
     this.camera.position.set(
-      breathX + shakeX,
-      CORRIDOR_CAMERA_SPEC.eyeY + breathY + stepBob + shakeY,
+      breathX + shakeX + aimPanX * 0.14 * (adsZoom > 1.05 ? 1 : 0.35),
+      CORRIDOR_CAMERA_SPEC.eyeY + breathY + stepBob + shakeY - aimPanY * 0.08,
       this.smoothedZ,
     );
     this.camera.rotation.set(
-      recoilPitch + (state.withdrawing ? -0.022 : 0),
-      recoilYaw + (state.withdrawing ? Math.sin(t * 4.5) * 0.018 : 0),
+      recoilPitch - aimPanY * 0.045 * motion + (state.withdrawing ? -0.022 : 0),
+      recoilYaw - aimPanX * 0.075 * motion + (state.withdrawing ? Math.sin(t * 4.5) * 0.018 : 0),
       shakeRoll,
     );
 
@@ -458,6 +473,11 @@ export class Corridor3D {
       this.camera.position.y - 0.22,
       this.camera.position.z - 0.72,
     );
+    if (state.flashColorHex !== undefined) {
+      this.muzzleLight.color.setHex(state.flashColorHex);
+    } else {
+      this.muzzleLight.color.setHex(0xffb454);
+    }
     this.muzzleLight.intensity = state.muzzleFlash * 12.5;
     this.parryLight.intensity = state.parryFlash * 5.8;
     this.redAlarmLight.intensity = 1.35 + state.dangerIntensity * 1.65 * (0.6 + 0.4 * Math.sin(t * 6.2));
