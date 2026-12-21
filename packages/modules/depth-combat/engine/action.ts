@@ -34,6 +34,7 @@ export class ActionFight extends BeltFight {
   resumeUntil = 0;
   bladeUntil = 0;
   nextLeap = 0;
+  private readonly approachAt = new Map<string, number>();
   private readonly throws = new Map<string, number>();
   pursuit = new Map<string, number>();
   blindUntil = 0;
@@ -286,8 +287,27 @@ export class ActionFight extends BeltFight {
     this.grace = this.tuning.grace;
     this.pending = undefined;
   }
+  private scheduleLeap() {
+    // All enemies have moved for this tick. Resolve the shared launch slot once.
+    const t = this.tuning;
+    const living = this.living;
+    if (!this.approachAt.size) {
+      for (const e of living) {
+        const travel = Math.max(0, e.distance - t.far) * t.perMeter;
+        this.approachAt.set(e.uid, this.time + travel + e.slow * this.rules.parts.legSlow);
+      }
+    }
+    if (this.time < this.nextLeap || this.time < this.blindUntil) return;
+    const leader = living.find(e => !e.charge && !e.down && !e.rest &&
+      this.time >= (this.approachAt.get(e.uid) ?? 0));
+    if (!leader) return;
+    this.nextLeap = this.time + t.spacing;
+    this.pursuit.set(leader.uid, leader.distance);
+    leader.charge = 10;
+  }
   // The simulation advances in 10ms steps at pace times wall speed.
   override retreatTick() {
+    if (this.enraged) this.scheduleLeap();
     const delta = 10 / this.tuning.pace;
     if (this.fleeing) {
       this.backing = Math.min(this.chaseDelay, this.backing + delta);
@@ -300,6 +320,7 @@ export class ActionFight extends BeltFight {
       if (this.rageRecovery <= 1e-6) {
         this.rageRecovery = 0;
         this.backing = 0;
+        this.approachAt.clear();
       }
     } else {
       // Preparation drains at half the rate it builds, even during exit grace.
@@ -362,11 +383,6 @@ export class ActionFight extends BeltFight {
         t.contact,
         e.distance - (e.spec.speed * (e.slow ? 1 - this.rules.parts.legSlow : 1)) / 100,
       );
-      if (this.enraged && this.time >= this.nextLeap) {
-        this.nextLeap = this.time + t.spacing;
-        this.pursuit.set(e.uid, e.distance);
-        e.charge = 10;
-      }
       return;
     }
     // After two resolved throws, close the gap against a drawn blade.

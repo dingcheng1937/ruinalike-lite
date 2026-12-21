@@ -517,3 +517,72 @@ test('D1: after exhausting pistol ammunition, swap to shotgun on the two incompl
     assert.equal(row.result, 'victory');
   }
 });
+
+type RetreatPlan = 'direct' | 'nearest' | 'second' | 'kneel' | 'flash';
+function chase(plan: RetreatPlan, reverse = false, guard = false) {
+  const wave = office.wave.slice();
+  if (reverse) [wave[0], wave[1]] = [wave[1], wave[0]];
+  const board = new AttacheCaseBoard(catalog);
+  board.moveToTray(board.placed.find((i) => i.id === 'ward')!.uid);
+  const f = new ActionFight({ ...office, wave }, board, trialLoad(catalog, 0));
+  f.readyWeapon();
+  f.toggle();
+  const target = f.living[plan === 'second' ? 1 : 0];
+  const gun = f.guns[0];
+  const shots = plan === 'kneel' ? 2 : plan === 'nearest' || plan === 'second' ? 1 : 0;
+  for (let i = 0; i < shots; i++) {
+    if (i) f.advance(gun.cooldown);
+    f.target(gun.uid, target.uid, 'legs');
+    if (!i) f.advance(f.tuning.draw);
+  }
+  assert.equal(gun.shots, shots);
+  const start = f.time;
+  f.withdraw();
+  if (plan === 'flash') f.flash(f.bindable.find((i) => f.board.getDef(i)?.use === 'flash')!.uid);
+  let first = 0,
+    leader = 0,
+    leaps = 0;
+  const launching = new Set<string>();
+  while (!f.outcome && f.time < 15000) {
+    if (guard && f.living.some((e) => e.charge && f.windup(e) - e.charge <= f.perfectWindow(e)))
+      f.defend();
+    f.advance(10);
+    for (const e of f.foes) {
+      if (!f.pursuit.has(e.uid)) launching.delete(e.uid);
+      else if (!launching.has(e.uid)) {
+        launching.add(e.uid);
+        leaps++;
+        if (!first) {
+          first = f.time - start;
+          leader = e.unit.distance ?? 0;
+        }
+      }
+    }
+  }
+  assert.equal(f.outcome, 'evacuated');
+  return {
+    plan,
+    guard,
+    first,
+    leader,
+    leaps,
+    hurt: f.damageTaken,
+    knife: f.stats.knifeSpent,
+    exit: f.time - start,
+    total: f.time,
+  };
+}
+test('D2: retreat pressure follows distance and leg injury, not wave ordering', () => {
+  const rows = [];
+  for (const guard of [false, true])
+    for (const plan of ['direct', 'nearest', 'second', 'kneel', 'flash'] as const) {
+      const row = chase(plan, false, guard);
+      rows.push(row);
+      assert.deepEqual(chase(plan, true, guard), row);
+    }
+  if (!process.env.NODE_TEST_CONTEXT) console.table(rows);
+  assert.ok(chase('nearest').first > chase('direct').first);
+  assert.ok(chase('nearest').hurt < chase('direct').hurt);
+  assert.equal(chase('second').first, chase('direct').first);
+  assert.ok(chase('flash').hurt < chase('direct').hurt);
+});

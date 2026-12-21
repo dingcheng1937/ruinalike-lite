@@ -235,12 +235,16 @@ test('leg injury and longer approach both defer the next leap; more enemies incr
       e.slow = slow;
     }
     f.withdraw();
-    f.advance(f.chaseDelay * f.tuning.pace + f.tuning.leap);
+    while(!f.strikes.length && !f.outcome) f.advance(10);
+    assert.ok(f.strikes.length);
+    const impact=f.time;
     const delay = f.foes[0].rest;
     f.advance(f.tuning.spacing);
-    return { delay, hits: f.strikes.length };
+    return { impact, delay, hits: f.strikes.length };
   }
   const close = pursuit(4, 0, 1);
+  assert.ok(pursuit(10, 0, 1).impact > close.impact);
+  assert.ok(pursuit(4, 4000, 1).impact > close.impact);
   assert.ok(pursuit(10, 0, 1).delay > close.delay);
   assert.ok(pursuit(4, 4000, 1).delay > close.delay);
   assert.ok(pursuit(4, 0, 3).hits > close.hits);
