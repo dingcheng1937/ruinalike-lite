@@ -22,8 +22,14 @@ import {
 } from './hudProjection';
 import './hud-view.css';
 
-const props = defineProps<{ state: HudSnapshot }>();
+const props = withDefaults(
+  defineProps<{ state: HudSnapshot; backdrop?: 'ps2' | 'realistic' }>(),
+  { backdrop: 'ps2' },
+);
 const emit = defineEmits<{ intent: [HudIntent] }>();
+
+const backdropMode = computed(() => props.backdrop);
+const isPs2 = computed(() => backdropMode.value !== 'realistic');
 
 const stageEl = ref<HTMLElement | null>(null);
 const stageSize = ref({ width: 1180, height: 520 });
@@ -53,6 +59,10 @@ const spriteUrls: Record<'default' | 'brute', string> = {
   brute: art.brute,
 };
 const handsUrl = (art as Record<string, string>).hands ?? '';
+const backdropUrl = computed(() => {
+  const map = art as Record<string, string>;
+  return isPs2.value ? (map.corridorPs2 ?? '') : (map.corridorRealistic ?? '');
+});
 
 const livingEnemies = computed(() => props.state.enemies);
 
@@ -93,6 +103,29 @@ const staminaPct = computed(() =>
     : 0,
 );
 const isLowHp = computed(() => hpPct.value <= 35);
+const ecgTone = computed<'fine' | 'caution' | 'danger'>(() => {
+  if (hpPct.value <= 35) return 'danger';
+  if (hpPct.value <= 60) return 'caution';
+  return 'fine';
+});
+
+const radarBlips = computed(() =>
+  livingEnemies.value.map((enemy) => {
+    const p = projectedMap.value.get(enemy.uid);
+    const dist = clamp(enemy.distance, 0.5, 10);
+    // Map 10m (top=10) down to 0.5m (bottom=70)
+    const y = 10 + (1 - dist / 10) * 60;
+    const x = clamp((p?.baseX ?? 0.5) * 100 + 10, 18, 102);
+    return {
+      uid: enemy.uid,
+      x,
+      y,
+      charging: enemy.charge > 0 && !enemy.defended,
+      down: enemy.down > 0,
+      unknown: isUnknownEnemy(enemy),
+    };
+  }),
+);
 
 const maxThreatTone = computed<'idle' | 'warm' | 'hot' | 'critical'>(() => {
   if (props.state.paused || props.state.outcome) return 'idle';
@@ -166,8 +199,24 @@ const preselectLine = computed(() => {
   return {
     x1: wv.muzzleX * stageSize.value.width,
     y1: wv.muzzleY * stageSize.value.height,
-    x2: target.x * stageSize.value.width,
-    y2: target.y * stageSize.value.height,
+    x2: target.anchorX * stageSize.value.width,
+    y2: target.anchorY * stageSize.value.height,
+  };
+});
+
+const laserLine = computed(() => {
+  const wv = weaponVisual.value;
+  if (!wv || wv.kind === 'knife' || props.state.paused || props.state.outcome) return null;
+  if (preselectLine.value) return preselectLine.value;
+  const hov = hoverTarget.value;
+  if (!hov?.part) return null;
+  const target = partLayoutMap.value.get(`${hov.enemy}-${hov.part}`);
+  if (!target) return null;
+  return {
+    x1: wv.muzzleX * stageSize.value.width,
+    y1: wv.muzzleY * stageSize.value.height,
+    x2: target.anchorX * stageSize.value.width,
+    y2: target.anchorY * stageSize.value.height,
   };
 });
 
@@ -415,6 +464,8 @@ onUnmounted(() => {
   <section
     class="hud-shell"
     :class="{
+      'is-ps2': isPs2,
+      'is-realistic': !isPs2,
       'is-warn': maxThreatTone === 'hot',
       'is-critical': maxThreatTone === 'critical',
       'is-injured': recentInjury,
@@ -423,8 +474,15 @@ onUnmounted(() => {
   >
     <!-- Top Survival Header -->
     <header class="hud-header">
-      <div class="hud-vital" :class="{ 'is-low': isLowHp }">
+      <div class="hud-vital" :class="{ 'is-low': isLowHp, [`ecg-${ecgTone}`]: true }">
         <span class="hud-vital-label">生命</span>
+        <div class="hud-ecg" aria-hidden="true">
+          <svg viewBox="0 0 64 20" preserveAspectRatio="none">
+            <polyline
+              points="0,11 10,11 14,9 18,11 23,11 26,15 30,2 34,18 38,10 43,10 47,7 51,11 64,11"
+            />
+          </svg>
+        </div>
         <div class="hud-bar hp" role="progressbar" :aria-valuenow="state.hp" aria-valuemin="0" :aria-valuemax="state.maxHp">
           <i :style="{ width: hpPct + '%' }" />
         </div>
@@ -575,44 +633,55 @@ onUnmounted(() => {
 
     <!-- Live / Simulated Corridor Stage -->
     <div v-else ref="stageEl" class="hud-stage" @pointermove="onStagePointerMove">
-      <!-- Pure CSS/SVG Perspective Dark Corridor -->
+      <!-- Real RTX 4090-generated Corridor Backdrop (PS2 Dither / Realistic) -->
       <div class="hud-corridor" aria-hidden="true">
-        <svg class="hud-corridor-svg" viewBox="0 0 1200 600" preserveAspectRatio="none">
-          <!-- Back bulkhead -->
-          <rect x="440" y="165" width="320" height="230" fill="#091114" stroke="#22353d" stroke-width="2" />
-          <rect x="495" y="210" width="210" height="145" fill="#050a0d" stroke="#1b2c33" stroke-width="1.5" />
-          <!-- Perspective walls / ceiling / floor -->
-          <polygon points="0,0 440,165 440,395 0,600" fill="#0c171b" stroke="#1e3038" stroke-width="1.5" />
-          <polygon points="1200,0 760,165 760,395 1200,600" fill="#0c171b" stroke="#1e3038" stroke-width="1.5" />
-          <polygon points="0,0 1200,0 760,165 440,165" fill="#080f13" stroke="#1a2a31" stroke-width="1.5" />
-          <polygon points="0,600 1200,600 760,395 440,395" fill="#0b1519" stroke="#1f323a" stroke-width="1.5" />
-          <!-- Structural ribs -->
-          <rect x="190" y="70" width="820" height="418" fill="none" stroke="#1e323b" stroke-width="6" opacity="0.55" />
-          <rect x="330" y="124" width="540" height="312" fill="none" stroke="#1a2d35" stroke-width="4" opacity="0.5" />
-          <!-- Overhead dim emergency strip lights -->
-          <polygon points="560,74 640,74 630,86 570,86" fill="#7ee6c8" opacity="0.16" />
-          <polygon points="575,130 625,130 620,138 580,138" fill="#f2c66d" opacity="0.18" />
+        <img v-if="backdropUrl" class="hud-corridor-img" :src="backdropUrl" alt="" />
+        <div class="hud-corridor-vignette" />
+        <div v-if="isPs2" class="hud-crt-overlay" />
+      </div>
+
+      <!-- Compact Top-Left Corridor Depth Radar -->
+      <div class="hud-radar" aria-hidden="true">
+        <div class="hud-radar-head">
+          <span>纵深雷达</span>
+          <span>10M</span>
+        </div>
+        <svg class="hud-radar-svg" viewBox="0 0 120 82">
+          <!-- Corridor cone -->
+          <polygon points="32,8 88,8 106,74 14,74" class="radar-cone" />
+          <line x1="25" y1="26" x2="95" y2="26" class="radar-grid" />
+          <line x1="20" y1="44" x2="100" y2="44" class="radar-grid" />
+          <!-- 2m proximity danger line -->
+          <line x1="16" y1="58" x2="104" y2="58" class="radar-danger" />
+          <!-- Enemy blips -->
+          <g v-for="blip in radarBlips" :key="`r-${blip.uid}`">
+            <circle
+              :cx="blip.x"
+              :cy="blip.y"
+              :r="blip.charging ? 4.2 : 3.2"
+              class="radar-blip"
+              :class="{
+                'is-charging': blip.charging,
+                'is-down': blip.down,
+                'is-unknown': blip.unknown,
+              }"
+            />
+          </g>
+          <!-- Player chevron -->
+          <polygon points="60,67 54,76 66,76" class="radar-player" />
         </svg>
-        <div class="hud-corridor-grain" />
       </div>
 
-      <!-- Floor distance guide ticks -->
-      <div class="hud-depth-grid" aria-hidden="true">
-        <div class="hud-depth-tick" style="top: 12%">8 m</div>
-        <div class="hud-depth-tick" style="top: 38%">4 m</div>
-        <div class="hud-depth-tick" style="top: 72%">2 m</div>
-      </div>
-
-      <!-- Pointer-tracking flashlight cone -->
+      <!-- Pointer-tracking warm halogen flashlight cone -->
       <div
         class="hud-flashlight"
         aria-hidden="true"
         :style="{
-          background: `radial-gradient(ellipse 32% 44% at ${pct(lightPos.x)} ${pct(lightPos.y)}, rgba(255, 228, 174, 0.14) 0%, transparent 56%, rgba(2, 6, 9, 0.56) 100%)`,
+          background: `radial-gradient(ellipse 34% 46% at ${pct(lightPos.x)} ${pct(lightPos.y)}, rgba(255, 224, 162, 0.14) 0%, transparent 56%, rgba(4, 3, 2, 0.56) 100%)`,
         }"
       />
 
-      <!-- Leader lines & Preselection tether (pixel viewBox for razor-sharp strokes) -->
+      <!-- Leader lines & Tactical Laser Sight (pixel viewBox for razor-sharp strokes) -->
       <svg
         class="hud-leaders"
         :viewBox="`0 0 ${stageSize.width} ${stageSize.height}`"
@@ -643,14 +712,21 @@ onUnmounted(() => {
             r="3"
           />
         </template>
-        <line
-          v-if="preselectLine"
-          class="hud-preselect-line"
-          :x1="preselectLine.x1"
-          :y1="preselectLine.y1"
-          :x2="preselectLine.x2"
-          :y2="preselectLine.y2"
-        />
+        <template v-if="laserLine">
+          <line
+            class="hud-laser-beam"
+            :x1="laserLine.x1"
+            :y1="laserLine.y1"
+            :x2="laserLine.x2"
+            :y2="laserLine.y2"
+          />
+          <circle
+            class="hud-laser-dot"
+            :cx="laserLine.x2"
+            :cy="laserLine.y2"
+            r="4"
+          />
+        </template>
       </svg>
 
       <!-- Enemies (strictly one <article> per living enemy) -->

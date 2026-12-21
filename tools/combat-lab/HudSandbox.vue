@@ -7,6 +7,7 @@ import { fixture, scenes } from './hudFixtures';
 const props = defineProps<{ live?: HudSnapshot }>();
 const emit = defineEmits<{ intent: [HudIntent] }>();
 const scene = ref<(typeof scenes)[number]>(scenes[0]);
+const backdrop = ref<'ps2' | 'realistic'>('ps2');
 const state = computed(() => props.live ?? fixture(scene.value));
 const last = ref('');
 
@@ -19,12 +20,28 @@ function send(event: HudIntent) {
 <template>
   <main class="sandbox-shell">
     <nav class="sandbox-nav">
-      <strong class="sandbox-brand">HUD LAB <span>/ 0.1</span></strong>
+      <strong class="sandbox-brand">HUD LAB <span>/ PS2·0.1</span></strong>
       <div class="sandbox-links">
         <a href="/hud-sandbox?live">真实战斗 ↻</a>
         <a href="/hud-sandbox?live=mixed">多怪</a>
         <a href="/hud-sandbox?live=elite">精英</a>
         <a href="/hud-sandbox">模拟状态</a>
+      </div>
+      <div class="sandbox-toggle" role="group" aria-label="走廊底图模式">
+        <button
+          type="button"
+          :class="{ 'is-active': backdrop === 'ps2' }"
+          @click="backdrop = 'ps2'"
+        >
+          PS2 像素
+        </button>
+        <button
+          type="button"
+          :class="{ 'is-active': backdrop === 'realistic' }"
+          @click="backdrop = 'realistic'"
+        >
+          写实暗廊
+        </button>
       </div>
       <select v-if="!live" v-model="scene" class="sandbox-select" aria-label="场景">
         <option v-for="s in scenes" :key="s">{{ s }}</option>
@@ -32,7 +49,7 @@ function send(event: HudIntent) {
       <output class="sandbox-out" :title="last || '等待交互事件'">{{ last || '等待事件' }}</output>
     </nav>
     <div class="sandbox-stage">
-      <HudView :state="state" @intent="send" />
+      <HudView :state="state" :backdrop="backdrop" @intent="send" />
     </div>
   </main>
 </template>
@@ -46,31 +63,34 @@ function send(event: HudIntent) {
   width: 100%;
   height: 100vh;
   margin: 0 auto;
-  padding: 10px 12px 12px;
+  padding: 8px 12px 10px;
   overflow: hidden;
+  background: #080706;
 }
 
 .sandbox-nav {
   display: flex;
-  gap: 12px;
+  gap: 10px;
   align-items: center;
   flex-wrap: nowrap;
   min-width: 0;
-  padding: 6px 10px;
-  background: rgba(12, 20, 24, 0.92);
-  border: 1px solid rgba(142, 186, 194, 0.22);
-  border-radius: 5px;
+  padding: 5px 10px;
+  background: linear-gradient(180deg, #171512 0%, #100e0c 100%);
+  border: 1px solid rgba(186, 165, 132, 0.28);
+  border-radius: 2px;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 214, 0.06);
 }
 
 .sandbox-brand {
-  font-size: 12px;
-  letter-spacing: 0.12em;
-  color: #f2c66d;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: #ebaa42;
   white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
 .sandbox-brand span {
-  color: #92a9ad;
+  color: #9c9282;
   font-weight: 400;
 }
 
@@ -81,23 +101,52 @@ function send(event: HudIntent) {
 }
 
 .sandbox-links a {
-  color: #7ee6c8;
+  color: #d6cbb8;
   font-size: 12px;
   text-decoration: none;
   white-space: nowrap;
 }
 
 .sandbox-links a:hover {
-  color: #f2c66d;
+  color: #ebaa42;
   text-decoration: underline;
 }
 
+.sandbox-toggle {
+  display: inline-flex;
+  border: 1px solid rgba(186, 165, 132, 0.34);
+  border-radius: 2px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.sandbox-toggle button {
+  padding: 3px 8px;
+  border: 0;
+  background: #12100e;
+  color: #9c9282;
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.sandbox-toggle button + button {
+  border-left: 1px solid rgba(186, 165, 132, 0.24);
+}
+
+.sandbox-toggle button.is-active {
+  background: #ebaa42;
+  color: #0d0b09;
+  font-weight: 700;
+}
+
 .sandbox-select {
-  padding: 4px 8px;
-  border-radius: 3px;
-  border: 1px solid rgba(142, 186, 194, 0.35);
-  background: #10191e;
-  color: #e7eeec;
+  padding: 3px 8px;
+  border-radius: 2px;
+  border: 1px solid rgba(186, 165, 132, 0.35);
+  background: #12100e;
+  color: #e8dfd0;
   font-size: 12px;
   flex-shrink: 0;
 }
@@ -109,7 +158,7 @@ function send(event: HudIntent) {
   text-align: right;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 11px;
-  color: #7ee6c8;
+  color: #c8b89b;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -129,7 +178,11 @@ function send(event: HudIntent) {
 
   .sandbox-nav {
     gap: 8px;
-    padding: 5px 8px;
+    padding: 4px 8px;
+  }
+
+  .sandbox-out {
+    display: none;
   }
 }
 </style>
