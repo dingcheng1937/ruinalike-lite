@@ -405,7 +405,9 @@ onUnmounted(() => {
             : '撤离进度衰减中'
           : b.history[0])
       }}</span>
-      <span>{{ b.preselected ? '右键取消预选' : '右键改令一发' }}　R 切模式</span>
+      <span>{{
+        b.preselected ? '右键取消预选' : b.fleeing ? '松开停止撤离' : '点选部位 · 单次使用'
+      }}</span>
     </div>
     <footer :inert="b.paused || !!b.outcome">
       <button class="defense" @click="b.defend()">
