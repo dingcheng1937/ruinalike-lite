@@ -157,6 +157,158 @@ export function windupTone(enemy: HudEnemy): 'idle' | 'warm' | 'hot' | 'critical
   return 'warm';
 }
 
+export interface ParryWindowSpec {
+  cursorRatio: number;
+  yellowStartRatio: number;
+  perfectMs: number;
+  remainingMs: number;
+  inYellow: boolean;
+  ready: boolean;
+  tone: 'defended' | 'ready' | 'cooldown' | 'broken';
+  label: string;
+}
+
+/**
+ * Mirrors engine ActionRulesSchema defaults:
+ * melee/pursuit perfect window = 185ms, thrown projectile = 350ms, guardCost = 2.
+ */
+export function parryWindowSpec(
+  enemy: HudEnemy,
+  state: Pick<HudSnapshot, 'canGuard' | 'blade' | 'knife' | 'guardRecovery'>,
+): ParryWindowSpec {
+  const windup = Math.max(1, enemy.windup);
+  const charge = clamp(enemy.charge, 0, windup);
+  const isProjectile = enemy.ranged && !enemy.pursuing;
+  const perfectMs = isProjectile ? 350 : 185;
+  const remainingMs = Math.max(0, windup - charge);
+  const cursorRatio = clamp(charge / windup, 0, 1);
+  const yellowStartRatio = clamp(1 - perfectMs / windup, 0, 1);
+  const hasBlade = !!state.blade && state.knife >= 2;
+  const ready = !enemy.defended && state.canGuard && hasBlade;
+  const inYellow = charge > 0 && !enemy.defended && remainingMs <= perfectMs;
+
+  let tone: ParryWindowSpec['tone'] = 'ready';
+  if (enemy.defended) tone = 'defended';
+  else if (!hasBlade) tone = 'broken';
+  else if (!state.canGuard || state.guardRecovery > 0) tone = 'cooldown';
+
+  let label: string;
+  if (enemy.defended) {
+    label = '已格挡';
+  } else if (tone === 'cooldown') {
+    label = '前摇 · 防御冷却';
+  } else if (tone === 'broken') {
+    label = '前摇 · 刀损';
+  } else if (inYellow) {
+    label = '弹反 · 空格';
+  } else if (enemy.pursuing) {
+    label = '狂暴 · 空格';
+  } else if (isProjectile) {
+    label = '飞斧 · 空格';
+  } else {
+    label = '前摇 · 空格';
+  }
+
+  return {
+    cursorRatio,
+    yellowStartRatio,
+    perfectMs,
+    remainingMs,
+    inYellow,
+    ready,
+    tone,
+    label,
+  };
+}
+
+export const CHASE_DELAY_MS = 2000;
+const RAGE_RECOVERY_MS = 2000;
+const DEFAULT_PACE = 0.72;
+
+export interface ChaseState {
+  backing: number;
+  delay: number;
+  ratio: number;
+  enraged: boolean;
+  remainingMs: number;
+  tone: 'idle' | 'warm' | 'hot' | 'enraged';
+}
+
+/**
+ * Tracks backing-up ("想逃？") rage charge strictly from HudSnapshot v0.1 fields
+ * without altering the snapshot contract. Mirrors ActionFight.retreatTick().
+ */
+export class ChaseTracker {
+  private lastTime = -1;
+  private lastRetreat = 0;
+  private backing = 0;
+  private rageRecovery = 0;
+
+  sync(state: HudSnapshot): ChaseState {
+    if (state.time < this.lastTime || (state.time === 0 && !state.withdrawing)) {
+      this.reset();
+    }
+
+    const dt = this.lastTime >= 0 ? Math.max(0, state.time - this.lastTime) : 0;
+    const anyPursuing = state.enemies.some((e) => e.pursuing);
+
+    if (this.lastTime < 0) {
+      // Static simulated snapshot (e.g. 空弹撤离): initialize from retreat directly
+      this.backing = state.withdrawing ? clamp(state.retreat, 0, CHASE_DELAY_MS) : anyPursuing ? CHASE_DELAY_MS : 0;
+    } else if (dt > 0) {
+      const retreatDelta = Math.max(0, state.retreat - this.lastRetreat);
+      const simDelta = retreatDelta > 0 ? retreatDelta : dt / DEFAULT_PACE;
+      if (state.withdrawing) {
+        this.backing = clamp(this.backing + simDelta, 0, CHASE_DELAY_MS);
+        this.rageRecovery = 0;
+      } else if (this.backing + 1e-3 >= CHASE_DELAY_MS || this.rageRecovery > 0) {
+        if (this.rageRecovery <= 0) this.rageRecovery = RAGE_RECOVERY_MS;
+        this.rageRecovery = Math.max(0, this.rageRecovery - simDelta);
+        if (this.rageRecovery <= 0) this.backing = 0;
+      } else {
+        this.backing = Math.max(0, this.backing - simDelta / 2);
+      }
+    } else if (state.withdrawing && state.retreat !== this.lastRetreat) {
+      this.backing = clamp(state.retreat, 0, CHASE_DELAY_MS);
+    }
+
+    if (anyPursuing) {
+      this.backing = CHASE_DELAY_MS;
+      if (!state.withdrawing && this.rageRecovery <= 0) this.rageRecovery = RAGE_RECOVERY_MS;
+    }
+
+    this.lastTime = state.time;
+    this.lastRetreat = state.retreat;
+
+    const enraged = this.backing + 1e-3 >= CHASE_DELAY_MS || anyPursuing;
+    const remainingMs = Math.max(0, CHASE_DELAY_MS - this.backing);
+    const ratio = clamp(this.backing / CHASE_DELAY_MS, 0, 1);
+    const tone: ChaseState['tone'] = enraged
+      ? 'enraged'
+      : this.backing >= 1500
+        ? 'hot'
+        : this.backing >= 1000
+          ? 'warm'
+          : 'idle';
+
+    return {
+      backing: this.backing,
+      delay: CHASE_DELAY_MS,
+      ratio,
+      enraged,
+      remainingMs,
+      tone,
+    };
+  }
+
+  reset(): void {
+    this.lastTime = -1;
+    this.lastRetreat = 0;
+    this.backing = 0;
+    this.rageRecovery = 0;
+  }
+}
+
 /**
  * Pure visual fallback mapping from HudSnapshot v0.1 fields.
  * Does not affect gameplay or assume unexposed engine fields.

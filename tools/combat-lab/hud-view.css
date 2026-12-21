@@ -123,7 +123,7 @@
   top: 12px;
   left: 16px;
   right: 16px;
-  z-index: 140;
+  z-index: 155;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -489,6 +489,165 @@
   letter-spacing: 0.06em;
   color: rgba(216, 180, 254, 0.8);
   text-align: right;
+}
+
+/* ---------- High-Visibility Parry Tell & Yellow Perfect-Parry Zone ---------- */
+.hud-parry-tell {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  width: clamp(124px, 13.5vw, 176px);
+  pointer-events: none;
+  text-align: center;
+  z-index: 122;
+}
+
+.hud-parry-label {
+  display: inline-block;
+  margin-bottom: 3px;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #fff4d7;
+  background: rgba(12, 10, 10, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  text-shadow: 0 1px 3px #000;
+  white-space: nowrap;
+}
+
+.hud-parry-tell.is-in-yellow .hud-parry-label {
+  background: #ffda54;
+  color: #120e06;
+  border-color: #fff7c2;
+  box-shadow: 0 0 14px rgba(255, 218, 84, 0.85);
+}
+
+.hud-parry-tell.tone-defended .hud-parry-label {
+  border-color: rgba(96, 165, 250, 0.7);
+  color: #bfdbfe;
+}
+
+.hud-parry-tell.tone-cooldown .hud-parry-label {
+  border-color: rgba(185, 76, 62, 0.75);
+  color: #fca5a5;
+}
+
+.hud-parry-track {
+  position: relative;
+  height: 12px;
+  border: 2px solid #0d0e11;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  background: linear-gradient(
+    to right,
+    #9f3428 var(--parry-start),
+    var(--parry-zone) var(--parry-start)
+  );
+  overflow: visible;
+}
+
+.hud-parry-tell.is-in-yellow .hud-parry-track {
+  border-color: #fff2a8;
+  box-shadow: 0 0 14px rgba(255, 218, 84, 0.88), 0 3px 12px rgba(0, 0, 0, 0.85);
+}
+
+.hud-parry-divider {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 2px;
+  margin-left: -1px;
+  background: rgba(255, 251, 224, 0.92);
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.9);
+}
+
+.hud-parry-cursor {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 1px;
+  background: #ffffff;
+  border: 1px solid rgba(10, 10, 12, 0.85);
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.95), 0 0 4px #000;
+}
+
+/* ---------- Retreat Rage Tell ("想逃？ X.Xs" -> "狂暴！") ---------- */
+.hud-chase-tell {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  min-width: 118px;
+  padding: 4px 10px 6px;
+  background: rgba(9, 14, 14, 0.92);
+  border: 1px solid rgba(255, 206, 122, 0.65);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.8);
+  text-align: center;
+  pointer-events: none;
+  z-index: 123;
+}
+
+.hud-chase-tell strong {
+  display: block;
+  font-family: var(--re-mono);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #ffdea2;
+  white-space: nowrap;
+}
+
+.hud-chase-tell.is-warm {
+  border-color: rgba(251, 146, 60, 0.85);
+}
+
+.hud-chase-tell.is-warm strong {
+  color: #fdba74;
+}
+
+.hud-chase-tell.is-hot {
+  border-color: rgba(239, 68, 68, 0.92);
+  background: rgba(46, 12, 12, 0.94);
+  animation: re-alert-pulse 0.55s ease-in-out infinite;
+}
+
+.hud-chase-tell.is-hot strong {
+  color: #fecaca;
+}
+
+.hud-chase-tell.is-enraged {
+  border-color: #ff5b52;
+  background: rgba(112, 16, 20, 0.96);
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.72);
+  animation: re-alert-pulse 0.4s ease-in-out infinite;
+}
+
+.hud-chase-tell.is-enraged strong {
+  color: #ffffff;
+  font-size: 13.5px;
+}
+
+.hud-chase-bar {
+  margin-top: 4px;
+  height: 7px;
+  background: rgba(0, 0, 0, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.hud-chase-bar i {
+  display: block;
+  height: 100%;
+  background: #f5b942;
+  transition: width 0.08s linear;
+}
+
+.hud-chase-tell.is-warm .hud-chase-bar i {
+  background: #fb923c;
+}
+
+.hud-chase-tell.is-hot .hud-chase-bar i,
+.hud-chase-tell.is-enraged .hud-chase-bar i {
+  background: #ef4444;
 }
 
 /* Execution trigger cleanly grounded near knees/feet, never covering upper damage pop */
@@ -960,7 +1119,8 @@
 .hud-slot-photo {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
+  background-color: #141517;
   display: block;
 }
 
@@ -1044,9 +1204,10 @@
 }
 
 .hud-action-thumb {
-  width: 30px;
+  width: 32px;
   height: 48px;
-  object-fit: cover;
+  object-fit: contain;
+  background-color: #141517;
   border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
@@ -1325,10 +1486,22 @@
   color: #9ca3af;
 }
 
+.hud-case-stage {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  container-type: size;
+}
+
 .hud-case-wrap {
   position: relative;
-  flex: 1;
-  min-height: 0;
+  flex: none;
+  aspect-ratio: 7 / 5;
+  width: min(100%, calc(100cqh * 7 / 5));
+  height: min(100%, calc(100cqw * 5 / 7));
   padding: 8px;
   background: #0b0c0e;
   border: 1px solid #040506;
@@ -1343,11 +1516,12 @@
   gap: 4px;
 }
 
-/* Unified egg-crate foam texture across empty slots matching item photography */
+/* Unified fixed-scale egg-crate foam texture across empty slots (never stretches) */
 .hud-case-slot-cell {
   background-color: #111316;
   background-image: var(--foam-bg, none);
-  background-size: 110% 110%;
+  background-size: 96px 96px;
+  background-repeat: repeat;
   background-position: center;
   border: 1px solid rgba(255, 255, 255, 0.05);
   box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.72);
@@ -1363,7 +1537,7 @@
   padding: 0;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.18);
-  background: #141517;
+  background: radial-gradient(ellipse at center, #141517 0%, #0a0b0d 100%);
   cursor: pointer;
   text-align: left;
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.65);
@@ -1398,7 +1572,7 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
 }
 
@@ -1407,7 +1581,8 @@
   top: 50%;
   left: 50%;
   width: auto;
-  height: 190%;
+  height: 196%;
+  aspect-ratio: 1 / 2;
   max-width: none;
   object-fit: contain;
   transform: translate(-50%, -50%) rotate(-90deg);
@@ -1554,14 +1729,22 @@
   height: 152px;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.12);
-  background: #141517;
+  background: radial-gradient(ellipse at center, #14161a 0%, #090a0c 85%);
   margin-bottom: 10px;
+}
+
+.hud-inspector-hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 28px 10px rgba(9, 10, 12, 0.9);
 }
 
 .hud-inspector-hero img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   display: block;
 }
 
@@ -1630,9 +1813,10 @@
 }
 
 .hud-bind-thumb {
-  width: 22px;
-  height: 22px;
-  object-fit: cover;
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  background-color: #141517;
   border: 1px solid rgba(255, 255, 255, 0.14);
   flex-shrink: 0;
 }

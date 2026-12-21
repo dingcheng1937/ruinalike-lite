@@ -7,6 +7,7 @@ import { FOAM_BG, resolveItemArt } from './combat-art/items';
 import { Corridor3D } from './corridor3d';
 import { buildPartOutlines, type PartMaskPaths } from './silhouetteOutline';
 import {
+  ChaseTracker,
   StrikeTracker,
   buildCaseItemLayouts,
   clamp,
@@ -16,6 +17,7 @@ import {
   enemyPartBoxes,
   formatSeconds,
   isUnknownEnemy,
+  parryWindowSpec,
   partAnchor,
   partTooltipPoint,
   projectEnemy,
@@ -59,7 +61,9 @@ let lastFrameTs = 0;
 let lastSeenStrikeSeq = -1;
 
 const tracker = new StrikeTracker();
+const chaseTracker = new ChaseTracker();
 const activeStrikes = computed(() => tracker.sync(props.state));
+const chaseState = computed(() => chaseTracker.sync(props.state));
 
 watch(
   activeStrikes,
@@ -101,6 +105,7 @@ watch(
   (outcome, prev) => {
     if (!outcome && prev) {
       tracker.reset();
+      chaseTracker.reset();
       lastSeenStrikeSeq = -1;
     }
   },
@@ -476,8 +481,39 @@ function enemyBadgeStyle(enemy: HudEnemy) {
   if (!p) return {};
   return {
     left: pct(clamp(p.baseX, 0.14, 0.86)),
-    top: pct(clamp(p.headY - 0.012, 0.11, 0.58)),
+    top: pct(clamp(p.headY - 0.012, 0.16, 0.62)),
     zIndex: 100 + Math.round(p.zIndex / 30),
+  };
+}
+
+function parrySpec(enemy: HudEnemy) {
+  return parryWindowSpec(enemy, props.state);
+}
+
+function enemyTellStyle(enemy: HudEnemy, isParry = false) {
+  const p = projectedMap.value.get(enemy.uid);
+  if (!p) return {};
+  const badgeTopPx = clamp(p.headY - 0.012, 0.16, 0.62) * stageSize.value.height;
+  const tellTopPx = Math.max(66, badgeTopPx - 36);
+  const spec = isParry ? parrySpec(enemy) : null;
+  const toneColor =
+    spec?.tone === 'defended'
+      ? '#60a5fa'
+      : spec?.tone === 'cooldown'
+        ? '#943e35'
+        : spec?.tone === 'broken'
+          ? '#9e9169'
+          : '#ffda54';
+  return {
+    left: pct(clamp(p.baseX, 0.14, 0.86)),
+    top: `${tellTopPx.toFixed(1)}px`,
+    zIndex: 122 + Math.round(p.zIndex / 30),
+    ...(spec
+      ? {
+          '--parry-start': pct(spec.yellowStartRatio),
+          '--parry-zone': toneColor,
+        }
+      : {}),
   };
 }
 
@@ -868,74 +904,76 @@ onUnmounted(() => {
           <span>{{ occupiedCells }} / {{ caseBgCells }} 格 · 战中锁定</span>
         </div>
 
-        <div class="hud-case-wrap">
-          <!-- Layer 1: 35 recessed foam slot cells (.board keeps E2E 35-slot contract) -->
-          <div
-            class="board hud-case-bg-grid"
-            :style="{
-              gridTemplateColumns: `repeat(${state.board.cols}, minmax(0, 1fr))`,
-              gridTemplateRows: `repeat(${state.board.rows}, minmax(0, 1fr))`,
-            }"
-            aria-hidden="true"
-          >
-            <span v-for="n in caseBgCells" :key="n" class="hud-case-slot-cell" />
-          </div>
-
-          <!-- Layer 2: Full-bleed photorealistic multi-cell item tiles -->
-          <div
-            class="hud-case-item-grid"
-            :style="{
-              gridTemplateColumns: `repeat(${state.board.cols}, minmax(0, 1fr))`,
-              gridTemplateRows: `repeat(${state.board.rows}, minmax(0, 1fr))`,
-            }"
-          >
-            <button
-              v-for="item in caseLayout.items"
-              :key="item.uid"
-              type="button"
-              class="hud-case-tile"
-              :class="{
-                'is-selected': selectedCaseUid === item.uid,
-                'is-blade': item.isBlade,
-                'is-active-weapon': item.isActiveWeapon,
-                'is-linked': item.isAdjacentToActiveWeapon,
-                'is-consumed': item.consumed,
-              }"
+        <div class="hud-case-stage">
+          <div class="hud-case-wrap">
+            <!-- Layer 1: 35 recessed foam slot cells (.board keeps E2E 35-slot contract) -->
+            <div
+              class="board hud-case-bg-grid"
               :style="{
-                gridColumn: `${item.minX + 1} / span ${item.spanW}`,
-                gridRow: `${item.minY + 1} / span ${item.spanH}`,
+                gridTemplateColumns: `repeat(${state.board.cols}, minmax(0, 1fr))`,
+                gridTemplateRows: `repeat(${state.board.rows}, minmax(0, 1fr))`,
               }"
-              :title="`${item.name} (${item.spanW}×${item.spanH})`"
-              @click="selectedCaseUid = item.uid"
+              aria-hidden="true"
             >
-              <img
-                class="tile-photo"
-                :class="{ 'is-rotated-horiz': item.category === 'blade' && item.spanW > item.spanH }"
-                :src="resolveItemArt(item.name, item.durability)"
-                :alt="item.name"
-              />
-              <div class="tile-scrim" aria-hidden="true" />
-              <span v-if="item.boundSlots.length" class="tile-slot-badges">
-                <b v-for="s in item.boundSlots" :key="s">{{ s }}</b>
-              </span>
-              <span v-if="item.isBlade" class="tile-flag is-blade-flag">防</span>
-              <span v-else-if="item.isActiveWeapon" class="tile-flag is-grip-flag">握</span>
-              <span v-else-if="item.isAdjacentToActiveWeapon" class="tile-flag is-link-flag">✦</span>
-              <span class="tile-name">{{ item.name }}</span>
-              <em v-if="item.durability !== undefined" class="tile-meta">{{ item.durability }}</em>
-              <em v-else-if="item.consumed" class="tile-meta">空</em>
-            </button>
-          </div>
+              <span v-for="n in caseBgCells" :key="n" class="hud-case-slot-cell" />
+            </div>
 
-          <!-- Layer 3: Luminous shared-border adjacency seams (replaces ugly diagonal arrows) -->
-          <div v-if="caseLayout.borderConnectors.length" class="hud-seam-layer" aria-hidden="true">
-            <span
-              v-for="conn in caseLayout.borderConnectors"
-              :key="conn.key"
-              class="hud-seam-bar"
-              :class="`is-${conn.orientation}`"
-              :style="seamStyle(conn)"
-            />
+            <!-- Layer 2: Full-bleed photorealistic multi-cell item tiles -->
+            <div
+              class="hud-case-item-grid"
+              :style="{
+                gridTemplateColumns: `repeat(${state.board.cols}, minmax(0, 1fr))`,
+                gridTemplateRows: `repeat(${state.board.rows}, minmax(0, 1fr))`,
+              }"
+            >
+              <button
+                v-for="item in caseLayout.items"
+                :key="item.uid"
+                type="button"
+                class="hud-case-tile"
+                :class="{
+                  'is-selected': selectedCaseUid === item.uid,
+                  'is-blade': item.isBlade,
+                  'is-active-weapon': item.isActiveWeapon,
+                  'is-linked': item.isAdjacentToActiveWeapon,
+                  'is-consumed': item.consumed,
+                }"
+                :style="{
+                  gridColumn: `${item.minX + 1} / span ${item.spanW}`,
+                  gridRow: `${item.minY + 1} / span ${item.spanH}`,
+                }"
+                :title="`${item.name} (${item.spanW}×${item.spanH})`"
+                @click="selectedCaseUid = item.uid"
+              >
+                <img
+                  class="tile-photo"
+                  :class="{ 'is-rotated-horiz': item.category === 'blade' && item.spanW > item.spanH }"
+                  :src="resolveItemArt(item.name, item.durability)"
+                  :alt="item.name"
+                />
+                <div class="tile-scrim" aria-hidden="true" />
+                <span v-if="item.boundSlots.length" class="tile-slot-badges">
+                  <b v-for="s in item.boundSlots" :key="s">{{ s }}</b>
+                </span>
+                <span v-if="item.isBlade" class="tile-flag is-blade-flag">防</span>
+                <span v-else-if="item.isActiveWeapon" class="tile-flag is-grip-flag">握</span>
+                <span v-else-if="item.isAdjacentToActiveWeapon" class="tile-flag is-link-flag">✦</span>
+                <span class="tile-name">{{ item.name }}</span>
+                <em v-if="item.durability !== undefined" class="tile-meta">{{ item.durability }}</em>
+                <em v-else-if="item.consumed" class="tile-meta">空</em>
+              </button>
+            </div>
+
+            <!-- Layer 3: Luminous shared-border adjacency seams (replaces ugly diagonal arrows) -->
+            <div v-if="caseLayout.borderConnectors.length" class="hud-seam-layer" aria-hidden="true">
+              <span
+                v-for="conn in caseLayout.borderConnectors"
+                :key="conn.key"
+                class="hud-seam-bar"
+                :class="`is-${conn.orientation}`"
+                :style="seamStyle(conn)"
+              />
+            </div>
           </div>
         </div>
       </div>
@@ -1094,7 +1132,42 @@ onUnmounted(() => {
 
           <span v-if="enemyVisual(enemy).unknown" class="hud-unknown-mark" :style="unknownMarkStyle(enemy)">?</span>
 
-          <!-- Minimal Overhead Enemy Readout (de-duplicated critical tag) -->
+          <!-- High-Visibility Parry Tell (12px track + yellow perfect zone + white cursor) -->
+          <div
+            v-if="enemy.charge > 0 && enemy.windup > 0 && enemy.down <= 0"
+            class="hud-parry-tell"
+            :class="[
+              `tone-${parrySpec(enemy).tone}`,
+              { 'is-in-yellow': parrySpec(enemy).inYellow && parrySpec(enemy).ready },
+            ]"
+            :style="enemyTellStyle(enemy, true)"
+          >
+            <span class="hud-parry-label">{{ parrySpec(enemy).label }}</span>
+            <div class="hud-parry-track">
+              <span
+                class="hud-parry-divider"
+                :style="{ left: pct(parrySpec(enemy).yellowStartRatio) }"
+              />
+              <i
+                class="hud-parry-cursor"
+                :style="{ left: pct(parrySpec(enemy).cursorRatio) }"
+              />
+            </div>
+          </div>
+          <!-- Retreat Rage Tell ("想逃？ X.Xs" -> "狂暴！") -->
+          <div
+            v-else-if="(state.withdrawing || chaseState.enraged) && enemy.down <= 0"
+            class="hud-chase-tell"
+            :class="`is-${chaseState.tone}`"
+            :style="enemyTellStyle(enemy, false)"
+          >
+            <strong>{{ chaseState.enraged ? '狂暴！' : `想逃？ ${formatSeconds(chaseState.remainingMs)}` }}</strong>
+            <div class="hud-chase-bar">
+              <i :style="{ width: pct(chaseState.ratio) }" />
+            </div>
+          </div>
+
+          <!-- Minimal Overhead Enemy Readout (name / distance / HP bar) -->
           <div
             class="hud-enemy-badge"
             :class="{
@@ -1109,18 +1182,10 @@ onUnmounted(() => {
             <div class="hud-enemy-hp">
               <i :style="{ width: clamp((enemy.hp / Math.max(1, enemy.maxHp)) * 100, 0, 100) + '%' }" />
             </div>
-            <div v-if="enemy.charge > 0 || enemy.windup > 0" class="hud-windup" :class="`tone-${windupTone(enemy)}`">
-              <i :style="{ width: windupRatio(enemy) * 100 + '%' }" />
+            <div v-if="enemy.down > 0" class="hud-badge-alert">
+              <span class="is-down">跪倒 {{ formatSeconds(enemy.down) }}</span>
             </div>
-            <div
-              v-if="enemy.down > 0 || enemy.pursuing || (enemy.charge > 0 && windupTone(enemy) === 'critical')"
-              class="hud-badge-alert"
-            >
-              <span v-if="enemy.down > 0" class="is-down">跪倒 {{ formatSeconds(enemy.down) }}</span>
-              <span v-else-if="enemy.pursuing" class="is-pursuit">狂暴逼近</span>
-              <span v-else class="is-critical">⚠ {{ formatSeconds(enemy.windup - enemy.charge) }}</span>
-            </div>
-            <span v-else-if="enemy.ranged" class="hud-badge-hint">{{ distanceBandHint(enemy.distance).label }} · 远程</span>
+            <span v-else-if="enemy.ranged && enemy.charge <= 0" class="hud-badge-hint">{{ distanceBandHint(enemy.distance).label }} · 远程</span>
           </div>
 
           <!-- Foot-anchored Execution Trigger (zero overlap with upper damage pop) -->
