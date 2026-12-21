@@ -20,6 +20,8 @@ export type FpsOpticKind =
 
 export type FpsShellKind = 'brass' | '12g' | '556' | '338' | null;
 export type FpsJuicePresetKey = 'raw' | 'tactical' | 'arcade';
+export type FpsElementTag = 'physical' | 'fire' | 'shock' | 'frost' | 'plasma';
+export type FpsCaseAmmoId = 'pistol_round' | 'shell_round' | 'heavy_round';
 
 /** Pure visual & tactile parameters (strictly zero audio fields). */
 export interface FpsJuiceConfig {
@@ -102,6 +104,10 @@ export interface FpsWeaponSpec {
   flashColor: string;
   re4HandKind?: 'shot' | 'spread' | 'knife' | null;
   ammoPool?: 'pistol' | 'shotgun' | 'smg' | 'rifle' | 'grenade';
+  element?: FpsElementTag;
+  caseItemId?: string;
+  caseAmmoId?: FpsCaseAmmoId;
+  heatPerShot?: number;
   recoilRecoveryMult?: number;
   aoeRadius?: number;
   manaCost?: number;
@@ -909,6 +915,15 @@ export interface Re4ModSummary {
   activeLabels: string[];
 }
 
+export interface SpectrumModSummary extends Re4ModSummary {
+  hasSuperconductor: boolean;
+  hasStaggerMuzzle: boolean;
+  hasInterceptCore: boolean;
+  hasPrecisionCore: boolean;
+  hasDurableGrip: boolean;
+  hasOneShotShield: boolean;
+}
+
 export function resolveRe4ModSummary(mod?: Partial<ResolvedWeaponMod> | null): Re4ModSummary {
   const labels = mod?.activeLabels ? [...mod.activeLabels] : [];
   const hasLaser = labels.some((l) => /激光|laser/i.test(l)) || (mod?.focusTimeMult ?? 1) < 1;
@@ -922,6 +937,26 @@ export function resolveRe4ModSummary(mod?: Partial<ResolvedWeaponMod> | null): R
     hasLaser,
     recoilRecoveryMult: reloadMult < 1 ? 1.25 : 1,
     activeLabels: labels,
+  };
+}
+
+export function resolveSpectrumModSummary(
+  mod?: Partial<ResolvedWeaponMod> | null,
+  sourceIds: readonly string[] = [],
+): SpectrumModSummary {
+  const base = resolveRe4ModSummary(mod);
+  const srcSet = new Set(sourceIds);
+  const has = (id: string, re: RegExp) =>
+    srcSet.has(id) || base.activeLabels.some((l) => re.test(l));
+  return {
+    ...base,
+    hasLaser: base.hasLaser || has('laser_sight', /激光|laser/i),
+    hasSuperconductor: has('superconductor_coil', /超导|superconduct/i),
+    hasStaggerMuzzle: has('stagger_muzzle', /破势枪口|stagger/i),
+    hasInterceptCore: has('disrupt_core', /截击|disrupt|intercept/i),
+    hasPrecisionCore: has('precision_core', /精准|precision/i),
+    hasDurableGrip: has('durable_grip', /耐用刀柄|durable/i),
+    hasOneShotShield: has('one_shot_shield', /一次性护盾|shield/i),
   };
 }
 
@@ -956,5 +991,178 @@ export function resolveRe4WeaponSpec(
     adsSpeed,
     hasLaser: summary.hasLaser || base.hasLaser,
     recoilRecoveryMult: summary.recoilRecoveryMult,
+  };
+}
+
+const v2ById = Object.fromEntries(V2_SPECTRUM_WEAPONS.map((w) => [w.id, w])) as Record<
+  string,
+  FpsWeaponSpec
+>;
+
+/**
+ * Unified 10-weapon corridor-tuned catalog for the Spectrum Tactical 2D FPS Roguelite Run.
+ * Combines Modern Firearms (ammo grid), Heavy Sci-Fi (charge/heat), and Elemental Magic (mana).
+ */
+export const SPECTRUM_RUN_WEAPONS: Record<string, FpsWeaponSpec> = {
+  sls_pistol: {
+    ...RE4_BASE_WEAPONS.sls_pistol,
+    element: 'physical',
+    caseItemId: 'sls_pistol',
+    caseAmmoId: 'pistol_round',
+  },
+  m870_shotgun: {
+    ...RE4_BASE_WEAPONS.m870_shotgun,
+    element: 'physical',
+    caseItemId: 'm870_shotgun',
+    caseAmmoId: 'shell_round',
+  },
+  combat_knife: {
+    ...RE4_BASE_WEAPONS.combat_knife,
+    element: 'physical',
+    caseItemId: 'combat_knife',
+  },
+  flare: {
+    ...RE4_BASE_WEAPONS.flare,
+    element: 'physical',
+    caseItemId: 'flare',
+  },
+  vector_smg: {
+    ...RE4_BASE_WEAPONS.vector_smg,
+    element: 'physical',
+    caseItemId: 'vector_smg',
+    caseAmmoId: 'pistol_round',
+  },
+  m24_sniper: {
+    ...RE4_BASE_WEAPONS.m24_sniper,
+    element: 'physical',
+    caseItemId: 'm24_sniper',
+    caseAmmoId: 'heavy_round',
+  },
+  m79_launcher: {
+    ...RE4_BASE_WEAPONS.m79_launcher,
+    element: 'fire',
+    caseItemId: 'm79_launcher',
+    caseAmmoId: 'heavy_round',
+  },
+  x09_railgun: {
+    ...v2ById.x09,
+    id: 'x09_railgun',
+    name: 'X-09 电磁轨炮',
+    short: 'X-09 轨炮',
+    resType: 'heat',
+    magSize: 100,
+    heatPerShot: 52,
+    range: 24,
+    damage: 145,
+    adsZoom: 1.4,
+    ap: true,
+    pierce: true,
+    element: 'plasma',
+    caseItemId: 'x09_railgun',
+    ammoPool: undefined,
+  },
+  helios_laser: {
+    ...v2ById.helios,
+    id: 'helios_laser',
+    name: 'Helios 热能激光',
+    short: 'Helios 激光',
+    range: 22,
+    damage: 13,
+    element: 'fire',
+    caseItemId: 'helios_laser',
+    heatPerShot: 25,
+  },
+  fire_tome: {
+    ...v2ById.fire_tome,
+    id: 'fire_tome',
+    range: 20,
+    damage: 56,
+    element: 'fire',
+    caseItemId: 'fire_tome',
+    manaCost: 16,
+  },
+  frost_prism: {
+    ...v2ById.frost_prism,
+    id: 'frost_prism',
+    range: 20,
+    damage: 10,
+    element: 'frost',
+    caseItemId: 'frost_prism',
+    manaCost: 14,
+  },
+  storm_staff: {
+    ...v2ById.storm_staff,
+    id: 'storm_staff',
+    range: 22,
+    damage: 46,
+    element: 'shock',
+    caseItemId: 'storm_staff',
+    manaCost: 18,
+  },
+  astral_wand: {
+    ...v2ById.astral_wand,
+    id: 'astral_wand',
+    range: 22,
+    damage: 42,
+    element: 'shock',
+    caseItemId: 'astral_wand',
+    manaCost: 14,
+  },
+};
+
+/**
+ * Resolves any weapon across Modern / Sci-Fi / Magic spectrum with live grid-case mods.
+ */
+export function resolveSpectrumWeaponSpec(
+  weaponId: string,
+  mod?: Partial<SpectrumModSummary> | null,
+): FpsWeaponSpec {
+  const base =
+    SPECTRUM_RUN_WEAPONS[weaponId] ?? RE4_BASE_WEAPONS[weaponId] ?? v2ById[weaponId] ?? SPECTRUM_RUN_WEAPONS.sls_pistol;
+  if (!mod) return { ...base };
+
+  const spreadMult = mod.spreadMult ?? 1;
+  const focusTimeMult = mod.focusTimeMult ?? 1;
+  const reloadTimeMult = mod.reloadTimeMult ?? 1;
+  const dmgMult = mod.dmgMult ?? 1;
+  const magBonus = mod.magBonus ?? 0;
+  const hasLaser = Boolean(mod.hasLaser);
+  const hasSuper = Boolean(mod.hasSuperconductor);
+
+  const isTechOrMagic = base.resType === 'heat' || base.resType === 'mana';
+  const hipSpread = Math.max(0.5, base.hipSpread * spreadMult);
+  const adsSpread = Math.max(0.4, base.adsSpread * spreadMult);
+  const focusDuration = hasLaser
+    ? Math.max(0.08, base.focusDuration * 0.25)
+    : Math.max(0.1, base.focusDuration * focusTimeMult * (hasSuper && isTechOrMagic ? 0.72 : 1));
+  const adsSpeed = base.adsSpeed / Math.max(0.55, focusTimeMult);
+  const magSize = base.resType === 'ammo' ? Math.max(1, base.magSize + magBonus) : base.magSize;
+  const reloadTime = Math.max(
+    0.45,
+    base.reloadTime * reloadTimeMult * (hasSuper && isTechOrMagic ? 0.75 : 1),
+  );
+  const damage = Math.max(1, Math.round(base.damage * dmgMult * (hasSuper && isTechOrMagic ? 1.18 : 1)));
+  const heatPerShot =
+    base.heatPerShot !== undefined
+      ? Math.max(8, Math.round(base.heatPerShot * (hasSuper ? 0.72 : 1)))
+      : undefined;
+  const manaCost =
+    base.manaCost !== undefined
+      ? Math.max(4, Math.round(base.manaCost * (hasSuper ? 0.78 : 1)))
+      : undefined;
+
+  return {
+    ...base,
+    magSize,
+    reloadTime,
+    damage,
+    hipSpread,
+    adsSpread,
+    focusDuration,
+    adsSpeed,
+    heatPerShot,
+    manaCost,
+    hasLaser: hasLaser || base.hasLaser,
+    recoilRecoveryMult: hasLaser ? 1.3 : reloadTimeMult < 1 ? 1.25 : 1,
   };
 }
