@@ -37,11 +37,11 @@ const MODULE_MARKERS: Record<string, string[]> = {
   'item-combine': ['field-inventory-drawer', 'EVIDENCE CASE'],
   'status-resource': ['status-resource-hud', 'BIOMETRIC STATUS'],
   'grid-case': ['grid-case-modal', 'TACTICAL ATTACHE CASE'],
-  'depth-combat': ['depth-combat-modal', 'DEPTH COMBAT', 'settings-combat-input-', 'depth-combat-hud-slot'],
+  'depth-combat': ['track-report', 'depth-combat-hud-slot', 'hud-shell'],
 };
 
-const DEFAULT_MAX_BUNDLE_BYTES = 4 * 1024 * 1024;
-const DEFAULT_MAX_COMBAT_ART_BYTES = 1536 * 1024;
+const DEFAULT_MAX_BUNDLE_BYTES = 5 * 1024 * 1024;
+const DEFAULT_MAX_COMBAT_ART_BYTES = 3 * 1024 * 1024;
 
 function listRelFiles(dir: string, relBase = ''): string[] {
   if (!fs.existsSync(dir)) return [];

@@ -43,8 +43,4 @@ if (process.argv.includes('--track')) {
   assert.ok(result.includes('</head>'));
   fs.writeFileSync(path.join(base,'track.html'), result.replace('</head>', '<meta name="track-practice"></head>'));
 }
-if (process.argv.includes('--duel')) {
-  assert.ok(result.includes('</head>'));
-  fs.writeFileSync(path.join(base,'duel.html'), result.replace('</head>', `<meta name="duel-practice" content='${fs.readFileSync(new URL('../combat-lab/duel.json',import.meta.url),'utf8').replaceAll("'", '&#39;')}'></head>`));
-}
 console.log('PASS portable HTML', Buffer.byteLength(result));

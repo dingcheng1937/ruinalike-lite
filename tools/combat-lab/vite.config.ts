@@ -12,7 +12,7 @@ export default defineConfig({
   plugins: [vue()],
   resolve: {
     alias: {
-      '@combat-art': path.resolve(labRoot, 'combat-art/index.ts'),
+      '@combat-art': path.resolve(repoRoot, 'games/rpd-last-roll/combat-art/index.ts'),
       '@schema': path.resolve(repoRoot, 'packages/schema'),
       '@core': path.resolve(repoRoot, 'packages/core'),
       '@modules': path.resolve(repoRoot, 'packages/modules'),
