@@ -353,6 +353,7 @@ onUnmounted(() => {
         <p>生命 {{req.playerHp}} → {{req.report.nextHp}}　·　刀具消耗 {{req.report.stats.knifeSpent}}　·　防御刀剩余 {{req.report.nextKnifeDurability}}</p>
         <p>手枪弹 −{{req.report.stats.pistolShots}}　余 {{req.report.nextAmmo.pistol.mag+req.report.nextAmmo.pistol.reserve}}　·　霰弹 −{{req.report.stats.shotgunShots}}　余 {{req.report.nextAmmo.shotgun.mag+req.report.nextAmmo.shotgun.reserve}}</p>
         <p>用药 {{req.report.stats.healsUsed}}　·　格挡 {{req.report.stats.blocks}}（完美 {{req.report.stats.parries}}）　·　处决 {{req.report.stats.meleeExecutions}}　·　打断 {{req.report.summary.interrupts}}　·　用时 {{(req.report.summary.elapsed/1000).toFixed(1)}}s</p>
+        <p v-if="req.report.summary.activations"><small>配件触发次数</small>　精准 {{req.report.summary.activations.precision}}　·　截击 {{req.report.summary.activations.interrupt}}　·　耐用刀柄 {{req.report.summary.activations.guard}}</p>
         <p v-if="req.report.outcome==='evacuated'">残敌 {{req.report.remainingEnemies.map(e=>e.uid+' · '+e.hp+' HP').join(' / ')}}</p>
 
         <button data-testid="track-close" @click="store.resolveModuleInteraction(true)">返回现场</button>

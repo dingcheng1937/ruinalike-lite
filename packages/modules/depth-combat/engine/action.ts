@@ -6,6 +6,7 @@ import { type Foe, type Grip, type Order, type Part, type Strike } from './track
 export class ActionFight extends BeltFight {
   tuning = ActionRulesSchema.parse(this.rules.action ?? {});
   private readonly baseGuardCost = this.tuning.guardCost;
+  readonly activations = { precision: 0, interrupt: 0, guard: 0 };
   stats = { parries: 0, blocks: 0, executions: 0, knifeSpent: 0, weak: 0 };
   blade = '';
   slots: string[] = [];
@@ -210,6 +211,7 @@ export class ActionFight extends BeltFight {
       this.defended.delete(e.uid);
       this.stats.blocks++;
       const sound = !!this.blade && this.knife >= t.guardCost;
+      if (sound && t.guardCost < this.baseGuardCost) this.activations.guard++;
       this.spend(t.guardCost);
       if (sound && guard === 'perfect') {
         this.stats.parries++;
@@ -560,6 +562,8 @@ export class ActionFight extends BeltFight {
   }
   override afterHit(g: BeltWeapon, e: Foe, part: Part, effects: string[], damage: number) {
     if (part === 'weak') this.stats.weak++;
+    if (damage > 0 && g.precisionBonus && this.preciseHit(e, part)) this.activations.precision++;
+    if (part === 'hand' && g.interruptDamage && effects.includes('打断')) this.activations.interrupt++;
     if (damage > 0 && part !== 'shell') {
       const launch = g.kind === 'spread' && !e.spec.elite && e.distance <= 2;
       const [min, max] = launch
@@ -632,10 +636,13 @@ export class ActionFight extends BeltFight {
             ? '已损毁'
             : '缺体力';
   }
+  private preciseHit(e: Foe, part: Part) {
+    return part === 'weak' || (part === 'head' && e.distance <= this.rules.parts.headRange);
+  }
   override damageRules(g: BeltWeapon, e: Foe, part: Part) {
     const t = this.tuning;
     const range = g.kind !== 'spread' && e.distance > t.far ? t.falloff : 1;
-    const precision = part === 'weak' || (part === 'head' && e.distance <= this.rules.parts.headRange);
+    const precision = this.preciseHit(e, part);
     const multiplier = part === 'weak' ? t.weak : part === 'shell' ? t.shell : 1;
     return {
       ...t,

@@ -11,7 +11,14 @@ import { BeltFight, type Loadout, type CombatMemory } from './belt.ts';
 export type TrackResult = DepthCombatResult & {
   combat?: CombatMemory;
   layout: SerializedCaseState;
-  summary: { elapsed: number; kicks: number; wait: number; interrupts: number; log: string[] };
+  summary: {
+    activations?: ActionFight['activations'];
+    elapsed: number;
+    kicks: number;
+    wait: number;
+    interrupts: number;
+    log: string[];
+  };
 };
 export function trackLoad(req: DepthCombatRequest): Loadout {
   const { pistol, shotgun } = req.ammo;
@@ -78,6 +85,11 @@ export function settleTrack(b: BeltFight, req: DepthCombatRequest): TrackResult 
       evacuated: b.outcome === 'evacuated',
     },
     summary: {
+      activations:
+        b instanceof ActionFight &&
+        b.guns.some((g) => g.precisionBonus || g.interruptDamage || g.guardSaving)
+          ? { ...b.activations }
+          : undefined,
       elapsed: b.time,
       kicks: b.kicks,
       wait: b.energyWait,
