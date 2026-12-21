@@ -1,10 +1,8 @@
 import standard from './ganado_sheet_5poses.webp?url';
 import heavy from './chainsaw_sheet_5poses.webp?url';
-import collisionRaw from './collision.yaml?raw';
-
 import hands from './hands.png?url';
-export default { default: standard, brute: heavy,hands };
-export { collisionRaw };
+
+export default { default: standard, brute: heavy, hands };
 
 // Head centres in each 160 × 300 half-resolution frame, measured from the top left.
 // The prone silhouette lies across the floor and uses the untrimmed plane.

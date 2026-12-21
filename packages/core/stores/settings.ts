@@ -3,7 +3,7 @@ import { defineStore } from 'pinia';
 
 import {
   DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY, normalizePlayerSettings,
-  type PlayerSettings, type FontScale, type CombatInputScheme, type ToastDurationMs, type TypewriterSpeed,
+  type PlayerSettings, type FontScale, type ToastDurationMs, type TypewriterSpeed,
 } from '../engine/settings-model';
 export * from '../engine/settings-model';
 
@@ -23,7 +23,6 @@ export const useSettingsStore = defineStore('settings', () => {
   const fontScale = ref<FontScale>(initial.fontScale);
   const highContrast = ref<boolean>(initial.highContrast);
   const colorBlindSafe = ref<boolean>(initial.colorBlindSafe);
-  const combatInputScheme = ref<CombatInputScheme>(initial.combatInputScheme);
 
   const charIntervalMs = computed<number>(() => {
     switch (typewriterSpeed.value) {
@@ -54,7 +53,6 @@ export const useSettingsStore = defineStore('settings', () => {
         fontScale: fontScale.value,
         highContrast: highContrast.value,
         colorBlindSafe: colorBlindSafe.value,
-        combatInputScheme: combatInputScheme.value,
       };
       window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -69,11 +67,10 @@ export const useSettingsStore = defineStore('settings', () => {
     fontScale.value = DEFAULT_SETTINGS.fontScale;
     highContrast.value = DEFAULT_SETTINGS.highContrast;
     colorBlindSafe.value = DEFAULT_SETTINGS.colorBlindSafe;
-    combatInputScheme.value = DEFAULT_SETTINGS.combatInputScheme;
   }
 
   watch(
-    [typewriterSpeed, reduceEffects, toastDurationMs, fontScale, highContrast, colorBlindSafe, combatInputScheme],
+    [typewriterSpeed, reduceEffects, toastDurationMs, fontScale, highContrast, colorBlindSafe],
     persist,
   );
 
@@ -84,7 +81,6 @@ export const useSettingsStore = defineStore('settings', () => {
     fontScale,
     highContrast,
     colorBlindSafe,
-    combatInputScheme,
     charIntervalMs,
     effectiveReducedMotion,
     resetDefaults,

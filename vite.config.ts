@@ -192,7 +192,7 @@ export default defineConfig(({ command }) => {
     },
     resolve: {
       alias: {
-        '@combat-art': fs.existsSync(art) ? art : path.resolve(root, 'packages/modules/depth-combat/renderer/no-art.ts'),
+        '@combat-art': fs.existsSync(art) ? art : path.resolve(root, 'packages/modules/depth-combat/no-art.ts'),
         '@schema': path.resolve(root, 'packages/schema'),
         '@core': path.resolve(root, 'packages/core'),
         '@modules': path.resolve(root, 'packages/modules'),

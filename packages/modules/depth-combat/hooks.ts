@@ -1,22 +1,19 @@
 import { playTrack, type TrackResult } from './engine/track-result.ts';
 import type { SerializedCaseState } from '../../shared/case/engine/case-board.ts';
-import { playDuel } from './engine/duel.ts';
 import type { HeadlessModuleContext, HeadlessModuleHooks } from '../../core/engine/module-hooks.ts';
 import type { DepthEncounterDef, DepthWeaponId, GameBundle } from '../../schema/index.ts';
 import { AttacheCaseBoard, type WeaponModMap } from '../../shared/case/engine/case-board.ts';
 import { GRID_CASE_MODULE_ID } from '../../shared/case/id.ts';
 import type {
   CombatMedicalItem,
-  Tactics,
   DepthCombatResult,
   PersistedEnemySnapshot,
   WeaponAmmoState,
-} from './engine/combat-engine.ts';
+} from './engine/combat-types.ts';
 
 export const DEPTH_COMBAT_MODULE_ID = 'depth-combat';
 
 export interface EncounterRuntimeState {
-  covers?: Tactics['covers'];
   cleared: boolean;
   remainingEnemies: PersistedEnemySnapshot[] | null;
 }
@@ -36,9 +33,6 @@ export interface DepthCombatRequest {
   controlBonus?: number;
   suppliesReceived?: { pistol: number; repair: number };
   report?: TrackResult;
-  hasBarrier?: boolean;
-  receipt?: DepthCombatResult;
-  tactical?: Tactics;
   encounterId: string;
   encounter: DepthEncounterDef;
   playerHp: number;
@@ -131,9 +125,8 @@ function resolveHeadlessCombat(
   stepOptions?: HeadlessInteractionResponse['stepOptions'],
 ): DepthCombatResult {
   const outcome = stepOptions?.combatOutcome ?? 'victory';
-  if (req.encounter.track && bundle.gridCase) return playTrack(req, bundle.gridCase, outcome);
-  if (req.encounter.duel) return playDuel(req, outcome);
-  throw new Error('无头战斗需要可模拟的规则和对应装备配置');
+  if (!bundle.gridCase) throw new Error('无头战斗缺少手提箱配置');
+  return playTrack(req, bundle.gridCase, outcome);
 }
 
 export const depthCombatHooks: HeadlessModuleHooks = {
@@ -159,11 +152,10 @@ export const depthCombatHooks: HeadlessModuleHooks = {
         return;
       }
 
+      if (!bundle.gridCase) throw new Error('纵深战斗缺少手提箱配置');
       const encState = persistent.encounters[encounterId];
       const inv = ctx.getInventory?.() ?? {};
-      let layoutState: SerializedCaseState | undefined;
-      if (enc.track && !bundle.gridCase) throw new Error('纵深战斗缺少手提箱配置');
-      const supplies = !encState && enc.track ? enc.supplies : undefined;
+      const supplies = !encState ? enc.supplies : undefined;
       let suppliesReceived: DepthCombatRequest['suppliesReceived'];
       if (supplies) {
         const pistol = persistent.ammo.pistol;
@@ -179,56 +171,28 @@ export const depthCombatHooks: HeadlessModuleHooks = {
         persistent.knifeDurability += repair;
         suppliesReceived = { pistol: rounds, repair };
       }
-      let portable = false;
-      let weaponMods: Partial<WeaponModMap> | undefined;
-      let availableWeapons: DepthWeaponId[] = ['pistol', 'shotgun'];
-      if (bundle.gridCase) {
-        const caseRaw = ctx.getModuleState?.(GRID_CASE_MODULE_ID);
-        const board = AttacheCaseBoard.deserialize(caseRaw, bundle.gridCase);
-        if (enc.track) {
-          board.syncFromExploreInventory(inv);
-          layoutState = board.serialize();
-        }
-        portable = board.placed.some((item) => item.id === 'portable_barrier');
-        weaponMods = board.computeWeaponMods();
-        const placed = board.getPlacedWeapons();
-        if (placed.length > 0) availableWeapons = placed;
-      }
 
-      const layout = enc.layoutFlag ? ctx.getFlagNumber(enc.layoutFlag) : 0;
-      const terrain = enc.startingCover
-        ? 'fortified'
-        : (['normal', 'open', 'volatile', 'fortified'] as const)[layout % 4];
+      const caseRaw = ctx.getModuleState?.(GRID_CASE_MODULE_ID);
+      const board = AttacheCaseBoard.deserialize(caseRaw, bundle.gridCase);
+      board.syncFromExploreInventory(inv);
+      const layoutState = board.serialize();
+      const weaponMods = board.computeWeaponMods();
+      const placed = board.getPlacedWeapons();
+      const availableWeapons: DepthWeaponId[] = placed.length > 0 ? placed : ['pistol', 'shotgun'];
+
       const req: DepthCombatRequest = {
-        tactical: {
-          startingCover: enc.startingCover,
-          portable: portable && inv.portable_barrier > 0,
-          covers: encState?.covers,
-          terrain,
-        },
         combat: persistent.combat,
-        archive: Object.entries(enc.track?.enemies ?? {}).flatMap(([id, spec]) =>
+        archive: Object.entries(enc.track.enemies).flatMap(([id, spec]) =>
           spec.intelFile && ctx.hasFile?.(spec.intelFile) ? [id] : [],
         ),
         layout: layoutState,
-        controlBonus: enc.track?.bonusFlags?.reduce(
+        controlBonus: enc.track.bonusFlags?.reduce(
           (n, id) => n + Math.max(0, Math.floor(ctx.getFlagNumber(id) || 0)),
           0,
         ),
         suppliesReceived,
-        hasBarrier: Boolean(inv.portable_barrier),
         encounterId,
-        encounter: layout
-          ? {
-              ...enc,
-              seed: (enc.seed ?? encounterId) + '-' + layout,
-              wave: enc.wave.map((unit, i) => ({
-                ...unit,
-                slot: layout % 2 ? 4 - unit.slot : unit.slot,
-                depth: Math.min(100, unit.depth + ((layout + i) % 6)),
-              })),
-            }
-          : enc,
+        encounter: enc,
         playerHp: curHp,
         maxHp,
         knifeDurability: persistent.knifeDurability,
@@ -258,7 +222,6 @@ export const depthCombatHooks: HeadlessModuleHooks = {
       persistent.ammo = result.nextAmmo;
       if ('combat' in result) persistent.combat = (result as TrackResult).combat;
       persistent.encounters[encounterId] = {
-        covers: result.covers ?? encState?.covers,
         cleared: result.outcome === 'victory',
         remainingEnemies: result.outcome === 'evacuated' ? result.remainingEnemies : null,
       };
@@ -279,18 +242,15 @@ export const depthCombatHooks: HeadlessModuleHooks = {
         `【战斗结算】${enc.name}：${label}，剩余体力 ${Math.max(0, Math.round(result.nextHp))}/${maxHp}`,
       );
 
-      if (enc.track && bundle.gridCase && 'layout' in result) {
+      if ('layout' in result) {
         // Sync the exact consumed UID, even if another identical item is in storage.
         const report = result as TrackResult;
-        const board = AttacheCaseBoard.deserialize(report.layout, bundle.gridCase);
-        board.acknowledgeInventory(ctx.getInventory?.() ?? {});
-        ctx.setModuleState?.(GRID_CASE_MODULE_ID, board.serialize());
+        const nextBoard = AttacheCaseBoard.deserialize(report.layout, bundle.gridCase);
+        nextBoard.acknowledgeInventory(ctx.getInventory?.() ?? {});
+        ctx.setModuleState?.(GRID_CASE_MODULE_ID, nextBoard.serialize());
         if (rawResponse && 'outcome' in rawResponse) {
           await ctx.openInteraction?.(DEPTH_COMBAT_MODULE_ID, { ...req, report });
         }
-      }
-      if (enc.duel && rawResponse && 'outcome' in rawResponse) {
-        await ctx.openInteraction?.(DEPTH_COMBAT_MODULE_ID, { ...req, receipt: result });
       }
 
       // 2. Visual cues & outcome knot jump

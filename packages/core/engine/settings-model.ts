@@ -1,7 +1,6 @@
 export type TypewriterSpeed = 'slow' | 'normal' | 'fast' | 'instant';
 export type ToastDurationMs = 3000 | 4500 | 7000;
 export type FontScale = 'compact' | 'normal' | 'large' | 'xlarge';
-export type CombatInputScheme = 'mouse' | 'trackpad';
 
 export interface PlayerSettings {
   typewriterSpeed: TypewriterSpeed;
@@ -10,7 +9,6 @@ export interface PlayerSettings {
   fontScale: FontScale;
   highContrast: boolean;
   colorBlindSafe: boolean;
-  combatInputScheme: CombatInputScheme;
 }
 
 export const SETTINGS_STORAGE_KEY = 'ruinalike-lite:settings:v1';
@@ -22,7 +20,6 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   fontScale: 'normal',
   highContrast: false,
   colorBlindSafe: false,
-  combatInputScheme: 'mouse',
 };
 
 export function normalizePlayerSettings(raw: unknown): PlayerSettings {
@@ -45,7 +42,10 @@ export function normalizePlayerSettings(raw: unknown): PlayerSettings {
       ? parsed.toastDurationMs
       : DEFAULT_SETTINGS.toastDurationMs;
   const fontScale: FontScale =
-    parsed.fontScale === 'compact' || parsed.fontScale === 'xlarge' || parsed.fontScale === 'large' || parsed.fontScale === 'normal'
+    parsed.fontScale === 'compact' ||
+    parsed.fontScale === 'xlarge' ||
+    parsed.fontScale === 'large' ||
+    parsed.fontScale === 'normal'
       ? parsed.fontScale
       : DEFAULT_SETTINGS.fontScale;
   const highContrast =
@@ -54,10 +54,6 @@ export function normalizePlayerSettings(raw: unknown): PlayerSettings {
     typeof parsed.colorBlindSafe === 'boolean'
       ? parsed.colorBlindSafe
       : DEFAULT_SETTINGS.colorBlindSafe;
-  const combatInputScheme: CombatInputScheme =
-    parsed.combatInputScheme === 'trackpad' || parsed.combatInputScheme === 'mouse'
-      ? parsed.combatInputScheme
-      : DEFAULT_SETTINGS.combatInputScheme;
   return {
     typewriterSpeed: speed,
     reduceEffects,
@@ -65,6 +61,5 @@ export function normalizePlayerSettings(raw: unknown): PlayerSettings {
     fontScale,
     highContrast,
     colorBlindSafe,
-    combatInputScheme,
   };
 }

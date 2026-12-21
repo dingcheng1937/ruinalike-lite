@@ -3,8 +3,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import {
-  CombatCollisionCatalogSchema,
-  CombatLabCatalogSchema,
   DepthCombatCatalogSchema,
   FilesCatalogSchema,
   GameManifestSchema,
@@ -22,8 +20,6 @@ const SCHEMA_TARGETS: Array<{ filename: string; title: string; schema: z.ZodType
   { filename: 'quests.schema.json', title: 'Ruinalike Lite Quests Catalog', schema: QuestsCatalogSchema },
   { filename: 'files.schema.json', title: 'Ruinalike Lite Files & Clues Catalog', schema: FilesCatalogSchema },
   { filename: 'combat.schema.json', title: 'Ruinalike Lite Depth Combat Catalog', schema: DepthCombatCatalogSchema },
-  { filename: 'combat-lab.schema.json', title: 'Ruinalike Lite Combat Lab Presets', schema: CombatLabCatalogSchema },
-  { filename: 'combat-frame.schema.json', title: 'Ruinalike Lite Combat Frame Collision', schema: CombatCollisionCatalogSchema },
   { filename: 'grid-case.schema.json', title: 'Ruinalike Lite Grid Case Catalog', schema: GridCaseCatalogSchema },
   {
     filename: 'walkthrough.schema.json',

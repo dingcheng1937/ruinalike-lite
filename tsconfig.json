@@ -14,7 +14,7 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["vite/client"],
     "paths": {
-      "@combat-art": ["./packages/modules/depth-combat/renderer/no-art.ts"],
+      "@combat-art": ["./packages/modules/depth-combat/no-art.ts"],
       "@schema/*": ["./packages/schema/*"],
       "@core/*": ["./packages/core/*"],
       "@modules/*": ["./packages/modules/*"],

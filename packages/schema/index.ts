@@ -1,8 +1,6 @@
 import type { z } from 'zod';
 
 export * from './combat.ts';
-export * from './combat-lab.ts';
-export * from './combat-frame.ts';
 export * from './conditions.ts';
 export * from './files.ts';
 export * from './game.ts';

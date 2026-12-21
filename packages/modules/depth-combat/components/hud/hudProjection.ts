@@ -428,7 +428,7 @@ export function partAnchor(
 
 /**
  * Computes anatomical part hit regions in 160x300 sprite space aligned with
- * headAnchors and TrackField.vue's region() coordinates.
+ * headAnchors and anatomy region coordinates.
  * Order goes back-to-front for hit layering: body -> legs -> head -> hand -> weak.
  */
 export function enemyPartBoxes(
