@@ -5,6 +5,8 @@ import { catalog as kit, readGame, waves } from '../tools/release/sprint-kit.ts'
 import { DepthCombatCatalogSchema } from '../packages/schema/combat.ts';
 import { GridCaseCatalogSchema } from '../packages/schema/grid-case.ts';
 import { AttacheCaseBoard } from '../packages/shared/case/engine/case-board.ts';
+import type { DepthCombatRequest } from '../packages/modules/depth-combat/hooks.ts';
+import { settleTrack, trackLoad } from '../packages/modules/depth-combat/engine/track-result.ts';
 import { ActionFight } from '../packages/modules/depth-combat/engine/action.ts';
 import { trialLoad } from '../packages/modules/depth-combat/engine/belt.ts';
 import type { Part } from '../packages/modules/depth-combat/engine/track.ts';
@@ -49,11 +51,13 @@ function simulate(
   guard: boolean,
   f: ActionFight,
   fallback = false,
+  onStart?: (fight: ActionFight) => void,
 ) {
   const board = f.board;
   const initial = { ammo: { ...f.ammo } };
   for (const e of f.living) if (f.unknown(e)) f.unlock(e);
   f.toggle();
+  onStart?.(f);
   const exit = ['exit', 'slowExit', 'kneeExit', 'flashExit'].includes(tactic);
   let gun = f.guns.find((g) =>
     tactic === 'knife'
@@ -585,4 +589,183 @@ test('D2: retreat pressure follows distance and leg injury, not wave ordering', 
   assert.ok(chase('nearest').hurt < chase('direct').hurt);
   assert.equal(chase('second').first, chase('direct').first);
   assert.ok(chase('flash').hurt < chase('direct').hurt);
+});
+
+function lowBoard(build: Build | 'combined') {
+  const board = buildBoard(build === 'combined' ? 'precision_core' : build);
+  if (build === 'combined') fit(board, 'guard_grip');
+  return board;
+}
+
+test('D3: 30 durability threshold, with and without the defensive grip', () => {
+  const rows = [];
+  for (const build of [
+    'stock',
+    'guard_grip',
+    'speed_loader',
+    'precision_core',
+    'combined',
+  ] as const) {
+    const f = new ActionFight(office, lowBoard(build), { ...trialLoad(catalog, 0), knife: 30 });
+    const row = simulate('mixed', 'legs', true, f);
+    rows.push({
+      build,
+      result: row.result,
+      knifeLeft: f.knife,
+      exec: row.exec,
+      hurt: row.hurt,
+      shots: row.pistol,
+      remaining: row.remaining,
+    });
+    if (build === 'guard_grip' || build === 'combined') {
+      assert.equal(row.result, 'victory');
+      assert.equal(row.exec, 3);
+      assert.equal(f.knife, 2);
+    }
+  }
+  if (!process.env.NODE_TEST_CONTEXT) console.table(rows);
+});
+
+function chain(build: Build | 'combined', early: boolean, rounds: number) {
+  let board = lowBoard(build);
+  assert.ok(board.autoPlaceInBoard('flare').ok);
+  let req: DepthCombatRequest = {
+    encounterId: office.id,
+    encounter: scenes.solo,
+    playerHp: 100,
+    maxHp: 100,
+    knifeDurability: 30,
+    ammo: { pistol: { mag: 8, reserve: rounds - 8 }, shotgun: { mag: 3, reserve: 0 } },
+    availableWeapons: ['pistol', 'shotgun'],
+    enemiesSnapshot: null,
+    medicalItems: [],
+  };
+  const spent = new Set<string>();
+  const outcomes: string[] = [];
+  let totalShots = 0,
+    totalKnife = 0;
+  function start(encounter: typeof office) {
+    req = { ...req, encounterId: encounter.id, encounter };
+    return new ActionFight(encounter, board, trackLoad(req));
+  }
+  function finish(f: ActionFight) {
+    if (!f.outcome) {
+      f.withdraw();
+      for (let i = 0; !f.outcome && i < 300; i++) f.advance(50);
+    }
+    const result = settleTrack(f, req);
+    assert.deepEqual(settleTrack(f, req), result);
+    outcomes.push(result.outcome);
+    totalShots += result.stats.shotsFired;
+    totalKnife += f.stats.knifeSpent;
+    for (const uid of f.consumed) {
+      assert.ok(!spent.has(uid));
+      spent.add(uid);
+    }
+    board = AttacheCaseBoard.deserialize(JSON.parse(JSON.stringify(result.layout)), kit);
+    assert.ok(!board.placed.some((i) => spent.has(i.uid)));
+    req = {
+      ...req,
+      playerHp: result.nextHp,
+      ammo: result.nextAmmo,
+      knifeDurability: result.nextKnifeDurability,
+      combat: JSON.parse(JSON.stringify(result.combat)),
+      enemiesSnapshot: result.outcome === 'evacuated' ? result.remainingEnemies : null,
+    };
+    assert.equal(totalShots + f.ammo.pistol + f.ammo.shotgun, rounds + 3);
+    assert.equal(totalKnife + f.knife, 30);
+  }
+  function flash(f: ActionFight) {
+    const id = f.bindable.find((i) => board.getDef(i)?.use === 'flash')!.uid;
+    f.flash(id);
+    f.flash(id);
+  }
+  const first = start(scenes.solo);
+  simulate('solo', 'precision', true, first);
+  finish(first);
+  assert.equal(first.outcome, 'victory');
+  const mixed = start(office);
+  mixed.readyWeapon();
+  mixed.toggle();
+  const [front, second] = mixed.living;
+  const gun = mixed.guns[0];
+  mixed.target(gun.uid, front.uid, 'legs');
+  mixed.advance(gun.delay + gun.cooldown);
+  mixed.target(gun.uid, front.uid, 'legs');
+  assert.ok(mixed.execute(front));
+  mixed.advance(gun.cooldown);
+  mixed.target(gun.uid, second.uid, 'body');
+  assert.ok(second.hp < second.spec.hp);
+  mixed.withdraw();
+  if (early) flash(mixed);
+  finish(mixed);
+  assert.equal(mixed.outcome, 'evacuated');
+  const resumed = start(office);
+  assert.deepEqual(
+    resumed.foes.map((e) => [e.uid, e.hp]),
+    mixed.foes.filter((e) => e.hp).map((e) => [e.uid, e.hp]),
+  );
+  assert.ok(!resumed.slots.some((id) => spent.has(id)));
+  simulate('mixed', 'legs', true, resumed, true, early ? undefined : flash);
+  finish(resumed);
+  assert.equal(resumed.outcome, 'victory');
+  {
+    const elite = start(store);
+    simulate('elite', 'precision', true, elite);
+    finish(elite);
+    assert.equal(spent.size, 2);
+    assert.ok(req.combat?.known.includes('brute'));
+    if (elite.outcome === 'evacuated') {
+      const retry = start(store);
+      assert.ok(retry.living.every((e) => !retry.unknown(e)));
+      assert.equal(retry.consumed.length, 0);
+    }
+  }
+  return {
+    build,
+    early,
+    rounds,
+    path: outcomes.join('/'),
+    hp: req.playerHp,
+    knife: req.knifeDurability,
+    shots: totalShots,
+    spent: spent.size,
+  };
+}
+test('D3: continuous encounters, early vs saved flash and persisted enemy identity', () => {
+  const rows: ReturnType<typeof chain>[] = [];
+  for (const rounds of [16, 24])
+    for (const build of ['stock', 'precision_core', 'guard_grip', 'combined'] as const)
+      for (const early of [false, true]) rows.push(chain(build, early, rounds));
+  for (const row of rows) {
+    assert.equal(row.spent, 2);
+    assert.equal(
+      row.path,
+      'victory/evacuated/victory/' + (row.rounds === 16 ? 'evacuated' : 'victory'),
+    );
+  }
+  for (const early of [false, true]) {
+    const full = rows.filter((r) => r.early === early && r.rounds === 24);
+    const stock = full.find((r) => r.build === 'stock')!;
+    const combo = full.find((r) => r.build === 'combined')!;
+    assert.ok(combo.shots < stock.shots && combo.knife > stock.knife);
+  }
+  if (!process.env.NODE_TEST_CONTEXT) console.table(rows);
+});
+
+test('D3: broken blade and no ammunition still permit withdrawal without flash', () => {
+  const f = new ActionFight(office, buildBoard('stock'), {
+    ...trialLoad(catalog, 0),
+    knife: 0,
+    ammo: { pistol: 0, shotgun: 0 },
+  });
+  f.toggle();
+  f.withdraw();
+  while (!f.outcome && f.time < 15000) {
+    if (f.living.some((e) => e.charge && f.windup(e) - e.charge < 150)) f.defend();
+    f.advance(50);
+  }
+  assert.equal(f.outcome, 'evacuated');
+  assert.equal(f.stats.parries, 0);
+  assert.ok(f.hp > 0 && f.hp < 100);
 });
