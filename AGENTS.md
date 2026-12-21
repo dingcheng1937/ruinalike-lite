@@ -50,7 +50,7 @@ pnpm validate -- --all --strict && pnpm export:schemas -- --check && pnpm graph 
 
 - AI 编写关卡数据前必须对照 [schemas/](schemas/region.schema.json) 下的导出 JSON Schema，并严格遵循 [AI 分步关卡生产规范](docs/ai-level-production-sop.md)（脚手架 → 世界清单 → 无环拓扑 → Ink 脚本 → 通关脚本 → 三合一门禁）。
 - 修改 `packages/schema/` 后必须同步执行 `pnpm export:schemas` 更新 JSON Schema。
-- 本地出图优先使用 `pnpm gen:image` 接入本地 ComfyUI（本机路径通过 `.comfy-gen.local.json` 或环境变量 `COMFYUI_URL` / `COMFYUI_ROOT` / `COMFYUI_PYTHON` 配置，不入库；支持 `qwen` / `qwen-edit` / `flux-klein` / `sdxl` 预设并按 `docs/art-spec.md` 自动裁切压图）。
+- 本地出图优先使用 `pnpm gen:image` 接入本地 ComfyUI（本机路径通过 `.comfy-gen.local.json` 或环境变量 `COMFYUI_URL` / `COMFYUI_ROOT` / `COMFYUI_PYTHON` 配置，不入库；默认 `z-image-turbo`，支持 `z-image-turbo` / `krea-horror` / `krea-turbo` / `flux-kontext` / `qwen` / `qwen-edit` / `flux-klein` / `sdxl` 预设及 `--ps2` 像素抖动后处理，按 `docs/art-spec.md` 自动裁切压图）。
 
 ## 4. Git 规范
 
