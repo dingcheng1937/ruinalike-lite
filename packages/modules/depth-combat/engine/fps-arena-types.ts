@@ -158,6 +158,8 @@ export interface ArenaEnemy extends TargetStatusState {
   tacticalAttack?: TacticalAttack;
   attackIndex?: number;
   visibleMs?: number;
+  contactMs?: number;
+  parriedMs?: number;
   waiting?: boolean;
 }
 
@@ -198,6 +200,7 @@ export interface ArenaEvent {
   big?: boolean;
   isArmor?: boolean;
   isCrit?: boolean;
+  strikeHeight?: 'high' | 'mid' | 'low';
   laneSide?: 'left' | 'center' | 'right';
   resourceRefund?: { kind: 'ammo' | 'mana' | 'heat'; amount: number };
   secondaryRefund?: { mana?: number; heat?: number };

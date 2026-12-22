@@ -1,8 +1,8 @@
-import { projectTacticalEnemy } from '../../../combat-space/tactical-projection.ts';
+import { projectTacticalEnemy, strikeDepth } from '../../../combat-space/tactical-projection.ts';
 import type { GridCaseCatalog } from '../../../schema/grid-case.ts';
 import { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
 import type { Part } from './track.ts';
-import { TacticalPlayer, closestLane, approachPosition, createEnemyAttack, type TacticalAttack } from '../../../combat-core/tactical.ts';
+import { TacticalPlayer, approachPosition, createEnemyAttack, type TacticalAttack } from '../../../combat-core/tactical.ts';
 import {
   SPECTRUM_RUN_WEAPONS,
   V2_SPECTRUM_WEAPONS,
@@ -66,6 +66,15 @@ const KNOWN_SPECTRUM_WEAPON_IDS = new Set([
  * Shared pure TS real-time 2D FPS combat engine for both /re4-arena and /fps-run.
  * Zero DOM / zero Vue / zero audio dependencies so unit tests run directly in Node.
  */
+function relativeSide(offset: number): 'left' | 'center' | 'right' {
+  return offset < -.16 ? 'left' : offset > .16 ? 'right' : 'center';
+}
+
+export function enemyViewDepth(e: ArenaEnemy) {
+  if (e.spec.ranged) return e.visualDistance;
+  return strikeDepth(e.visualDistance, e.chargeMs / (e.spec.windupMs * (e.enraged ? .72 : 1)), (e.contactMs ?? 0) / 180);
+}
+
 export class FpsArenaEngine {
   readonly board: AttacheCaseBoard;
   readonly ammoMode: ArenaAmmoMode;
@@ -166,8 +175,7 @@ export class FpsArenaEngine {
   private getEnemyLaneSide(uid?: string): 'left' | 'center' | 'right' {
     if (this.tactical) {
       const enemy = this.enemies.find((foe) => foe.uid === uid);
-      const lane = closestLane(enemy?.lanePosition ?? 0);
-      return lane < 0 ? 'left' : lane > 0 ? 'right' : 'center';
+      return relativeSide((enemy?.lanePosition ?? this.tactical.position) - this.tactical.position);
     }
     return resolveEnemyLaneSide(this.livingEnemies, uid);
   }
@@ -196,10 +204,12 @@ export class FpsArenaEngine {
         if (e.distance < depth || e.visibleMs) e.distance = approachPosition(e.distance, depth, dt * (e.distance < depth ? 1.85 : e.spec.speed));
       }
     }
-    const projected = living.map(e => ({e, ...projectTacticalEnemy((e.lanePosition ?? 0)-player.position, e.visualDistance, 1280, 720)}));
+    const projected = living.map(e => ({e, ...projectTacticalEnemy((e.lanePosition ?? 0)-player.position, enemyViewDepth(e), 1280, 720)}));
     for (const p of projected) {
       const e = p.e;
-      const visible = p.x > p.width*.65 && p.x < 1280-p.width*.65 &&
+      // Require a readable windup. Once locked, a sidestep may clip an arm.
+      const margin = 90 + p.width * (e.chargeMs ? .14 : .39);
+      const visible = p.x > margin && p.x < 1280-margin &&
         !projected.some(q => q.e !== e && q.e.visualDistance < e.visualDistance && q.e.downMs <= 0 &&
           Math.abs(q.x-p.x) < .45*(p.width+q.width));
       e.visibleMs = visible ? (e.visibleMs ?? 0) + dt*1000 : 0;
@@ -1217,8 +1227,15 @@ export class FpsArenaEngine {
             : agg.parts.has('legs')
               ? 'legs'
               : 'body';
-      const swayDir = this.rng() > 0.5 ? 1 : -1;
-      foe.swayVel += swayDir * (agg.isCrit ? 6.8 : agg.isArmor ? 1.8 : 3.5);
+      const swayDir = this.tactical && agg.lastWx !== undefined
+        ? (agg.lastWx < projectTacticalEnemy((foe.lanePosition ?? 0)-this.tactical.position,enemyViewDepth(foe),1280,720).x ? 1 : -1)
+        : this.rng() > 0.5 ? 1 : -1;
+      const impulse = agg.isArmor ? 1.8 : agg.isCrit ? 6.8 : 3.5;
+      if (this.tactical) {
+        const force = foe.recentHitPart === 'hand' ? 7 : foe.recentHitPart === 'legs' ? 2 : impulse;
+        foe.swayVel = Math.max(-8, Math.min(8, foe.swayVel + swayDir * force));
+        if (foe.recentHitPart === 'legs') foe.legStagger = 1;
+      } else foe.swayVel += swayDir * impulse;
       this.stats.damageDealt += finalDmg;
 
       let secondaryRefund: ArenaEvent['secondaryRefund'];
@@ -1257,7 +1274,8 @@ export class FpsArenaEngine {
       if (enrageEv) events.push(enrageEv);
 
       let refund: ArenaEvent['resourceRefund'];
-      if (agg.interrupted && foe.chargeMs > 0) {
+      const stoppedAttack = agg.interrupted && foe.chargeMs > 0;
+      if (stoppedAttack) {
         foe.chargeMs = 0;
         foe.defended = null;
         foe.restMs = Math.max(foe.restMs, hasDisrupt ? 4600 : 2600);
@@ -1315,7 +1333,7 @@ export class FpsArenaEngine {
         ? `碎冰 −${finalDmg}!`
         : agg.overloaded
           ? `过载 −${finalDmg}!`
-          : agg.interrupted
+          : stoppedAttack
             ? `打断 −${finalDmg}!`
             : agg.isArmor
               ? `跳弹 −${finalDmg}`
@@ -1591,6 +1609,8 @@ export class FpsArenaEngine {
 
     for (const foe of this.enemies) {
       if (foe.hp <= 0) continue;
+      if (foe.contactMs) foe.contactMs = Math.max(0, foe.contactMs - dtMs);
+      if (foe.parriedMs) foe.parriedMs = Math.max(0, foe.parriedMs - dtMs);
       if (foe.hitFlash > 0) foe.hitFlash = Math.max(0, foe.hitFlash - dtSec * 6.5);
       if (foe.recentHitMs > 0) foe.recentHitMs = Math.max(0, foe.recentHitMs - dtMs);
       if (foe.slowMs > 0) foe.slowMs = Math.max(0, foe.slowMs - dtMs);
@@ -1599,7 +1619,7 @@ export class FpsArenaEngine {
       foe.swayVel += -foe.swayAngle * 46 * dtSec;
       foe.swayVel *= Math.pow(0.06, dtSec);
       foe.swayAngle += foe.swayVel * dtSec;
-      foe.visualDistance += (foe.distance - foe.visualDistance) * Math.min(1, dtSec * 9.5);
+      if (!this.tactical) foe.visualDistance += (foe.distance - foe.visualDistance) * Math.min(1, dtSec * 9.5);
 
       const { burnDamage, slowMult } = stepTargetStatus(foe, dtSec);
       if (burnDamage > 0) {
@@ -1671,6 +1691,11 @@ export class FpsArenaEngine {
       const effWindupMs = foe.spec.windupMs * (foe.enraged ? 0.72 : 1);
 
       if (foe.chargeMs > 0) {
+        // A non-interrupting shot can push an attacker back during windup.
+        if (this.tactical && !foe.spec.ranged && foe.distance > foe.spec.range) {
+          const remaining = Math.max(0, effWindupMs - foe.chargeMs) / 1000;
+          foe.distance = Math.max(foe.spec.range, foe.distance - effSpeed * Math.min(dtSec, remaining));
+        }
         foe.chargeMs += dtMs;
         if (foe.chargeMs >= effWindupMs) {
           foe.chargeMs = 0;
@@ -1702,7 +1727,14 @@ export class FpsArenaEngine {
               color: '#fbbf24',
             });
           } else {
-            events.push(this.resolveEnemyAttack(foe));
+            if (this.tactical) foe.contactMs = 180;
+            const locked = foe.tacticalAttack;
+            const event = this.resolveEnemyAttack(foe);
+            if (locked && this.tactical) {
+              event.strikeHeight = locked.height;
+              event.laneSide ??= relativeSide(locked.center - this.tactical.position);
+            }
+            events.push(event);
           }
         }
         continue;
@@ -1723,12 +1755,23 @@ export class FpsArenaEngine {
       }
     }
 
+    if (this.tactical) {
+      for (const e of this.livingEnemies) {
+        e.visualDistance = e.distance <= e.visualDistance ? e.distance
+          : approachPosition(e.visualDistance, e.distance, dtSec * 9);
+      }
+    }
     for (let i = this.incomingAxes.length - 1; i >= 0; i--) {
       const axe = this.incomingAxes[i];
       axe.progress += dtMs / axe.durationMs;
       if (axe.progress >= 1) {
         this.incomingAxes.splice(i, 1);
-        events.push(this.resolveIncomingAxeHit(axe));
+        const event = this.resolveIncomingAxeHit(axe);
+        if (axe.tacticalAttack && this.tactical) {
+          event.laneSide ??= relativeSide(axe.tacticalAttack.center - this.tactical.position);
+          event.strikeHeight = 'mid';
+        }
+        events.push(event);
       }
     }
 
@@ -1784,7 +1827,8 @@ export class FpsArenaEngine {
     const damage = Math.ceil(axe.damage * (axe.tacticalAttack && this.tactical ? this.tactical.damageMultiplier(axe.tacticalAttack) : 1));
     const def = axe.defended === 'perfect' ? 'perfect' : this.tactical ? (this.tactical.guardHeld ? 'normal' : null) : axe.defended;
     const cost = this.getGuardKnifeCost();
-    const laneSide = axe.sourceLane === undefined ? this.getEnemyLaneSide(axe.enemyUid) : axe.sourceLane < 0 ? 'left' : axe.sourceLane > 0 ? 'right' : 'center';
+    const laneSide = this.tactical && axe.sourceLane !== undefined
+      ? relativeSide(axe.sourceLane - this.tactical.position) : this.getEnemyLaneSide(axe.enemyUid);
     if (def === 'perfect' && this.knife >= cost) {
       this.knife = Math.max(0, this.knife - cost);
       this.stats.parries++;
@@ -1842,6 +1886,10 @@ export class FpsArenaEngine {
     foe.defended = null;
     const attack = foe.tacticalAttack;
     foe.tacticalAttack = undefined;
+    if (this.tactical && attack && foe.distance > foe.spec.range + 1e-6) {
+      this.stats.safeAvoids++;
+      return { kind: 'safe', label: '击退 · 挥空', enemyUid: foe.uid, color: '#a7e6d4' };
+    }
     const avoided = this.resolveTacticalAvoidance(attack, foe.uid);
     if (avoided) return avoided;
     const damageMultiplier = attack && this.tactical ? this.tactical.damageMultiplier(attack) : 1;
@@ -1859,6 +1907,10 @@ export class FpsArenaEngine {
           foe.downMs = 3000;
           foe.stance = foe.spec.maxStance;
         }
+      }
+      if (this.tactical) {
+        foe.parriedMs = 320;
+        foe.swayVel = -6;
       }
       this.pushLog(`完美弹反 ${foe.uid}`);
       return {

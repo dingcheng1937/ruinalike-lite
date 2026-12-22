@@ -77,12 +77,7 @@ export function drawTacticalCorridor(
   const [dark, floor, wall, rail] = PALETTES[atmosphere];
   const edge = TACTICAL_CORRIDOR_EDGE;
   const depths = [24, 18, 13, 10, 8, 6, 4.8, 3.8, 3, 2.4, 1.5, .55];
-  const ground = (x: number, z: number) => {
-    const p = projectTacticalGround(x - player.position, z, width, height, player.crouchProgress);
-    // Extend only the wall and floor geometry past the nearest sprite plane.
-    const scale = height / (2 * Math.tan(CORRIDOR_CAMERA_SPEC.fovDeg * Math.PI / 360) * z);
-    return { ...p, x: width/2 + (x-player.position)*scale, y: p.horizon + (CORRIDOR_CAMERA_SPEC.eyeY - .47*player.crouchProgress)*scale, scale };
-  };
+  const ground = (x: number, z: number) => projectTacticalGround(x-player.position, z, width, height, player.crouchProgress, .55);
   const roof = (x: number, z: number) => {
     const p = ground(x, z);
     return { x: p.x, y: p.y - CORRIDOR_CAMERA_SPEC.ceilingH * p.scale };

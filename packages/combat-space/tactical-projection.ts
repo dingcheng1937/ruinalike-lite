@@ -16,13 +16,11 @@ export function projectTacticalGround(
   width: number,
   height: number,
   crouch = 0,
+  near = 1.2,
 ) {
   const focal = height / (2 * Math.tan((CORRIDOR_CAMERA_SPEC.fovDeg * Math.PI) / 360));
   const horizon = height * 0.43;
-  const scale = Math.min(
-    (height * 0.47) / CORRIDOR_CAMERA_SPEC.eyeY,
-    focal / Math.max(1.2, distance),
-  );
+  const scale = focal / Math.max(near, distance);
   return {
     x: width / 2 + x * scale,
     y: horizon + (CORRIDOR_CAMERA_SPEC.eyeY - crouch * .47) * scale,
@@ -41,4 +39,10 @@ export function projectTacticalEnemy(
   const ground = projectTacticalGround(x, distance, width, height, crouch);
   const spriteHeight = ground.scale * CORRIDOR_CAMERA_SPEC.humanH;
   return { ...ground, width: spriteHeight * (160 / 300), height: spriteHeight };
+}
+
+/** Advance the striking pose without changing reach, lock point or damage timing. */
+export function strikeDepth(distance: number, progress: number, recovery = 0) {
+  const strike = Math.max(0, Math.min(1, (progress - .72) / .28));
+  return Math.max(1.2, distance - .24 * Math.max(strike ** 2, recovery));
 }

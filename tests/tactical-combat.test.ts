@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { TacticalPlayer } from '../packages/combat-core/tactical.ts';
-import { projectTacticalEnemy } from '../packages/combat-space/tactical-projection.ts';
+import { projectTacticalEnemy, strikeDepth } from '../packages/combat-space/tactical-projection.ts';
 import {
   ENEMY_SPECS,
   FpsArenaEngine,
@@ -210,4 +210,46 @@ test('execution requires both horizontal reach and depth', () => {
   enemy.distance = 3;
   assert.ok(c.triggerExecute());
   assert.equal(enemy.downMs, 0);
+});
+
+test('close-range perspective keeps growing and the attack reaches peak size on contact', () => {
+  const views = [4,3,2,1.6,strikeDepth(1.6,1)].map(z=>projectTacticalEnemy(0,z,1280,720));
+  for (let i=1;i<views.length;i++){
+    assert.ok(views[i].height>views[i-1].height);
+    assert.ok(views[i].y>views[i-1].y);
+  }
+  assert.ok(views[3].y>720 && views[3].height>720);
+  assert.equal(strikeDepth(1.6,.6),1.6);
+  assert.equal(strikeDepth(1.6,0,1),strikeDepth(1.6,1));
+});
+
+test('incoming direction follows the player, including guarded damage and airborne axes', () => {
+  for (const guard of [false,true]){
+    const c=createEncounter(1);
+    c.tactical!.position=.6;
+    c.enemies[0].lanePosition=.32;
+    if(guard)c.triggerGuard();
+    const ev=c.step(1.2).find(e=>e.kind===(guard?'block':'hurt'));
+    assert.equal(ev?.laneSide,'left');
+    assert.equal(ev?.strikeHeight,'mid');
+    assert.ok(ev?.dmg && ev.dmg>0);
+  }
+  const c=createEncounter();
+  c.tactical!.position=.8;
+  c.incomingAxes.push({enemyUid:'E1',id:'axe',startDist:8,progress:.99,durationMs:950,
+    damage:12,xOffset:0,defended:null,sourceLane:.25,tacticalAttack:c.tactical!.lockAttack(.22,'mid')});
+  assert.equal(c.step(.03).find(e=>e.kind==='hurt')?.laneSide,'left');
+});
+
+test('knockback during windup only connects if the attacker closes the gap in time', () => {
+  const late=createEncounter();
+  late.step(.96);
+  late.enemies[0].distance += .45;
+  const events=late.step(.3);
+  assert.ok(events.some(e=>e.kind==='safe' && e.label.includes('挥空')));
+  assert.equal(late.hp,100);
+  const early=createEncounter();
+  early.enemies[0].distance += .45;
+  early.step(1.2);
+  assert.equal(early.hp,100-ENEMY_SPECS.infected.damage);
 });
