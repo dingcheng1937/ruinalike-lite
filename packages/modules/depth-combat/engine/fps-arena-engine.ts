@@ -1,3 +1,4 @@
+import { projectTacticalEnemy } from '../../../combat-space/tactical-projection.ts';
 import type { GridCaseCatalog } from '../../../schema/grid-case.ts';
 import { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
 import type { Part } from './track.ts';
@@ -171,6 +172,46 @@ export class FpsArenaEngine {
     return resolveEnemyLaneSide(this.livingEnemies, uid);
   }
 
+  // Keep a single attacker through approach and windup; rotate by completed starts.
+  private lead?: ArenaEnemy;
+
+  private coordinateSquad(player: TacticalPlayer, dt: number): void {
+    const living = this.livingEnemies;
+    const ready = living.filter(e => e.downMs <= 0 && e.stunMs <= 0 && e.restMs <= 0);
+    if (!this.lead || !ready.includes(this.lead)) {
+      this.lead = ready.sort((a,b) => (a.attackIndex ?? 0) - (b.attackIndex ?? 0) ||
+        (a.distance-a.spec.range) - (b.distance-b.spec.range))[0];
+      if (this.lead) this.lead.visibleMs = 0;
+    }
+    let slot = 0;
+    for (const e of living) {
+      e.waiting = e !== this.lead;
+      if (!this.lead) continue;
+      if (e.downMs > 0 || e.stunMs > 0 || e.chargeMs > 0) continue;
+      const target = e.waiting ? (slot++ % 2 ? 1.82 : -1.82)
+        : e.spec.ranged ? -player.position * .4 : Math.max(-.76, Math.min(.76, player.position));
+      e.lanePosition = approachPosition(e.lanePosition ?? 0, target, dt * 2.25);
+      if (e.waiting && living.length > 1 && !e.spec.ranged) {
+        const depth = 4.5 + Math.floor((slot - 1) / 2) * 1.5;
+        if (e.distance < depth || e.visibleMs) e.distance = approachPosition(e.distance, depth, dt * (e.distance < depth ? 1.85 : e.spec.speed));
+      }
+    }
+    const projected = living.map(e => ({e, ...projectTacticalEnemy((e.lanePosition ?? 0)-player.position, e.visualDistance, 1280, 720)}));
+    for (const p of projected) {
+      const e = p.e;
+      const visible = p.x > p.width*.65 && p.x < 1280-p.width*.65 &&
+        !projected.some(q => q.e !== e && q.e.visualDistance < e.visualDistance && q.e.downMs <= 0 &&
+          Math.abs(q.x-p.x) < .45*(p.width+q.width));
+      e.visibleMs = visible ? (e.visibleMs ?? 0) + dt*1000 : 0;
+      if (e.chargeMs > 0 && (!visible || e.waiting)) {
+        e.chargeMs = 0;
+        e.tacticalAttack = undefined;
+        e.defended = null;
+        e.restMs = 650;
+      }
+    }
+  }
+
   shiftLane(direction: -1 | 1): boolean {
     return !this.paused && !this.outcome && (this.tactical?.shift(direction) ?? false);
   }
@@ -193,7 +234,7 @@ export class FpsArenaEngine {
     const avoidance = this.tactical.avoid(attack);
     if (avoidance === 'hit') return null;
     const event = avoidance === 'dodge'
-      ? { kind: 'dodge' as const, label: '换轨闪避!' }
+      ? { kind: 'dodge' as const, label: '横向避开!' }
       : avoidance === 'crouch'
         ? { kind: 'crouch_evade' as const, label: '蹲伏避险!' }
         : { kind: 'safe' as const, label: '避开攻击' };
@@ -586,7 +627,7 @@ export class FpsArenaEngine {
         enraged: false,
         stunMs: 0,
         regenTick: 0,
-        ...(this.tactical ? { lane, lanePosition: lane, attackIndex: 0 } : {}),
+        ...(this.tactical ? { lane, lanePosition: lane * 1.8, attackIndex: 0 } : {}),
         ...createTargetStatus(),
       };
     });
@@ -712,7 +753,7 @@ export class FpsArenaEngine {
 
   isEnemyInYellowWindow(e: ArenaEnemy): boolean {
     if (e.hp <= 0 || e.downMs > 0 || e.chargeMs <= 0 || e.defended) return false;
-    if (this.tactical && e.spec.ranged) return false;
+    if (this.tactical && (e.spec.ranged || (e.tacticalAttack?.height === 'low' && this.tactical.crouchProgress >= .5))) return false;
     const perfectMs = e.spec.ranged ? this.perfectProjectileMs : this.perfectMeleeMs;
     return e.spec.windupMs * (e.enraged ? 0.72 : 1) - e.chargeMs <= perfectMs;
   }
@@ -794,6 +835,7 @@ export class FpsArenaEngine {
 
   triggerGuard(): ArenaEvent | null {
     if (this.paused || this.outcome) return null;
+    if (this.tactical?.dashRemaining) return null;
     if (this.tactical) this.tactical.guardHeld = true;
     if (this.guardRecoveryMs > 0) return null;
     this.guardRemainingMs = this.guardDurationMs;
@@ -1529,6 +1571,7 @@ export class FpsArenaEngine {
     const events: ArenaEvent[] = [];
 
     this.tactical?.step(dtSec);
+    if (this.tactical) this.coordinateSquad(this.tactical, dtSec);
     this.stamina = Math.min(this.maxStamina, this.stamina + dtSec * 10);
     this.guardRemainingMs = this.tactical?.guardHeld ? this.guardDurationMs : Math.max(0, this.guardRemainingMs - dtMs);
     this.guardRecoveryMs = Math.max(0, this.guardRecoveryMs - dtMs);
@@ -1548,9 +1591,6 @@ export class FpsArenaEngine {
 
     for (const foe of this.enemies) {
       if (foe.hp <= 0) continue;
-      if (this.tactical && foe.chargeMs <= 0 && foe.downMs <= 0 && foe.stunMs <= 0) {
-        foe.lanePosition = approachPosition(foe.lanePosition ?? 0, foe.lane ?? 0, dtSec * 2.7);
-      }
       if (foe.hitFlash > 0) foe.hitFlash = Math.max(0, foe.hitFlash - dtSec * 6.5);
       if (foe.recentHitMs > 0) foe.recentHitMs = Math.max(0, foe.recentHitMs - dtMs);
       if (foe.slowMs > 0) foe.slowMs = Math.max(0, foe.slowMs - dtMs);
@@ -1649,7 +1689,7 @@ export class FpsArenaEngine {
               xOffset: (this.rng() - 0.5) * 40,
               defended: foe.defended,
               tacticalAttack: foe.tacticalAttack,
-              sourceLane: foe.lane,
+              sourceLane: foe.lanePosition,
             };
             foe.defended = null;
             foe.tacticalAttack = undefined;
@@ -1668,17 +1708,15 @@ export class FpsArenaEngine {
         continue;
       }
 
+      if (this.tactical && (foe.waiting || !foe.visibleMs)) continue;
       if (foe.distance > foe.spec.range) {
         foe.distance = Math.max(foe.spec.range, foe.distance - effSpeed * dtSec);
       } else {
         if (this.tactical) {
-          if (!foe.spec.ranged) {
-            const occupied = this.livingEnemies.some((other) => other.uid !== foe.uid && !other.spec.ranged && other.chargeMs > 0 && other.downMs <= 0 && other.stunMs <= 0);
-            if (occupied) continue;
-            foe.lane = closestLane(this.tactical.position);
-            if (Math.abs((foe.lanePosition ?? 0) - foe.lane) > 0.06) continue;
-          }
-          foe.tacticalAttack = createEnemyAttack(this.tactical, foe.lane ?? 0, foe.spec.ranged ? 'ranged' : foe.spec.elite ? 'elite' : 'melee', foe.attackIndex ?? 0);
+          if ((foe.visibleMs ?? 0) < 400 || this.incomingAxes.length ||
+              (foe.spec.ranged ? Math.abs((foe.lanePosition ?? 0) + this.tactical.position * .4) > .25 : Math.abs((foe.lanePosition ?? 0) - this.tactical.position) > .75)) continue;
+          foe.defended = null;
+          foe.tacticalAttack = createEnemyAttack(this.tactical, foe.spec.ranged ? 'ranged' : foe.spec.elite ? 'elite' : 'melee', foe.attackIndex ?? 0);
           foe.attackIndex = (foe.attackIndex ?? 0) + 1;
         }
         foe.chargeMs = 10;
@@ -1800,7 +1838,7 @@ export class FpsArenaEngine {
   }
 
   private resolveEnemyAttack(foe: ArenaEnemy): ArenaEvent {
-    const def = foe.defended === 'perfect' ? 'perfect' : this.tactical ? (this.tactical.guardHeld ? 'normal' : null) : foe.defended;
+    const def = this.tactical && foe.tacticalAttack?.height === 'low' && this.tactical.crouchProgress >= .5 ? null : foe.defended === 'perfect' ? 'perfect' : this.tactical ? (this.tactical.guardHeld ? 'normal' : null) : foe.defended;
     foe.defended = null;
     const attack = foe.tacticalAttack;
     foe.tacticalAttack = undefined;

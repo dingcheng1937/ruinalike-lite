@@ -125,7 +125,7 @@ export interface ArenaIncomingAxe {
   xOffset: number;
   defended: 'perfect' | 'normal' | null;
   tacticalAttack?: TacticalAttack;
-  sourceLane?: TacticalLane;
+  sourceLane?: number;
 }
 
 export interface ArenaEnemy extends TargetStatusState {
@@ -157,6 +157,8 @@ export interface ArenaEnemy extends TargetStatusState {
   lanePosition?: number;
   tacticalAttack?: TacticalAttack;
   attackIndex?: number;
+  visibleMs?: number;
+  waiting?: boolean;
 }
 
 export interface ArenaEvent {

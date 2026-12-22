@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { TacticalPlayer, TACTICAL_LANES } from '../packages/combat-core/tactical.ts';
+import { TacticalPlayer } from '../packages/combat-core/tactical.ts';
 import { projectTacticalEnemy } from '../packages/combat-space/tactical-projection.ts';
 import {
   ENEMY_SPECS,
@@ -17,28 +17,28 @@ import {
   resolveRe4WeaponSpec,
 } from '../packages/modules/depth-combat/engine/fps-weapons.ts';
 
-test('tactical lanes use the actual continuous body position, with no gap between covered lanes', () => {
+test('a side step clears a wide swing only after the whole body crosses the edge', () => {
   const player = new TacticalPlayer();
-  const single = player.lockAttack([0], 'mid');
-  const all = player.lockAttack(TACTICAL_LANES, 'mid');
+  const single = player.lockAttack(.58, 'mid');
+  const all = player.lockAttack(2.6, 'mid');
   assert.ok(player.shift(1));
   player.step(0.1);
   assert.ok(player.moving);
   assert.equal(player.avoid(single), 'hit');
   assert.equal(player.avoid(all), 'hit');
   player.step(0.15);
-  assert.equal(player.position, 1);
+  assert.equal(player.position, .85);
   assert.equal(player.avoid(single), 'dodge');
   assert.equal(player.avoid(all), 'hit');
   assert.equal(player.shift(1), false);
-  const safe = player.lockAttack([-1], 'mid');
+  const safe = { ...single, center: -1 };
   assert.equal(player.avoid(safe), 'safe');
 });
 
 test('crouch has physical height and an effective window, with low attack vulnerability', () => {
   const player = new TacticalPlayer();
-  const high = player.lockAttack(TACTICAL_LANES, 'high');
-  const low = player.lockAttack(TACTICAL_LANES, 'low');
+  const high = player.lockAttack(2.6, 'high');
+  const low = player.lockAttack(2.6, 'low');
   player.toggleCrouch();
   player.step(0.07);
   assert.equal(player.avoid(high), 'hit');
@@ -46,7 +46,7 @@ test('crouch has physical height and an effective window, with low attack vulner
   assert.equal(player.avoid(high), 'crouch');
   assert.equal(player.avoid(low), 'hit');
   assert.equal(player.damageMultiplier(low), 1.3);
-  assert.equal(player.avoid(player.lockAttack(TACTICAL_LANES, 'high')), 'safe');
+  assert.equal(player.avoid(player.lockAttack(2.6, 'high')), 'safe');
   player.toggleCrouch();
   player.step(0.25);
   assert.equal(player.damageMultiplier(low), 1);
@@ -65,26 +65,26 @@ function createEncounter(attackIndex = 0) {
   });
   combat.enemies[0].restMs = 0;
   combat.enemies[0].attackIndex = attackIndex;
-  combat.step(0.01);
+  combat.step(0.41);
   return combat;
 }
 
-test('actual arena attacks lock lanes, report evasion and apply low-sweep damage', () => {
+test('actual arena attacks lock metres, report evasion and apply low-sweep damage', () => {
   const dodge = createEncounter();
-  assert.deepEqual(dodge.enemies[0].tacticalAttack?.lanes, [0]);
+  assert.deepEqual(dodge.enemies[0].tacticalAttack?.center, 0);
   assert.ok(dodge.shiftLane(1));
   const events = dodge.step(1.2);
   assert.ok(events.some((e) => e.kind === 'dodge'));
   assert.equal(dodge.hp, 100);
   assert.equal(dodge.buildBattleReport().reactionSide.dodges, 1);
 
-  const crouch = createEncounter(1);
+  const crouch = createEncounter(2);
   assert.equal(crouch.enemies[0].tacticalAttack?.height, 'high');
   assert.ok(crouch.toggleCrouch());
   assert.ok(crouch.step(1.2).some((e) => e.kind === 'crouch_evade'));
   assert.equal(crouch.hp, 100);
 
-  const low = createEncounter(2);
+  const low = createEncounter(3);
   low.toggleCrouch();
   low.step(1.2);
   assert.equal(low.hp, 100 - Math.ceil(ENEMY_SPECS.infected.damage * 1.3));
@@ -135,4 +135,79 @@ test('stable tactical lanes project symmetrically and distant enemies shrink', (
   assert.ok(far.height < left.height);
   assert.ok(far.y < left.y);
   assert.ok(left.x < far.x && far.x < 640);
+});
+
+test('free movement is continuous, aim slows movement and walls stop a dash without immunity', () => {
+  const p = new TacticalPlayer();
+  p.direction = 1;
+  p.step(.1);
+  assert.equal(p.position, .19);
+  p.aiming = true;
+  p.step(.1);
+  assert.ok(Math.abs(p.position-.284)<1e-6);
+  p.step(2);
+  assert.equal(p.position,1.2);
+  const strike = p.lockAttack(.2,'mid');
+  p.shift(1);
+  p.step(.15);
+  assert.equal(p.avoid(strike),'hit');
+});
+
+test('a hidden attack cancels and a crouching guard cannot block a low sweep', () => {
+  const c = createEncounter();
+  c.enemies[0].lanePosition = 5;
+  c.step(.1);
+  assert.equal(c.enemies[0].chargeMs,0);
+  assert.equal(c.enemies[0].tacticalAttack, undefined);
+  const low = createEncounter(3);
+  low.toggleCrouch();
+  low.triggerGuard();
+  low.step(1.2);
+  assert.equal(low.hp,100-Math.ceil(ENEMY_SPECS.infected.damage*1.3));
+});
+
+test('three enemies rotate at both edges and a released axe keeps its exact destination', () => {
+  for (const edge of [-1.2, 0, 1.2]) {
+    const c = new FpsArenaEngine(createFpsRunCatalog(), {
+      tacticalMovement: true, customWave: {
+        key: 'rotation', label: 'rotation', desc: '',
+        enemies: [ENEMY_SPECS.infected,ENEMY_SPECS.infected,ENEMY_SPECS.thrower].map(spec=>({spec,distance:spec.range})),
+      }
+    });
+    const player = c.tactical!;
+    player.position = edge;
+    let flight = false;
+    for(let i=0;i<1200;i++){
+      c.step(.02);
+      const attackers=c.livingEnemies.filter(e=>e.chargeMs>0);
+      assert.ok(attackers.length+c.incomingAxes.length<=1);
+      for(const e of attackers)assert.ok(e.visibleMs!>=400);
+      const axe=c.incomingAxes[0];
+      if(axe){
+        assert.equal(axe.tacticalAttack?.center,edge);
+        player.position=edge>0?-.8:.8;
+        flight=true;
+       }else if(flight){
+        player.position=edge;
+        if(c.enemies.every(e=>e.attackIndex!>0))break;
+      }
+    }
+    assert.ok(flight && c.stats.dodges>=1,JSON.stringify([edge,flight,c.stats.dodges,c.enemies.map(e=>[e.uid,e.visibleMs,e.lanePosition,e.distance,e.attackIndex,e.waiting])]));
+    assert.ok(c.enemies.every(e=>e.attackIndex!>0),JSON.stringify([edge,c.enemies.map(e=>[e.visibleMs,e.distance,e.waiting,e.attackIndex,e.lanePosition])]));
+  }
+});
+
+test('execution requires both horizontal reach and depth', () => {
+  const c = createEncounter();
+  const enemy = c.enemies[0];
+  enemy.downMs = 2000;
+  enemy.chargeMs = 0;
+  c.tactical!.position = 1.2;
+  assert.equal(c.triggerExecute(), null);
+  c.tactical!.position = .5;
+  enemy.distance = 4;
+  assert.equal(c.triggerExecute(), null);
+  enemy.distance = 3;
+  assert.ok(c.triggerExecute());
+  assert.equal(enemy.downMs, 0);
 });

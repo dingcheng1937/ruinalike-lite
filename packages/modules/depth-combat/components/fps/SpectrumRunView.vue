@@ -164,9 +164,9 @@ const damageArc = ref<{ side: 'left' | 'center' | 'right'; timer: number }>({
 });
 
 const savedStyle = loadSavedCorridorStyle();
-const renderStyle = ref<CorridorStylePresetId>(props.renderStyle ?? savedStyle.preset);
+const renderStyle = ref<CorridorStylePresetId>(props.renderStyle ?? 'realistic');
 const ps1Tier = ref<Ps1ResolutionTier>(props.ps1Tier ?? savedStyle.ps1Tier);
-const STYLE_OPTIONS: readonly CorridorStylePresetId[] = ['ps1_retro', 'comic_ink', 'realistic'];
+const STYLE_OPTIONS: readonly CorridorStylePresetId[] = ['realistic', 'comic_ink'];
 
 watch(
   () => props.renderStyle,
@@ -187,11 +187,7 @@ function setRenderStyle(preset: CorridorStylePresetId): void {
   emit('style-change', { preset, ps1Tier: ps1Tier.value });
 }
 
-function setPs1Tier(tier: Ps1ResolutionTier): void {
-  ps1Tier.value = tier;
-  saveCorridorStyle(renderStyle.value, tier);
-  emit('style-change', { preset: renderStyle.value, ps1Tier: tier });
-}
+
 
 let worldSpriteCanvas: HTMLCanvasElement | null = null;
 let propScratchCanvas: HTMLCanvasElement | null = null;
@@ -201,6 +197,10 @@ let lastFrameTs = 0;
 let mouseDown = false;
 let rmbDown = false;
 let shiftDown = false;
+const held = new Set<string>();
+function direction() {
+  return Number(held.has('KeyD') || held.has('ArrowRight')) - Number(held.has('KeyA') || held.has('ArrowLeft'));
+}
 let mouseX = 480;
 let mouseY = 300;
 let lastMuzzle = { x: 760, y: 460 };
@@ -262,11 +262,11 @@ function currentWeapon(): FpsWeaponSpec {
 }
 
 function getCam(): FpsCamera {
-  const movement = currentCombat()?.tactical;
+
   return {
-    camX: aim.camX + (movement?.position ?? 0) * 55,
-    camY: aim.camY - (movement?.crouchProgress ?? 0) * 55,
-    zoom: computeZoom(currentWeapon(), aim.adsProgress),
+    camX: aim.camX,
+    camY: aim.camY,
+    zoom: Math.min(1.16, computeZoom(currentWeapon(), aim.adsProgress)),
     shakeX: aim.shakeX,
     shakeY: aim.shakeY,
   };
@@ -430,6 +430,7 @@ function startRunCombat(): void {
   aim.fireCharge = 0;
   mouseDown = false;
   rmbDown = false;
+  held.clear();
   shiftDown = false;
   aim.heat = 0;
   aim.overheated = false;
@@ -461,6 +462,7 @@ function finishCombatNow(): void {
   }
   mouseDown = false;
   rmbDown = false;
+  held.clear();
   shiftDown = false;
   uiTick.value++;
   caseRev.value++;
@@ -509,6 +511,7 @@ function exitToTitle(): void {
   }
   mouseDown = false;
   rmbDown = false;
+  held.clear();
   shiftDown = false;
   pauseCaseOpen.value = false;
   emit('exit-title');
@@ -821,7 +824,12 @@ function tickFrame(now: number): void {
   if (run.phase === 'combat' && c) {
     const w = c.activeWeapon;
     const noSway = !juice.sway;
-    const shifting = c.tactical?.moving ?? false;
+    if (c.tactical) {
+      c.tactical.direction = direction();
+      c.tactical.aiming = rmbDown || shiftDown;
+    }
+    const shifting = Boolean(c.tactical?.dashRemaining);
+    aim.strafing = !shifting && Boolean(c.tactical?.moving);
     const rmbActive = !pauseCaseOpen.value && !aim.reloading && !shifting && rmbDown;
     const aimStep = pauseCaseOpen.value || c.outcome ? { dt: 0, frozenByHitstop: true, firedRailCharge: 0, firedMeteorCharge: 0, reloadCompleted: false, overheatedNow: false } : stepFpsAim(
       aim,
@@ -830,7 +838,7 @@ function tickFrame(now: number): void {
       { mouseX, mouseY, mouseDown: mouseDown && !pauseCaseOpen.value, rmbActive, shiftDown: shiftDown && rmbDown },
       rawDt,
       getViewport(),
-      { allowAds: true, aimActive: rmbDown || shiftDown, suspendFocus: shifting, allowPan: true, panScale: 0.2, canHoldBreath: w.optic === 'scope' || aim.adsProgress > 0.6 },
+      { allowAds: true, aimActive: rmbDown || shiftDown, suspendFocus: shifting, allowPan: false, panScale: 0.2, canHoldBreath: w.optic === 'scope' || aim.adsProgress > 0.6 },
     );
 
     if (aimStep.reloadCompleted) {
@@ -1146,7 +1154,7 @@ function onMouseDown(e: MouseEvent): void {
   } else if (e.button === 2) {
     const c = currentCombat();
     rmbDown = true;
-    if (c && c.activeWeapon.id === 'frost_prism' && !c.tactical?.moving) {
+    if (c && c.activeWeapon.id === 'frost_prism' && !c.tactical?.dashRemaining) {
       const vp = getViewport();
       const cam = getCam();
       const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
@@ -1191,16 +1199,7 @@ function onKeyDown(e: KeyboardEvent): void {
   if (pauseCaseOpen.value) return;
   if (e.code === 'KeyA' || e.code === 'KeyD' || e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
     e.preventDefault();
-    if (c.shiftLane(e.code === 'KeyA' || e.code === 'ArrowLeft' ? -1 : 1)) {
-      aim.focusProgress = 0;
-      aim.focusSuspended = true;
-      aim.railCharge = 0;
-      aim.fireCharge = 0;
-      aim.reloading = false;
-      aim.reloadTimer = 0;
-      lockedEnemyUids = [];
-      uiTick.value++;
-    }
+    held.add(e.code);
   } else if (e.code === 'KeyE') {
     if (c.toggleCrouch()) {
       aim.focusProgress = Math.min(aim.focusProgress, 0.45);
@@ -1214,6 +1213,15 @@ function onKeyDown(e: KeyboardEvent): void {
     startReload();
   } else if (e.code === 'Space') {
     e.preventDefault();
+    const dir = direction();
+    if (dir) {
+      if (c.shiftLane(dir < 0 ? -1 : 1)) {
+        aim.focusProgress = aim.railCharge = aim.fireCharge = 0;
+        aim.focusSuspended = true;
+        lockedEnemyUids = [];
+      }
+      return;
+    }
     const ev = c.triggerGuard();
     if (ev) emitFeedback(c, [ev], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
     uiTick.value++;
@@ -1228,6 +1236,7 @@ function onKeyDown(e: KeyboardEvent): void {
 }
 
 function onKeyUp(e: KeyboardEvent): void {
+  held.delete(e.code);
   if (e.key === 'Shift') shiftDown = false;
   if (e.code === 'Space') currentCombat()?.releaseGuard();
 }
@@ -1235,6 +1244,7 @@ function onKeyUp(e: KeyboardEvent): void {
 function releaseCombatInputs(): void {
   mouseDown = false;
   rmbDown = false;
+  held.clear();
   shiftDown = false;
   currentCombat()?.releaseGuard();
 }
@@ -1252,10 +1262,10 @@ const tacticalStatus = computed(() => {
   void animTimeMs.value;
   const tactical = currentCombat()?.tactical;
   return tactical ? {
-    lane: tactical.lane === -1 ? '左轨' : tactical.lane === 1 ? '右轨' : '中轨',
-    moving: tactical.moving,
+    offset: tactical.position.toFixed(2) + ' m',
+    action: tactical.dashRemaining ? '侧闪' : tactical.guardHeld ? '格挡' : tactical.cooldown ? '恢复中' : '',
     stance: tactical.crouching ? '蹲伏' : '站立',
-    view: aim.adsProgress > 0.5 ? '第一人称' : '越肩',
+    view: aim.adsProgress > 0.5 ? '精瞄' : '腰射',
   } : null;
 });
 const tacticalThreats = computed(() => {
@@ -1264,7 +1274,7 @@ const tacticalThreats = computed(() => {
   if (!combat?.tactical) return [];
   return [
     ...combat.livingEnemies.flatMap((enemy) => enemy.chargeMs > 0 && enemy.tacticalAttack ? [{ id: enemy.uid, label: tacticalAttackLabel(enemy.tacticalAttack), yellow: combat.isEnemyInYellowWindow(enemy) }] : []),
-    ...combat.incomingAxes.flatMap((axe) => axe.tacticalAttack ? [{ id: axe.id, label: `飞斧 · ${tacticalAttackLabel(axe.tacticalAttack)}`, yellow: combat.isAxeInYellowWindow(axe) }] : []),
+    ...combat.incomingAxes.flatMap((axe) => axe.tacticalAttack ? [{ id: axe.id, label: `${tacticalAttackLabel(axe.tacticalAttack)}`, yellow: combat.isAxeInYellowWindow(axe) }] : []),
   ];
 });
 
@@ -1330,6 +1340,7 @@ onMounted(() => {
         mutator: run.nextWave.mutator ?? null,
         renderStyle: renderStyle.value,
         ps1Tier: ps1Tier.value,
+        resolution: [worldSpriteCanvas?.width, worldSpriteCanvas?.height],
         postFxActive: Boolean(fpsCanvasEl.value && renderStyle.value !== 'realistic'),
         placedWeapons: run.board.placed.filter((i) => {
           const d = run.board.getDef(i);
@@ -1346,11 +1357,11 @@ onMounted(() => {
               ammo: c.activeAmmo ? { ...c.activeAmmo } : null,
               activeWeaponId: c.activeWeapon.id,
               hasLaser: Boolean(c.activeWeapon.hasLaser),
-              view: aim.adsProgress > 0.5 ? 'first_person' : 'shoulder',
+              view: 'first_person',
               adsProgress: aim.adsProgress,
               focusProgress: aim.focusProgress,
               focusSuspended: aim.focusSuspended,
-              tactical: c.tactical ? { lane: c.tactical.lane, position: c.tactical.position, moving: c.tactical.moving, crouching: c.tactical.crouching, crouchProgress: c.tactical.crouchProgress, guardHeld: c.tactical.guardHeld } : null,
+              tactical: c.tactical ? { dash: c.tactical.dashRemaining, direction: c.tactical.direction, position: c.tactical.position, moving: c.tactical.moving, crouching: c.tactical.crouching, crouchProgress: c.tactical.crouchProgress, guardHeld: c.tactical.guardHeld } : null,
               stats: { ...c.stats },
               props: computeWorldProps(c).map((p) => {
                 const sp = worldToScreen(p.x, p.y - p.size * 0.5, vp, cam);
@@ -1488,15 +1499,7 @@ onUnmounted(() => {
             >
               {{ CORRIDOR_STYLE_LABELS[st] }}
             </button>
-            <button
-              v-if="renderStyle === 'ps1_retro'"
-              type="button"
-              class="fr-style-chip is-tier"
-              data-testid="run-ps1-tier"
-              @click="setPs1Tier(ps1Tier === '360p' ? '270p' : '360p')"
-            >
-              {{ ps1Tier === '360p' ? '640×360' : '480×270' }}
-            </button>
+            <small>720P</small>
           </div>
         </div>
 
@@ -1657,7 +1660,7 @@ onUnmounted(() => {
           <span class="fr-dim">{{ runNextWave.label }} · {{ currentWeapon().name }}</span>
           <span v-if="runActiveCombat.mutator" class="fr-mutator-mini">{{ runActiveCombat.mutator.name }}</span>
           <span v-if="hasShieldActive" class="fr-shield-mini">护盾就绪</span>
-          <span v-if="tacticalStatus" class="fr-tactical-status" data-testid="run-tactical-status">{{ tacticalStatus.view }} · {{ tacticalStatus.lane }} · {{ tacticalStatus.moving ? '换轨中' : tacticalStatus.stance }}</span>
+          <span v-if="tacticalStatus" class="fr-tactical-status" data-testid="run-tactical-status">{{ tacticalStatus.view }} · {{ tacticalStatus.offset }} · {{ tacticalStatus.action || tacticalStatus.stance }}</span>
         </div>
         <div v-if="tacticalThreats.length" class="fr-threats" data-testid="run-tactical-threats">
           <span v-for="threat in tacticalThreats" :key="threat.id" class="fr-alert" :class="{ 'is-yellow': threat.yellow }">{{ threat.label }}<b v-if="threat.yellow"> · 弹反!</b></span>
@@ -1679,15 +1682,7 @@ onUnmounted(() => {
             >
               {{ CORRIDOR_STYLE_LABELS[st] }}
             </button>
-            <button
-              v-if="renderStyle === 'ps1_retro'"
-              type="button"
-              class="fr-style-chip is-tier"
-              data-testid="run-hud-ps1-tier"
-              @click="setPs1Tier(ps1Tier === '360p' ? '270p' : '360p')"
-            >
-              {{ ps1Tier === '360p' ? '360p' : '270p' }}
-            </button>
+            <small>720P</small>
           </div>
           <button
             type="button"
@@ -1735,7 +1730,7 @@ onUnmounted(() => {
             <strong>{{ activeAmmoReadout.main }}</strong>
             <span>{{ activeAmmoReadout.sub }}</span>
           </div>
-          <small>[A/D] 换轨 · [E] 蹲伏 · 右键/Shift 瞄准 · [R] 换弹 · [SPACE] 弹反 · [F] 处决</small>
+          <small>[A/D] 横移 · 方向＋空格 侧闪 · [E] 蹲伏 · 右键/Shift 瞄准 · [R] 换弹 · [SPACE] 弹反 · [F] 处决</small>
         </div>
       </footer>
 
@@ -1810,7 +1805,7 @@ onUnmounted(() => {
               <li><span>爆头 / 打腿 / 断斧</span><b>{{ latestRep.report.reactionSide.headshots }} / {{ latestRep.report.reactionSide.legHits }} / {{ latestRep.report.reactionSide.axesShotDown }}</b></li>
               <li><span>脱靶耗弹</span><b>{{ latestRep.report.reactionSide.misses }}</b></li>
               <li><span>完美弹反 / 格挡</span><b>{{ latestRep.report.reactionSide.parries }} / {{ latestRep.report.reactionSide.blocks }}</b></li>
-              <li><span>换轨闪避 / 蹲伏</span><b>{{ latestRep.report.reactionSide.dodges }} / {{ latestRep.report.reactionSide.crouchEvades }}</b></li>
+              <li><span>横向闪避 / 蹲伏</span><b>{{ latestRep.report.reactionSide.dodges }} / {{ latestRep.report.reactionSide.crouchEvades }}</b></li>
               <li><span>体术处决 / 跳弹</span><b>{{ latestRep.report.reactionSide.executions }} / {{ latestRep.report.reactionSide.ricochets }}</b></li>
             </ul>
             <div v-if="latestRep.report.tacticalNotes.length > 0" class="fr-notes">

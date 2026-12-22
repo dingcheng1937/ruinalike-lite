@@ -95,24 +95,21 @@ try {
   });
   page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
 
-  // 1. Standalone title screen (PS1 retro 360p default, zero lab nav)
+  // 1. Standalone title screen (720p default, zero lab nav)
   await page.goto(url, { waitUntil: 'networkidle' });
   await page.getByTestId('spectrum-title').waitFor({ state: 'visible', timeout: 5000 });
   assert.equal(await page.locator('.lab-nav').count(), 0, 'standalone app must not render lab nav');
   const badgeText = await page.getByTestId('spectrum-style-badge').textContent();
-  assert.ok(badgeText?.includes('PS1 复古') && badgeText?.includes('360p'), `unexpected default style badge: ${badgeText}`);
+  assert.ok(badgeText?.includes('720p'), `unexpected default style badge: ${badgeText}`);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await page.screenshot({ path: path.join(runDir, 'title-ps1.png') });
+  await page.screenshot({ path: path.join(runDir, 'title-720.png') });
 
-  // 2. Display & keymap settings modal (switch 270p -> 360p, persisted)
+  // 2. Display & keymap settings modal (switch comic -> realistic, persisted)
   await page.getByTestId('spectrum-open-settings').click();
   await page.getByTestId('spectrum-settings-modal').waitFor({ state: 'visible', timeout: 3000 });
-  await page.getByTestId('settings-tier-270p').click();
-  await page.waitForTimeout(80);
-  assert.ok((await page.getByTestId('spectrum-style-badge').textContent())?.includes('270p'));
-  await page.getByTestId('settings-tier-360p').click();
-  await page.waitForTimeout(80);
-  assert.ok((await page.getByTestId('spectrum-style-badge').textContent())?.includes('360p'));
+  await page.getByTestId('settings-style-comic_ink').click();
+  await page.getByTestId('settings-style-realistic').click();
+  assert.ok((await page.getByTestId('spectrum-style-badge').textContent())?.includes('720p'));
   await page.getByRole('button', { name: '关闭' }).click();
 
   // 3. Pick preset & enter 7x4 prep phase
@@ -122,30 +119,30 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.screenshot({ path: path.join(runDir, 'prep.png') });
 
-  // 4. Enter the pure 2D PS1 corridor and verify the tactical controls.
+  // 4. Enter the pure 2D 720p corridor and verify the tactical controls.
   await page.getByTestId('run-start-combat').click();
   await page.getByTestId('run-combat').waitFor({ state: 'visible', timeout: 5000 });
   await page.waitForFunction(() => window.__fpsRunDebug?.().assetsReady === true, { timeout: 5000 });
   await page.waitForTimeout(240);
   const st0 = await page.evaluate(() => window.__fpsRunDebug());
-  assert.equal(st0.renderStyle, 'ps1_retro', 'default style must be ps1_retro');
-  assert.equal(st0.ps1Tier, '360p', 'default PS1 tier must be 360p');
-  assert.equal(st0.postFxActive, true, 'PS1 post-fx must be active');
-  assert.equal(st0.combat?.view, 'shoulder');
-  assert.equal(st0.combat?.tactical?.lane, 0);
-  await page.screenshot({ path: path.join(runDir, 'combat-ps1.png') });
-
+  assert.equal(st0.renderStyle, 'realistic');
+  assert.deepEqual(st0.resolution,[1280,720]);
+  assert.equal(st0.combat?.view,'first_person');
+  assert.equal(st0.combat?.tactical?.position,0);
+  await page.screenshot({ path: path.join(runDir, 'combat-720.png') });
   await page.keyboard.down('Shift');
   await page.waitForFunction(() => window.__fpsRunDebug?.().combat?.adsProgress > 0.9);
   await page.screenshot({ path: path.join(runDir, 'combat-ads.png') });
-  await page.keyboard.press('KeyD');
+  await page.keyboard.down('KeyD');
+  await page.keyboard.press('Space');
+  await page.keyboard.up('KeyD');
   await page.waitForFunction(() => {
     const combat = window.__fpsRunDebug?.().combat;
     return combat?.tactical?.moving && combat.focusSuspended && combat.view === 'first_person';
   });
   await page.waitForFunction(() => {
     const combat = window.__fpsRunDebug?.().combat;
-    return combat?.tactical?.position === 1 && !combat.focusSuspended && combat.focusProgress > 0.4;
+    return combat?.tactical?.position > .8 && !combat.focusSuspended && combat.focusProgress > 0.4;
   });
   await page.keyboard.press('KeyE');
   await page.waitForFunction(() => window.__fpsRunDebug?.().combat?.tactical?.crouchProgress >= 0.95);
@@ -154,17 +151,18 @@ try {
   await page.waitForFunction(() => window.__fpsRunDebug?.().combat?.adsProgress < 0.05);
   await page.screenshot({ path: path.join(runDir, 'combat-crouch.png') });
   await page.keyboard.press('KeyE');
-  await page.keyboard.press('KeyA');
-  await page.waitForFunction(() => {
-    const tactical = window.__fpsRunDebug?.().combat?.tactical;
-    return tactical?.position === 0 && tactical.crouchProgress === 0;
-  });
-  await page.waitForFunction(() => window.__fpsRunDebug?.().combat?.enemies?.some((e) => e.attack?.height === 'mid' && e.attack.lanes.includes(0)), null, { timeout: 10000 });
+  await page.keyboard.down('KeyA');
+  await page.waitForFunction(()=>window.__fpsRunDebug().combat.tactical.position < .08);
+  await page.keyboard.up('KeyA');
+  await page.waitForFunction(() => window.__fpsRunDebug?.().combat?.enemies?.some((e) => e.attack?.height === 'mid'), null, { timeout: 15000 });
   await page.screenshot({ path: path.join(runDir, 'combat-threat.png') });
-  await page.keyboard.press('KeyD');
+  await page.keyboard.down('KeyD');
+  await page.keyboard.press('Space');
+  await page.keyboard.up('KeyD');
   await page.waitForFunction(() => window.__fpsRunDebug?.().combat?.stats?.dodges >= 1, null, { timeout: 3000 });
-  await page.keyboard.press('KeyA');
-  await page.waitForFunction(() => window.__fpsRunDebug?.().combat?.tactical?.position === 0);
+  await page.keyboard.down('KeyA');
+  await page.waitForFunction(()=>window.__fpsRunDebug().combat.tactical.position < .1);
+  await page.keyboard.up('KeyA');
 
   // 5. Shoot explosive barrel & kill Stage 1 enemies into report
   const stAfterActions = await page.evaluate(() => window.__fpsRunDebug());

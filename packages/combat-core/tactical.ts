@@ -3,7 +3,9 @@ export type TacticalLane = (typeof TACTICAL_LANES)[number];
 export type AttackHeight = 'high' | 'mid' | 'low';
 
 export interface TacticalAttack {
-  lanes: readonly TacticalLane[];
+  center: number;
+  halfWidth: number;
+  name: string;
   height: AttackHeight;
   playerPositionAtLock: number;
   crouchAtLock: number;
@@ -11,8 +13,8 @@ export interface TacticalAttack {
 
 export type TacticalAvoidance = 'hit' | 'dodge' | 'crouch' | 'safe';
 
-const BODY_HALF_WIDTH = 0.2;
-const LANE_HALF_WIDTH = 0.5;
+export const BODY_HALF_WIDTH = 0.18;
+export const MOVE_LIMIT = 1.2;
 const CROUCH_CLEARANCE = 0.65;
 
 export function closestLane(position: number): TacticalLane {
@@ -25,26 +27,31 @@ export function approachPosition(position: number, target: number, maxDelta: num
 }
 
 export function attackCoversPosition(attack: TacticalAttack, position: number): boolean {
-  return attack.lanes.some(
-    (lane) => Math.abs(position - lane) <= LANE_HALF_WIDTH + BODY_HALF_WIDTH,
-  );
+  return Math.abs(position - attack.center) <= attack.halfWidth + BODY_HALF_WIDTH;
 }
 
 export class TacticalPlayer {
-  lane: TacticalLane = 0;
   position = 0;
+  direction = 0;
+  aiming = false;
   crouching = false;
   crouchProgress = 0;
   guardHeld = false;
+  dashRemaining = 0;
+  cooldown = 0;
+  private start = 0;
+  private end = 0;
 
   get moving(): boolean {
-    return this.position !== this.lane;
+    return this.dashRemaining > 0 || (this.direction !== 0 && this.direction * this.position < MOVE_LIMIT);
   }
 
   shift(direction: -1 | 1): boolean {
-    const next = closestLane(this.lane + direction);
-    if (next === this.lane) return false;
-    this.lane = next;
+    if (this.cooldown > 0 || this.guardHeld) return false;
+    this.start = this.position;
+    this.end = Math.max(-MOVE_LIMIT, Math.min(MOVE_LIMIT, this.position + direction * .85));
+    this.dashRemaining = .2;
+    this.cooldown = .51;
     return true;
   }
 
@@ -53,14 +60,20 @@ export class TacticalPlayer {
   }
 
   step(dt: number): void {
-    this.position = approachPosition(this.position, this.lane, dt * 4.8);
-    this.crouchProgress = approachPosition(this.crouchProgress, this.crouching ? 1 : 0, dt * 5.5);
+    this.cooldown = Math.max(0, this.cooldown - dt);
+    const walking = Math.max(0, dt - this.dashRemaining);
+    if (this.dashRemaining > 0) {
+      this.dashRemaining = Math.max(0, this.dashRemaining - dt);
+      this.position = this.end + (this.start - this.end) * (this.dashRemaining / .2) ** 2;
+    }
+    const speed = (this.aiming ? .94 : 1.9) * (this.guardHeld ? .45 : 1);
+    this.position = Math.max(-MOVE_LIMIT, Math.min(MOVE_LIMIT, this.position + this.direction * speed * walking));
+    this.crouchProgress = approachPosition(this.crouchProgress, this.crouching ? 1 : 0, dt * 7);
   }
 
-  lockAttack(lanes: readonly TacticalLane[], height: AttackHeight): TacticalAttack {
+  lockAttack(halfWidth: number, height: AttackHeight, name = ''): TacticalAttack {
     return {
-      lanes: [...lanes],
-      height,
+      center: this.position, halfWidth, height, name,
       playerPositionAtLock: this.position,
       crouchAtLock: this.crouchProgress,
     };
@@ -82,7 +95,8 @@ export class TacticalPlayer {
   }
 
   reset(): void {
-    this.lane = 0;
+    this.direction = this.dashRemaining = this.cooldown = 0;
+    this.aiming = false;
     this.position = 0;
     this.crouching = false;
     this.crouchProgress = 0;
@@ -92,16 +106,14 @@ export class TacticalPlayer {
 
 export function createEnemyAttack(
   player: TacticalPlayer,
-  lane: TacticalLane,
   kind: 'ranged' | 'elite' | 'melee',
   attackIndex: number,
 ): TacticalAttack {
-  if (kind === 'ranged') return player.lockAttack([closestLane(player.position)], 'high');
-  if (kind === 'elite') {
-    if (attackIndex % 2 === 0) return player.lockAttack(TACTICAL_LANES, 'high');
-    return player.lockAttack(lane <= 0 ? [-1, 0] : [0, 1], 'low');
+  if (kind === 'ranged') return player.lockAttack(.22, 'mid', '飞斧');
+  switch ((attackIndex + (kind === 'elite' ? 2 : 0)) % 4) {
+    case 0: return player.lockAttack(.2, 'mid', '直刺');
+    case 1: return player.lockAttack(.58, 'mid', '宽劈');
+    case 2: return player.lockAttack(2.6, 'high', '高扫');
+    default: return player.lockAttack(.52, 'low', '低扫');
   }
-  const height: AttackHeight =
-    attackIndex % 3 === 0 ? 'mid' : attackIndex % 3 === 1 ? 'high' : 'low';
-  return player.lockAttack([lane], height);
 }

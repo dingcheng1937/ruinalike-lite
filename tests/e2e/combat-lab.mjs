@@ -353,16 +353,15 @@ try {
   await page.waitForFunction(() => window.__fpsRunDebug?.().assetsReady === true, { timeout: 5000 });
   await page.waitForTimeout(220);
   const runStyleCheck = await page.evaluate(() => window.__fpsRunDebug());
-  assert.equal(runStyleCheck.renderStyle, 'ps1_retro', 'fps-run default style must be ps1_retro');
-  assert.equal(runStyleCheck.ps1Tier, '360p', 'fps-run default PS1 tier must be 360p');
-  assert.equal(runStyleCheck.postFxActive, true, 'fps-run post-fx must be active');
-  await page.screenshot({ path: path.join(runDir, 'fps-run-ps1.png') });
+  assert.equal(runStyleCheck.renderStyle, 'realistic');
+  assert.deepEqual(runStyleCheck.resolution, [1280,720]);
+  await page.screenshot({ path: path.join(runDir, 'fps-run-720.png') });
 
   await page.getByTestId('run-hud-style-comic_ink').click();
   await page.waitForTimeout(180);
   assert.equal((await page.evaluate(() => window.__fpsRunDebug())).renderStyle, 'comic_ink');
   await page.screenshot({ path: path.join(runDir, 'fps-run-comic.png') });
-  await page.getByTestId('run-hud-style-ps1_retro').click();
+  await page.getByTestId('run-hud-style-realistic').click();
   await page.waitForTimeout(120);
 
   // Verify true miss on empty corridor wall

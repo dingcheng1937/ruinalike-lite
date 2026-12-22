@@ -40,28 +40,18 @@ const mode = ref<'title' | 'run'>('title');
 const runInstanceKey = ref(0);
 const selectedPreset = ref<FpsRunPresetId>('precision_exec');
 const selectedSeed = ref<number>(BENCHMARK_SEEDS[0]);
-const renderStyle = ref<CorridorStylePresetId>(savedStyle.preset);
+const renderStyle = ref<CorridorStylePresetId>(savedStyle.preset === 'comic_ink' ? 'comic_ink' : 'realistic');
 const ps1Tier = ref<Ps1ResolutionTier>(savedStyle.ps1Tier);
 const settingsOpen = ref(false);
 const localRecord = ref<SavedRunRecord>(loadLocalRecord());
 
-const STYLE_OPTIONS: readonly CorridorStylePresetId[] = ['ps1_retro', 'comic_ink', 'realistic'];
+const STYLE_OPTIONS: readonly CorridorStylePresetId[] = ['realistic', 'comic_ink'];
 
-const styleBadgeText = computed(() => {
-  if (renderStyle.value === 'ps1_retro') {
-    return `${CORRIDOR_STYLE_LABELS.ps1_retro} · ${ps1Tier.value}`;
-  }
-  return CORRIDOR_STYLE_LABELS[renderStyle.value];
-});
+const styleBadgeText = computed(() => CORRIDOR_STYLE_LABELS[renderStyle.value] + ' · 720p');
 
 function setStyle(preset: CorridorStylePresetId): void {
   renderStyle.value = preset;
   saveCorridorStyle(preset, ps1Tier.value);
-}
-
-function setTier(tier: Ps1ResolutionTier): void {
-  ps1Tier.value = tier;
-  saveCorridorStyle(renderStyle.value, tier);
 }
 
 function onChildStyleChange(payload: { preset: CorridorStylePresetId; ps1Tier: Ps1ResolutionTier }): void {
@@ -198,7 +188,7 @@ function exitToTitle(): void {
 
             <div class="sb-panel">
               <h3>三档后期画风快切</h3>
-              <p class="sb-panel-desc">默认锁定 PS1 复古（360p），2.5D 暗廊、敌怪立牌与手持前景同帧统一着色。</p>
+              <p class="sb-panel-desc">固定第一人称，左右各可横移 1.2 米。橙色表示攻击范围，白色表示身体宽度。</p>
               <div class="sb-style-row">
                 <button
                   v-for="st in STYLE_OPTIONS"
@@ -212,27 +202,7 @@ function exitToTitle(): void {
                   {{ CORRIDOR_STYLE_LABELS[st] }}
                 </button>
               </div>
-              <div v-if="renderStyle === 'ps1_retro'" class="sb-tier-row">
-                <span>PS1 内部分辨率：</span>
-                <button
-                  type="button"
-                  class="sb-chip"
-                  :class="{ 'is-active': ps1Tier === '360p' }"
-                  data-testid="title-tier-360p"
-                  @click="setTier('360p')"
-                >
-                  640×360 (默认)
-                </button>
-                <button
-                  type="button"
-                  class="sb-chip"
-                  :class="{ 'is-active': ps1Tier === '270p' }"
-                  data-testid="title-tier-270p"
-                  @click="setTier('270p')"
-                >
-                  480×270 (硬核)
-                </button>
-              </div>
+              <small>1280 × 720 · 固定第一人称</small>
             </div>
 
             <div class="sb-panel">
@@ -269,35 +239,15 @@ function exitToTitle(): void {
                 {{ CORRIDOR_STYLE_LABELS[st] }}
               </button>
             </div>
-            <div v-if="renderStyle === 'ps1_retro'" class="sb-tier-row">
-              <span>PS1 内部分辨率：</span>
-              <button
-                type="button"
-                class="sb-chip"
-                :class="{ 'is-active': ps1Tier === '360p' }"
-                data-testid="settings-tier-360p"
-                @click="setTier('360p')"
-              >
-                640×360
-              </button>
-              <button
-                type="button"
-                class="sb-chip"
-                :class="{ 'is-active': ps1Tier === '270p' }"
-                data-testid="settings-tier-270p"
-                @click="setTier('270p')"
-              >
-                480×270
-              </button>
-            </div>
+            <small>1280 × 720 · 固定第一人称</small>
           </div>
 
           <div class="sb-modal-block">
             <h4>键鼠操作速查</h4>
             <ul class="sb-keymap">
               <li><kbd>鼠标左键</kbd><span>开火 / 凌空击落飞斧 / 引爆机关</span></li>
-              <li><kbd>右键 / Shift</kbd><span>越肩切第一人称瞄准（右键兼容副手）</span></li>
-              <li><kbd>A / D</kbd><span>三轨换位，位移期间打断收束</span></li>
+              <li><kbd>右键 / Shift</kbd><span>减速精瞄（右键兼容副手）</span></li>
+              <li><kbd>A / D</kbd><span>连续横移，按住方向再按空格侧闪</span></li>
               <li><kbd>E</kbd><span>站立 / 蹲伏，躲避高位攻击</span></li>
               <li><kbd>1 – 8</kbd><span>切换武器、闪光弹与草药槽位</span></li>
               <li><kbd>R</kbd><span>整备旋转物品 / 战斗换弹散热</span></li>

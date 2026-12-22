@@ -28,6 +28,7 @@ export interface FpsAimState {
   adsProgress: number;
   /** 0..1 RE4R crosshair focus tightness while holding ADS. */
   focusProgress: number;
+  strafing?: boolean;
   focusSuspended: boolean;
   breathStamina: number;
   holdingBreath: boolean;
@@ -163,14 +164,14 @@ export function screenToWorld(
  */
 export function computeEffectiveSpread(
   weapon: Pick<FpsWeaponSpec, 'hipSpread' | 'adsSpread' | 'hasLaser'>,
-  state: Pick<FpsAimState, 'adsProgress' | 'focusProgress' | 'bloom'> & Partial<Pick<FpsAimState, 'focusSuspended'>>,
+  state: Pick<FpsAimState, 'adsProgress' | 'focusProgress' | 'bloom'> & Partial<Pick<FpsAimState, 'focusSuspended' | 'strafing'>>,
   juice: Pick<FpsJuiceConfig, 'shakeScale'>,
 ): number {
   const focus = weapon.hasLaser ? Math.max(0.85, state.focusProgress) : state.focusProgress;
   const adsBlend = state.focusSuspended ? 0 : state.adsProgress * (0.38 + 0.62 * easeOutCubic(focus));
   const baseSpread = weapon.hipSpread * (1 - adsBlend) + weapon.adsSpread * adsBlend;
   const bloomWeight = juice.shakeScale > 0 ? 1 : 0.25;
-  return Math.max(0.2, baseSpread + state.bloom * bloomWeight);
+  return Math.max(0.2, baseSpread + (state.strafing ? 1.5 : 0) + state.bloom * bloomWeight);
 }
 
 export function updateShake(state: FpsAimState, rawDt: number): void {

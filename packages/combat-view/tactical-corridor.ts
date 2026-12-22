@@ -70,12 +70,19 @@ export function drawTacticalCorridor(
   height: number,
   atmosphere: Atmosphere,
   style: Style,
-  textures: TacticalCorridorTextures = {},
+  textures: TacticalCorridorTextures | undefined,
+  player: TacticalPlayer,
 ): void {
+  textures ??= {};
   const [dark, floor, wall, rail] = PALETTES[atmosphere];
   const edge = TACTICAL_CORRIDOR_EDGE;
-  const depths = [24, 18, 13, 10, 8, 6, 4.8, 3.8, 3, 2.4, 1.5];
-  const ground = (x: number, z: number) => projectTacticalGround(x, z, width, height);
+  const depths = [24, 18, 13, 10, 8, 6, 4.8, 3.8, 3, 2.4, 1.5, .55];
+  const ground = (x: number, z: number) => {
+    const p = projectTacticalGround(x - player.position, z, width, height, player.crouchProgress);
+    // Extend only the wall and floor geometry past the nearest sprite plane.
+    const scale = height / (2 * Math.tan(CORRIDOR_CAMERA_SPEC.fovDeg * Math.PI / 360) * z);
+    return { ...p, x: width/2 + (x-player.position)*scale, y: p.horizon + (CORRIDOR_CAMERA_SPEC.eyeY - .47*player.crouchProgress)*scale, scale };
+  };
   const roof = (x: number, z: number) => {
     const p = ground(x, z);
     return { x: p.x, y: p.y - CORRIDOR_CAMERA_SPEC.ceilingH * p.scale };
@@ -134,27 +141,18 @@ export function drawTacticalCorridor(
       line(ctx, leftLight, rightLight, rail, Math.max(2, near < 5 ? 5 : 2));
     }
   }
-  const left = ground(-edge, 1.5),
-    right = ground(edge, 1.5);
-  panel(
-    ctx,
-    [left, right, { x: width * 1.5, y: height * 1.8 }, { x: -width * 0.5, y: height * 1.8 }],
-    floor,
-    textures.floor,
-    style === 'comic_ink' ? 0.4 : 0.65,
-  );
   ctx.globalAlpha = 0.72;
-  for (const divider of [-1.5, -0.5, 0.5, 1.5]) {
+  for (const divider of [-1.2, 1.2]) {
     const a = ground(divider, 24),
-      b = ground(divider, 1.5);
-    line(ctx, a, b, divider === -0.5 || divider === 0.5 ? rail : '#151f21', 2);
-    line(ctx, b, { x: width / 2 + (b.x - width / 2) * 2.5, y: height * 1.55 }, rail, 2);
+      b = ground(divider, .55);
+    line(ctx, a, b, '#e1ab69', 2);
+
   }
   ctx.globalAlpha = 1;
   ctx.save();
   ctx.globalAlpha = 0.52;
   ctx.fillStyle = dark;
-  ctx.fillRect(width / 2 - width * 0.055, height * 0.38, width * 0.11, height * 0.095);
+  ctx.fillRect(ground(0, 24).x - width * 0.055, height * 0.38, width * 0.11, height * 0.095);
   ctx.restore();
 }
 
@@ -165,6 +163,7 @@ export function drawTacticalAttack(
   width: number,
   height: number,
   perfect: boolean,
+  player: TacticalPlayer,
 ): void {
   const color = perfect
     ? '#f9d66b'
@@ -173,13 +172,14 @@ export function drawTacticalAttack(
       : attack.height === 'low'
         ? '#dc6464'
         : '#f49a58';
-  for (const lane of attack.lanes) {
+  {
+    const center = attack.center - player.position;
     const warningDepth = Math.max(4.5, distance);
     const pts = [
-      projectTacticalGround(lane - 0.5, warningDepth, width, height),
-      projectTacticalGround(lane + 0.5, warningDepth, width, height),
-      projectTacticalGround(lane + 0.5, 1.5, width, height),
-      projectTacticalGround(lane - 0.5, 1.5, width, height),
+      projectTacticalGround(center - attack.halfWidth, warningDepth, width, height, player.crouchProgress),
+      projectTacticalGround(center + attack.halfWidth, warningDepth, width, height, player.crouchProgress),
+      { x: width/2 + (center+attack.halfWidth)*height*.58, y: height*1.15 },
+      { x: width/2 + (center-attack.halfWidth)*height*.58, y: height*1.15 },
     ];
     ctx.save();
     ctx.globalAlpha = perfect ? 0.42 : 0.21;
@@ -194,103 +194,5 @@ export function drawTacticalAttack(
 }
 
 export function tacticalAttackLabel(attack: TacticalAttack): string {
-  const coverage =
-    attack.lanes.length === 3
-      ? '全轨'
-      : attack.lanes.map((lane) => (lane === -1 ? '左' : lane === 0 ? '中' : '右')).join('·') +
-        '轨';
-  return `${coverage} · ${attack.height === 'high' ? '高位 / 蹲伏' : attack.height === 'low' ? '低扫 / 蹲伏易伤' : '中位 / 换轨'}`;
-}
-
-/** User's upper-body shoulder prototype, rendered as an original tactical silhouette. */
-export function drawShoulderAvatar(
-  ctx: CanvasRenderingContext2D,
-  player: TacticalPlayer,
-  laneScreenX: number,
-  width: number,
-  height: number,
-  ads: number,
-  aimX: number,
-  recoil: number,
-): Point {
-  const scale = Math.max(0.65, height / 670);
-  const side = player.position > 0.35 ? -1 : 1;
-  const centerX = Math.max(
-    75 * scale,
-    Math.min(width - 75 * scale, laneScreenX - side * 62 * scale),
-  );
-  const baseY = height - 14 + (player.crouchProgress * 60 + ads * 32) * scale;
-  const muzzle = { x: centerX + side * 62 * scale, y: baseY - 89 * scale };
-  if (ads >= 0.995) return muzzle;
-  ctx.save();
-  ctx.globalAlpha = 1 - ads;
-  ctx.translate(centerX, baseY);
-  ctx.scale(scale, scale);
-  ctx.rotate((player.moving ? player.lane - player.position : 0) * 0.08);
-
-  const torso = [
-    { x: -53, y: 10 },
-    { x: -49, y: -83 },
-    { x: -26, y: -111 },
-    { x: 28, y: -111 },
-    { x: 50, y: -82 },
-    { x: 55, y: 10 },
-  ];
-  fill(ctx, torso, '#252e30');
-  ctx.strokeStyle = '#080d10';
-  ctx.lineWidth = 3;
-  path(ctx, torso);
-  ctx.stroke();
-  fill(
-    ctx,
-    [
-      { x: -48, y: -80 },
-      { x: -36, y: -103 },
-      { x: -15, y: -101 },
-      { x: -21, y: -73 },
-    ],
-    '#49575a',
-  );
-  fill(
-    ctx,
-    [
-      { x: 48, y: -80 },
-      { x: 36, y: -103 },
-      { x: 15, y: -101 },
-      { x: 21, y: -73 },
-    ],
-    '#49575a',
-  );
-  ctx.fillStyle = '#121b20';
-  ctx.fillRect(-29, -94, 58, 85);
-  ctx.strokeStyle = '#59666a';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(-27, -92, 54, 81);
-  for (const y of [-75, -57, -39]) {
-    ctx.fillStyle = '#384549';
-    ctx.fillRect(-24, y, 48, 6);
-  }
-  ctx.fillStyle = '#93b49e';
-  ctx.fillRect(12, -84, 7, 4);
-  ctx.fillStyle = '#171f25';
-  ctx.fillRect(-13, -124, 26, 18);
-  ctx.beginPath();
-  ctx.ellipse(0, -143, 24, 27, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#415052';
-  ctx.fillRect(-20, -151, 40, 12);
-  ctx.fillStyle = '#71817d';
-  ctx.fillRect(-17, -154, 34, 3);
-  ctx.save();
-  ctx.translate(side * 40, -92);
-  ctx.rotate(Math.max(-0.36, Math.min(0.36, (aimX - laneScreenX) / width)));
-  ctx.fillStyle = '#344247';
-  ctx.fillRect(side < 0 ? -30 : 0, -10, 30, 21);
-  ctx.fillStyle = '#6a797a';
-  ctx.fillRect(side < 0 ? -46 : 18, -12 + recoil * 5, 28, 11);
-  ctx.fillStyle = '#10181c';
-  ctx.fillRect(side < 0 ? -49 : 43, -13, 6, 14);
-  ctx.restore();
-  ctx.restore();
-  return muzzle;
+  return attack.name + (attack.height === 'high' ? ' · 蹲伏' : attack.height === 'low' ? ' · 起身格挡或侧闪' : ' · 移出橙区或格挡');
 }
