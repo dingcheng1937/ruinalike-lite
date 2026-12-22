@@ -8,6 +8,7 @@ import {
 } from '../packages/modules/depth-combat/engine/fps-arena-engine.ts';
 import { createFpsRunCatalog } from '../packages/modules/depth-combat/engine/fps-run-catalog.ts';
 import {
+  applyRecoilImpulse,
   computeEffectiveSpread,
   createFpsAimState,
   stepFpsAim,
@@ -252,4 +253,172 @@ test('knockback during windup only connects if the attacker closes the gap in ti
   early.enemies[0].distance += .45;
   early.step(1.2);
   assert.equal(early.hp,100-ENEMY_SPECS.infected.damage);
+});
+
+test('stamina constrains dash and held guard with guard break on exhaustion', () => {
+  const c = createEncounter();
+  assert.equal(c.stamina, 100);
+  assert.ok(c.shiftLane(1));
+  assert.equal(c.stamina, 76);
+  c.stamina = 10;
+  c.step(0.6);
+  assert.equal(c.shiftLane(-1), false);
+
+  c.stamina = 9;
+  const guardEv = c.triggerGuard();
+  assert.ok(guardEv);
+  const stepEvents = c.step(0.6);
+  assert.equal(c.tactical?.guardHeld, false);
+  assert.ok(c.guardBrokenMs > 0);
+  assert.equal(c.stats.guardBreaks, 1);
+  assert.ok(stepEvents.some((e) => e.label.includes('破防')));
+  assert.equal(c.triggerGuard(), null);
+});
+
+test('perfect parry, dodge, and crouch evade refund stamina and grant counter window crit', () => {
+  // Dodge -> stamina refund + counterWindow -> 1.35x dmg & 1.6x stance
+  const dodge = createEncounter(0);
+  dodge.stamina = 40;
+  assert.ok(dodge.shiftLane(1));
+  assert.equal(dodge.stamina, 16);
+  const dodgeEvents = dodge.step(1.2);
+  const dodgeEv = dodgeEvents.find((e) => e.kind === 'dodge');
+  assert.ok(dodgeEv?.focusBoost);
+  assert.equal(dodgeEv?.staminaDelta, 25);
+  assert.ok(dodge.stamina > 40);
+  assert.ok((dodge.enemies[0].counterWindowMs ?? 0) > 0);
+
+  const pistol = dodge.activeSpecs.sls_pistol;
+  const baseHp = dodge.enemies[0].hp;
+  const baseStance = dodge.enemies[0].stance;
+  const counterEvents = dodge.fireWeapon(
+    pistol,
+    [{ enemyUid: dodge.enemies[0].uid, part: 'body' }],
+    { consumeResource: false },
+  );
+  assert.equal(dodge.enemies[0].hp, baseHp - Math.round(pistol.damage * 1.35));
+  assert.equal(dodge.enemies[0].stance, baseStance - Math.round(10 * 1.6));
+  assert.equal(dodge.enemies[0].counterWindowMs, 0);
+  assert.equal(dodge.stats.counterHits, 1);
+  assert.ok(counterEvents.some((e) => e.label.startsWith('反击')));
+
+  // Crouch evade -> stamina refund + counter window
+  const crouch = createEncounter(2);
+  crouch.stamina = 50;
+  assert.ok(crouch.toggleCrouch());
+  const crouchEv = crouch.step(1.2).find((e) => e.kind === 'crouch_evade');
+  assert.ok(crouchEv?.focusBoost);
+  assert.ok(crouch.stamina > 70);
+  assert.ok((crouch.enemies[0].counterWindowMs ?? 0) > 0);
+
+  // Perfect parry on non-elite deals 85% stance loss and grants counter window
+  const parry = createEncounter(0);
+  parry.stamina = 30;
+  parry.step(0.95);
+  parry.triggerGuard();
+  parry.releaseGuard();
+  const parryEv = parry.step(0.2).find((e) => e.kind === 'parry');
+  assert.ok(parryEv?.focusBoost);
+  assert.ok((parry.enemies[0].counterWindowMs ?? 0) > 0);
+  const expectedStance = ENEMY_SPECS.infected.maxStance - Math.ceil(ENEMY_SPECS.infected.maxStance * 0.85);
+  assert.equal(parry.enemies[0].stance, expectedStance);
+});
+
+test('windup pistol body shot only nudges back 0.10m while hand interrupts and idle keeps 0.45m', () => {
+  const windup = createEncounter(0);
+  const foe = windup.enemies[0];
+  const d0 = foe.distance;
+  windup.fireWeapon(
+    windup.activeSpecs.sls_pistol,
+    [{ enemyUid: foe.uid, part: 'body' }],
+    { consumeResource: false },
+  );
+  assert.ok(Math.abs(foe.distance - (d0 + 0.1)) < 1e-6);
+
+  const idle = createEncounter(0);
+  const idleFoe = idle.enemies[0];
+  idleFoe.chargeMs = 0;
+  const idleD0 = idleFoe.distance;
+  idle.fireWeapon(
+    idle.activeSpecs.sls_pistol,
+    [{ enemyUid: idleFoe.uid, part: 'body' }],
+    { consumeResource: false },
+  );
+  assert.ok(Math.abs(idleFoe.distance - (idleD0 + 0.45)) < 1e-6);
+
+  const handInterrupt = createEncounter(0);
+  const handFoe = handInterrupt.enemies[0];
+  handFoe.spec = ENEMY_SPECS.thrower;
+  handFoe.chargeMs = 200;
+  handInterrupt.fireWeapon(
+    handInterrupt.activeSpecs.sls_pistol,
+    [{ enemyUid: handFoe.uid, part: 'hand' }],
+    { consumeResource: false },
+  );
+  assert.equal(handFoe.chargeMs, 0);
+  assert.equal(handInterrupt.stats.interrupts, 1);
+
+  // Knife melee body hit adds extra stance break to chain after parry
+  const knifeHit = createEncounter(0);
+  const kf = knifeHit.enemies[0];
+  const kfStance = kf.stance;
+  knifeHit.fireWeapon(
+    knifeHit.activeSpecs.combat_knife,
+    [{ enemyUid: kf.uid, part: 'body' }],
+    { consumeResource: false },
+  );
+  assert.equal(kf.stance, kfStance - 20);
+});
+
+test('crouch improves move stability, spread, sway, recoil, and guard pauses reload', () => {
+  const stand = new TacticalPlayer();
+  stand.direction = 1;
+  stand.step(0.1);
+  const crouch = new TacticalPlayer();
+  crouch.crouching = true;
+  crouch.crouchProgress = 1;
+  crouch.direction = 1;
+  crouch.step(0.1);
+  assert.ok(Math.abs(crouch.position - stand.position * 0.6) < 1e-6);
+
+  const weapon = resolveRe4WeaponSpec('sls_pistol');
+  const viewport = { width: 1280, height: 720, worldW: 1280, worldH: 720, baseScale: 1 };
+  const input = { mouseX: 640, mouseY: 360, mouseDown: false, rmbActive: false, shiftDown: false };
+
+  const standAim = createFpsAimState();
+  const crouchAim = createFpsAimState();
+  crouchAim.crouchProgress = 1;
+  const standSpread = computeEffectiveSpread(weapon, standAim, FPS_JUICE_PRESETS.tactical);
+  const crouchSpread = computeEffectiveSpread(weapon, crouchAim, FPS_JUICE_PRESETS.tactical);
+  assert.ok(Math.abs(crouchSpread - standSpread * 0.7) < 1e-6);
+
+  stepFpsAim(standAim, weapon, FPS_JUICE_PRESETS.tactical, input, 0.25, viewport, { crouchProgress: 0 });
+  stepFpsAim(crouchAim, weapon, FPS_JUICE_PRESETS.tactical, input, 0.25, viewport, { crouchProgress: 1 });
+  assert.ok(Math.abs(crouchAim.swayX - standAim.swayX * 0.5) < 1e-6);
+
+  const standRec = createFpsAimState();
+  const crouchRec = createFpsAimState();
+  crouchRec.crouchProgress = 1;
+  applyRecoilImpulse(standRec, weapon, FPS_JUICE_PRESETS.tactical, () => 0.5);
+  applyRecoilImpulse(crouchRec, weapon, FPS_JUICE_PRESETS.tactical, () => 0.5);
+  assert.ok(Math.abs(crouchRec.recoilPitch - standRec.recoilPitch * 0.75) < 1e-6);
+
+  const reloadAim = createFpsAimState();
+  reloadAim.reloading = true;
+  reloadAim.reloadTimer = 0.8;
+  reloadAim.reloadDuration = 1.15;
+  stepFpsAim(reloadAim, weapon, FPS_JUICE_PRESETS.tactical, input, 0.3, viewport, { pauseReload: true });
+  assert.equal(reloadAim.reloadTimer, 0.8);
+  assert.equal(reloadAim.reloading, true);
+});
+
+test('suggestedDodgeDirection picks the side farther from the locked attack', () => {
+  const p = new TacticalPlayer();
+  const attackAtRight = { ...p.lockAttack(0.58, 'mid'), center: 0.5 };
+  assert.equal(p.suggestedDodgeDirection(attackAtRight), -1);
+  const attackAtLeft = { ...p.lockAttack(0.58, 'mid'), center: -0.5 };
+  assert.equal(p.suggestedDodgeDirection(attackAtLeft), 1);
+  assert.equal(p.suggestedDodgeDirection(), 1);
+  p.position = 0.4;
+  assert.equal(p.suggestedDodgeDirection(), -1);
 });

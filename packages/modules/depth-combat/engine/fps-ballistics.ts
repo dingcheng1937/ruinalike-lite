@@ -28,6 +28,7 @@ export interface FpsAimState {
   adsProgress: number;
   /** 0..1 RE4R crosshair focus tightness while holding ADS. */
   focusProgress: number;
+  crouchProgress?: number;
   strafing?: boolean;
   focusSuspended: boolean;
   breathStamina: number;
@@ -72,6 +73,7 @@ export function createFpsAimState(worldW = 1280, worldH = 720): FpsAimState {
   return {
     adsProgress: 0,
     focusProgress: 0,
+    crouchProgress: 0,
     focusSuspended: false,
     breathStamina: 1.0,
     holdingBreath: false,
@@ -164,12 +166,13 @@ export function screenToWorld(
  */
 export function computeEffectiveSpread(
   weapon: Pick<FpsWeaponSpec, 'hipSpread' | 'adsSpread' | 'hasLaser'>,
-  state: Pick<FpsAimState, 'adsProgress' | 'focusProgress' | 'bloom'> & Partial<Pick<FpsAimState, 'focusSuspended' | 'strafing'>>,
+  state: Pick<FpsAimState, 'adsProgress' | 'focusProgress' | 'bloom'> & Partial<Pick<FpsAimState, 'focusSuspended' | 'strafing' | 'crouchProgress'>>,
   juice: Pick<FpsJuiceConfig, 'shakeScale'>,
 ): number {
   const focus = weapon.hasLaser ? Math.max(0.85, state.focusProgress) : state.focusProgress;
   const adsBlend = state.focusSuspended ? 0 : state.adsProgress * (0.38 + 0.62 * easeOutCubic(focus));
-  const baseSpread = weapon.hipSpread * (1 - adsBlend) + weapon.adsSpread * adsBlend;
+  const crouchMult = 1 - 0.3 * (state.crouchProgress ?? 0);
+  const baseSpread = (weapon.hipSpread * (1 - adsBlend) + weapon.adsSpread * adsBlend) * crouchMult;
   const bloomWeight = juice.shakeScale > 0 ? 1 : 0.25;
   return Math.max(0.2, baseSpread + (state.strafing ? 1.5 : 0) + state.bloom * bloomWeight);
 }
@@ -202,7 +205,7 @@ export function stepFpsAim(
   input: FpsInputFrame,
   rawDt: number,
   viewport: FpsViewport,
-  opts?: { allowAds?: boolean; allowPan?: boolean; panScale?: number; canHoldBreath?: boolean; aimActive?: boolean; suspendFocus?: boolean },
+  opts?: { allowAds?: boolean; allowPan?: boolean; panScale?: number; canHoldBreath?: boolean; aimActive?: boolean; suspendFocus?: boolean; crouchProgress?: number; pauseReload?: boolean },
 ): StepAimResult {
   const res: StepAimResult = {
     dt: 0,
@@ -224,6 +227,7 @@ export function stepFpsAim(
   res.dt = dt;
 
   // Natural mana regen & heat cooldown
+  state.crouchProgress = opts?.crouchProgress ?? state.crouchProgress ?? 0;
   state.mana = Math.min(100, state.mana + dt * 24);
   if (!(weapon.id === 'helios' && input.mouseDown && !state.overheated)) {
     state.heat = Math.max(0, state.heat - dt * 32);
@@ -264,7 +268,8 @@ export function stepFpsAim(
   // Aim breathing sway
   state.swayTime += dt;
   if (juice.sway && !state.holdingBreath) {
-    const amp = weapon.swayAmp * (weapon.optic === 'scope' ? 0.3 + state.adsProgress : 0.32 + state.adsProgress * 0.65);
+    const crouchSwayMult = 1 - 0.5 * (state.crouchProgress ?? 0);
+    const amp = weapon.swayAmp * crouchSwayMult * (weapon.optic === 'scope' ? 0.3 + state.adsProgress : 0.32 + state.adsProgress * 0.65);
     state.swayX = Math.sin(state.swayTime * 1.4) * amp;
     state.swayY = Math.cos(state.swayTime * 2.0) * amp * 0.7;
   } else {
@@ -336,7 +341,7 @@ export function stepFpsAim(
   if (state.fireCooldown > 0) state.fireCooldown = Math.max(0, state.fireCooldown - dt);
 
   // Reload timer
-  if (state.reloading) {
+  if (state.reloading && !opts?.pauseReload) {
     state.reloadTimer -= dt;
     if (state.reloadTimer <= 0) {
       state.reloading = false;
@@ -355,7 +360,8 @@ export function applyRecoilImpulse(
   juice: FpsJuiceConfig,
   rng: () => number = Math.random,
 ): void {
-  const rScale = juice.shakeScale * (1 - state.adsProgress * 0.25);
+  const crouchRecoilMult = 1 - 0.25 * (state.crouchProgress ?? 0);
+  const rScale = juice.shakeScale * (1 - state.adsProgress * 0.25) * crouchRecoilMult;
   state.recoilPitch -= weapon.recoilPitch * rScale;
   state.recoilYaw += (rng() - 0.5) * 2 * weapon.recoilYaw * rScale;
   state.bloom = Math.min(weapon.maxBloom, state.bloom + weapon.bloomPerShot * (1 - state.adsProgress * 0.35));

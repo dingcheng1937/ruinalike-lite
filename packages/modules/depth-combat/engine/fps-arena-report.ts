@@ -29,6 +29,8 @@ export function createEmptyArenaStats(): ArenaStats {
     dodges: 0,
     crouchEvades: 0,
     safeAvoids: 0,
+    counterHits: 0,
+    guardBreaks: 0,
     injuries: [],
   };
 }
@@ -69,6 +71,12 @@ export function buildArenaBattleReport(params: BuildArenaReportParams): ArenaBat
   }
   if (stats.axesShotDown > 0) {
     notes.push(`凌空击落飞斧 ${stats.axesShotDown} 次，成功化解远程施压。`);
+  }
+  if (stats.counterHits > 0) {
+    notes.push(`精准防御后打出反击暴击 ${stats.counterHits} 次。`);
+  }
+  if (stats.guardBreaks > 0) {
+    notes.push(`持续格挡导致耐力耗尽破防 ${stats.guardBreaks} 次。`);
   }
   if (stats.injuries.length > 0) {
     const worst = [...stats.injuries].sort((a, b) => b.dmg - a.dmg)[0];
@@ -112,6 +120,8 @@ export function buildArenaBattleReport(params: BuildArenaReportParams): ArenaBat
       dodges: stats.dodges,
       crouchEvades: stats.crouchEvades,
       safeAvoids: stats.safeAvoids,
+      counterHits: stats.counterHits,
+      guardBreaks: stats.guardBreaks,
       ricochets: stats.ricochets,
       damageDealt: stats.damageDealt,
       damageTaken: stats.damageTaken,

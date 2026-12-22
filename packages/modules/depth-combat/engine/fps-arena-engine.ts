@@ -97,6 +97,7 @@ export class FpsArenaEngine {
 
   guardRemainingMs = 0;
   guardRecoveryMs = 0;
+  guardBrokenMs = 0;
   blindMs = 0;
   shieldReadyMs = 0;
   shieldConsumed = false;
@@ -127,6 +128,11 @@ export class FpsArenaEngine {
   private readonly guardCooldownMs = 720;
   private readonly executeCost = 8;
   private readonly executeDamage = 105;
+  readonly dashStaminaCost = 24;
+  readonly guardDrainPerSec = 18;
+  readonly perfectDefenseStaminaRefund = 25;
+  readonly guardBreakRecoveryMs = 800;
+  readonly counterWindowDurationMs = 1500;
 
   constructor(catalog: GridCaseCatalog, opts?: FpsArenaOptions) {
     this.board = opts?.existingBoard ?? new AttacheCaseBoard(catalog);
@@ -223,7 +229,20 @@ export class FpsArenaEngine {
   }
 
   shiftLane(direction: -1 | 1): boolean {
-    return !this.paused && !this.outcome && (this.tactical?.shift(direction) ?? false);
+    if (this.paused || this.outcome || !this.tactical) return false;
+    if (this.stamina < this.dashStaminaCost) return false;
+    if (!this.tactical.shift(direction)) return false;
+    this.stamina = Math.max(0, this.stamina - this.dashStaminaCost);
+    return true;
+  }
+
+  private grantCounterReward(enemyUid: string): void {
+    this.stamina = Math.min(this.maxStamina, this.stamina + this.perfectDefenseStaminaRefund);
+    if (!this.tactical) return;
+    const foe = this.enemies.find((e) => e.uid === enemyUid && e.hp > 0);
+    if (foe) {
+      foe.counterWindowMs = Math.max(foe.counterWindowMs ?? 0, this.counterWindowDurationMs);
+    }
   }
 
   toggleCrouch(): boolean {
@@ -248,11 +267,35 @@ export class FpsArenaEngine {
       : avoidance === 'crouch'
         ? { kind: 'crouch_evade' as const, label: '蹲伏避险!' }
         : { kind: 'safe' as const, label: '避开攻击' };
-    if (avoidance === 'dodge') this.stats.dodges++;
-    else if (avoidance === 'crouch') this.stats.crouchEvades++;
-    else this.stats.safeAvoids++;
+    if (avoidance === 'dodge') {
+      this.stats.dodges++;
+      this.grantCounterReward(enemyUid);
+      this.pushLog(`${enemyUid} ${event.label}`);
+      return {
+        ...event,
+        enemyUid,
+        color: '#98cc8b',
+        big: true,
+        focusBoost: true,
+        staminaDelta: this.perfectDefenseStaminaRefund,
+      };
+    }
+    if (avoidance === 'crouch') {
+      this.stats.crouchEvades++;
+      this.grantCounterReward(enemyUid);
+      this.pushLog(`${enemyUid} ${event.label}`);
+      return {
+        ...event,
+        enemyUid,
+        color: '#98cc8b',
+        big: true,
+        focusBoost: true,
+        staminaDelta: this.perfectDefenseStaminaRefund,
+      };
+    }
+    this.stats.safeAvoids++;
     this.pushLog(`${enemyUid} ${event.label}`);
-    return { ...event, enemyUid, color: '#98cc8b', big: avoidance !== 'safe' };
+    return { ...event, enemyUid, color: '#98cc8b', big: false };
   }
 
   private hasAnyFluxConduit(): boolean {
@@ -653,6 +696,7 @@ export class FpsArenaEngine {
     this.outcome = null;
     this.guardRemainingMs = 0;
     this.guardRecoveryMs = 0;
+    this.guardBrokenMs = 0;
     this.blindMs = 0;
     this.shieldReadyMs = 0;
     this.shieldConsumed = false;
@@ -845,7 +889,13 @@ export class FpsArenaEngine {
 
   triggerGuard(): ArenaEvent | null {
     if (this.paused || this.outcome) return null;
-    if (this.tactical?.dashRemaining) return null;
+    if (this.tactical && (this.tactical.dashRemaining > 0 || this.guardBrokenMs > 0)) return null;
+    const hasYellow =
+      this.livingEnemies.some((e) => this.isEnemyInYellowWindow(e)) ||
+      this.incomingAxes.some((axe) => this.isAxeInYellowWindow(axe));
+    if (this.tactical && this.stamina < 6 && !hasYellow) {
+      return { kind: 'block', label: '耐力不足', color: '#f87171' };
+    }
     if (this.tactical) this.tactical.guardHeld = true;
     if (this.guardRecoveryMs > 0) return null;
     this.guardRemainingMs = this.guardDurationMs;
@@ -1016,6 +1066,7 @@ export class FpsArenaEngine {
         interrupted: boolean;
         shattered: boolean;
         overloaded: boolean;
+        countered: boolean;
         lastWx?: number;
         lastWy?: number;
       }
@@ -1040,6 +1091,7 @@ export class FpsArenaEngine {
           interrupted: false,
           shattered: false,
           overloaded: false,
+          countered: false,
           lastWx: hit.wx,
           lastWy: hit.wy,
         };
@@ -1107,6 +1159,9 @@ export class FpsArenaEngine {
       } else if (part === 'body' && hasStagger && foe.distance <= 5.5) {
         stanceLoss += 28 / totalPellets;
       }
+      if (weapon.paradigm === 'melee' && (part === 'body' || part === 'legs')) {
+        stanceLoss += 10 / totalPellets;
+      }
 
       agg.totalDmg += pelletDmg;
       agg.totalStance += stanceLoss;
@@ -1132,6 +1187,15 @@ export class FpsArenaEngine {
 
       let totalDmg = agg.totalDmg;
       let totalStance = agg.totalStance;
+
+      if (this.tactical && (foe.counterWindowMs ?? 0) > 0 && !agg.isArmor) {
+        totalDmg *= 1.35;
+        totalStance *= 1.6;
+        agg.isCrit = true;
+        agg.countered = true;
+        foe.counterWindowMs = 0;
+        this.stats.counterHits++;
+      }
 
       // Cross-system Combo 1: Frost Shatter (2.8x for ice lance, 2.2x for heavy/melee weapon shatter)
       if (!agg.isArmor && canShatterWeapon && foe.frozenTimer > 0) {
@@ -1305,15 +1369,24 @@ export class FpsArenaEngine {
       if (foe.hp > 0 && !agg.isArmor) {
         const isShotgun = weapon.optic === 'ghost_ring';
         const launch = isShotgun && !hasStagger && !foe.spec.elite && foe.distance <= 2.6;
-        const push = isShotgun && hasStagger
-          ? 0.25
-          : launch
-            ? 3.2
-            : isShotgun
-              ? 1.5
-              : weapon.paradigm === 'melee'
-                ? 0.65
-                : 0.45;
+        const push =
+          this.tactical && foe.chargeMs > 0 && !stoppedAttack && !launch
+            ? isShotgun && hasStagger
+              ? 0.2
+              : isShotgun
+                ? 0.85
+                : weapon.paradigm === 'melee'
+                  ? 0.25
+                  : 0.1
+            : isShotgun && hasStagger
+              ? 0.25
+              : launch
+                ? 3.2
+                : isShotgun
+                  ? 1.5
+                  : weapon.paradigm === 'melee'
+                    ? 0.65
+                    : 0.45;
         foe.distance = Math.min(12.5, foe.distance + push);
         if (launch) {
           foe.chargeMs = 0;
@@ -1337,22 +1410,30 @@ export class FpsArenaEngine {
             ? `打断 −${finalDmg}!`
             : agg.isArmor
               ? `跳弹 −${finalDmg}`
-              : agg.parts.has('head') && agg.isCrit
-                ? `爆头 −${finalDmg}!`
-                : agg.parts.has('weak')
-                  ? `弱点 −${finalDmg}!`
-                  : `−${finalDmg}`;
+              : agg.countered
+                ? agg.parts.has('head')
+                  ? `反击爆头 −${finalDmg}!`
+                  : agg.parts.has('weak')
+                    ? `反击弱点 −${finalDmg}!`
+                    : `反击 −${finalDmg}!`
+                : agg.parts.has('head') && agg.isCrit
+                  ? `爆头 −${finalDmg}!`
+                  : agg.parts.has('weak')
+                    ? `弱点 −${finalDmg}!`
+                    : `−${finalDmg}`;
       const color = agg.shattered
         ? '#38bdf8'
         : agg.overloaded
           ? '#c084fc'
           : agg.isArmor
             ? '#94a3b8'
-            : agg.isCrit
-              ? '#f43f5e'
-              : agg.interrupted
-                ? '#fbbf24'
-                : '#f8fafc';
+            : agg.countered
+              ? '#38bdf8'
+              : agg.isCrit
+                ? '#f43f5e'
+                : agg.interrupted
+                  ? '#fbbf24'
+                  : '#f8fafc';
 
       events.push({
         kind: agg.shattered
@@ -1590,7 +1671,26 @@ export class FpsArenaEngine {
 
     this.tactical?.step(dtSec);
     if (this.tactical) this.coordinateSquad(this.tactical, dtSec);
-    this.stamina = Math.min(this.maxStamina, this.stamina + dtSec * 10);
+    this.guardBrokenMs = Math.max(0, this.guardBrokenMs - dtMs);
+    if (this.tactical) {
+      if (this.tactical.guardHeld) {
+        this.stamina = Math.max(0, this.stamina - this.guardDrainPerSec * dtSec);
+        if (this.stamina <= 0) {
+          this.tactical.guardHeld = false;
+          this.guardRemainingMs = 0;
+          this.guardBrokenMs = this.guardBreakRecoveryMs;
+          this.guardRecoveryMs = Math.max(this.guardRecoveryMs, this.guardBreakRecoveryMs);
+          this.stats.guardBreaks++;
+          this.pushLog('耐力耗尽 · 破防！');
+          events.push({ kind: 'block', label: '耐力耗尽 · 破防!', color: '#f87171', big: true });
+        }
+      } else {
+        const regenRate = this.guardBrokenMs > 0 ? 8 : this.tactical.moving ? 12 : 16;
+        this.stamina = Math.min(this.maxStamina, this.stamina + dtSec * regenRate);
+      }
+    } else {
+      this.stamina = Math.min(this.maxStamina, this.stamina + dtSec * 10);
+    }
     this.guardRemainingMs = this.tactical?.guardHeld ? this.guardDurationMs : Math.max(0, this.guardRemainingMs - dtMs);
     this.guardRecoveryMs = Math.max(0, this.guardRecoveryMs - dtMs);
     this.blindMs = Math.max(0, this.blindMs - dtMs);
@@ -1611,6 +1711,7 @@ export class FpsArenaEngine {
       if (foe.hp <= 0) continue;
       if (foe.contactMs) foe.contactMs = Math.max(0, foe.contactMs - dtMs);
       if (foe.parriedMs) foe.parriedMs = Math.max(0, foe.parriedMs - dtMs);
+      if (foe.counterWindowMs) foe.counterWindowMs = Math.max(0, foe.counterWindowMs - dtMs);
       if (foe.hitFlash > 0) foe.hitFlash = Math.max(0, foe.hitFlash - dtSec * 6.5);
       if (foe.recentHitMs > 0) foe.recentHitMs = Math.max(0, foe.recentHitMs - dtMs);
       if (foe.slowMs > 0) foe.slowMs = Math.max(0, foe.slowMs - dtMs);
@@ -1832,6 +1933,7 @@ export class FpsArenaEngine {
     if (def === 'perfect' && this.knife >= cost) {
       this.knife = Math.max(0, this.knife - cost);
       this.stats.parries++;
+      this.grantCounterReward(axe.enemyUid);
       this.pushLog(`完美弹开飞斧 (${axe.enemyUid})`);
       return {
         kind: 'parry',
@@ -1840,6 +1942,8 @@ export class FpsArenaEngine {
         color: '#7dd3fc',
         big: true,
         isCrit: true,
+        focusBoost: true,
+        staminaDelta: this.perfectDefenseStaminaRefund,
       };
     }
     if (def === 'normal') {
@@ -1900,8 +2004,10 @@ export class FpsArenaEngine {
     if (def === 'perfect' && this.knife >= cost) {
       this.knife = Math.max(0, this.knife - cost);
       this.stats.parries++;
+      this.grantCounterReward(foe.uid);
       if (!foe.spec.ranged) {
-        const loss = Math.ceil(foe.spec.maxStance * 0.6);
+        const lossRatio = foe.spec.elite ? 0.6 : 0.85;
+        const loss = Math.ceil(foe.spec.maxStance * lossRatio);
         foe.stance = Math.max(0, foe.stance - loss);
         if (foe.stance <= 0) {
           foe.downMs = 3000;
@@ -1920,6 +2026,8 @@ export class FpsArenaEngine {
         color: '#7dd3fc',
         big: true,
         isCrit: true,
+        focusBoost: true,
+        staminaDelta: this.perfectDefenseStaminaRefund,
       };
     }
 

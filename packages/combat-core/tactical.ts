@@ -66,9 +66,19 @@ export class TacticalPlayer {
       this.dashRemaining = Math.max(0, this.dashRemaining - dt);
       this.position = this.end + (this.start - this.end) * (this.dashRemaining / .2) ** 2;
     }
-    const speed = (this.aiming ? .94 : 1.9) * (this.guardHeld ? .45 : 1);
+    const crouchMult = 1 - this.crouchProgress * 0.4;
+    const speed = (this.aiming ? .94 : 1.9) * (this.guardHeld ? .45 : 1) * crouchMult;
     this.position = Math.max(-MOVE_LIMIT, Math.min(MOVE_LIMIT, this.position + this.direction * speed * walking));
     this.crouchProgress = approachPosition(this.crouchProgress, this.crouching ? 1 : 0, dt * 7);
+  }
+
+  suggestedDodgeDirection(attack?: TacticalAttack): -1 | 1 {
+    if (attack) {
+      const leftPos = Math.max(-MOVE_LIMIT, this.position - 0.85);
+      const rightPos = Math.min(MOVE_LIMIT, this.position + 0.85);
+      return Math.abs(leftPos - attack.center) > Math.abs(rightPos - attack.center) ? -1 : 1;
+    }
+    return this.position > 0 ? -1 : 1;
   }
 
   lockAttack(halfWidth: number, height: AttackHeight, name = ''): TacticalAttack {

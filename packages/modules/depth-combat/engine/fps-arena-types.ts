@@ -161,6 +161,7 @@ export interface ArenaEnemy extends TargetStatusState {
   contactMs?: number;
   parriedMs?: number;
   waiting?: boolean;
+  counterWindowMs?: number;
 }
 
 export interface ArenaEvent {
@@ -204,6 +205,8 @@ export interface ArenaEvent {
   laneSide?: 'left' | 'center' | 'right';
   resourceRefund?: { kind: 'ammo' | 'mana' | 'heat'; amount: number };
   secondaryRefund?: { mana?: number; heat?: number };
+  focusBoost?: boolean;
+  staminaDelta?: number;
 }
 
 export interface ArenaAmmoPool {
@@ -260,6 +263,8 @@ export interface ArenaStats {
   dodges: number;
   crouchEvades: number;
   safeAvoids: number;
+  counterHits: number;
+  guardBreaks: number;
   injuries: ArenaInjuryEntry[];
 }
 
@@ -295,6 +300,8 @@ export interface ArenaBattleReport {
     dodges: number;
     crouchEvades: number;
     safeAvoids: number;
+    counterHits: number;
+    guardBreaks: number;
     ricochets: number;
     damageDealt: number;
     damageTaken: number;
