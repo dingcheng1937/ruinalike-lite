@@ -1,0 +1,759 @@
+import type { ArenaEnemy, ArenaEnvProp, ArenaEvent, ArenaIncomingAxe, FpsArenaEngine } from '../../engine/fps-arena-engine';
+import {
+  screenToWorld,
+  worldToScreen,
+  type FpsAimState,
+  type FpsCamera,
+  type FpsViewport,
+} from '../../engine/fps-ballistics';
+import type { FpsJuiceConfig, FpsWeaponSpec } from '../../engine/fps-weapons';
+import { labels, type Part } from '../../engine/track';
+import { SPECTRUM_HAND_QUAD } from '../hud/combat-art/spectrum';
+import {
+  computeSpriteFogFactor,
+  resolveCorridorAtmosphere,
+  resolvePostFxConfig,
+  type CorridorStylePresetId,
+  type Ps1ResolutionTier,
+} from '../hud/corridor-postfx';
+import type { SpriteAssetBank, SpriteSheetKey } from '../hud/fps-sprite-collider';
+import type { FpsVfxPool } from '../hud/fps-vfx';
+import {
+  drawDamageEdgeArc,
+  drawDynamicReticle,
+  drawEnemyTacticalHud,
+  drawGrenadeArcPreview,
+  drawHandsViewmodel,
+  drawLaserSightBeam,
+  drawLockOnReticles,
+  drawSniperScopeOverlay,
+  drawSpectrumHandsViewmodel,
+  drawSpectrumViewmodel,
+} from '../hud/fps-viewmodel';
+import { projectEnemy, resolveEnemyVisual, type HudEnemy } from '../hud/hudProjection';
+
+export const FPS_WORLD_W = 1280;
+export const FPS_WORLD_H = 720;
+
+export interface WorldEnemyLayout {
+  enemy: ArenaEnemy;
+  hud: HudEnemy;
+  sheet: SpriteSheetKey;
+  pose: number;
+  parts: Part[];
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface WorldPropLayout {
+  prop: ArenaEnvProp;
+  x: number;
+  y: number;
+  size: number;
+}
+
+export interface WorldHitEntry {
+  layout: WorldEnemyLayout;
+  part: Part;
+  lx: number;
+  ly: number;
+}
+
+export interface WorldHitTestResult {
+  axe?: ArenaIncomingAxe;
+  prop?: WorldPropLayout;
+  hits: WorldHitEntry[];
+}
+
+export interface FpsEventFeedbackOptions {
+  aim: FpsAimState;
+  vfx: FpsVfxPool;
+  juice: FpsJuiceConfig;
+  respectJuiceToggles?: boolean;
+  applyResourceRefunds?: boolean;
+  worldW?: number;
+  worldH?: number;
+  onDamageArc?: (side: 'left' | 'center' | 'right') => void;
+  onDamageDealt?: (dmg: number) => void;
+}
+
+export interface FpsRenderCanvasContext {
+  canvas: HTMLCanvasElement;
+  worldSpriteCanvas: HTMLCanvasElement | null;
+  propScratchCanvas: HTMLCanvasElement | null;
+  engine: FpsArenaEngine;
+  spriteBank: SpriteAssetBank;
+  vfx: FpsVfxPool;
+  aim: FpsAimState;
+  juice: FpsJuiceConfig;
+  weapon: FpsWeaponSpec;
+  viewport: FpsViewport;
+  cam: FpsCamera;
+  baseScale: number;
+  width: number;
+  height: number;
+  now: number;
+  usePostFx: boolean;
+  renderStyle: CorridorStylePresetId;
+  ps1Tier: Ps1ResolutionTier;
+  screenAim: { x: number; y: number };
+  worldAim: { x: number; y: number };
+  lastMuzzle: { x: number; y: number };
+  lockedEnemyUids: readonly string[];
+  damageArc?: { side: 'left' | 'center' | 'right'; timer: number };
+  worldW?: number;
+  worldH?: number;
+}
+
+export function enemyToHudShape(e: ArenaEnemy, engine: FpsArenaEngine): HudEnemy {
+  const parts: Part[] = e.revealed ? e.spec.parts : ['shell'];
+  return {
+    uid: e.uid,
+    name: e.revealed ? e.spec.name : '未知',
+    hp: e.hp,
+    maxHp: e.spec.maxHp,
+    distance: e.visualDistance,
+    down: e.downMs,
+    ranged: e.spec.ranged,
+    pursuing: false,
+    defended: !!e.defended,
+    charge: e.chargeMs,
+    perfectMs: e.spec.ranged ? 350 : 185,
+    yellow: engine.isEnemyInYellowWindow(e),
+    windup: e.spec.windupMs,
+    executable: engine.getExecutionTarget()?.uid === e.uid,
+    parts: parts.map((part) => ({ part, x: 0.5, y: 0.45 })),
+  };
+}
+
+export function computeWorldEnemies(
+  engine: FpsArenaEngine,
+  noSway = false,
+  worldW = FPS_WORLD_W,
+  worldH = FPS_WORLD_H,
+): WorldEnemyLayout[] {
+  const living = [...engine.livingEnemies].sort((a, b) => b.visualDistance - a.visualDistance);
+  return living.map((e, idx) => {
+    const hud = enemyToHudShape(e, engine);
+    const proj = projectEnemy(hud, idx, living.length, worldW / worldH, noSway);
+    const vis = resolveEnemyVisual(hud, e.recentHitMs > 0);
+    return {
+      enemy: e,
+      hud,
+      sheet: vis.sheet,
+      pose: vis.pose,
+      parts: e.revealed ? e.spec.parts : ['shell'],
+      x: proj.x * worldW,
+      y: proj.footY * worldH,
+      width: proj.width * worldW,
+      height: proj.height * worldH,
+    };
+  });
+}
+
+export function getWorldEnemyCenter(
+  engine: FpsArenaEngine,
+  uid: string,
+  noSway = false,
+  worldW = FPS_WORLD_W,
+  worldH = FPS_WORLD_H,
+): { x: number; y: number } | null {
+  const layout = computeWorldEnemies(engine, noSway, worldW, worldH).find(
+    (item) => item.enemy.uid === uid,
+  );
+  return layout ? { x: layout.x, y: layout.y - layout.height * 0.52 } : null;
+}
+
+export function computeWorldProps(
+  engine: FpsArenaEngine,
+  worldW = FPS_WORLD_W,
+  worldH = FPS_WORLD_H,
+): WorldPropLayout[] {
+  return engine.props
+    .filter((p) => !p.triggered)
+    .map((p) => {
+      const z = Math.max(2.2, p.distance);
+      const scale = Math.max(0.45, Math.min(1.15, 4.6 / z));
+      const size = Math.round(92 * scale);
+      const x = worldW * 0.5 + p.lane * (230 * (6.2 / z));
+      const y = worldH * (0.61 + (1 - Math.min(1, z / 10)) * 0.22);
+      return { prop: p, x, y, size };
+    });
+}
+
+export function getAxeWorldState(
+  engine: FpsArenaEngine,
+  axe: ArenaIncomingAxe,
+  noSway = false,
+  worldW = FPS_WORLD_W,
+  worldH = FPS_WORLD_H,
+): { x: number; y: number; r: number } {
+  const thrower = computeWorldEnemies(engine, noSway, worldW, worldH).find(
+    (l) => l.enemy.uid === axe.enemyUid,
+  );
+  const startX = thrower ? thrower.x : worldW * 0.5;
+  const startY = thrower ? thrower.y - thrower.height * 0.72 : worldH * 0.35;
+  const t = Math.min(1, axe.progress);
+  return {
+    x: startX + (worldW * 0.5 + axe.xOffset - startX) * t,
+    y: startY + (worldH * 0.52 - startY) * t + Math.sin(t * Math.PI) * -70,
+    r: 14 + t * 28,
+  };
+}
+
+export function hitTestWorldAll(
+  engine: FpsArenaEngine,
+  spriteBank: SpriteAssetBank,
+  wx: number,
+  wy: number,
+  penetrate = false,
+  noSway = false,
+  includeProps = true,
+  worldW = FPS_WORLD_W,
+  worldH = FPS_WORLD_H,
+): WorldHitTestResult {
+  for (const axe of engine.incomingAxes) {
+    const st = getAxeWorldState(engine, axe, noSway, worldW, worldH);
+    if (Math.hypot(wx - st.x, wy - st.y) <= st.r + 8) {
+      return { axe, hits: [] };
+    }
+  }
+  if (includeProps && engine.props.length > 0) {
+    for (const pl of computeWorldProps(engine, worldW, worldH)) {
+      if (Math.abs(wx - pl.x) <= pl.size * 0.44 && wy >= pl.y - pl.size && wy <= pl.y + 6) {
+        return { prop: pl, hits: [] };
+      }
+    }
+  }
+  const layouts = [...computeWorldEnemies(engine, noSway, worldW, worldH)].sort(
+    (a, b) => a.enemy.visualDistance - b.enemy.visualDistance,
+  );
+  const hits: WorldHitEntry[] = [];
+  for (const l of layouts) {
+    const res = spriteBank.hitTestSprite(wx, wy, l.sheet, l.pose, l.parts, {
+      x: l.x,
+      y: l.y,
+      width: l.width,
+      height: l.height,
+      swayAngle: l.enemy.swayAngle,
+    });
+    if (res) {
+      hits.push({ layout: l, part: res.part, lx: res.lx, ly: res.ly });
+      if (!penetrate) break;
+    }
+  }
+  return { hits };
+}
+
+export function spawnArenaEventFeedback(
+  engine: FpsArenaEngine,
+  events: readonly ArenaEvent[],
+  fallbackWx: number,
+  fallbackWy: number,
+  opts: FpsEventFeedbackOptions,
+): void {
+  const { aim, vfx, juice } = opts;
+  const worldW = opts.worldW ?? FPS_WORLD_W;
+  const worldH = opts.worldH ?? FPS_WORLD_H;
+  const showVfx = !opts.respectJuiceToggles || juice.vfx;
+  const allowHitstop = !opts.respectJuiceToggles || juice.hitstop;
+  const noSway = !juice.sway;
+
+  for (const ev of events) {
+    if (ev.dmg && ev.kind !== 'hurt' && ev.kind !== 'block') {
+      opts.onDamageDealt?.(ev.dmg);
+    }
+    if (opts.applyResourceRefunds) {
+      if (ev.resourceRefund) {
+        if (ev.resourceRefund.kind === 'mana') {
+          aim.mana = Math.min(100, aim.mana + ev.resourceRefund.amount);
+        }
+        if (ev.resourceRefund.kind === 'heat') {
+          aim.heat = Math.max(0, aim.heat - ev.resourceRefund.amount);
+        }
+      }
+      if (ev.secondaryRefund) {
+        if (ev.secondaryRefund.mana) {
+          aim.mana = Math.min(100, aim.mana + ev.secondaryRefund.mana);
+        }
+        if (ev.secondaryRefund.heat) {
+          aim.heat = Math.max(0, aim.heat - ev.secondaryRefund.heat);
+        }
+      }
+    }
+
+    const center = ev.enemyUid ? getWorldEnemyCenter(engine, ev.enemyUid, noSway, worldW, worldH) : null;
+    const wx = ev.wx ?? center?.x ?? fallbackWx;
+    const wy = ev.wy ?? center?.y ?? fallbackWy;
+
+    if (ev.kind === 'miss') {
+      aim.hitmarkerTimer = 0.12;
+      aim.hitmarkerType = 'miss';
+      if (showVfx) {
+        vfx.spawnSparks(wx, wy, 5, '#94a3b8', 'world');
+        vfx.spawnText(wx, wy - 14, ev.label, ev.color, false, 0.55);
+      }
+    } else if (ev.kind === 'hurt') {
+      if (!opts.respectJuiceToggles || juice.shakeScale > 0) {
+        aim.shakePower = Math.max(aim.shakePower, 18 * juice.shakeScale);
+      }
+      opts.onDamageArc?.(ev.laneSide ?? 'center');
+      if (showVfx) {
+        vfx.spawnText(worldW * 0.5, worldH * 0.28, ev.label, ev.color, true);
+      }
+    } else if (ev.kind === 'parry' || ev.kind === 'axe_intercept') {
+      if (allowHitstop) aim.hitstopTimer = 0.045;
+      if (showVfx) {
+        vfx.spawnShockwave(wx, wy, 90, ev.kind === 'axe_intercept' ? '#fbbf24' : '#7dd3fc', 0.3);
+        vfx.spawnSparks(wx, wy, 18, ev.color, 'world');
+        vfx.spawnText(wx, wy - 20, ev.label, ev.color, true);
+      }
+    } else if (ev.kind === 'prop') {
+      if (allowHitstop) aim.hitstopTimer = 0.045;
+      if (!opts.respectJuiceToggles || juice.shakeScale > 0) {
+        aim.shakePower = Math.max(aim.shakePower, 16 * juice.shakeScale);
+      }
+      if (showVfx) {
+        vfx.spawnShockwave(wx, wy, 200, ev.color, 0.42);
+        vfx.spawnSparks(wx, wy, 26, ev.color, 'world');
+        vfx.spawnText(wx, wy - 28, ev.label, ev.color, true, 1.0);
+      }
+    } else if (ev.kind === 'enrage') {
+      if (showVfx) {
+        vfx.spawnShockwave(wx, wy, 150, '#ef4444', 0.4);
+        vfx.spawnText(wx, wy - 36, ev.label, '#ef4444', true, 1.15);
+      }
+    } else if (ev.kind === 'flash') {
+      if (showVfx) {
+        vfx.spawnShockwave(worldW / 2, worldH / 2, 520, '#f8fafc', 0.45);
+        vfx.spawnText(worldW / 2, worldH * 0.34, ev.label, ev.color, true, 1.1);
+      }
+    } else if (ev.kind === 'regen' || ev.kind === 'shield_absorb') {
+      if (showVfx) {
+        vfx.spawnText(wx, wy - 24, ev.label, ev.color, false, 0.7);
+      }
+    } else if (
+      ev.kind === 'execute' ||
+      ev.kind === 'shatter' ||
+      ev.kind === 'overload' ||
+      ev.kind === 'ricochet' ||
+      ev.kind === 'hit' ||
+      ev.kind === 'aoe' ||
+      ev.kind === 'chain' ||
+      ev.kind === 'burn'
+    ) {
+      aim.hitmarkerTimer = 0.16;
+      aim.hitmarkerType = ev.isArmor ? 'armor' : ev.isCrit ? 'crit' : 'hit';
+      if (ev.isCrit && allowHitstop) {
+        aim.hitstopTimer = ev.kind === 'shatter' || ev.kind === 'overload' ? 0.045 : 0.03;
+      }
+      if (showVfx) {
+        if (ev.kind === 'shatter') {
+          vfx.spawnIceShards(wx, wy);
+        } else if (ev.kind === 'overload') {
+          vfx.spawnShockwave(wx, wy, 128, '#c084fc', 0.34);
+          vfx.spawnSparks(wx, wy, 20, '#e879f9', 'world');
+        } else if (ev.kind === 'ricochet' || ev.isArmor) {
+          vfx.spawnRicochetSparks(wx, wy);
+        } else if (ev.kind === 'execute' || ev.part === 'head') {
+          vfx.spawnBloodMist(wx, wy, true);
+        } else {
+          vfx.spawnSparks(wx, wy, ev.isCrit ? 12 : 6, ev.color, 'world');
+        }
+        vfx.spawnText(wx + (Math.random() - 0.5) * 14, wy - 16, ev.label, ev.color, !!ev.big);
+      }
+    }
+  }
+}
+
+export function drawFoggedPropImage(
+  ctx: CanvasRenderingContext2D,
+  scratchCanvas: HTMLCanvasElement | null,
+  img: HTMLImageElement,
+  dx: number,
+  dy: number,
+  size: number,
+  fogAlpha: number,
+  fogColor: string,
+): void {
+  ctx.drawImage(img, dx, dy, size, size);
+  if (fogAlpha <= 0.02 || !scratchCanvas) return;
+  const dim = Math.max(16, Math.round(size));
+  if (scratchCanvas.width !== dim || scratchCanvas.height !== dim) {
+    scratchCanvas.width = dim;
+    scratchCanvas.height = dim;
+  }
+  const pctx = scratchCanvas.getContext('2d');
+  if (!pctx) return;
+  pctx.globalCompositeOperation = 'source-over';
+  pctx.clearRect(0, 0, dim, dim);
+  pctx.drawImage(img, 0, 0, dim, dim);
+  pctx.globalCompositeOperation = 'source-in';
+  pctx.fillStyle = fogColor;
+  pctx.fillRect(0, 0, dim, dim);
+  pctx.globalCompositeOperation = 'source-over';
+  ctx.save();
+  ctx.globalAlpha = Math.min(0.88, fogAlpha);
+  ctx.drawImage(scratchCanvas, dx, dy, size, size);
+  ctx.restore();
+}
+
+/**
+ * Shared two-pass single-Canvas 2.5D combat renderer:
+ * - Pass A renders world props, fog-matched enemies, flying axes, VFX, and viewmodel
+ *   into the offscreen sprite buffer that enters the Corridor3D Post-FX Shader.
+ * - Pass B renders crisp non-pixelated tactical HUD bars, hover outlines, laser sight,
+ *   sniper scope, and dynamic crosshair directly onto the overlay canvas.
+ */
+export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number; y: number } {
+  const overlayCtx = ctx.canvas.getContext('2d');
+  if (!overlayCtx) return ctx.lastMuzzle;
+
+  const {
+    engine,
+    spriteBank,
+    vfx,
+    aim,
+    juice,
+    weapon: w,
+    viewport: vp,
+    cam,
+    width,
+    height,
+    now,
+    usePostFx,
+    renderStyle,
+    ps1Tier,
+    screenAim,
+    worldAim,
+  } = ctx;
+  const worldW = ctx.worldW ?? FPS_WORLD_W;
+  const worldH = ctx.worldH ?? FPS_WORLD_H;
+  const noSway = !juice.sway;
+
+  overlayCtx.clearRect(0, 0, width, height);
+
+  let spriteCtx: CanvasRenderingContext2D = overlayCtx;
+  if (usePostFx && ctx.worldSpriteCanvas) {
+    const targetW = Math.max(160, Math.floor(width));
+    const targetH = Math.max(120, Math.floor(height));
+    if (ctx.worldSpriteCanvas.width !== targetW || ctx.worldSpriteCanvas.height !== targetH) {
+      ctx.worldSpriteCanvas.width = targetW;
+      ctx.worldSpriteCanvas.height = targetH;
+    }
+    const wctx = ctx.worldSpriteCanvas.getContext('2d');
+    if (wctx) {
+      wctx.clearRect(0, 0, targetW, targetH);
+      wctx.imageSmoothingEnabled = renderStyle !== 'ps1_retro';
+      spriteCtx = wctx;
+    }
+  }
+
+  const scale = ctx.baseScale * cam.zoom;
+  const hoverCheck = hitTestWorldAll(
+    engine,
+    spriteBank,
+    worldAim.x,
+    worldAim.y,
+    false,
+    noSway,
+    true,
+    worldW,
+    worldH,
+  );
+  const hoveredHit = hoverCheck.hits[0];
+
+  const atmSpec = resolveCorridorAtmosphere(
+    engine.mutator?.atmosphere ?? 'standard',
+    usePostFx ? renderStyle : 'realistic',
+    ps1Tier,
+  );
+  const fxCfg = resolvePostFxConfig(usePostFx ? renderStyle : 'realistic', ps1Tier);
+  const props = computeWorldProps(engine, worldW, worldH);
+  const layouts = computeWorldEnemies(engine, noSway, worldW, worldH);
+  const propImgs = spriteBank.propImages;
+  const axeImg = propImgs.flyingAxe;
+
+  // ============== PASS A: WORLD SPRITES + VIEWMODEL (enters Post-FX Shader) ==============
+  spriteCtx.save();
+  spriteCtx.translate(width / 2 + cam.shakeX, height / 2 + cam.shakeY);
+  spriteCtx.scale(scale, scale);
+  spriteCtx.translate(-cam.camX, -cam.camY);
+
+  for (const pl of props) {
+    const img = pl.prop.kind === 'barrel' ? propImgs.barrel : propImgs.electricBox;
+    const propFog = computeSpriteFogFactor(pl.prop.distance, atmSpec.fogDensity, fxCfg.spriteFogMax);
+    spriteCtx.save();
+    spriteCtx.fillStyle = `rgba(0,0,0,${(0.45 * (1 - propFog * 0.65)).toFixed(3)})`;
+    spriteCtx.beginPath();
+    spriteCtx.ellipse(pl.x, pl.y + 3, pl.size * 0.38, 8, 0, 0, Math.PI * 2);
+    spriteCtx.fill();
+    if (img) {
+      drawFoggedPropImage(
+        spriteCtx,
+        ctx.propScratchCanvas,
+        img,
+        pl.x - pl.size / 2,
+        pl.y - pl.size,
+        pl.size,
+        propFog,
+        atmSpec.fogColorCss,
+      );
+    } else {
+      spriteCtx.fillStyle = pl.prop.kind === 'barrel' ? '#b91c1c' : '#475569';
+      spriteCtx.fillRect(pl.x - pl.size * 0.3, pl.y - pl.size * 0.9, pl.size * 0.6, pl.size * 0.9);
+    }
+    spriteCtx.restore();
+  }
+
+  for (const l of layouts) {
+    const e = l.enemy;
+    const enemyFog = computeSpriteFogFactor(e.visualDistance, atmSpec.fogDensity, fxCfg.spriteFogMax);
+    spriteBank.drawSpriteTarget(
+      spriteCtx,
+      l.sheet,
+      l.pose,
+      {
+        x: l.x,
+        y: l.y,
+        width: l.width,
+        height: l.height,
+        swayAngle: e.swayAngle,
+        hitFlash: e.hitFlash,
+        chill: e.chill,
+        frozen: e.frozenTimer > 0,
+        burning: e.burnTimer > 0,
+        down: e.downMs > 0,
+        unknown: !e.revealed,
+        legStagger: e.legStagger,
+        fogAmount: enemyFog,
+        fogColor: atmSpec.fogColorCss,
+        shieldActive: e.shieldHp > 0 && engine.blindMs <= 0,
+        regenerating:
+          !!e.spec.regenPerSec &&
+          e.burnTimer <= 0 &&
+          e.frozenTimer <= 0 &&
+          e.hp < e.spec.maxHp,
+        enraged: e.enraged,
+        stunned: e.stunMs > 0,
+      },
+      e.decals,
+      {
+        nowMs: now,
+        parts: l.parts,
+        hoverPart: hoveredHit?.layout.enemy.uid === e.uid ? hoveredHit.part : null,
+      },
+    );
+  }
+
+  for (const axe of engine.incomingAxes) {
+    const st = getAxeWorldState(engine, axe, noSway, worldW, worldH);
+    spriteCtx.save();
+    spriteCtx.translate(st.x, st.y);
+    spriteCtx.rotate(now * 0.022);
+    if (axeImg) {
+      const sz = st.r * 2.1;
+      spriteCtx.drawImage(axeImg, -sz / 2, -sz / 2, sz, sz);
+    } else {
+      spriteCtx.fillStyle = '#92400e';
+      spriteCtx.fillRect(-3, -st.r * 0.8, 6, st.r * 1.6);
+      spriteCtx.fillStyle = '#e2e8f0';
+      spriteCtx.beginPath();
+      spriteCtx.moveTo(0, -st.r * 0.65);
+      spriteCtx.lineTo(st.r * 0.72, -st.r * 0.25);
+      spriteCtx.lineTo(st.r * 0.55, st.r * 0.25);
+      spriteCtx.lineTo(0, 0);
+      spriteCtx.closePath();
+      spriteCtx.fill();
+    }
+    spriteCtx.restore();
+  }
+
+  const beamDraw = aim.beamActive
+    ? {
+        x1: screenToWorld(ctx.lastMuzzle.x, ctx.lastMuzzle.y, vp, cam).x,
+        y1: screenToWorld(ctx.lastMuzzle.x, ctx.lastMuzzle.y, vp, cam).y,
+        x2: worldAim.x,
+        y2: worldAim.y,
+        frost: w.id === 'frost_prism',
+        focused: aim.adsProgress > 0.5,
+      }
+    : undefined;
+  vfx.drawBeamsAndProjectiles(spriteCtx, beamDraw);
+  vfx.drawParticles(spriteCtx, 'world');
+  spriteCtx.restore();
+
+  vfx.drawShells(spriteCtx);
+  vfx.drawParticles(spriteCtx, 'screen');
+
+  let nextMuzzle = ctx.lastMuzzle;
+  const inScope = w.optic === 'scope' && aim.adsProgress > 0.58;
+  const handsImg = spriteBank.handsImage;
+  const specQuad = SPECTRUM_HAND_QUAD[w.id];
+  const specSheetImg = specQuad
+    ? specQuad.sheet === 'arcane'
+      ? spriteBank.handsArcaneImage
+      : spriteBank.handsScifiImage
+    : null;
+  if (inScope) {
+    nextMuzzle = { x: width * 0.55, y: height * 0.8 };
+  } else if (specQuad && specSheetImg) {
+    const m = drawSpectrumHandsViewmodel(
+      spriteCtx,
+      specSheetImg,
+      specQuad.qx,
+      specQuad.qy,
+      w,
+      aim,
+      screenAim,
+      { width, height },
+      juice,
+      now,
+    );
+    nextMuzzle = { x: m.muzzleX, y: m.muzzleY };
+  } else if (handsImg && w.re4HandKind) {
+    const m = drawHandsViewmodel(
+      spriteCtx,
+      handsImg,
+      w.re4HandKind,
+      w,
+      aim,
+      screenAim,
+      { width, height },
+      juice,
+      engine.guardRemainingMs > 0,
+    );
+    nextMuzzle = { x: m.muzzleX, y: m.muzzleY };
+  } else {
+    drawSpectrumViewmodel(spriteCtx, w, aim, screenAim, { width, height }, juice, now);
+    nextMuzzle = { x: width * 0.62, y: height * 0.72 };
+  }
+
+  // ============== PASS B: CRISP TACTICAL HUD OVERLAY ==============
+  overlayCtx.save();
+  overlayCtx.translate(width / 2 + cam.shakeX, height / 2 + cam.shakeY);
+  overlayCtx.scale(scale, scale);
+  overlayCtx.translate(-cam.camX, -cam.camY);
+
+  for (const pl of props) {
+    const isHover = hoverCheck.prop?.prop.id === pl.prop.id;
+    overlayCtx.save();
+    if (isHover) {
+      overlayCtx.strokeStyle = pl.prop.kind === 'barrel' ? '#fb923c' : '#38bdf8';
+      overlayCtx.lineWidth = 2;
+      overlayCtx.strokeRect(pl.x - pl.size * 0.44, pl.y - pl.size, pl.size * 0.88, pl.size);
+    }
+    overlayCtx.font = 'bold 9.5px "JetBrains Mono", Consolas, monospace';
+    overlayCtx.textAlign = 'center';
+    overlayCtx.fillStyle = pl.prop.kind === 'barrel' ? '#fdba74' : '#7dd3fc';
+    overlayCtx.fillText(pl.prop.kind === 'barrel' ? '爆燃油桶' : '高压电箱', pl.x, pl.y - pl.size - 6);
+    overlayCtx.restore();
+  }
+
+  for (const l of layouts) {
+    const e = l.enemy;
+    drawEnemyTacticalHud(overlayCtx, {
+      x: l.x,
+      y: l.y - l.height - 8,
+      label: `${e.uid} ${e.revealed ? e.spec.name : '未知'}`,
+      distance: e.distance,
+      hp: e.hp,
+      maxHp: e.spec.maxHp,
+      stance: e.stance,
+      maxStance: e.spec.maxStance,
+      shieldHp: e.shieldHp,
+      maxShield: e.spec.maxShield,
+      chargeMs: e.chargeMs,
+      windupMs: e.spec.windupMs * (e.enraged ? 0.72 : 1),
+      perfectMs: e.spec.ranged ? 350 : 185,
+      inYellow: engine.isEnemyInYellowWindow(e),
+      downMs: e.downMs,
+      frozen: e.frozenTimer > 0,
+      burning: e.burnTimer > 0,
+      enraged: e.enraged,
+      stunned: e.stunMs > 0,
+    });
+  }
+
+  for (const axe of engine.incomingAxes) {
+    const st = getAxeWorldState(engine, axe, noSway, worldW, worldH);
+    const inYellow = engine.isAxeInYellowWindow(axe);
+    overlayCtx.save();
+    overlayCtx.translate(st.x, st.y);
+    overlayCtx.strokeStyle = inYellow ? '#fef08a' : '#f97316';
+    overlayCtx.lineWidth = inYellow ? 3 : 2;
+    overlayCtx.beginPath();
+    overlayCtx.arc(0, 0, st.r + 5, 0, Math.PI * 2);
+    overlayCtx.stroke();
+    overlayCtx.restore();
+
+    overlayCtx.save();
+    overlayCtx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
+    overlayCtx.textAlign = 'center';
+    overlayCtx.fillStyle = inYellow ? '#fef08a' : '#fdba74';
+    overlayCtx.fillText(inYellow ? '[SPACE] 弹斧!' : '射击拦截', st.x, st.y + st.r + 15);
+    overlayCtx.restore();
+  }
+
+  vfx.drawTexts(overlayCtx);
+  overlayCtx.restore();
+
+  if (ctx.damageArc && ctx.damageArc.timer > 0) {
+    drawDamageEdgeArc(overlayCtx, { width, height }, ctx.damageArc.side, ctx.damageArc.timer * 1.8);
+  }
+  if (inScope) {
+    drawSniperScopeOverlay(overlayCtx, aim, screenAim, { width, height }, now);
+  }
+  if (!inScope && w.hasLaser && engine.guardRemainingMs <= 0) {
+    drawLaserSightBeam(
+      overlayCtx,
+      nextMuzzle,
+      screenAim,
+      Boolean(hoveredHit),
+      hoveredHit?.part === 'head' || hoveredHit?.part === 'weak',
+    );
+  }
+  if ((w.id === 'flare' || w.id === 'm79_launcher') && aim.adsProgress > 0.25) {
+    drawGrenadeArcPreview(
+      overlayCtx,
+      screenAim,
+      { width, height },
+      w.id === 'flare' ? 'rgba(125,211,252,0.72)' : 'rgba(251,191,36,0.72)',
+      w.id === 'flare' ? 42 : 34,
+    );
+  }
+  if (ctx.lockedEnemyUids.length > 0) {
+    const pts = ctx.lockedEnemyUids
+      .map((id) => getWorldEnemyCenter(engine, id, noSway, worldW, worldH))
+      .filter((p): p is { x: number; y: number } => !!p)
+      .map((wp) => worldToScreen(wp.x, wp.y, vp, cam));
+    drawLockOnReticles(overlayCtx, pts);
+  }
+
+  let hoverLabel = '';
+  let isOutOfRange = false;
+  if (hoverCheck.axe) {
+    hoverLabel = '飞斧 · 射击击落!';
+  } else if (hoverCheck.prop) {
+    hoverLabel =
+      hoverCheck.prop.prop.kind === 'barrel' ? '油桶 · 射击引爆挂火' : '电箱 · 射击麻痹过载';
+  } else if (hoveredHit) {
+    const foe = hoveredHit.layout.enemy;
+    isOutOfRange = foe.distance > w.range;
+    hoverLabel = `${foe.uid} ${labels[hoveredHit.part]} · ${foe.distance.toFixed(1)}m${isOutOfRange ? ' 超距' : ''}`;
+  }
+
+  const pool = engine.activeAmmo;
+  drawDynamicReticle(overlayCtx, w, aim, screenAim, juice, {
+    inScope,
+    re4Style: true,
+    muzzleOrigin: nextMuzzle,
+    isEmpty: w.resType === 'ammo' && !!pool && pool.mag <= 0,
+    isOutOfRange,
+    hoverLabel,
+  });
+
+  return nextMuzzle;
+}

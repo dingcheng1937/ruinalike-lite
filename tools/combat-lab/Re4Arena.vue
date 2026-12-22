@@ -7,10 +7,7 @@ import CaseCanvas from '../../packages/shared/case/components/CaseCanvas.vue';
 import { Corridor3D } from '../../packages/modules/depth-combat/components/hud/corridor3d';
 import {
   CORRIDOR_STYLE_LABELS,
-  computeSpriteFogFactor,
   loadSavedCorridorStyle,
-  resolveCorridorAtmosphere,
-  resolvePostFxConfig,
   saveCorridorStyle,
   type CorridorStylePresetId,
   type Ps1ResolutionTier,
@@ -20,18 +17,9 @@ import { FOAM_BG, resolveItemArt } from '../../packages/modules/depth-combat/com
 import {
   SPECTRUM_ENEMY_ART,
   SPECTRUM_HANDS_ART,
-  SPECTRUM_HAND_QUAD,
   SPECTRUM_PROP_ART,
 } from '../../packages/modules/depth-combat/components/hud/combat-art/spectrum';
-import {
-  projectEnemy,
-  resolveEnemyVisual,
-  type HudEnemy,
-} from '../../packages/modules/depth-combat/components/hud/hudProjection';
-import {
-  SpriteAssetBank,
-  type SpriteSheetKey,
-} from '../../packages/modules/depth-combat/components/hud/fps-sprite-collider';
+import { SpriteAssetBank } from '../../packages/modules/depth-combat/components/hud/fps-sprite-collider';
 import {
   FPS_JUICE_PRESETS,
   type FpsJuiceConfig,
@@ -52,30 +40,27 @@ import {
   type FpsViewport,
 } from '../../packages/modules/depth-combat/engine/fps-ballistics';
 import { FpsVfxPool } from '../../packages/modules/depth-combat/components/hud/fps-vfx';
+import type { Part } from '../../packages/modules/depth-combat/engine/track';
 import {
-  drawDynamicReticle,
-  drawEnemyTacticalHud,
-  drawGrenadeArcPreview,
-  drawHandsViewmodel,
-  drawLaserSightBeam,
-  drawLockOnReticles,
-  drawSniperScopeOverlay,
-  drawSpectrumHandsViewmodel,
-  drawSpectrumViewmodel,
-} from '../../packages/modules/depth-combat/components/hud/fps-viewmodel';
-import { labels, type Part } from '../../packages/modules/depth-combat/engine/track';
+  FPS_WORLD_H,
+  FPS_WORLD_W,
+  computeWorldEnemies,
+  getWorldEnemyCenter,
+  hitTestWorldAll,
+  renderFpsCombatCanvas,
+  spawnArenaEventFeedback,
+} from '../../packages/modules/depth-combat/components/fps/fps-stage-helpers';
 import {
   ARENA_WAVES,
   Re4ArenaEngine,
-  type ArenaEnemy,
   type ArenaEvent,
   type ArenaIncomingAxe,
   type ArenaWaveKey,
   type ArenaWeaponPack,
 } from './re4-arena-engine';
 
-const WORLD_W = 1280;
-const WORLD_H = 720;
+const WORLD_W = FPS_WORLD_W;
+const WORLD_H = FPS_WORLD_H;
 
 const props = defineProps<{ catalog: GridCaseCatalog }>();
 
@@ -166,183 +151,29 @@ function getCam(): FpsCamera {
   };
 }
 
-function enemyToHudShape(e: ArenaEnemy): HudEnemy {
-  const parts: Part[] = e.revealed ? e.spec.parts : ['shell'];
-  return {
-    uid: e.uid,
-    name: e.revealed ? e.spec.name : '未知',
-    hp: e.hp,
-    maxHp: e.spec.maxHp,
-    // Use smoothly interpolated visualDistance so knockback slides smoothly in Canvas space!
-    distance: e.visualDistance,
-    down: e.downMs,
-    ranged: e.spec.ranged,
-    pursuing: false,
-    defended: !!e.defended,
-    charge: e.chargeMs,
-    perfectMs: e.spec.ranged ? 350 : 185,
-    yellow: engine.isEnemyInYellowWindow(e),
-    windup: e.spec.windupMs,
-    executable: engine.getExecutionTarget()?.uid === e.uid,
-    parts: parts.map((part) => ({ part, x: 0.5, y: 0.45 })),
-  };
-}
-
-interface WorldEnemyLayout {
-  enemy: ArenaEnemy;
-  hud: HudEnemy;
-  sheet: SpriteSheetKey;
-  pose: number;
-  parts: Part[];
-  x: number; // world X (feet center)
-  y: number; // world Y (feet bottom)
-  width: number;
-  height: number;
-}
-
-function computeWorldEnemies(): WorldEnemyLayout[] {
-  const living = [...engine.livingEnemies].sort((a, b) => b.visualDistance - a.visualDistance);
-  return living.map((e, idx) => {
-    const hud = enemyToHudShape(e);
-    const proj = projectEnemy(hud, idx, living.length, WORLD_W / WORLD_H, !juice.sway);
-    const vis = resolveEnemyVisual(hud, e.recentHitMs > 0);
-    return {
-      enemy: e,
-      hud,
-      sheet: vis.sheet,
-      pose: vis.pose,
-      parts: e.revealed ? e.spec.parts : ['shell'],
-      x: proj.x * WORLD_W,
-      y: proj.footY * WORLD_H,
-      width: proj.width * WORLD_W,
-      height: proj.height * WORLD_H,
-    };
-  });
-}
-
-function getWorldEnemyCenter(uid: string): { x: number; y: number } | null {
-  const layout = computeWorldEnemies().find((item) => item.enemy.uid === uid);
-  if (!layout) return null;
-  return { x: layout.x, y: layout.y - layout.height * 0.52 };
-}
-
-function getAxeWorldState(axe: ArenaIncomingAxe): { x: number; y: number; r: number } {
-  const thrower = computeWorldEnemies().find((l) => l.enemy.uid === axe.enemyUid);
-  const startX = thrower ? thrower.x : WORLD_W * 0.5;
-  const startY = thrower ? thrower.y - thrower.height * 0.72 : WORLD_H * 0.35;
-  const t = Math.min(1, axe.progress);
-  const x = startX + (WORLD_W * 0.5 + axe.xOffset - startX) * t;
-  const arc = Math.sin(t * Math.PI) * -70;
-  const y = startY + (WORLD_H * 0.52 - startY) * t + arc;
-  const r = 14 + t * 28;
-  return { x, y, r };
-}
-
-function hitTestWorldAll(
-  wx: number,
-  wy: number,
-  penetrate = false,
-): { axe?: ArenaIncomingAxe; hits: Array<{ layout: WorldEnemyLayout; part: Part; lx: number; ly: number }> } {
-  // Check incoming flying axes first so shooting an axe out of the air feels snappy!
-  for (const axe of engine.incomingAxes) {
-    const st = getAxeWorldState(axe);
-    if (Math.hypot(wx - st.x, wy - st.y) <= st.r + 8) {
-      return { axe, hits: [] };
-    }
-  }
-
-  // Front-to-back pixel-accurate alpha + anatomy sprite hit testing
-  const layouts = [...computeWorldEnemies()].sort((a, b) => a.enemy.visualDistance - b.enemy.visualDistance);
-  const hits: Array<{ layout: WorldEnemyLayout; part: Part; lx: number; ly: number }> = [];
-  for (const l of layouts) {
-    const res = spriteBank.hitTestSprite(wx, wy, l.sheet, l.pose, l.parts, {
-      x: l.x,
-      y: l.y,
-      width: l.width,
-      height: l.height,
-      swayAngle: l.enemy.swayAngle,
-    });
-    if (res) {
-      hits.push({ layout: l, part: res.part, lx: res.lx, ly: res.ly });
-      if (!penetrate) break;
-    }
-  }
-  return { hits };
-}
-
 function hexColorToNumber(hex: string): number {
   const n = Number.parseInt(hex.replace('#', ''), 16);
   return Number.isFinite(n) ? n : 0xffb454;
 }
 
-function spawnEventFeedback(events: ArenaEvent[], fallbackWx: number, fallbackWy: number): void {
-  for (const ev of events) {
-    if (ev.dmg && ev.kind !== 'hurt' && ev.kind !== 'block') {
-      damageLog.push({ time: performance.now(), dmg: ev.dmg });
-    }
-    const enemyCenter = ev.enemyUid ? getWorldEnemyCenter(ev.enemyUid) : null;
-    const wx = ev.wx ?? enemyCenter?.x ?? fallbackWx;
-    const wy = ev.wy ?? enemyCenter?.y ?? fallbackWy;
+function queryWorld(wx: number, wy: number, penetrate = false) {
+  return hitTestWorldAll(engine, spriteBank, wx, wy, penetrate, !juice.sway, false);
+}
 
-    if (ev.kind === 'miss') {
-      aim.hitmarkerTimer = 0.12;
-      aim.hitmarkerType = 'miss';
-      if (juice.vfx) {
-        vfx.spawnSparks(wx, wy, 5, '#94a3b8', 'world');
-        vfx.spawnText(wx, wy - 14, ev.label, ev.color, false, 0.55);
-      }
-      continue;
-    }
-    if (ev.kind === 'hurt') {
-      if (juice.shakeScale > 0) aim.shakePower = Math.max(aim.shakePower, 18 * juice.shakeScale);
-      if (juice.vfx) vfx.spawnText(WORLD_W * 0.5, WORLD_H * 0.28, ev.label, ev.color, true);
-      continue;
-    }
-    if (ev.kind === 'parry' || ev.kind === 'axe_intercept') {
-      if (juice.hitstop) aim.hitstopTimer = 0.045;
-      if (juice.vfx) {
-        vfx.spawnShockwave(wx, wy, 90, ev.kind === 'axe_intercept' ? '#fbbf24' : '#7dd3fc', 0.3);
-        vfx.spawnSparks(wx, wy, 18, ev.color, 'world');
-        vfx.spawnText(wx, wy - 20, ev.label, ev.color, true);
-      }
-      continue;
-    }
-    if (ev.kind === 'flash') {
-      if (juice.vfx) {
-        vfx.spawnShockwave(WORLD_W / 2, WORLD_H / 2, 520, '#f8fafc', 0.45);
-        vfx.spawnText(WORLD_W / 2, WORLD_H * 0.34, ev.label, ev.color, true, 1.1);
-      }
-      continue;
-    }
-    if (
-      ev.kind === 'execute' ||
-      ev.kind === 'shatter' ||
-      ev.kind === 'overload' ||
-      ev.kind === 'ricochet' ||
-      ev.kind === 'hit' ||
-      ev.kind === 'aoe' ||
-      ev.kind === 'burn'
-    ) {
-      aim.hitmarkerTimer = 0.16;
-      aim.hitmarkerType = ev.isArmor ? 'armor' : ev.isCrit ? 'crit' : 'hit';
-      if (ev.isCrit && juice.hitstop) aim.hitstopTimer = ev.kind === 'shatter' || ev.kind === 'overload' ? 0.042 : 0.03;
-      if (juice.vfx) {
-        if (ev.kind === 'shatter') {
-          vfx.spawnIceShards(wx, wy);
-        } else if (ev.kind === 'overload') {
-          vfx.spawnShockwave(wx, wy, 125, '#c084fc', 0.34);
-          vfx.spawnSparks(wx, wy, 20, '#e879f9', 'world');
-        } else if (ev.kind === 'ricochet' || ev.isArmor) {
-          vfx.spawnRicochetSparks(wx, wy);
-        } else if (ev.kind === 'execute' || ev.part === 'head') {
-          vfx.spawnBloodMist(wx, wy, true);
-        } else {
-          vfx.spawnSparks(wx, wy, ev.isCrit ? 12 : 6, ev.color, 'world');
-        }
-        vfx.spawnText(wx + (Math.random() - 0.5) * 14, wy - 16, ev.label, ev.color, !!ev.big);
-      }
-    }
-  }
+function enemyCenter(uid: string): { x: number; y: number } | null {
+  return getWorldEnemyCenter(engine, uid, !juice.sway);
+}
+
+function spawnEventFeedback(events: ArenaEvent[], fallbackWx: number, fallbackWy: number): void {
+  spawnArenaEventFeedback(engine, events, fallbackWx, fallbackWy, {
+    aim,
+    vfx,
+    juice,
+    respectJuiceToggles: true,
+    onDamageDealt: (dmg) => {
+      damageLog.push({ time: performance.now(), dmg });
+    },
+  });
 }
 
 function startReload(): void {
@@ -420,7 +251,7 @@ function firePrimary(): void {
   }
 
   if (w.paradigm === 'melee') {
-    const q = hitTestWorldAll(worldAim.x, worldAim.y, false);
+    const q = queryWorld(worldAim.x, worldAim.y, false);
     const evs = engine.fireWeapon(
       w,
       q.hits.map((h) => ({
@@ -461,10 +292,10 @@ function firePrimary(): void {
     });
   } else if (w.id === 'storm_staff') {
     const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
-    const q = hitTestWorldAll(worldAim.x, worldAim.y, false);
+    const q = queryWorld(worldAim.x, worldAim.y, false);
     const targetId = q.hits[0]?.layout.enemy.uid ?? engine.livingEnemies[0]?.uid;
     if (targetId) {
-      const c = getWorldEnemyCenter(targetId) ?? worldAim;
+      const c = enemyCenter(targetId) ?? worldAim;
       if (juice.vfx) vfx.spawnLightning(startW.x, startW.y, c.x, c.y, '#38bdf8', 3);
       const evs = engine.resolveChainLightning(targetId, w.damage, 3);
       spawnEventFeedback(evs, c.x, c.y);
@@ -474,7 +305,7 @@ function firePrimary(): void {
     else {
       const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
       const targetId = engine.livingEnemies[0]?.uid ?? null;
-      const dest = targetId ? getWorldEnemyCenter(targetId) ?? worldAim : worldAim;
+      const dest = targetId ? enemyCenter(targetId) ?? worldAim : worldAim;
       vfx.projectiles.push({
         type: 'missile',
         p0x: startW.x,
@@ -508,7 +339,7 @@ function firePrimary(): void {
 
     for (const p of pellets) {
       const wp = screenToWorld(p.sx, p.sy, vp, cam);
-      const q = hitTestWorldAll(wp.x, wp.y, !!w.pierce);
+      const q = queryWorld(wp.x, wp.y, !!w.pierce);
       if (q.axe && !interceptedAxe) {
         interceptedAxe = q.axe;
         interceptPt = wp;
@@ -554,7 +385,7 @@ function fireLockedMissiles(): void {
   list.forEach((uid, i) => {
     later(() => {
       if (aim.mana >= 8) aim.mana -= 8;
-      const dest = getWorldEnemyCenter(uid) ?? { x: WORLD_W / 2, y: WORLD_H / 2 };
+      const dest = enemyCenter(uid) ?? { x: WORLD_W / 2, y: WORLD_H / 2 };
       vfx.projectiles.push({
         type: 'missile',
         p0x: startW.x,
@@ -596,7 +427,7 @@ function fireRailgun(charge: number): void {
   if (juice.hitstop) aim.hitstopTimer = 0.04;
   if (juice.vfx) vfx.spawnRailBeam(startW.x, startW.y, wp.x, wp.y);
 
-  const q = hitTestWorldAll(wp.x, wp.y, true);
+  const q = queryWorld(wp.x, wp.y, true);
   const evs = engine.fireWeapon(
     w,
     q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y })),
@@ -807,7 +638,7 @@ function tick(now: number): void {
         aim.beamTickTimer = 0.08;
         const sa = getAimScreenPos({ mouseX, mouseY }, aim);
         const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
-        const q = hitTestWorldAll(wp.x, wp.y, false);
+        const q = queryWorld(wp.x, wp.y, false);
         const evs = engine.fireWeapon(
           w,
           q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y })),
@@ -826,7 +657,7 @@ function tick(now: number): void {
         aim.beamTickTimer = 0.09;
         const sa = getAimScreenPos({ mouseX, mouseY }, aim);
         const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
-        const q = hitTestWorldAll(wp.x, wp.y, false);
+        const q = queryWorld(wp.x, wp.y, false);
         const evs = engine.fireWeapon(
           w,
           q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y })),
@@ -843,7 +674,7 @@ function tick(now: number): void {
         if (lockScanCooldown <= 0) {
           const sa = getAimScreenPos({ mouseX, mouseY }, aim);
           const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
-          const q = hitTestWorldAll(wp.x, wp.y, false);
+          const q = queryWorld(wp.x, wp.y, false);
           if (q.hits[0]) {
             lockedEnemyUids.push(q.hits[0].layout.enemy.uid);
             lockScanCooldown = 0.16;
@@ -860,7 +691,7 @@ function tick(now: number): void {
       firePrimary();
     }
 
-    const impacts = stepProjectiles(vfx.projectiles, dt, (id) => getWorldEnemyCenter(id));
+    const impacts = stepProjectiles(vfx.projectiles, dt, (id) => enemyCenter(id));
     for (const ev of impacts) {
       const p = ev.projectile;
       if (p.type === 'flashbang') {
@@ -875,7 +706,7 @@ function tick(now: number): void {
         if (juice.vfx) vfx.spawnShockwave(ev.x, ev.y, p.aoeRadius || 140, '#f97316');
         spawnEventFeedback(res, ev.x, ev.y);
       } else if (p.type === 'icelance') {
-        const q = hitTestWorldAll(ev.x, ev.y, false);
+        const q = queryWorld(ev.x, ev.y, false);
         const res = engine.fireWeapon(
           w,
           q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: ev.x, wy: ev.y })),
@@ -950,275 +781,34 @@ function tick(now: number): void {
 function renderUnifiedCanvas(now: number, usePostFx: boolean): void {
   const c = fpsCanvasEl.value;
   if (!c) return;
-  const overlayCtx = c.getContext('2d');
-  if (!overlayCtx) return;
-
-  const width = stageSize.value.width;
-  const height = stageSize.value.height;
-  overlayCtx.clearRect(0, 0, width, height);
-
-  let spriteCtx: CanvasRenderingContext2D = overlayCtx;
-  if (usePostFx && worldSpriteCanvas) {
-    if (
-      worldSpriteCanvas.width !== Math.max(160, Math.floor(width)) ||
-      worldSpriteCanvas.height !== Math.max(120, Math.floor(height))
-    ) {
-      worldSpriteCanvas.width = Math.max(160, Math.floor(width));
-      worldSpriteCanvas.height = Math.max(120, Math.floor(height));
-    }
-    const wctx = worldSpriteCanvas.getContext('2d');
-    if (wctx) {
-      wctx.clearRect(0, 0, worldSpriteCanvas.width, worldSpriteCanvas.height);
-      wctx.imageSmoothingEnabled = renderStyle.value !== 'ps1_retro';
-      spriteCtx = wctx;
-    }
-  }
-
   const w = currentWeapon();
   const vp = getViewport();
   const cam = getCam();
-  const scale = baseScale.value * cam.zoom;
   const screenAim = getAimScreenPos({ mouseX, mouseY }, aim);
   const worldAim = screenToWorld(screenAim.x, screenAim.y, vp, cam);
-
-  // Hover detection in unified world space (non-locking visual aid only!)
-  const hoverCheck = hitTestWorldAll(worldAim.x, worldAim.y, false);
-  const hoveredHit = hoverCheck.hits[0];
-
-  const atmSpec = resolveCorridorAtmosphere(
-    'standard',
-    usePostFx ? renderStyle.value : 'realistic',
-    ps1Tier.value,
-  );
-  const fxCfg = resolvePostFxConfig(usePostFx ? renderStyle.value : 'realistic', ps1Tier.value);
-  const layouts = computeWorldEnemies();
-  const axeImg = spriteBank.propImages.flyingAxe;
-
-  // ============== PASS A: WORLD SPRITES + VIEWMODEL (enters Post-FX Shader) ==============
-  spriteCtx.save();
-  spriteCtx.translate(width / 2 + cam.shakeX, height / 2 + cam.shakeY);
-  spriteCtx.scale(scale, scale);
-  spriteCtx.translate(-cam.camX, -cam.camY);
-
-  // 1. Living enemies (back-to-front) with distance-matched fog
-  for (const l of layouts) {
-    const e = l.enemy;
-    const enemyFog = computeSpriteFogFactor(e.visualDistance, atmSpec.fogDensity, fxCfg.spriteFogMax);
-    spriteBank.drawSpriteTarget(
-      spriteCtx,
-      l.sheet,
-      l.pose,
-      {
-        x: l.x,
-        y: l.y,
-        width: l.width,
-        height: l.height,
-        swayAngle: e.swayAngle,
-        hitFlash: e.hitFlash,
-        chill: e.chill,
-        frozen: e.frozenTimer > 0,
-        burning: e.burnTimer > 0,
-        down: e.downMs > 0,
-        unknown: !e.revealed,
-        legStagger: e.legStagger,
-        fogAmount: enemyFog,
-        fogColor: atmSpec.fogColorCss,
-      },
-      e.decals,
-      {
-        nowMs: now,
-        parts: l.parts,
-        hoverPart: hoveredHit?.layout.enemy.uid === e.uid ? hoveredHit.part : null,
-      },
-    );
-  }
-
-  // 2. Incoming rotating thrown axes body (ring & text live on crisp overlay pass)
-  for (const axe of engine.incomingAxes) {
-    const st = getAxeWorldState(axe);
-    spriteCtx.save();
-    spriteCtx.translate(st.x, st.y);
-    spriteCtx.rotate(now * 0.022);
-    if (axeImg) {
-      const sz = st.r * 2.1;
-      spriteCtx.drawImage(axeImg, -sz / 2, -sz / 2, sz, sz);
-    } else {
-      spriteCtx.fillStyle = '#92400e';
-      spriteCtx.fillRect(-3, -st.r * 0.8, 6, st.r * 1.6);
-      spriteCtx.fillStyle = '#e2e8f0';
-      spriteCtx.beginPath();
-      spriteCtx.moveTo(0, -st.r * 0.65);
-      spriteCtx.lineTo(st.r * 0.72, -st.r * 0.25);
-      spriteCtx.lineTo(st.r * 0.55, st.r * 0.25);
-      spriteCtx.lineTo(0, 0);
-      spriteCtx.closePath();
-      spriteCtx.fill();
-    }
-    spriteCtx.restore();
-  }
-
-  // 3. Beams, projectiles & world sparks
-  const beamDraw = aim.beamActive
-    ? {
-        x1: screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam).x,
-        y1: screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam).y,
-        x2: worldAim.x,
-        y2: worldAim.y,
-        frost: w.id === 'frost_prism',
-        focused: aim.adsProgress > 0.5,
-      }
-    : undefined;
-  vfx.drawBeamsAndProjectiles(spriteCtx, beamDraw);
-  vfx.drawParticles(spriteCtx, 'world');
-  spriteCtx.restore();
-
-  vfx.drawShells(spriteCtx);
-  vfx.drawParticles(spriteCtx, 'screen');
-
-  // 4. First-person weapon hands (enters the SAME Post-FX Shader!)
-  const inScope = w.optic === 'scope' && aim.adsProgress > 0.58;
-  const handsImg = spriteBank.handsImage;
-  const specQuad = SPECTRUM_HAND_QUAD[w.id];
-  const specSheetImg = specQuad
-    ? specQuad.sheet === 'arcane'
-      ? spriteBank.handsArcaneImage
-      : spriteBank.handsScifiImage
-    : null;
-  if (inScope) {
-    lastMuzzle = { x: width * 0.55, y: height * 0.8 };
-  } else if (specQuad && specSheetImg) {
-    const m = drawSpectrumHandsViewmodel(
-      spriteCtx,
-      specSheetImg,
-      specQuad.qx,
-      specQuad.qy,
-      w,
-      aim,
-      screenAim,
-      { width, height },
-      juice,
-      now,
-    );
-    lastMuzzle = { x: m.muzzleX, y: m.muzzleY };
-  } else if (handsImg && w.re4HandKind) {
-    const m = drawHandsViewmodel(
-      spriteCtx,
-      handsImg,
-      w.re4HandKind,
-      w,
-      aim,
-      screenAim,
-      { width, height },
-      juice,
-      engine.guardRemainingMs > 0,
-    );
-    lastMuzzle = { x: m.muzzleX, y: m.muzzleY };
-  } else {
-    drawSpectrumViewmodel(spriteCtx, w, aim, screenAim, { width, height }, juice, now);
-    lastMuzzle = { x: width * 0.62, y: height * 0.72 };
-  }
-
-  // ============== PASS B: CRISP TACTICAL HUD OVERLAY ==============
-  overlayCtx.save();
-  overlayCtx.translate(width / 2 + cam.shakeX, height / 2 + cam.shakeY);
-  overlayCtx.scale(scale, scale);
-  overlayCtx.translate(-cam.camX, -cam.camY);
-
-  for (const l of layouts) {
-    const e = l.enemy;
-    drawEnemyTacticalHud(overlayCtx, {
-      x: l.x,
-      y: l.y - l.height - 8,
-      label: `${e.uid} ${e.revealed ? e.spec.name : '未知'}`,
-      distance: e.distance,
-      hp: e.hp,
-      maxHp: e.spec.maxHp,
-      stance: e.stance,
-      maxStance: e.spec.maxStance,
-      shieldHp: e.shieldHp,
-      maxShield: e.spec.maxShield,
-      chargeMs: e.chargeMs,
-      windupMs: e.spec.windupMs,
-      perfectMs: e.spec.ranged ? 350 : 185,
-      inYellow: engine.isEnemyInYellowWindow(e),
-      downMs: e.downMs,
-      frozen: e.frozenTimer > 0,
-      burning: e.burnTimer > 0,
-      enraged: e.enraged,
-      stunned: e.stunMs > 0,
-    });
-  }
-
-  for (const axe of engine.incomingAxes) {
-    const st = getAxeWorldState(axe);
-    const inYellow = engine.isAxeInYellowWindow(axe);
-    overlayCtx.save();
-    overlayCtx.translate(st.x, st.y);
-    overlayCtx.strokeStyle = inYellow ? '#fef08a' : '#f97316';
-    overlayCtx.lineWidth = inYellow ? 3 : 2;
-    overlayCtx.beginPath();
-    overlayCtx.arc(0, 0, st.r + 5, 0, Math.PI * 2);
-    overlayCtx.stroke();
-    overlayCtx.restore();
-
-    overlayCtx.save();
-    overlayCtx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
-    overlayCtx.textAlign = 'center';
-    overlayCtx.fillStyle = inYellow ? '#fef08a' : '#fdba74';
-    overlayCtx.fillText(inYellow ? '[SPACE] 弹斧!' : '射击拦截', st.x, st.y + st.r + 15);
-    overlayCtx.restore();
-  }
-
-  vfx.drawTexts(overlayCtx);
-  overlayCtx.restore();
-
-  if (inScope) {
-    drawSniperScopeOverlay(overlayCtx, aim, screenAim, { width, height }, now);
-  }
-  if ((w.id === 'flare' || w.id === 'm79_launcher') && aim.adsProgress > 0.25) {
-    drawGrenadeArcPreview(
-      overlayCtx,
-      screenAim,
-      { width, height },
-      w.id === 'flare' ? 'rgba(125, 211, 252, 0.72)' : 'rgba(251, 191, 36, 0.7)',
-      w.id === 'flare' ? 42 : 30,
-    );
-  }
-  if (w.id === 'astral_wand' && lockedEnemyUids.length > 0) {
-    const pts = lockedEnemyUids
-      .map((id) => getWorldEnemyCenter(id))
-      .filter((p): p is { x: number; y: number } => !!p)
-      .map((wp) => worldToScreen(wp.x, wp.y, vp, cam));
-    drawLockOnReticles(overlayCtx, pts);
-  }
-  if (!inScope && w.hasLaser && engine.guardRemainingMs <= 0) {
-    drawLaserSightBeam(
-      overlayCtx,
-      lastMuzzle,
-      screenAim,
-      Boolean(hoveredHit),
-      hoveredHit?.part === 'head' || hoveredHit?.part === 'weak',
-    );
-  }
-
-  let hoverLabel = '';
-  let isOutOfRange = false;
-  if (hoverCheck.axe) {
-    hoverLabel = '飞斧 · 射击击落!';
-  } else if (hoveredHit) {
-    const foe = hoveredHit.layout.enemy;
-    isOutOfRange = foe.distance > w.range;
-    hoverLabel = `${foe.uid} ${labels[hoveredHit.part]} · ${foe.distance.toFixed(1)}m${isOutOfRange ? ' 超距' : ''}`;
-  }
-
-  const ammoPool = engine.activeAmmo;
-  drawDynamicReticle(overlayCtx, w, aim, screenAim, juice, {
-    inScope,
-    re4Style: true,
-    muzzleOrigin: lastMuzzle,
-    isEmpty: w.resType === 'ammo' && !!ammoPool && ammoPool.mag <= 0,
-    isOutOfRange,
-    hoverLabel,
+  lastMuzzle = renderFpsCombatCanvas({
+    canvas: c,
+    worldSpriteCanvas,
+    propScratchCanvas: null,
+    engine,
+    spriteBank,
+    vfx,
+    aim,
+    juice,
+    weapon: w,
+    viewport: vp,
+    cam,
+    baseScale: baseScale.value,
+    width: stageSize.value.width,
+    height: stageSize.value.height,
+    now,
+    usePostFx,
+    renderStyle: renderStyle.value,
+    ps1Tier: ps1Tier.value,
+    screenAim,
+    worldAim,
+    lastMuzzle,
+    lockedEnemyUids,
   });
 }
 
@@ -1327,7 +917,7 @@ function onMouseDown(e: MouseEvent): void {
       if (aim.mana >= 28) {
         aim.mana -= 28;
         const wp = screenToWorld(mouseX, mouseY, getViewport(), getCam());
-        const q = hitTestWorldAll(wp.x, wp.y, false);
+        const q = queryWorld(wp.x, wp.y, false);
         const tid = q.hits[0]?.layout.enemy.uid ?? engine.livingEnemies[0]?.uid;
         if (tid) spawnEventFeedback(engine.resolveChainLightning(tid, 75, 4), wp.x, wp.y);
       }
@@ -1464,7 +1054,7 @@ onMounted(() => {
         frozenTimer: e.frozenTimer,
       })),
       partPoint: (uid: string, part: Part) => {
-        const l = computeWorldEnemies().find((item) => item.enemy.uid === uid);
+        const l = computeWorldEnemies(engine, !juice.sway).find((item) => item.enemy.uid === uid);
         if (!l || !rect) return null;
         const local = spriteBank.getPartLocalCenter(l.sheet, l.pose, l.parts, part);
         const rx = (local.lx / 160 - 0.5) * l.width;
