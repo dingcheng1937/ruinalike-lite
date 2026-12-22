@@ -23,7 +23,7 @@
     "export:schemas": "node --experimental-strip-types tools/schema-export/export-schemas.ts",
     "graph": "node --experimental-strip-types tools/puzzle-graph/analyze-graph.ts",
     "typecheck": "vue-tsc --noEmit && tsc --noEmit -p tools/tsconfig.json",
-    "lint": "oxlint packages games tools tests vite.config.ts && pnpm format:check",
+    "lint": "oxlint packages games apps tools tests vite.config.ts && pnpm format:check",
     "format:check": "prettier --single-quote --print-width 100 --end-of-line auto --check packages/modules/depth-combat/engine/track.ts packages/modules/depth-combat/engine/belt.ts packages/modules/depth-combat/engine/track-result.ts packages/modules/depth-combat/components/BeltPanel.vue packages/modules/depth-combat/hooks.ts",
     "test": "node --experimental-strip-types --test \"tests/*.test.ts\"",
     "test:combat:balance": "node --experimental-strip-types tests/combat-strategy.test.ts",
@@ -32,10 +32,13 @@
     "test:e2e:demo": "node --experimental-strip-types tests/e2e/rpd-demo.mjs",
     "test:e2e:last-roll": "node --experimental-strip-types tests/e2e/rpd-last-roll.mjs",
     "test:e2e:combat-lab": "node --experimental-strip-types tests/e2e/combat-lab.mjs",
+    "test:e2e:spectrum": "node --experimental-strip-types tests/e2e/spectrum-breach.mjs",
     "test:e2e:last-roll:fallback": "node --experimental-strip-types tests/e2e/rpd-last-roll.mjs --no-webgl",
     "test:e2e:release": "node --experimental-strip-types tests/e2e/release-regression.mjs",
     "workbench": "vite --config tools/workbench/vite.config.ts --host 127.0.0.1",
-    "combat:lab": "vite --config tools/combat-lab/vite.config.ts --host 127.0.0.1"
+    "combat:lab": "vite --config tools/combat-lab/vite.config.ts --host 127.0.0.1",
+    "dev:spectrum": "vite --config apps/spectrum-breach/vite.config.ts --host 127.0.0.1",
+    "build:spectrum": "vite build --config apps/spectrum-breach/vite.config.ts"
   },
   "dependencies": {
     "inkjs": "2.4.0",
