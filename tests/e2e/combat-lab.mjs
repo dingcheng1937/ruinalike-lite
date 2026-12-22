@@ -252,13 +252,40 @@ try {
   assert.equal((await page.evaluate(() => window.__rangeLabState())).slowMo, true);
   await page.keyboard.press('Space');
 
-  // 5. RE4R Real-Time 2D FPS Arena (/re4-arena) unified single-Canvas world + pixel collider
+  // 5. RE4R Real-Time 2D FPS Arena (/re4-arena) unified single-Canvas world + pixel collider + post-fx styles
   await page.goto(url + 're4-arena', { waitUntil: 'networkidle' });
   await page.getByTestId('re4-arena').waitFor({ state: 'visible', timeout: 5000 });
   await page.waitForFunction(() => window.__re4ArenaDebug?.().assetsReady === true, { timeout: 5000 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.waitForTimeout(200);
+  const arenaDefaultStyle = await page.evaluate(() => window.__re4ArenaDebug());
+  assert.equal(arenaDefaultStyle.renderStyle, 'ps1_retro', 'default style must be ps1_retro');
+  assert.equal(arenaDefaultStyle.ps1Tier, '360p', 'default PS1 tier must be 360p (640x360)');
+  assert.equal(arenaDefaultStyle.postFxActive, true, 'post-fx shader must be active in default mode');
+  await page.screenshot({ path: path.join(runDir, 're4-arena-ps1.png') });
   await page.screenshot({ path: path.join(runDir, 're4-arena-live.png') });
+
+  // Switch PS1 tier to 270p, then comic_ink, then realistic, then back to default ps1_retro 360p
+  await page.getByTestId('arena-ps1-270p').click();
+  assert.equal((await page.evaluate(() => window.__re4ArenaDebug())).ps1Tier, '270p');
+  await page.getByTestId('arena-style-comic_ink').click();
+  await page.waitForTimeout(180);
+  const arenaComic = await page.evaluate(() => window.__re4ArenaDebug());
+  assert.equal(arenaComic.renderStyle, 'comic_ink');
+  assert.equal(arenaComic.postFxActive, true);
+  await page.screenshot({ path: path.join(runDir, 're4-arena-comic.png') });
+
+  await page.getByTestId('arena-style-realistic').click();
+  await page.waitForTimeout(180);
+  const arenaReal = await page.evaluate(() => window.__re4ArenaDebug());
+  assert.equal(arenaReal.renderStyle, 'realistic');
+  assert.equal(arenaReal.postFxActive, false);
+  await page.screenshot({ path: path.join(runDir, 're4-arena-realistic.png') });
+
+  await page.getByTestId('arena-style-ps1_retro').click();
+  await page.getByTestId('arena-ps1-360p').click();
+  await page.getByText('重置当前波次').click();
+  await page.waitForTimeout(180);
 
   // Verify true miss on transparent corridor wall consumes ammo without dealing damage
   const arenaStart = await page.evaluate(() => window.__re4ArenaDebug());
@@ -325,6 +352,18 @@ try {
   await page.getByTestId('run-combat').waitFor({ state: 'visible', timeout: 5000 });
   await page.waitForFunction(() => window.__fpsRunDebug?.().assetsReady === true, { timeout: 5000 });
   await page.waitForTimeout(220);
+  const runStyleCheck = await page.evaluate(() => window.__fpsRunDebug());
+  assert.equal(runStyleCheck.renderStyle, 'ps1_retro', 'fps-run default style must be ps1_retro');
+  assert.equal(runStyleCheck.ps1Tier, '360p', 'fps-run default PS1 tier must be 360p');
+  assert.equal(runStyleCheck.postFxActive, true, 'fps-run post-fx must be active');
+  await page.screenshot({ path: path.join(runDir, 'fps-run-ps1.png') });
+
+  await page.getByTestId('run-hud-style-comic_ink').click();
+  await page.waitForTimeout(180);
+  assert.equal((await page.evaluate(() => window.__fpsRunDebug())).renderStyle, 'comic_ink');
+  await page.screenshot({ path: path.join(runDir, 'fps-run-comic.png') });
+  await page.getByTestId('run-hud-style-ps1_retro').click();
+  await page.waitForTimeout(120);
 
   // Verify true miss on empty corridor wall
   await page.mouse.move(80, 120);
