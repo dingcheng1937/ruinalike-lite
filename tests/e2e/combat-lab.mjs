@@ -373,13 +373,42 @@ try {
   assert.ok(runAfterMiss.combat && runAfterMiss.combat.stats.misses >= 1, 'fps-run true miss recorded');
   assert.equal(runAfterMiss.combat.hasLaser, true, 'precision_exec preset should have laser sight active');
 
-  // Shoot the corridor explosive barrel prop to trigger burn AOE
-  const barrel = runAfterMiss.combat.props?.find((p) => p.kind === 'barrel');
-  assert.ok(barrel, 'stage 1 must include an explosive barrel prop');
-  await page.mouse.move(barrel.x, barrel.y);
-  await page.waitForTimeout(100);
-  await page.mouse.click(barrel.x, barrel.y);
-  await page.waitForTimeout(90);
+  // Hold ADS and land a real laser-guided headshot while enemies are full HP so laser_sight triggers reliably
+  await page.mouse.down({ button: 'right' });
+  await page.waitForTimeout(220);
+  for (let i = 0; i < 6; i++) {
+    const cur = await page.evaluate(() => window.__fpsRunDebug());
+    if (cur.combat && cur.combat.stats.modTriggers >= 1) break;
+    const target = cur.combat?.enemies?.[0];
+    if (!target) break;
+    const pt = await page.evaluate((uid) => window.__fpsRunDebug().combat?.partPoint(uid, 'head') ?? null, target.uid);
+    if (!pt) break;
+    await page.mouse.move(pt.x, pt.y);
+    await page.waitForTimeout(90);
+    const refined = await page.evaluate((uid) => window.__fpsRunDebug().combat?.partPoint(uid, 'head') ?? null, target.uid);
+    if (refined) {
+      await page.mouse.move(refined.x, refined.y);
+      await page.waitForTimeout(45);
+    }
+    await page.mouse.click(refined?.x ?? pt.x, refined?.y ?? pt.y);
+    await page.waitForTimeout(95);
+    if (cur.combat?.ammo?.mag === 0) {
+      await page.keyboard.press('KeyR');
+      await page.waitForTimeout(1250);
+    }
+  }
+
+  // Shoot the corridor explosive barrel prop while still ADS to trigger burn AOE
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const cur = await page.evaluate(() => window.__fpsRunDebug());
+    if (cur.combat && cur.combat.stats.propsTriggered >= 1) break;
+    const barrel = cur.combat?.props?.find((p) => p.kind === 'barrel');
+    if (!barrel) break;
+    await page.mouse.move(barrel.x, barrel.y);
+    await page.waitForTimeout(120);
+    await page.mouse.click(barrel.x, barrel.y);
+    await page.waitForTimeout(110);
+  }
   await page.screenshot({ path: path.join(runDir, 'fps-run-combat.png') });
   const runAfterBarrel = await page.evaluate(() => window.__fpsRunDebug());
   assert.ok(
@@ -387,8 +416,7 @@ try {
     'shooting explosive barrel must trigger prop explosion',
   );
 
-  // Aim real ADS laser shots at Stage 1 enemies until cleared into dual-dimension report
-  await page.mouse.down({ button: 'right' });
+  // Finish remaining Stage 1 enemies into dual-dimension report
   let capturedCombatShot = true;
   for (let i = 0; i < 42; i++) {
     const st = await page.evaluate(() => window.__fpsRunDebug());
@@ -401,13 +429,6 @@ try {
       await page.waitForTimeout(90);
       await page.mouse.click(pt.x, pt.y);
       await page.waitForTimeout(95);
-      if (!capturedCombatShot) {
-        const mid = await page.evaluate(() => window.__fpsRunDebug());
-        if (mid.combat && mid.combat.stats.shotsHit >= 1) {
-          await page.screenshot({ path: path.join(runDir, 'fps-run-combat.png') });
-          capturedCombatShot = true;
-        }
-      }
       if (st.combat?.ammo?.mag === 0) {
         await page.keyboard.press('KeyR');
         await page.waitForTimeout(1250);
