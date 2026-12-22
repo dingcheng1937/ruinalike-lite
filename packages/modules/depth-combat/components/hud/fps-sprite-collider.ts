@@ -27,6 +27,10 @@ export interface SpriteRenderTransform {
   unknown: boolean;
   /** 0..1 knee-drop visual offset after leg hit. */
   legStagger?: number;
+  /** 0..1 atmospheric fog blend matching the 3D corridor FogExp2 curve. */
+  fogAmount?: number;
+  /** Hex CSS fog color (e.g. '#050709') matching the active corridor atmosphere. */
+  fogColor?: string;
   /** Optional visual overlays for elite archetypes (pure visual). */
   shieldActive?: boolean;
   regenerating?: boolean;
@@ -93,6 +97,7 @@ export class SpriteAssetBank {
   private maskCache = new Map<string, CachedMask>();
   private whiteCanvasCache = new Map<string, HTMLCanvasElement>();
   private iceCanvasCache = new Map<string, HTMLCanvasElement>();
+  private fogCanvasCache = new Map<string, HTMLCanvasElement>();
 
   load(urls: Partial<Record<SpriteAssetKey, string>>): void {
     const entries = Object.entries(urls) as Array<[SpriteAssetKey, string | undefined]>;
@@ -107,6 +112,7 @@ export class SpriteAssetBank {
           this.maskCache.clear();
           this.whiteCanvasCache.clear();
           this.iceCanvasCache.clear();
+          this.fogCanvasCache.clear();
         }
       };
       img.src = url;
@@ -246,7 +252,7 @@ export class SpriteAssetBank {
     const img = this.getSpriteImage(sheet);
     if (!img) return null;
     const safePose = Math.max(0, Math.min(POSE_COUNT - 1, Math.floor(pose)));
-    const key = `${sheet}:${safePose}`;
+    const key = `${sheet}:${safePose}:${color}`;
     const existing = cache.get(key);
     if (existing) return existing;
 
@@ -388,8 +394,10 @@ export class SpriteAssetBank {
 
     ctx.save();
 
-    // 1. Ground contact shadow or range standee base
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+    // 1. Ground contact shadow or range standee base (attenuated by distance fog)
+    const fogAlpha = Math.max(0, Math.min(0.9, transform.fogAmount ?? 0));
+    const shadowAlpha = 0.48 * (1 - fogAlpha * 0.65);
+    ctx.fillStyle = `rgba(0, 0, 0, ${shadowAlpha.toFixed(3)})`;
     ctx.beginPath();
     ctx.ellipse(x, y + 3, width * 0.42, Math.max(4, height * 0.04), 0, 0, Math.PI * 2);
     ctx.fill();
@@ -427,6 +435,22 @@ export class SpriteAssetBank {
         height,
       );
       ctx.restore();
+
+      // 2b. Distance-matched corridor fog silhouette tint so far sprites melt into gloom
+      if (fogAlpha > 0.02) {
+        const fogSil = this.getTintedSilhouette(
+          sheet,
+          safePose,
+          transform.fogColor ?? '#050709',
+          this.fogCanvasCache,
+        );
+        if (fogSil) {
+          ctx.save();
+          ctx.globalAlpha = fogAlpha;
+          ctx.drawImage(fogSil, -width / 2, -height, width, height);
+          ctx.restore();
+        }
+      }
 
       // 3. True contour hit-flash (no white rectangular boxes!)
       if (hitFlash > 0.1) {

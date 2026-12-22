@@ -1,5 +1,15 @@
 import * as THREE from 'three';
 import { CORRIDOR_TEXTURES } from './combat-art/corridor';
+import {
+  CORRIDOR_POSTFX_FRAG,
+  CORRIDOR_POSTFX_VERT,
+  computeRetroTargetSize,
+  resolveCorridorAtmosphere,
+  resolvePostFxConfig,
+  type CorridorAtmospherePreset,
+  type CorridorStylePresetId,
+  type Ps1ResolutionTier,
+} from './corridor-postfx';
 
 export const CORRIDOR_CAMERA_SPEC = {
   fovDeg: 58,
@@ -33,7 +43,13 @@ export interface CorridorFrameState {
   /** Optional dynamic muzzle point light color (hex). */
   flashColorHex?: number;
   /** Optional corridor atmosphere preset driven by mutators (pure visual lighting). */
-  atmospherePreset?: 'standard' | 'blackout' | 'red_alert' | 'cryo' | 'storm';
+  atmospherePreset?: CorridorAtmospherePreset;
+  /** Optional 2.5D unified post-processing style preset (default 'realistic' direct path). */
+  stylePreset?: CorridorStylePresetId;
+  /** Optional PS1 retro internal resolution tier ('270p' | '360p'). */
+  ps1Tier?: Ps1ResolutionTier;
+  /** Optional offscreen 2D world sprite canvas composited inside the same post-fx shader. */
+  spriteCanvas?: HTMLCanvasElement | null;
 }
 
 function clamp(v: number, min: number, max: number): number {
@@ -77,10 +93,24 @@ export class Corridor3D {
   private readonly disposables: Array<{ dispose(): void }> = [];
   private readonly loader = new THREE.TextureLoader();
   private disposed = false;
+  private viewWidth = 1280;
+  private viewHeight = 720;
   private smoothedLightX = 0.5;
   private smoothedLightY = 0.45;
   private smoothedZ = 0;
   private smoothedFov = CORRIDOR_CAMERA_SPEC.fovDeg;
+
+  // Lazy post-fx pipeline resources (only allocated when stylePreset !== 'realistic')
+  private readonly supportsDepthTexture: boolean;
+  private postScene: THREE.Scene | null = null;
+  private postCamera: THREE.OrthographicCamera | null = null;
+  private postGeo: THREE.PlaneBufferGeometry | null = null;
+  private postMat: THREE.ShaderMaterial | null = null;
+  private sceneRT: THREE.WebGLRenderTarget | null = null;
+  private sceneRTMode: CorridorStylePresetId | null = null;
+  private spriteTex: THREE.CanvasTexture | null = null;
+  private spriteCanvasRef: HTMLCanvasElement | null = null;
+  private emptyTex: THREE.DataTexture | null = null;
 
   constructor(host: HTMLElement) {
     if (!webglSupported()) {
@@ -94,6 +124,8 @@ export class Corridor3D {
 
     const w = Math.max(320, host.clientWidth || 1280);
     const h = Math.max(180, host.clientHeight || 720);
+    this.viewWidth = w;
+    this.viewHeight = h;
 
     this.camera = new THREE.PerspectiveCamera(CORRIDOR_CAMERA_SPEC.fovDeg, w / h, 0.1, 48);
     this.camera.position.set(0, CORRIDOR_CAMERA_SPEC.eyeY, 0);
@@ -109,6 +141,9 @@ export class Corridor3D {
     this.renderer.setSize(w, h, false);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
+    this.supportsDepthTexture =
+      this.renderer.capabilities.isWebGL2 ||
+      Boolean(this.renderer.extensions.get('WEBGL_depth_texture'));
     const dom = this.renderer.domElement;
     dom.style.width = '100%';
     dom.style.height = '100%';
@@ -393,10 +428,133 @@ export class Corridor3D {
     }
   }
 
+  private ensurePostFx(): THREE.ShaderMaterial {
+    if (this.postMat && this.postScene && this.postCamera) return this.postMat;
+
+    const emptyData = new Uint8Array([0, 0, 0, 0]);
+    this.emptyTex = new THREE.DataTexture(emptyData, 1, 1, THREE.RGBAFormat);
+    this.emptyTex.needsUpdate = true;
+
+    this.postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.postScene = new THREE.Scene();
+    this.postGeo = new THREE.PlaneBufferGeometry(2, 2);
+    this.postMat = new THREE.ShaderMaterial({
+      vertexShader: CORRIDOR_POSTFX_VERT,
+      fragmentShader: CORRIDOR_POSTFX_FRAG,
+      toneMapped: false,
+      depthTest: false,
+      depthWrite: false,
+      uniforms: {
+        uSceneColor: { value: this.emptyTex },
+        uSceneDepth: { value: this.emptyTex },
+        uSpriteOverlay: { value: this.emptyTex },
+        uResolution: { value: new THREE.Vector2(this.viewWidth, this.viewHeight) },
+        uPixelRes: { value: new THREE.Vector2(640, 360) },
+        uMode: { value: 1.0 },
+        uHasDepth: { value: 0.0 },
+        uCameraNear: { value: this.camera.near },
+        uCameraFar: { value: this.camera.far },
+        uColorLevels: { value: 24.0 },
+        uDitherStrength: { value: 0.92 },
+        uOutlineThickness: { value: 1.55 },
+        uDepthEdgeThreshold: { value: 0.018 },
+        uLumaEdgeThreshold: { value: 0.16 },
+        uSpriteOutlinePx: { value: 2.0 },
+        uCelBands: { value: 4.5 },
+        uHatchStrength: { value: 0.24 },
+        uScanlineStrength: { value: 0.08 },
+        uVignetteStrength: { value: 0.36 },
+        uFogColor: { value: new THREE.Color(0x050709) },
+      },
+    });
+    const quad = new THREE.Mesh(this.postGeo, this.postMat);
+    quad.frustumCulled = false;
+    this.postScene.add(quad);
+    return this.postMat;
+  }
+
+  private ensureSceneRT(
+    preset: Exclude<CorridorStylePresetId, 'realistic'>,
+    ps1Tier: Ps1ResolutionTier,
+  ): THREE.WebGLRenderTarget {
+    const cfg = resolvePostFxConfig(preset, ps1Tier);
+    const size =
+      preset === 'ps1_retro'
+        ? computeRetroTargetSize(this.viewWidth, this.viewHeight, cfg.pixelHeight)
+        : { width: Math.max(160, this.viewWidth), height: Math.max(160, this.viewHeight) };
+    const wantDepth = preset === 'comic_ink' && this.supportsDepthTexture;
+    const hasDepthNow = Boolean(this.sceneRT?.depthTexture);
+
+    if (
+      this.sceneRT &&
+      this.sceneRTMode === preset &&
+      this.sceneRT.width === size.width &&
+      this.sceneRT.height === size.height &&
+      hasDepthNow === wantDepth
+    ) {
+      return this.sceneRT;
+    }
+
+    if (this.sceneRT) {
+      this.sceneRT.depthTexture?.dispose();
+      this.sceneRT.dispose();
+      this.sceneRT = null;
+    }
+
+    const filter = preset === 'ps1_retro' ? THREE.NearestFilter : THREE.LinearFilter;
+    const rt = new THREE.WebGLRenderTarget(size.width, size.height, {
+      minFilter: filter,
+      magFilter: filter,
+      format: THREE.RGBAFormat,
+      depthBuffer: true,
+      stencilBuffer: false,
+    });
+    rt.texture.generateMipmaps = false;
+    if (wantDepth) {
+      const dt = new THREE.DepthTexture(size.width, size.height);
+      dt.type = THREE.UnsignedShortType;
+      dt.minFilter = THREE.NearestFilter;
+      dt.magFilter = THREE.NearestFilter;
+      rt.depthTexture = dt;
+    }
+    this.sceneRT = rt;
+    this.sceneRTMode = preset;
+    return rt;
+  }
+
+  private syncSpriteTexture(
+    canvas: HTMLCanvasElement | null | undefined,
+    preset: Exclude<CorridorStylePresetId, 'realistic'>,
+  ): THREE.Texture {
+    if (!canvas || canvas.width <= 0 || canvas.height <= 0) {
+      return this.emptyTex!;
+    }
+    if (this.spriteCanvasRef !== canvas || !this.spriteTex) {
+      this.spriteTex?.dispose();
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.flipY = true;
+      tex.generateMipmaps = false;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      this.spriteTex = tex;
+      this.spriteCanvasRef = canvas;
+    }
+    const filter = preset === 'ps1_retro' ? THREE.NearestFilter : THREE.LinearFilter;
+    if (this.spriteTex.minFilter !== filter || this.spriteTex.magFilter !== filter) {
+      this.spriteTex.minFilter = filter;
+      this.spriteTex.magFilter = filter;
+      this.spriteTex.needsUpdate = true;
+    }
+    this.spriteTex.needsUpdate = true;
+    return this.spriteTex;
+  }
+
   resize(width: number, height: number): void {
     if (this.disposed) return;
     const w = Math.max(320, Math.floor(width));
     const h = Math.max(180, Math.floor(height));
+    this.viewWidth = w;
+    this.viewHeight = h;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
@@ -484,49 +642,75 @@ export class Corridor3D {
     this.parryLight.intensity = state.parryFlash * 5.8;
 
     const atm = state.atmospherePreset ?? 'standard';
+    const preset: CorridorStylePresetId = state.stylePreset ?? 'realistic';
+    const ps1Tier: Ps1ResolutionTier = state.ps1Tier ?? '360p';
+    const atmSpec = resolveCorridorAtmosphere(atm, preset, ps1Tier);
+
+    this.fog.density = atmSpec.fogDensity;
+    this.fog.color.setHex(atmSpec.fogColorHex);
+    this.scene.background = new THREE.Color(atmSpec.fogColorHex);
+    this.ambientLight.color.setHex(atmSpec.ambientHex);
+    this.ambientLight.intensity = atmSpec.ambientIntensity;
+    this.flashlight.intensity = atmSpec.flashlightIntensity;
+    this.redAlarmLight.color.setHex(atmSpec.alarmHex);
+
     if (atm === 'blackout') {
-      this.ambientLight.intensity = 0.18;
-      this.ambientLight.color.setHex(0x16202a);
-      this.flashlight.intensity = 6.2;
-      this.fog.color.setHex(0x020305);
-      this.scene.background = new THREE.Color(0x020305);
-      this.redAlarmLight.color.setHex(0xd9382e);
       this.redAlarmLight.intensity = 0.6 + state.dangerIntensity * 1.4;
     } else if (atm === 'red_alert') {
-      this.ambientLight.intensity = 0.42;
-      this.ambientLight.color.setHex(0x4b2121);
-      this.flashlight.intensity = 4.9;
-      this.fog.color.setHex(0x0d0404);
-      this.scene.background = new THREE.Color(0x0d0404);
-      this.redAlarmLight.color.setHex(0xff2e2e);
       this.redAlarmLight.intensity = 2.8 + 1.4 * Math.sin(t * 7.5);
     } else if (atm === 'cryo') {
-      this.ambientLight.intensity = 0.56;
-      this.ambientLight.color.setHex(0x284d63);
-      this.flashlight.intensity = 5.0;
-      this.fog.color.setHex(0x050c12);
-      this.scene.background = new THREE.Color(0x050c12);
-      this.redAlarmLight.color.setHex(0x38bdf8);
       this.redAlarmLight.intensity = 1.6 + state.dangerIntensity * 1.2;
     } else if (atm === 'storm') {
-      this.ambientLight.intensity = 0.48;
-      this.ambientLight.color.setHex(0x26334d);
-      this.flashlight.intensity = 5.2;
-      this.fog.color.setHex(0x04070e);
-      this.scene.background = new THREE.Color(0x04070e);
-      this.redAlarmLight.color.setHex(0x818cf8);
       this.redAlarmLight.intensity = 1.5 + (Math.sin(t * 14) > 0.9 ? 2.2 : 0.4);
     } else {
-      this.ambientLight.intensity = 0.52;
-      this.ambientLight.color.setHex(0x2d3b46);
-      this.flashlight.intensity = 5.4;
-      this.fog.color.setHex(0x050709);
-      this.scene.background = new THREE.Color(0x050709);
-      this.redAlarmLight.color.setHex(0xd9382e);
-      this.redAlarmLight.intensity = 1.35 + state.dangerIntensity * 1.65 * (0.6 + 0.4 * Math.sin(t * 6.2));
+      this.redAlarmLight.intensity =
+        1.35 + state.dangerIntensity * 1.65 * (0.6 + 0.4 * Math.sin(t * 6.2));
     }
 
+    if (preset === 'realistic') {
+      this.renderer.setRenderTarget(null);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
+    // Unified 2.5D Post-FX pass (3D corridor + 2D world sprites in the same shader)
+    const cfg = resolvePostFxConfig(preset, ps1Tier);
+    const mat = this.ensurePostFx();
+    const rt = this.ensureSceneRT(preset, ps1Tier);
+    const spriteTex = this.syncSpriteTexture(state.spriteCanvas, preset);
+
+    this.renderer.setRenderTarget(rt);
+    this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
+
+    const pixelRes =
+      preset === 'ps1_retro'
+        ? { width: rt.width, height: rt.height }
+        : { width: this.viewWidth, height: this.viewHeight };
+
+    mat.uniforms.uSceneColor.value = rt.texture;
+    mat.uniforms.uSceneDepth.value = rt.depthTexture ?? this.emptyTex!;
+    mat.uniforms.uSpriteOverlay.value = spriteTex;
+    mat.uniforms.uResolution.value.set(this.viewWidth, this.viewHeight);
+    mat.uniforms.uPixelRes.value.set(pixelRes.width, pixelRes.height);
+    mat.uniforms.uMode.value = preset === 'ps1_retro' ? 1.0 : 2.0;
+    mat.uniforms.uHasDepth.value = rt.depthTexture ? 1.0 : 0.0;
+    mat.uniforms.uCameraNear.value = this.camera.near;
+    mat.uniforms.uCameraFar.value = this.camera.far;
+    mat.uniforms.uColorLevels.value = cfg.colorLevels;
+    mat.uniforms.uDitherStrength.value = cfg.ditherStrength;
+    mat.uniforms.uOutlineThickness.value = cfg.outlineThickness;
+    mat.uniforms.uDepthEdgeThreshold.value = cfg.depthEdgeThreshold;
+    mat.uniforms.uLumaEdgeThreshold.value = cfg.lumaEdgeThreshold;
+    mat.uniforms.uSpriteOutlinePx.value = cfg.spriteOutlinePx;
+    mat.uniforms.uCelBands.value = cfg.celBands;
+    mat.uniforms.uHatchStrength.value = cfg.hatchStrength;
+    mat.uniforms.uScanlineStrength.value = cfg.scanlineStrength;
+    mat.uniforms.uVignetteStrength.value = cfg.vignetteStrength;
+    mat.uniforms.uFogColor.value.setHex(atmSpec.fogColorHex);
+
+    this.renderer.setRenderTarget(null);
+    this.renderer.render(this.postScene!, this.postCamera!);
   }
 
   dispose(): void {
@@ -540,6 +724,21 @@ export class Corridor3D {
       }
     }
     this.disposables.length = 0;
+    this.sceneRT?.depthTexture?.dispose();
+    this.sceneRT?.dispose();
+    this.sceneRT = null;
+    this.sceneRTMode = null;
+    this.spriteTex?.dispose();
+    this.spriteTex = null;
+    this.spriteCanvasRef = null;
+    this.emptyTex?.dispose();
+    this.emptyTex = null;
+    this.postGeo?.dispose();
+    this.postGeo = null;
+    this.postMat?.dispose();
+    this.postMat = null;
+    this.postScene = null;
+    this.postCamera = null;
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.host) {
       this.host.removeChild(this.renderer.domElement);
