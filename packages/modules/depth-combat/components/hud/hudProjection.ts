@@ -439,7 +439,21 @@ export function enemyPartBoxes(
   pose: number,
   parts: readonly HudEnemy['parts'][number][],
 ): EnemyPartRegion[] {
-  const safePose = clamp(pose, 0, 3);
+  const safePose = clamp(pose, 0, 4);
+  if (safePose === 4) {
+    // Dedicated prone ground-struggle hitboxes matching the 5th sprite frame.
+    const proneBoxes: Record<Part, EnemyPartRegion> = {
+      shell: { part: 'shell', x: 82, y: 254, w: 146, h: 64 },
+      head: { part: 'head', x: 136, y: 234, w: 46, h: 46 },
+      body: { part: 'body', x: 94, y: 256, w: 68, h: 44 },
+      legs: { part: 'legs', x: 42, y: 266, w: 66, h: 48 },
+      hand: { part: 'hand', x: 118, y: 274, w: 40, h: 36 },
+      weak: { part: 'weak', x: 102, y: 248, w: 36, h: 36 },
+    };
+    const order: Part[] = ['shell', 'body', 'legs', 'head', 'hand', 'weak'];
+    const present = new Set(parts.map((p) => p.part));
+    return order.filter((p) => present.has(p)).map((p) => proneBoxes[p]);
+  }
   const head =
     sheet === 'latcher'
       ? ([
@@ -462,8 +476,9 @@ export function enemyPartBoxes(
           part,
           x: head[0],
           y: kneel ? head[1] : clamp(head[1] - (lowSlung ? 2 : 6), 48, 196),
-          w: special ? 52 : lowSlung ? 50 : 46,
-          h: special ? 52 : lowSlung ? 44 : 48,
+          // Slight +8px forgiveness for low-res pseudo-3D pixel wobble
+          w: special ? 60 : lowSlung ? 58 : 54,
+          h: special ? 60 : lowSlung ? 52 : 56,
         };
       case 'legs': {
         const top = kneel ? 228 : lowSlung ? 206 : special ? 204 : 186;

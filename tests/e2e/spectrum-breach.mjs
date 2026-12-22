@@ -222,7 +222,7 @@ try {
   await page.waitForTimeout(100);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
-  // 7. RE4R pistol + knife drill verification with deterministic clock
+  // 7. RE4R 1v1 pistol + knife drill verification with deterministic clock
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.clock.install();
   await page.goto(url + '?drill', { waitUntil: 'networkidle' });
@@ -235,48 +235,82 @@ try {
     }, ms);
   const drill = async (i) => {
     await page.getByTestId('drill-' + i).click({ force: true });
+    await page.mouse.move(640, 360);
     const start = await advance(0);
     assert.equal(start.drill, true);
     assert.deepEqual(start.slots, ['sls_pistol', 'combat_knife']);
     assert.equal(start.enemies.length, i === 4 ? 3 : 1);
   };
-
-  // Hurt / block (6 knife cost) / parry (1 knife cost + instant kick badge!) / crouch evade grab
-  for (const [kind, mode] of [
-    ['hurt', 0],
-    ['block', 0],
-    ['parry', 0],
-    ['crouch_evade', 2],
-  ]) {
-    await drill(mode);
-    const startKnife = (await advance(0)).knife;
-    const ready = await advance(3100);
-    assert.ok(ready.enemies[0].chargeMs > 0);
-    if (kind === 'hurt') await page.screenshot({ path: path.join(runDir, 'near.png') });
-    if (kind === 'block') await page.keyboard.down('Space');
-    if (kind === 'crouch_evade') await page.keyboard.press('KeyE');
-    const delay = 1100 - ready.enemies[0].chargeMs;
-    await advance(delay - 120);
-    if (kind === 'parry') await page.keyboard.press('Space');
-    const after = await advance(180);
-    assert.equal(after.impact?.kind, kind);
-    if (kind === 'block') assert.equal(after.knife, startKnife - 6);
-    if (kind === 'parry') {
-      assert.equal(after.knife, startKnife - 1);
-      assert.equal(after.enemies[0].executable, true, 'parry must open free kick immediately');
-      await page.screenshot({ path: path.join(runDir, 'parry.png') });
-      // Chain into free roundhouse kick [F]
-      const knifeBeforeKick = after.knife;
-      await page.keyboard.press('KeyF');
-      const afterKick = await advance(90);
-      assert.equal(afterKick.knife, knifeBeforeKick, 'RE4R kick must be free');
-      assert.ok(afterKick.stats.executions >= 1);
-      await page.screenshot({ path: path.join(runDir, 'kick.png') });
-    } else {
-      await page.screenshot({ path: path.join(runDir, kind + '.png') });
+  const waitWindupStart = async (maxMs = 4500) => {
+    let waited = 0;
+    while (waited < maxMs) {
+      const st = await advance(40);
+      waited += 40;
+      if (st.enemies[0]?.chargeMs > 0) return st;
     }
-    await page.keyboard.up('Space');
-  }
+    throw new Error(`Enemy did not enter windup within ${maxMs}ms`);
+  };
+
+  // Placeholder SFX starts muted and toggles cleanly
+  await drill(1);
+  assert.equal((await advance(0)).sfxEnabled, false);
+  await page.getByTestId('run-sfx-toggle').click({ force: true });
+  assert.equal((await advance(0)).sfxEnabled, true);
+  await page.getByTestId('run-sfx-toggle').click({ force: true });
+
+  // Fast slash: passive guard (-10 knife, 0 HP damage, gloved knife visual)
+  await drill(1);
+  const bkStart = (await advance(0)).knife;
+  const bkReady = await waitWindupStart();
+  const bkWind = bkReady.enemies[0].attack?.windupMs ?? 560;
+  assert.ok(bkWind - bkReady.enemies[0].chargeMs > 260, 'guard test must start before parry window');
+  await page.keyboard.down('Space');
+  await advance(120);
+  await page.screenshot({ path: path.join(runDir, 'guard_knife.png') });
+  const bkAfter = await advance(bkWind + 120);
+  assert.equal(bkAfter.hp, 100, 'RE4R guard blocks HP loss');
+  assert.equal(bkAfter.knife, bkStart - 10, 'RE4R guard spends 10 knife durability');
+  await page.keyboard.up('Space');
+
+  // Perfect parry (-2 knife) -> free kick -> prone (pose 4) -> knife-stab finisher (-18 knife)
+  await drill(1);
+  const pStart = (await advance(0)).knife;
+  const pReady = await waitWindupStart();
+  const windupMs = pReady.enemies[0].attack?.windupMs ?? 560;
+  await advance(Math.max(0, windupMs - pReady.enemies[0].chargeMs - 140));
+  await page.screenshot({ path: path.join(runDir, 'near.png') });
+  await page.keyboard.press('Space');
+  const pAfter = await advance(200);
+  assert.equal(pAfter.impact?.kind, 'parry');
+  assert.equal(pAfter.knife, pStart - 2, 'parry costs 2 durability');
+  assert.equal(pAfter.enemies[0].executable, true, 'parry opens free kick');
+  await page.screenshot({ path: path.join(runDir, 'parry.png') });
+
+  // Free kick -> prone ground struggle (pose=4)
+  await page.keyboard.press('KeyF');
+  const afterKick = await advance(120);
+  assert.equal(afterKick.knife, pStart - 2, 'kick is free');
+  assert.ok(afterKick.enemies[0].proneMs > 0, 'kick sends enemy prone');
+  await page.screenshot({ path: path.join(runDir, 'prone.png') });
+
+  // Prone knife-stab finisher (-18 knife)
+  await advance(260);
+  await page.keyboard.press('KeyF');
+  const afterFinish = await advance(100);
+  assert.equal(afterFinish.knife, pStart - 20, 'prone finisher costs 18 durability');
+
+  // Grab -> knife escape (-20 knife)
+  await drill(2);
+  const gStart = (await advance(0)).knife;
+  const gReady = await waitWindupStart();
+  const gWind = gReady.enemies[0].attack?.windupMs ?? 680;
+  const gAfter = await advance(gWind - gReady.enemies[0].chargeMs + 100);
+  assert.equal(gAfter.grabbed, true, 'grab must latch onto player');
+  await page.screenshot({ path: path.join(runDir, 'grabbed.png') });
+  await page.keyboard.press('Space');
+  const gEsc = await advance(80);
+  assert.equal(gEsc.grabbed, false);
+  assert.equal(gEsc.knife, gStart - 20, 'grab escape costs 20 durability');
 
   // Three-enemy crowd check
   await drill(4);

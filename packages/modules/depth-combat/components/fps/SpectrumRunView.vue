@@ -24,6 +24,7 @@ import { SpriteAssetBank } from '../hud/fps-sprite-collider';
 import { FPS_JUICE_PRESETS, type FpsJuiceConfig, type FpsWeaponSpec } from '../../engine/fps-weapons';
 import {
   applyRecoilImpulse,
+  cancelReload,
   computeZoom,
   createFpsAimState,
   getAimScreenPos,
@@ -35,6 +36,7 @@ import {
   type FpsCamera,
   type FpsViewport,
 } from '../../engine/fps-ballistics';
+import { PlaceholderSfx } from './fps-placeholder-sfx';
 import { FpsVfxPool } from '../hud/fps-vfx';
 import type { Part } from '../../engine/track';
 import {
@@ -146,6 +148,8 @@ const aim = createFpsAimState(FPS_WORLD_W, FPS_WORLD_H);
 const vfx = new FpsVfxPool();
 const spriteBank = new SpriteAssetBank();
 const corridorTextures: TacticalCorridorTextures = {};
+const sfx = new PlaceholderSfx();
+const sfxEnabled = ref(false);
 const juice = reactive<FpsJuiceConfig>({ ...FPS_JUICE_PRESETS.tactical });
 
 const stageEl = ref<HTMLElement | null>(null);
@@ -163,8 +167,14 @@ const record = ref<SavedRunRecord>(loadRecord());
 let impact: {kind: string; side: string; height: string; timer: number} | undefined;
 let kickTimer = 0;
 let knifeSlashTimer = 0;
-const drillModes = ['挥砍','重劈','扑抓','飞斧','三敌'];
+let knifeHeldSinceMs = 0;
+let knifeThrustProgress = 0;
+const drillModes = ['1v1 博弈','快劈重劈','扑抓脱困','后排飞斧','三敌控场'];
 const drillMode = ref(0);
+
+function togglePlaceholderSfx(): void {
+  sfxEnabled.value = sfx.toggle();
+}
 const damageArc = ref<{ side: 'left' | 'center' | 'right'; timer: number }>({
   side: 'center',
   timer: 0,
@@ -281,6 +291,7 @@ function getCam(): FpsCamera {
 
 function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: number, fy: number): void {
   for (const ev of events) {
+    if (ev.sfx) sfx.play(ev.sfx);
     if (ev.focusBoost) {
       aim.focusProgress = 1;
       aim.bloom = 0;
@@ -455,12 +466,14 @@ function startDrill(mode: number) {
   run.board.rebuildOccupancy();
   Object.assign(aim, createFpsAimState(FPS_WORLD_W, FPS_WORLD_H));
   run.nextWave = {
-    key: 'drill', label: '攻防练习', desc: '',
+    key: 'drill',
+    label: mode === 0 ? '1v1 核心博弈' : '攻防练习',
+    desc: '',
     enemies: mode === 4 ? [
       {spec: ENEMY_SPECS.infected, distance: 4},
       {spec: ENEMY_SPECS.thrower, distance: 8.5},
       {spec: ENEMY_SPECS.infected, distance: 5.5},
-    ] : mode === 3 ? [{spec: ENEMY_SPECS.thrower, distance: 7.5}] : [{spec: ENEMY_SPECS.infected, distance: 4}],
+    ] : mode === 3 ? [{spec: ENEMY_SPECS.thrower, distance: 7.5}] : [{spec: ENEMY_SPECS.infected, distance: mode === 0 ? 5.2 : 4}],
   };
   startRunCombat();
 }
@@ -638,8 +651,10 @@ function firePrimary(): void {
   if (w.resType === 'ammo') {
     const pool = c.activeAmmo;
     if (!pool || pool.mag <= 0) {
-      aim.fireCooldown = 0.18;
-      startReload();
+      aim.fireCooldown = 0.2;
+      aim.dryFireTimer = 0.28;
+      sfx.play('dry_fire');
+      if (pool && pool.reserve > 0) startReload();
       return;
     }
   } else if (w.resType === 'mana') {
@@ -801,6 +816,7 @@ function firePrimary(): void {
     consumeResource: true,
     focused: Boolean(c.tactical && aim.adsProgress > 0.55 && aim.focusProgress >= 0.85),
   });
+  if (w.resType === 'ammo') sfx.play('shot');
   emitFeedback(c, events, worldAim.x, worldAim.y);
   caseRev.value++;
   uiTick.value++;
@@ -874,6 +890,11 @@ function tickFrame(now: number): void {
   if (impact && !pauseCaseOpen.value) impact.timer = Math.max(0, impact.timer - rawDt);
   if (kickTimer > 0 && !pauseCaseOpen.value) kickTimer = Math.max(0, kickTimer - rawDt);
   if (knifeSlashTimer > 0 && !pauseCaseOpen.value) knifeSlashTimer = Math.max(0, knifeSlashTimer - rawDt);
+  if (knifeHeldSinceMs > 0 && !pauseCaseOpen.value) {
+    knifeThrustProgress = Math.min(1, (now - knifeHeldSinceMs) / 220);
+  } else {
+    knifeThrustProgress = Math.max(0, knifeThrustProgress - rawDt * 6);
+  }
   if (damageArc.value.timer > 0) {
     damageArc.value.timer = Math.max(0, damageArc.value.timer - rawDt);
   }
@@ -1045,7 +1066,9 @@ function tickFrame(now: number): void {
         uiTick.value++;
       }
 
-      if (props.drill && drillMode.value < 3 && c.enemies[0]) c.enemies[0].attackIndex = drillMode.value;
+      if (props.drill && (drillMode.value === 1 || drillMode.value === 2) && c.enemies[0]) {
+        c.enemies[0].attackIndex = drillMode.value === 2 ? 3 : (c.enemies[0].attackIndex ?? 0) % 2;
+      }
       const simEvents = c.step(dt);
       if (simEvents.length > 0) {
         emitFeedback(c, simEvents, FPS_WORLD_W / 2, FPS_WORLD_H / 2);
@@ -1091,6 +1114,7 @@ function tickFrame(now: number): void {
         impact,
         kickTimer,
         knifeSlashTimer,
+        knifeThrustProgress,
       });
     }
 
@@ -1281,24 +1305,31 @@ function onKeyDown(e: KeyboardEvent): void {
     }
   } else if (e.code === 'KeyV') {
     e.preventDefault();
-    knifeSlashTimer = 0.22;
-    aim.vmKick = Math.max(aim.vmKick, 18);
-    const evs = c.triggerQuickKnife();
-    if (evs.length > 0) emitFeedback(c, evs, FPS_WORLD_W / 2, FPS_WORLD_H / 2);
-    uiTick.value++;
-    checkCombatEnd(c);
+    cancelReload(aim);
+    if (c.grabbedByUid) {
+      const esc = c.triggerGrabEscape();
+      if (esc) emitFeedback(c, [esc], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
+      uiTick.value++;
+      checkCombatEnd(c);
+      return;
+    }
+    knifeHeldSinceMs = performance.now();
   } else if (e.code === 'KeyE') {
     if (c.toggleCrouch()) {
       uiTick.value++;
     }
   } else if (e.key >= '1' && e.key <= '8') {
     c.selectSlot(Number(e.key) - 1);
-    aim.reloading = false;
+    cancelReload(aim);
     uiTick.value++;
   } else if (e.code === 'KeyR') {
+    sfx.play('reload');
     startReload();
   } else if (e.code === 'Space') {
     e.preventDefault();
+    // High-priority cancel: parry/guard immediately interrupts reload & firing recovery
+    cancelReload(aim);
+    aim.fireCooldown = 0;
     const ev = c.triggerGuard();
     if (ev) emitFeedback(c, [ev], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
     uiTick.value++;
@@ -1307,9 +1338,14 @@ function onKeyDown(e: KeyboardEvent): void {
   } else if (e.code === 'KeyF') {
     const ev = c.triggerExecute();
     if (ev) {
-      kickTimer = 0.28;
-      aim.hitstopTimer = Math.max(aim.hitstopTimer, 0.055);
-      aim.shakePower = Math.max(aim.shakePower, 16);
+      if (ev.isProneFinish) {
+        knifeSlashTimer = 0.22;
+        aim.hitstopTimer = Math.max(aim.hitstopTimer, 0.048);
+      } else {
+        kickTimer = 0.28;
+        aim.hitstopTimer = Math.max(aim.hitstopTimer, 0.065);
+        aim.shakePower = Math.max(aim.shakePower, 18);
+      }
       emitFeedback(c, [ev], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
     }
     uiTick.value++;
@@ -1321,6 +1357,20 @@ function onKeyUp(e: KeyboardEvent): void {
   held.delete(e.code);
   if (e.code === 'KeyC') breathDown = false;
   if (e.code === 'Space') currentCombat()?.releaseGuard();
+  if (e.code === 'KeyV' && knifeHeldSinceMs > 0) {
+    const heldMs = performance.now() - knifeHeldSinceMs;
+    knifeHeldSinceMs = 0;
+    const c = currentCombat();
+    if (c && run.phase === 'combat' && !pauseCaseOpen.value && !c.outcome) {
+      const mode = heldMs >= 220 ? 'thrust' : 'light';
+      knifeSlashTimer = mode === 'thrust' ? 0.26 : 0.2;
+      aim.vmKick = Math.max(aim.vmKick, mode === 'thrust' ? 24 : 15);
+      const evs = c.triggerQuickKnife(mode);
+      if (evs.length > 0) emitFeedback(c, evs, FPS_WORLD_W / 2, FPS_WORLD_H / 2);
+      uiTick.value++;
+      checkCombatEnd(c);
+    }
+  }
 }
 
 function releaseCombatInputs(): void {
@@ -1328,6 +1378,7 @@ function releaseCombatInputs(): void {
   rmbDown = false;
   held.clear();
   breathDown = false;
+  knifeHeldSinceMs = 0;
   currentCombat()?.releaseGuard();
 }
 
@@ -1421,6 +1472,9 @@ onMounted(() => {
               knife: c.knife,
               kickTimer,
               knifeSlashTimer,
+              grabbed: Boolean(c.grabbedByUid),
+              sfxEnabled: sfxEnabled.value,
+              reloading: aim.reloading,
               backstepCooldown: c.tactical?.backstepCooldown ?? 0,
               slots: c.slots.map((s) => s.key),
               ammo: c.activeAmmo ? { ...c.activeAmmo } : null,
@@ -1448,7 +1502,13 @@ onMounted(() => {
                 distance: e.distance,
                 visualDistance: e.visualDistance,
                 downMs: e.downMs,
+                proneMs: e.proneMs ?? 0,
+                winceMs: e.winceMs ?? 0,
+                getupMs: e.getupMs ?? 0,
+                recoveryMs: e.recoveryMs ?? 0,
+                aiState: e.aiState ?? 'approach',
                 executable: c.getExecutionTarget()?.uid === e.uid,
+                proneFinishable: c.getProneFinishTarget()?.uid === e.uid,
                 lane: e.lane,
                 lanePosition: e.lanePosition,
                 attack: e.chargeMs > 0 ? e.tacticalAttack : undefined,
@@ -1763,6 +1823,15 @@ onUnmounted(() => {
           <button
             type="button"
             class="fr-btn"
+            data-testid="run-sfx-toggle"
+            @mousedown.stop
+            @click="togglePlaceholderSfx"
+          >
+            占位音：{{ sfxEnabled ? '开' : '关' }}
+          </button>
+          <button
+            type="button"
+            class="fr-btn"
             @mousedown.stop
             @click="toggleTacticalPause"
           >
@@ -1815,7 +1884,7 @@ onUnmounted(() => {
             <strong>{{ activeAmmoReadout.main }}</strong>
             <span>{{ activeAmmoReadout.sub }}</span>
           </div>
-          <small>[A/D] 走位 · [S] 后撤 · 右键 举枪精瞄 · [V] 快刀 · [Space] 弹反 · [E] 蹲伏 · [F] 回旋踢 · [R] 换弹</small>
+          <small>[A/D] 走位 · [S] 后撤 · 右键 聚焦 · [V] 短轻挥/长刺击 · [Space] 弹反 · [E] 蹲伏 · [F] 踹飞/处决</small>
         </div>
       </footer>
 

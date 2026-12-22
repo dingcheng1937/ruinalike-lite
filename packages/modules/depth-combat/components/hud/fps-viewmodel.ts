@@ -438,6 +438,9 @@ export interface ReticleDrawOptions {
   isOutOfRange?: boolean;
   hoverLabel?: string;
   hideLaser?: boolean;
+  knifeRatio?: number;
+  showKnifeArc?: boolean;
+  parryPrompt?: boolean;
 }
 
 export function drawDynamicReticle(
@@ -496,12 +499,51 @@ export function drawDynamicReticle(
     ctx.lineTo(0, gap + len);
     ctx.stroke();
 
-    // Subtle center dot for precision focus confirmation
+    // Subtle center dot + RE4R focus lock flash confirmation
     if (opts.re4Style) {
-      ctx.fillStyle = weapon.hasLaser ? '#ff3b5c' : baseColor;
+      const lockFlash = (state.focusJustLockedTimer ?? 0) > 0;
+      ctx.fillStyle = weapon.hasLaser ? '#ff3b5c' : lockFlash ? '#ffffff' : baseColor;
       ctx.beginPath();
-      ctx.arc(0, 0, focused ? 2.1 : 1.4, 0, Math.PI * 2);
+      ctx.arc(0, 0, lockFlash ? 3.4 : focused ? 2.1 : 1.4, 0, Math.PI * 2);
       ctx.fill();
+      if (lockFlash) {
+        const p = 1 - (state.focusJustLockedTimer ?? 0) / 0.24;
+        ctx.strokeStyle = `rgba(254, 240, 138, ${(1 - p).toFixed(2)})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, 16 - p * 10, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    // Dry-fire click indicator (empty magazine feedback)
+    if ((state.dryFireTimer ?? 0) > 0) {
+      ctx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#f87171';
+      ctx.fillText('空仓', 0, -gap - 14);
+    }
+
+    // Lightweight curved knife durability arc under the reticle (shown when low/guarding/danger)
+    if (opts.knifeRatio !== undefined && (opts.showKnifeArc || opts.knifeRatio <= 0.25)) {
+      const r = Math.max(0, Math.min(1, opts.knifeRatio));
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 27, Math.PI * 0.28, Math.PI * 0.72);
+      ctx.stroke();
+      ctx.strokeStyle = r <= 0.25 ? '#f87171' : '#e2e8f0';
+      ctx.beginPath();
+      ctx.arc(0, 0, 27, Math.PI * 0.28, Math.PI * (0.28 + 0.44 * r));
+      ctx.stroke();
+    }
+
+    // Compact blinking knife-parry glyph directly below crosshair during parry window
+    if (opts.parryPrompt) {
+      ctx.font = 'bold 11px "JetBrains Mono", Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fef08a';
+      ctx.fillText('⚔ [SPACE]', 0, 44);
     }
 
     // Reload progress ring
@@ -595,21 +637,23 @@ export function drawHandsViewmodel(
   size: CanvasSize,
   juice: FpsJuiceConfig,
   guarding = false,
+  thrustProgress = 0,
 ): { muzzleX: number; muzzleY: number } {
   const ads = easeOutCubic(state.adsProgress);
   const quadW = Math.max(1, handsImg.naturalWidth / 2);
   const quadH = Math.max(1, handsImg.naturalHeight / 2);
 
-  // 2x2 quadrants: (0,0)=pistol, (1,0)=shotgun, (0,1)=knife, (1,1)=guard knife
-  const sx = guarding ? quadW : handKind === 'spread' ? quadW : 0;
-  const sy = guarding || handKind === 'knife' ? quadH : 0;
+  // 2x2 quadrants: (0,0)=pistol, (1,0)=shotgun, (0,1)=gloved knife, (1,1)=enemy axe (never use for guard!)
+  const useKnifeQuad = guarding || thrustProgress > 0 || handKind === 'knife';
+  const sx = useKnifeQuad ? 0 : handKind === 'spread' ? quadW : 0;
+  const sy = useKnifeQuad ? quadH : 0;
 
   // Normalized muzzle position inside each quadrant
   const muzzleLocalX = handKind === 'spread' ? 0.058 : handKind === 'knife' ? 0.14 : 0.175;
   const muzzleLocalY = handKind === 'spread' ? 0.062 : handKind === 'knife' ? 0.08 : 0.072;
 
   const baseSize = size.width * (handKind === 'spread' ? 0.275 : 0.22);
-  const drawSize = baseSize * (1 + ads * 0.2);
+  const drawSize = baseSize * (guarding ? 1.24 : 1 + ads * 0.2);
 
   // Hip-fire anchor (bottom-right with light aim parallax) -> grounded ADS raise that tracks
   // aim direction without lifting the cropped forearm cuff off the bottom edge of the screen.
@@ -630,13 +674,19 @@ export function drawHandsViewmodel(
   const boltDip = Math.sin(state.vmBolt * Math.PI) * 42;
   const breathY = juice.sway ? Math.sin(state.swayTime * 1.6) * (3.5 * (1 - ads * 0.6)) : 0;
 
-  const cx = guarding ? size.width * 0.62 : hipCx * (1 - ads) + adsCx * ads;
+  const cx = guarding
+    ? size.width * 0.62
+    : thrustProgress > 0
+      ? size.width * (0.64 - thrustProgress * 0.1)
+      : hipCx * (1 - ads) + adsCx * ads;
   const cy =
     (guarding
-      ? size.height * 0.84
-      : Math.max(minGroundedCy, hipCy * (1 - ads) + adsCy * ads)) +
+      ? size.height * 0.72
+      : thrustProgress > 0
+        ? size.height * (0.9 - thrustProgress * 0.14)
+        : Math.max(minGroundedCy, hipCy * (1 - ads) + adsCy * ads)) +
     state.vmKick * 1.15 +
-    reloadDip +
+    (guarding ? 0 : reloadDip) +
     pumpDip +
     boltDip +
     breathY;
@@ -645,8 +695,10 @@ export function drawHandsViewmodel(
   const pivotY = cy + drawSize * 0.35;
   const aimYaw = Math.max(-0.22, Math.min(0.22, (aim.x - cx) / Math.max(240, size.width * 0.65))) * ads;
   const rotRad = guarding
-    ? 0
-    : ((1 - ads) * -0.045) + aimYaw * 0.45 + (state.vmKick * (handKind === 'spread' ? 0.0046 : 0.0032));
+    ? -0.46
+    : thrustProgress > 0
+      ? -0.25 + thrustProgress * 0.18
+      : ((1 - ads) * -0.045) + aimYaw * 0.45 + (state.vmKick * (handKind === 'spread' ? 0.0046 : 0.0032));
 
   // Compute exact world muzzle point matching the drawn quad transform
   const localMx = (muzzleLocalX - 0.5) * drawSize;

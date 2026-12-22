@@ -110,6 +110,7 @@ export interface FpsRenderCanvasContext {
   damageArc?: { side: 'left' | 'center' | 'right'; timer: number };
   kickTimer?: number;
   knifeSlashTimer?: number;
+  knifeThrustProgress?: number;
   worldW?: number;
   worldH?: number;
 }
@@ -145,19 +146,28 @@ export function computeWorldEnemies(
   return living.map((e, idx) => {
     const hud = enemyToHudShape(e, engine);
     const recoil = engine.tactical
-      ? Boolean(e.parriedMs || (e.recentHitMs > 90 && !e.chargeMs && (e.stunMs || e.restMs > 0 || e.recentHitPart === 'head')))
+      ? Boolean(e.parriedMs || (e.winceMs ?? 0) > 0 || (e.recentHitMs > 90 && !e.chargeMs && (e.stunMs || e.restMs > 0 || e.recentHitPart === 'head')))
       : e.recentHitMs > 0;
     const vis = resolveEnemyVisual(hud, recoil);
     if (engine.tactical) {
+      let pose = vis.pose;
+      if ((e.proneMs ?? 0) > 0) pose = 4;
+      else if ((e.downMs > 0 && e.staggerKind === 'knee') || (e.getupMs ?? 0) > 0) pose = 3;
+      else if ((e.downMs > 0 && e.staggerKind === 'face') || (e.winceMs ?? 0) > 0 || e.parriedMs) pose = 2;
+      else if (e.chargeMs > 0 || e.spec.ranged) pose = 1;
+      else pose = 0;
+
       const p = projectTacticalEnemy((e.lanePosition ?? 0) - engine.tactical.position, enemyViewDepth(e), worldW, worldH, engine.tactical.crouchProgress);
       // One transform for hit testing, decals and drawing. Keep the feet anchored.
       const flinch = Math.sin(Math.PI * Math.min(1, e.recentHitMs / 260));
-      const leg = e.downMs > 0 ? .12 : e.legStagger * .095;
+      const lungeStretch = e.aiState === 'lunge' ? 1.06 : 1;
+      const leg = pose === 4 ? 0 : e.downMs > 0 ? .12 : e.legStagger * .095;
       const recoilDepth = e.parriedMs ? .13 * Math.sin(Math.PI*e.parriedMs/320)
         : flinch * (e.recentHitPart === 'head' ? .055 : e.recentHitPart === 'body' ? .024 : 0);
-      return { enemy: e, hud, sheet: vis.sheet, pose: vis.pose,
-        parts: e.revealed ? e.spec.parts : ['shell'], x: p.x, y: p.y,
-        width: p.width * (1-recoilDepth), height: p.height * (1-leg-recoilDepth) };
+      const proneLift = pose === 4 ? Math.round(p.height * 0.22) : 0;
+      return { enemy: e, hud, sheet: vis.sheet, pose,
+        parts: e.revealed ? e.spec.parts : ['shell'], x: p.x, y: p.y - proneLift,
+        width: p.width * (1-recoilDepth) * lungeStretch, height: p.height * (1-leg-recoilDepth) * lungeStretch };
     }
     const proj = projectEnemy(hud, idx, living.length, worldW / worldH, noSway);
     return {
@@ -395,10 +405,12 @@ export function spawnArenaEventFeedback(
     ) {
       aim.hitmarkerTimer = 0.16;
       aim.hitmarkerType = ev.isArmor ? 'armor' : ev.isCrit ? 'crit' : 'hit';
+      // Layer feedback: only crits, staggers, heavy combos, or shotgun blasts trigger hitstop
+      const strongHit = Boolean(ev.isCrit || ev.kind === 'shatter' || ev.kind === 'overload' || ev.sfx === 'stagger');
       if (engine.tactical && ev.kind === 'hit' && engine.activeWeapon.pellets > 1 && allowHitstop) {
         aim.hitstopTimer = .048;
-      } else if (ev.isCrit && allowHitstop) {
-        aim.hitstopTimer = ev.kind === 'shatter' || ev.kind === 'overload' ? 0.045 : 0.03;
+      } else if (strongHit && allowHitstop) {
+        aim.hitstopTimer = ev.kind === 'shatter' || ev.kind === 'overload' || ev.sfx === 'stagger' ? 0.052 : 0.036;
       }
       if (showVfx) {
         if (ev.kind === 'shatter') {
@@ -717,6 +729,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       { width, height },
       juice,
       engine.guardRemainingMs > 0,
+      ctx.knifeThrustProgress ?? 0,
     );
     nextMuzzle = { x: m.muzzleX, y: m.muzzleY };
   } else {
@@ -858,13 +871,13 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       }
 
       if (l.hud.executable) {
-        // RE4R iconic chest-mounted melee kick badge with countdown ring
+        // RE4R iconic chest-mounted melee kick badge with countdown bar
         const bx = Math.max(80, Math.min(worldW - 80, l.x));
         const by = Math.max(120, Math.min(worldH - 140, l.y - l.height * 0.54));
-        const rem = Math.max(0, Math.min(1, e.downMs / 3000));
+        const rem = Math.max(0, Math.min(1, e.downMs / 2800));
         overlayCtx.save();
         overlayCtx.font = 'bold 13px "JetBrains Mono", Consolas, monospace';
-        const label = '[F] 回旋踢';
+        const label = '[F] 踹飞';
         const tw = overlayCtx.measureText(label).width + 24;
         overlayCtx.fillStyle = 'rgba(10, 12, 18, 0.88)';
         overlayCtx.strokeStyle = '#facc15';
@@ -878,6 +891,28 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
         overlayCtx.fillText(label, bx, by + 4.5);
         overlayCtx.fillStyle = '#facc15';
         overlayCtx.fillRect(bx - tw / 2 + 4, by + 10, (tw - 8) * rem, 2.5);
+        overlayCtx.restore();
+      } else if (engine.getProneFinishTarget()?.uid === e.uid) {
+        // Grounded prone enemy knife-stab finisher prompt (-18 durability)
+        const bx = Math.max(88, Math.min(worldW - 88, l.x));
+        const by = Math.max(180, Math.min(worldH - 120, l.y - l.height * 0.24));
+        const rem = Math.max(0, Math.min(1, (e.proneMs ?? 0) / 3200));
+        overlayCtx.save();
+        overlayCtx.font = 'bold 12px "JetBrains Mono", Consolas, monospace';
+        const label = '[F] 刀刺处决';
+        const tw = overlayCtx.measureText(label).width + 24;
+        overlayCtx.fillStyle = 'rgba(18, 8, 8, 0.9)';
+        overlayCtx.strokeStyle = engine.knife >= 18 ? '#fb923c' : '#64748b';
+        overlayCtx.lineWidth = 2;
+        overlayCtx.beginPath();
+        overlayCtx.roundRect(bx - tw / 2, by - 13, tw, 26, 6);
+        overlayCtx.fill();
+        overlayCtx.stroke();
+        overlayCtx.fillStyle = engine.knife >= 18 ? '#fdba74' : '#94a3b8';
+        overlayCtx.textAlign = 'center';
+        overlayCtx.fillText(label, bx, by + 4);
+        overlayCtx.fillStyle = '#fb923c';
+        overlayCtx.fillRect(bx - tw / 2 + 4, by + 9.5, (tw - 8) * rem, 2.5);
         overlayCtx.restore();
       }
       continue;
@@ -1009,6 +1044,33 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       : `${foe.uid} ${labels[hoveredHit.part]} · ${foe.distance.toFixed(1)}m${isOutOfRange ? ' 超距' : ''}`;
   }
 
+  if (engine.tactical && engine.grabbedByUid) {
+    overlayCtx.save();
+    const gr = overlayCtx.createRadialGradient(width / 2, height / 2, height * 0.2, width / 2, height / 2, width * 0.6);
+    gr.addColorStop(0, 'rgba(127, 29, 29, 0)');
+    gr.addColorStop(1, 'rgba(220, 38, 38, 0.52)');
+    overlayCtx.fillStyle = gr;
+    overlayCtx.fillRect(0, 0, width, height);
+    const prompt = '[SPACE / V] 拔刀挣脱';
+    overlayCtx.font = 'bold 16px "JetBrains Mono", Consolas, monospace';
+    const tw = overlayCtx.measureText(prompt).width + 30;
+    overlayCtx.fillStyle = 'rgba(15, 6, 6, 0.92)';
+    overlayCtx.strokeStyle = '#ef4444';
+    overlayCtx.lineWidth = 2.4;
+    overlayCtx.beginPath();
+    overlayCtx.roundRect(width / 2 - tw / 2, height * 0.68 - 18, tw, 36, 8);
+    overlayCtx.fill();
+    overlayCtx.stroke();
+    overlayCtx.fillStyle = '#fef08a';
+    overlayCtx.textAlign = 'center';
+    overlayCtx.fillText(prompt, width / 2, height * 0.68 + 6);
+    overlayCtx.restore();
+  }
+
+  const anyParryPrompt =
+    Boolean(engine.tactical) &&
+    (engine.livingEnemies.some((e) => engine.isEnemyInYellowWindow(e)) ||
+      engine.incomingAxes.some((axe) => engine.isAxeInYellowWindow(axe)));
   const pool = engine.activeAmmo;
   drawDynamicReticle(overlayCtx, w, aim, screenAim, juice, {
     inScope,
@@ -1018,6 +1080,11 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     isEmpty: w.resType === 'ammo' && !!pool && pool.mag <= 0,
     isOutOfRange,
     hoverLabel,
+    knifeRatio: engine.maxKnife > 0 ? engine.knife / engine.maxKnife : 0,
+    showKnifeArc: Boolean(
+      engine.tactical && (engine.guardRemainingMs > 0 || (ctx.knifeThrustProgress ?? 0) > 0 || engine.grabbedByUid),
+    ),
+    parryPrompt: anyParryPrompt,
   });
 
   return nextMuzzle;
