@@ -5,6 +5,16 @@ import type { GridCaseCatalog } from '../../packages/schema/grid-case';
 import type { CaseInstance } from '../../packages/shared/case/engine/case-board';
 import CaseCanvas from '../../packages/shared/case/components/CaseCanvas.vue';
 import { Corridor3D } from '../../packages/modules/depth-combat/components/hud/corridor3d';
+import {
+  CORRIDOR_STYLE_LABELS,
+  computeSpriteFogFactor,
+  loadSavedCorridorStyle,
+  resolveCorridorAtmosphere,
+  resolvePostFxConfig,
+  saveCorridorStyle,
+  type CorridorStylePresetId,
+  type Ps1ResolutionTier,
+} from '../../packages/modules/depth-combat/components/hud/corridor-postfx';
 import fallbackBackdropUrl from '../../packages/modules/depth-combat/components/hud/combat-art/corridor_realistic.jpg?url';
 import { FOAM_BG, resolveItemArt } from '../../packages/modules/depth-combat/components/hud/combat-art/items';
 import {
@@ -92,7 +102,23 @@ const animTimeMs = ref(0);
 const pick = ref<{ mode: 'board' | 'tray' | 'craft'; uid: string; itemId: string; rotation: number } | null>(null);
 const caseHint = ref('拖拽或点选左侧托盘配件，将星标(☆)贴近手枪/霰弹枪，立即改变 2D FPS 散布与弹容！');
 
+const savedStyle = loadSavedCorridorStyle();
+const renderStyle = ref<CorridorStylePresetId>(savedStyle.preset);
+const ps1Tier = ref<Ps1ResolutionTier>(savedStyle.ps1Tier);
+const STYLE_OPTIONS: readonly CorridorStylePresetId[] = ['ps1_retro', 'comic_ink', 'realistic'];
+
+function setRenderStyle(preset: CorridorStylePresetId): void {
+  renderStyle.value = preset;
+  saveCorridorStyle(preset, ps1Tier.value);
+}
+
+function setPs1Tier(tier: Ps1ResolutionTier): void {
+  ps1Tier.value = tier;
+  saveCorridorStyle(renderStyle.value, tier);
+}
+
 let corridor3d: Corridor3D | null = null;
+let worldSpriteCanvas: HTMLCanvasElement | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let rafId = 0;
 let lastFrameTs = 0;
@@ -698,6 +724,11 @@ function updateSizes(): void {
     const ctx = c.getContext('2d');
     if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
+  if (!worldSpriteCanvas) {
+    worldSpriteCanvas = document.createElement('canvas');
+  }
+  worldSpriteCanvas.width = Math.max(160, Math.floor(rect.width));
+  worldSpriteCanvas.height = Math.max(120, Math.floor(rect.height));
 }
 
 function initCorridor(): void {
@@ -875,6 +906,12 @@ function tick(now: number): void {
   const living = engine.livingEnemies;
   const closestDist = living[0]?.visualDistance ?? 9;
   const zoom = computeZoom(w, aim.adsProgress);
+  const usePostFx = Boolean(corridor3d && !useFallback.value && renderStyle.value !== 'realistic');
+
+  // Step 1: Render 2D world sprites + weapon viewmodel BEFORE WebGL post-fx (zero 1-frame lag)
+  renderUnifiedCanvas(now, usePostFx);
+
+  // Step 2: Render 3D corridor + unified post-fx shader
   if (corridor3d && !caseOpen.value) {
     corridor3d.render({
       timeMs: now,
@@ -900,23 +937,42 @@ function tick(now: number): void {
       recoilPitch: -aim.recoilPitch * 0.0022,
       recoilYaw: aim.recoilYaw * 0.0022,
       flashColorHex: hexColorToNumber(w.flashColor),
+      stylePreset: usePostFx ? renderStyle.value : 'realistic',
+      ps1Tier: ps1Tier.value,
+      spriteCanvas: usePostFx ? worldSpriteCanvas : null,
     });
   }
 
-  renderUnifiedCanvas(now);
   damageLog = damageLog.filter((d) => now - d.time <= 2000);
   rafId = requestAnimationFrame(tick);
 }
 
-function renderUnifiedCanvas(now: number): void {
+function renderUnifiedCanvas(now: number, usePostFx: boolean): void {
   const c = fpsCanvasEl.value;
   if (!c) return;
-  const ctx = c.getContext('2d');
-  if (!ctx) return;
+  const overlayCtx = c.getContext('2d');
+  if (!overlayCtx) return;
 
   const width = stageSize.value.width;
   const height = stageSize.value.height;
-  ctx.clearRect(0, 0, width, height);
+  overlayCtx.clearRect(0, 0, width, height);
+
+  let spriteCtx: CanvasRenderingContext2D = overlayCtx;
+  if (usePostFx && worldSpriteCanvas) {
+    if (
+      worldSpriteCanvas.width !== Math.max(160, Math.floor(width)) ||
+      worldSpriteCanvas.height !== Math.max(120, Math.floor(height))
+    ) {
+      worldSpriteCanvas.width = Math.max(160, Math.floor(width));
+      worldSpriteCanvas.height = Math.max(120, Math.floor(height));
+    }
+    const wctx = worldSpriteCanvas.getContext('2d');
+    if (wctx) {
+      wctx.clearRect(0, 0, worldSpriteCanvas.width, worldSpriteCanvas.height);
+      wctx.imageSmoothingEnabled = renderStyle.value !== 'ps1_retro';
+      spriteCtx = wctx;
+    }
+  }
 
   const w = currentWeapon();
   const vp = getViewport();
@@ -929,18 +985,27 @@ function renderUnifiedCanvas(now: number): void {
   const hoverCheck = hitTestWorldAll(worldAim.x, worldAim.y, false);
   const hoveredHit = hoverCheck.hits[0];
 
-  // ============== UNIFIED WORLD SPACE PASS ==============
-  ctx.save();
-  ctx.translate(width / 2 + cam.shakeX, height / 2 + cam.shakeY);
-  ctx.scale(scale, scale);
-  ctx.translate(-cam.camX, -cam.camY);
-
-  // 1. Living enemies (back-to-front) with pixel-accurate sprites, decals & sway physics
+  const atmSpec = resolveCorridorAtmosphere(
+    'standard',
+    usePostFx ? renderStyle.value : 'realistic',
+    ps1Tier.value,
+  );
+  const fxCfg = resolvePostFxConfig(usePostFx ? renderStyle.value : 'realistic', ps1Tier.value);
   const layouts = computeWorldEnemies();
+  const axeImg = spriteBank.propImages.flyingAxe;
+
+  // ============== PASS A: WORLD SPRITES + VIEWMODEL (enters Post-FX Shader) ==============
+  spriteCtx.save();
+  spriteCtx.translate(width / 2 + cam.shakeX, height / 2 + cam.shakeY);
+  spriteCtx.scale(scale, scale);
+  spriteCtx.translate(-cam.camX, -cam.camY);
+
+  // 1. Living enemies (back-to-front) with distance-matched fog
   for (const l of layouts) {
     const e = l.enemy;
+    const enemyFog = computeSpriteFogFactor(e.visualDistance, atmSpec.fogDensity, fxCfg.spriteFogMax);
     spriteBank.drawSpriteTarget(
-      ctx,
+      spriteCtx,
       l.sheet,
       l.pose,
       {
@@ -956,6 +1021,8 @@ function renderUnifiedCanvas(now: number): void {
         down: e.downMs > 0,
         unknown: !e.revealed,
         legStagger: e.legStagger,
+        fogAmount: enemyFog,
+        fogColor: atmSpec.fogColorCss,
       },
       e.decals,
       {
@@ -964,8 +1031,102 @@ function renderUnifiedCanvas(now: number): void {
         hoverPart: hoveredHit?.layout.enemy.uid === e.uid ? hoveredHit.part : null,
       },
     );
+  }
 
-    drawEnemyTacticalHud(ctx, {
+  // 2. Incoming rotating thrown axes body (ring & text live on crisp overlay pass)
+  for (const axe of engine.incomingAxes) {
+    const st = getAxeWorldState(axe);
+    spriteCtx.save();
+    spriteCtx.translate(st.x, st.y);
+    spriteCtx.rotate(now * 0.022);
+    if (axeImg) {
+      const sz = st.r * 2.1;
+      spriteCtx.drawImage(axeImg, -sz / 2, -sz / 2, sz, sz);
+    } else {
+      spriteCtx.fillStyle = '#92400e';
+      spriteCtx.fillRect(-3, -st.r * 0.8, 6, st.r * 1.6);
+      spriteCtx.fillStyle = '#e2e8f0';
+      spriteCtx.beginPath();
+      spriteCtx.moveTo(0, -st.r * 0.65);
+      spriteCtx.lineTo(st.r * 0.72, -st.r * 0.25);
+      spriteCtx.lineTo(st.r * 0.55, st.r * 0.25);
+      spriteCtx.lineTo(0, 0);
+      spriteCtx.closePath();
+      spriteCtx.fill();
+    }
+    spriteCtx.restore();
+  }
+
+  // 3. Beams, projectiles & world sparks
+  const beamDraw = aim.beamActive
+    ? {
+        x1: screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam).x,
+        y1: screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam).y,
+        x2: worldAim.x,
+        y2: worldAim.y,
+        frost: w.id === 'frost_prism',
+        focused: aim.adsProgress > 0.5,
+      }
+    : undefined;
+  vfx.drawBeamsAndProjectiles(spriteCtx, beamDraw);
+  vfx.drawParticles(spriteCtx, 'world');
+  spriteCtx.restore();
+
+  vfx.drawShells(spriteCtx);
+  vfx.drawParticles(spriteCtx, 'screen');
+
+  // 4. First-person weapon hands (enters the SAME Post-FX Shader!)
+  const inScope = w.optic === 'scope' && aim.adsProgress > 0.58;
+  const handsImg = spriteBank.handsImage;
+  const specQuad = SPECTRUM_HAND_QUAD[w.id];
+  const specSheetImg = specQuad
+    ? specQuad.sheet === 'arcane'
+      ? spriteBank.handsArcaneImage
+      : spriteBank.handsScifiImage
+    : null;
+  if (inScope) {
+    lastMuzzle = { x: width * 0.55, y: height * 0.8 };
+  } else if (specQuad && specSheetImg) {
+    const m = drawSpectrumHandsViewmodel(
+      spriteCtx,
+      specSheetImg,
+      specQuad.qx,
+      specQuad.qy,
+      w,
+      aim,
+      screenAim,
+      { width, height },
+      juice,
+      now,
+    );
+    lastMuzzle = { x: m.muzzleX, y: m.muzzleY };
+  } else if (handsImg && w.re4HandKind) {
+    const m = drawHandsViewmodel(
+      spriteCtx,
+      handsImg,
+      w.re4HandKind,
+      w,
+      aim,
+      screenAim,
+      { width, height },
+      juice,
+      engine.guardRemainingMs > 0,
+    );
+    lastMuzzle = { x: m.muzzleX, y: m.muzzleY };
+  } else {
+    drawSpectrumViewmodel(spriteCtx, w, aim, screenAim, { width, height }, juice, now);
+    lastMuzzle = { x: width * 0.62, y: height * 0.72 };
+  }
+
+  // ============== PASS B: CRISP TACTICAL HUD OVERLAY ==============
+  overlayCtx.save();
+  overlayCtx.translate(width / 2 + cam.shakeX, height / 2 + cam.shakeY);
+  overlayCtx.scale(scale, scale);
+  overlayCtx.translate(-cam.camX, -cam.camY);
+
+  for (const l of layouts) {
+    const e = l.enemy;
+    drawEnemyTacticalHud(overlayCtx, {
       x: l.x,
       y: l.y - l.height - 8,
       label: `${e.uid} ${e.revealed ? e.spec.name : '未知'}`,
@@ -988,129 +1149,51 @@ function renderUnifiedCanvas(now: number): void {
     });
   }
 
-  // 2. Incoming rotating thrown axes (realistic texture or fallback geometry)
-  const axeImg = spriteBank.propImages.flyingAxe;
   for (const axe of engine.incomingAxes) {
     const st = getAxeWorldState(axe);
     const inYellow = engine.isAxeInYellowWindow(axe);
-    ctx.save();
-    ctx.translate(st.x, st.y);
-    ctx.strokeStyle = inYellow ? '#fef08a' : '#f97316';
-    ctx.lineWidth = inYellow ? 3 : 2;
-    ctx.beginPath();
-    ctx.arc(0, 0, st.r + 5, 0, Math.PI * 2);
-    ctx.stroke();
+    overlayCtx.save();
+    overlayCtx.translate(st.x, st.y);
+    overlayCtx.strokeStyle = inYellow ? '#fef08a' : '#f97316';
+    overlayCtx.lineWidth = inYellow ? 3 : 2;
+    overlayCtx.beginPath();
+    overlayCtx.arc(0, 0, st.r + 5, 0, Math.PI * 2);
+    overlayCtx.stroke();
+    overlayCtx.restore();
 
-    ctx.rotate(now * 0.022);
-    if (axeImg) {
-      const sz = st.r * 2.1;
-      ctx.drawImage(axeImg, -sz / 2, -sz / 2, sz, sz);
-    } else {
-      ctx.fillStyle = '#92400e';
-      ctx.fillRect(-3, -st.r * 0.8, 6, st.r * 1.6);
-      ctx.fillStyle = '#e2e8f0';
-      ctx.beginPath();
-      ctx.moveTo(0, -st.r * 0.65);
-      ctx.lineTo(st.r * 0.72, -st.r * 0.25);
-      ctx.lineTo(st.r * 0.55, st.r * 0.25);
-      ctx.lineTo(0, 0);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.restore();
-
-    ctx.save();
-    ctx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = inYellow ? '#fef08a' : '#fdba74';
-    ctx.fillText(inYellow ? '[SPACE] 弹斧!' : '射击拦截', st.x, st.y + st.r + 15);
-    ctx.restore();
+    overlayCtx.save();
+    overlayCtx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
+    overlayCtx.textAlign = 'center';
+    overlayCtx.fillStyle = inYellow ? '#fef08a' : '#fdba74';
+    overlayCtx.fillText(inYellow ? '[SPACE] 弹斧!' : '射击拦截', st.x, st.y + st.r + 15);
+    overlayCtx.restore();
   }
 
-  // 3. Beams, projectiles, world sparks, floating damage texts (all in SAME world space!)
-  const beamDraw = aim.beamActive
-    ? {
-        x1: screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam).x,
-        y1: screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam).y,
-        x2: worldAim.x,
-        y2: worldAim.y,
-        frost: w.id === 'frost_prism',
-        focused: aim.adsProgress > 0.5,
-      }
-    : undefined;
-  vfx.drawBeamsAndProjectiles(ctx, beamDraw);
-  vfx.drawParticles(ctx, 'world');
-  vfx.drawTexts(ctx);
-  ctx.restore();
+  vfx.drawTexts(overlayCtx);
+  overlayCtx.restore();
 
-  // ============== SCREEN SPACE PASS ==============
-  vfx.drawShells(ctx);
-  vfx.drawParticles(ctx, 'screen');
-
-  const inScope = w.optic === 'scope' && aim.adsProgress > 0.58;
-  const handsImg = spriteBank.handsImage;
-  const specQuad = SPECTRUM_HAND_QUAD[w.id];
-  const specSheetImg = specQuad
-    ? specQuad.sheet === 'arcane'
-      ? spriteBank.handsArcaneImage
-      : spriteBank.handsScifiImage
-    : null;
   if (inScope) {
-    drawSniperScopeOverlay(ctx, aim, screenAim, { width, height }, now);
-    lastMuzzle = { x: width * 0.55, y: height * 0.8 };
-  } else if (specQuad && specSheetImg) {
-    const m = drawSpectrumHandsViewmodel(
-      ctx,
-      specSheetImg,
-      specQuad.qx,
-      specQuad.qy,
-      w,
-      aim,
-      screenAim,
-      { width, height },
-      juice,
-      now,
-    );
-    lastMuzzle = { x: m.muzzleX, y: m.muzzleY };
-  } else if (handsImg && w.re4HandKind) {
-    const m = drawHandsViewmodel(
-      ctx,
-      handsImg,
-      w.re4HandKind,
-      w,
-      aim,
-      screenAim,
-      { width, height },
-      juice,
-      engine.guardRemainingMs > 0,
-    );
-    lastMuzzle = { x: m.muzzleX, y: m.muzzleY };
-  } else {
-    drawSpectrumViewmodel(ctx, w, aim, screenAim, { width, height }, juice, now);
-    lastMuzzle = { x: width * 0.62, y: height * 0.72 };
+    drawSniperScopeOverlay(overlayCtx, aim, screenAim, { width, height }, now);
   }
-
   if ((w.id === 'flare' || w.id === 'm79_launcher') && aim.adsProgress > 0.25) {
     drawGrenadeArcPreview(
-      ctx,
+      overlayCtx,
       screenAim,
       { width, height },
       w.id === 'flare' ? 'rgba(125, 211, 252, 0.72)' : 'rgba(251, 191, 36, 0.7)',
       w.id === 'flare' ? 42 : 30,
     );
   }
-
   if (w.id === 'astral_wand' && lockedEnemyUids.length > 0) {
     const pts = lockedEnemyUids
       .map((id) => getWorldEnemyCenter(id))
       .filter((p): p is { x: number; y: number } => !!p)
       .map((wp) => worldToScreen(wp.x, wp.y, vp, cam));
-    drawLockOnReticles(ctx, pts);
+    drawLockOnReticles(overlayCtx, pts);
   }
-
   if (!inScope && w.hasLaser && engine.guardRemainingMs <= 0) {
     drawLaserSightBeam(
-      ctx,
+      overlayCtx,
       lastMuzzle,
       screenAim,
       Boolean(hoveredHit),
@@ -1129,7 +1212,7 @@ function renderUnifiedCanvas(now: number): void {
   }
 
   const ammoPool = engine.activeAmmo;
-  drawDynamicReticle(ctx, w, aim, screenAim, juice, {
+  drawDynamicReticle(overlayCtx, w, aim, screenAim, juice, {
     inScope,
     re4Style: true,
     muzzleOrigin: lastMuzzle,
@@ -1360,6 +1443,9 @@ onMounted(() => {
       weaponPack: weaponPack.value,
       activeWeaponId: currentWeapon().id,
       assetsReady: spriteBank.spritesReady && !!spriteBank.handsImage,
+      renderStyle: renderStyle.value,
+      ps1Tier: ps1Tier.value,
+      postFxActive: Boolean(corridor3d && !useFallback.value && renderStyle.value !== 'realistic'),
       hp: engine.hp,
       knife: engine.knife,
       paused: engine.paused,
@@ -1458,8 +1544,15 @@ onUnmounted(() => {
           </div>
         </header>
 
-        <!-- Layer 1: 3D Wet Concrete PBR Corridor -->
-        <div ref="corridorHostEl" class="ra-corridor-3d" />
+        <!-- Layer 1: 3D Wet Concrete PBR Corridor (+ Unified Post-FX Shader) -->
+        <div
+          ref="corridorHostEl"
+          class="ra-corridor-3d"
+          :class="{
+            'is-fallback-ps1': useFallback && renderStyle === 'ps1_retro',
+            'is-fallback-comic': useFallback && renderStyle === 'comic_ink',
+          }"
+        />
         <img v-if="useFallback && fallbackBackdropUrl" class="ra-corridor-fallback" :src="fallbackBackdropUrl" alt="" />
         <div class="ra-vignette" />
         <div v-if="engine.blindMs > 0" class="ra-flash-veil" />
@@ -1634,6 +1727,42 @@ onUnmounted(() => {
           </div>
         </section>
 
+        <section class="ra-group" data-testid="arena-style-group">
+          <label>2.5D 画风统一滤镜</label>
+          <div class="ra-grid-3">
+            <button
+              v-for="st in STYLE_OPTIONS"
+              :key="st"
+              type="button"
+              :data-testid="`arena-style-${st}`"
+              :class="{ 'is-active': renderStyle === st }"
+              @click="setRenderStyle(st)"
+            >
+              {{ CORRIDOR_STYLE_LABELS[st] }}
+            </button>
+          </div>
+          <div v-if="renderStyle === 'ps1_retro'" class="ra-grid-2">
+            <button
+              type="button"
+              data-testid="arena-ps1-360p"
+              :class="{ 'is-active': ps1Tier === '360p' }"
+              @click="setPs1Tier('360p')"
+            >
+              <b>640×360</b>
+              <small>默认 · 部位更清晰</small>
+            </button>
+            <button
+              type="button"
+              data-testid="arena-ps1-270p"
+              :class="{ 'is-active': ps1Tier === '270p' }"
+              @click="setPs1Tier('270p')"
+            >
+              <b>480×270</b>
+              <small>更粗粝 · 复古恐怖</small>
+            </button>
+          </div>
+        </section>
+
         <section class="ra-group">
           <label>Juice 预设对比</label>
           <div class="ra-grid-3">
@@ -1704,13 +1833,27 @@ onUnmounted(() => {
   height: 100%;
   object-fit: cover;
 }
+.ra-corridor-3d.is-fallback-ps1 ~ .ra-corridor-fallback {
+  filter: contrast(1.18) saturate(0.85) brightness(0.82);
+  image-rendering: pixelated;
+}
+.ra-corridor-3d.is-fallback-comic ~ .ra-corridor-fallback {
+  filter: contrast(1.35) saturate(1.22);
+}
 .ra-vignette {
   position: absolute;
   inset: 0;
   pointer-events: none;
   background: radial-gradient(circle at center, transparent 42%, rgba(2, 4, 7, 0.7) 100%);
 }
-.ra-shell.is-low-hp .ra-vignette {
+.ra-shell.is-low-hp .ra-corridor-3d.is-fallback-ps1 ~ .ra-corridor-fallback {
+  filter: contrast(1.18) saturate(0.85) brightness(0.82);
+  image-rendering: pixelated;
+}
+.ra-corridor-3d.is-fallback-comic ~ .ra-corridor-fallback {
+  filter: contrast(1.35) saturate(1.22);
+}
+.ra-vignette {
   box-shadow: inset 0 0 90px rgba(220, 38, 38, 0.45);
 }
 .ra-flash-veil {

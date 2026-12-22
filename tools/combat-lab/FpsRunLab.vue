@@ -4,6 +4,16 @@ import art from '@combat-art';
 import type { CaseInstance } from '../../packages/shared/case/engine/case-board';
 import CaseCanvas from '../../packages/shared/case/components/CaseCanvas.vue';
 import { Corridor3D } from '../../packages/modules/depth-combat/components/hud/corridor3d';
+import {
+  CORRIDOR_STYLE_LABELS,
+  computeSpriteFogFactor,
+  loadSavedCorridorStyle,
+  resolveCorridorAtmosphere,
+  resolvePostFxConfig,
+  saveCorridorStyle,
+  type CorridorStylePresetId,
+  type Ps1ResolutionTier,
+} from '../../packages/modules/depth-combat/components/hud/corridor-postfx';
 import fallbackBackdropUrl from '../../packages/modules/depth-combat/components/hud/combat-art/corridor_realistic.jpg?url';
 import { FOAM_BG } from '../../packages/modules/depth-combat/components/hud/combat-art/items';
 import {
@@ -147,7 +157,24 @@ const damageArc = ref<{ side: 'left' | 'center' | 'right'; timer: number }>({
   timer: 0,
 });
 
+const savedStyle = loadSavedCorridorStyle();
+const renderStyle = ref<CorridorStylePresetId>(savedStyle.preset);
+const ps1Tier = ref<Ps1ResolutionTier>(savedStyle.ps1Tier);
+const STYLE_OPTIONS: readonly CorridorStylePresetId[] = ['ps1_retro', 'comic_ink', 'realistic'];
+
+function setRenderStyle(preset: CorridorStylePresetId): void {
+  renderStyle.value = preset;
+  saveCorridorStyle(preset, ps1Tier.value);
+}
+
+function setPs1Tier(tier: Ps1ResolutionTier): void {
+  ps1Tier.value = tier;
+  saveCorridorStyle(renderStyle.value, tier);
+}
+
 let corridor3d: Corridor3D | null = null;
+let worldSpriteCanvas: HTMLCanvasElement | null = null;
+let propScratchCanvas: HTMLCanvasElement | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let rafId = 0;
 let lastFrameTs = 0;
@@ -930,6 +957,45 @@ function updateSizes(): void {
     const ctx = cv.getContext('2d');
     if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
+  if (!worldSpriteCanvas) {
+    worldSpriteCanvas = document.createElement('canvas');
+  }
+  worldSpriteCanvas.width = Math.max(160, Math.floor(rect.width));
+  worldSpriteCanvas.height = Math.max(120, Math.floor(rect.height));
+}
+
+function drawFoggedPropImage(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  dx: number,
+  dy: number,
+  size: number,
+  fogAlpha: number,
+  fogColor: string,
+): void {
+  ctx.drawImage(img, dx, dy, size, size);
+  if (fogAlpha <= 0.02) return;
+  if (!propScratchCanvas) {
+    propScratchCanvas = document.createElement('canvas');
+  }
+  const dim = Math.max(16, Math.round(size));
+  if (propScratchCanvas.width !== dim || propScratchCanvas.height !== dim) {
+    propScratchCanvas.width = dim;
+    propScratchCanvas.height = dim;
+  }
+  const pctx = propScratchCanvas.getContext('2d');
+  if (!pctx) return;
+  pctx.globalCompositeOperation = 'source-over';
+  pctx.clearRect(0, 0, dim, dim);
+  pctx.drawImage(img, 0, 0, dim, dim);
+  pctx.globalCompositeOperation = 'source-in';
+  pctx.fillStyle = fogColor;
+  pctx.fillRect(0, 0, dim, dim);
+  pctx.globalCompositeOperation = 'source-over';
+  ctx.save();
+  ctx.globalAlpha = Math.min(0.88, fogAlpha);
+  ctx.drawImage(propScratchCanvas, dx, dy, size, size);
+  ctx.restore();
 }
 
 function initCorridor(): void {
@@ -1119,6 +1185,13 @@ function tick(now: number): void {
 
     const closestDist = c.livingEnemies[0]?.visualDistance ?? 9;
     const zoom = computeZoom(w, aim.adsProgress);
+    const activeAtm = c.mutator?.atmosphere ?? 'standard';
+    const usePostFx = Boolean(corridor3d && !useFallback.value && renderStyle.value !== 'realistic');
+
+    // Step 1: Render 2D world sprites + weapon viewmodel BEFORE WebGL post-fx so both fuse in the exact same frame
+    renderCombatFrame(c, now, usePostFx);
+
+    // Step 2: Render 3D corridor + unified post-fx shader (compositing worldSpriteCanvas in one pass)
     if (corridor3d && !pauseCaseOpen.value) {
       corridor3d.render({
         timeMs: now,
@@ -1138,25 +1211,43 @@ function tick(now: number): void {
         aimPanY: (aim.camY - WORLD_H / 2) / (WORLD_H * 0.45),
         recoilPitch: -aim.recoilPitch * 0.0022,
         recoilYaw: aim.recoilYaw * 0.0022,
-        atmospherePreset: c.mutator?.atmosphere ?? 'standard',
+        atmospherePreset: activeAtm,
+        stylePreset: usePostFx ? renderStyle.value : 'realistic',
+        ps1Tier: ps1Tier.value,
+        spriteCanvas: usePostFx ? worldSpriteCanvas : null,
       });
     }
-
-    renderCombatCanvas(c, now);
   }
 
   rafId = requestAnimationFrame(tick);
 }
 
-function renderCombatCanvas(c: FpsArenaEngine, now: number): void {
+function renderCombatFrame(c: FpsArenaEngine, now: number, usePostFx: boolean): void {
   const cv = fpsCanvasEl.value;
   if (!cv) return;
-  const ctx = cv.getContext('2d');
-  if (!ctx) return;
+  const overlayCtx = cv.getContext('2d');
+  if (!overlayCtx) return;
 
   const width = stageSize.value.width;
   const height = stageSize.value.height;
-  ctx.clearRect(0, 0, width, height);
+  overlayCtx.clearRect(0, 0, width, height);
+
+  let spriteCtx: CanvasRenderingContext2D = overlayCtx;
+  if (usePostFx && worldSpriteCanvas) {
+    if (
+      worldSpriteCanvas.width !== Math.max(160, Math.floor(width)) ||
+      worldSpriteCanvas.height !== Math.max(120, Math.floor(height))
+    ) {
+      worldSpriteCanvas.width = Math.max(160, Math.floor(width));
+      worldSpriteCanvas.height = Math.max(120, Math.floor(height));
+    }
+    const wctx = worldSpriteCanvas.getContext('2d');
+    if (wctx) {
+      wctx.clearRect(0, 0, worldSpriteCanvas.width, worldSpriteCanvas.height);
+      wctx.imageSmoothingEnabled = renderStyle.value !== 'ps1_retro';
+      spriteCtx = wctx;
+    }
+  }
 
   const w = c.activeWeapon;
   const vp = getViewport();
@@ -1168,45 +1259,55 @@ function renderCombatCanvas(c: FpsArenaEngine, now: number): void {
   const hoverCheck = hitTestWorldAll(c, worldAim.x, worldAim.y, false);
   const hoveredHit = hoverCheck.hits[0];
 
-  ctx.save();
-  ctx.translate(width / 2 + cam.shakeX, height / 2 + cam.shakeY);
-  ctx.scale(scale, scale);
-  ctx.translate(-cam.camX, -cam.camY);
-
-  // 1. Corridor interactive props (explosive barrel / electric box)
+  const atmSpec = resolveCorridorAtmosphere(
+    c.mutator?.atmosphere ?? 'standard',
+    usePostFx ? renderStyle.value : 'realistic',
+    ps1Tier.value,
+  );
+  const fxCfg = resolvePostFxConfig(usePostFx ? renderStyle.value : 'realistic', ps1Tier.value);
+  const props = computeWorldProps(c);
+  const layouts = computeWorldEnemies(c);
   const propImgs = spriteBank.propImages;
-  for (const pl of computeWorldProps(c)) {
+  const axeImg = propImgs.flyingAxe;
+
+  // ============== PASS A: WORLD SPRITES + VIEWMODEL (enters Post-FX Shader) ==============
+  spriteCtx.save();
+  spriteCtx.translate(width / 2 + cam.shakeX, height / 2 + cam.shakeY);
+  spriteCtx.scale(scale, scale);
+  spriteCtx.translate(-cam.camX, -cam.camY);
+
+  // 1. Corridor interactive props (fog-matched)
+  for (const pl of props) {
     const img = pl.prop.kind === 'barrel' ? propImgs.barrel : propImgs.electricBox;
-    const isHover = hoverCheck.prop?.prop.id === pl.prop.id;
-    ctx.save();
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
-    ctx.beginPath();
-    ctx.ellipse(pl.x, pl.y + 3, pl.size * 0.38, 8, 0, 0, Math.PI * 2);
-    ctx.fill();
+    const propFog = computeSpriteFogFactor(pl.prop.distance, atmSpec.fogDensity, fxCfg.spriteFogMax);
+    spriteCtx.save();
+    spriteCtx.fillStyle = `rgba(0,0,0,${(0.45 * (1 - propFog * 0.65)).toFixed(3)})`;
+    spriteCtx.beginPath();
+    spriteCtx.ellipse(pl.x, pl.y + 3, pl.size * 0.38, 8, 0, 0, Math.PI * 2);
+    spriteCtx.fill();
     if (img) {
-      ctx.drawImage(img, pl.x - pl.size / 2, pl.y - pl.size, pl.size, pl.size);
+      drawFoggedPropImage(
+        spriteCtx,
+        img,
+        pl.x - pl.size / 2,
+        pl.y - pl.size,
+        pl.size,
+        propFog,
+        atmSpec.fogColorCss,
+      );
     } else {
-      ctx.fillStyle = pl.prop.kind === 'barrel' ? '#b91c1c' : '#475569';
-      ctx.fillRect(pl.x - pl.size * 0.3, pl.y - pl.size * 0.9, pl.size * 0.6, pl.size * 0.9);
+      spriteCtx.fillStyle = pl.prop.kind === 'barrel' ? '#b91c1c' : '#475569';
+      spriteCtx.fillRect(pl.x - pl.size * 0.3, pl.y - pl.size * 0.9, pl.size * 0.6, pl.size * 0.9);
     }
-    if (isHover) {
-      ctx.strokeStyle = pl.prop.kind === 'barrel' ? '#fb923c' : '#38bdf8';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(pl.x - pl.size * 0.44, pl.y - pl.size, pl.size * 0.88, pl.size);
-    }
-    ctx.font = 'bold 9.5px "JetBrains Mono", Consolas, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = pl.prop.kind === 'barrel' ? '#fdba74' : '#7dd3fc';
-    ctx.fillText(pl.prop.kind === 'barrel' ? '爆燃油桶' : '高压电箱', pl.x, pl.y - pl.size - 6);
-    ctx.restore();
+    spriteCtx.restore();
   }
 
-  // 2. Enemies + unified tactical HUD (HP, shield, stance, parry gauge)
-  const layouts = computeWorldEnemies(c);
+  // 2. Enemies (fog-matched to 3D corridor FogExp2)
   for (const l of layouts) {
     const e = l.enemy;
+    const enemyFog = computeSpriteFogFactor(e.visualDistance, atmSpec.fogDensity, fxCfg.spriteFogMax);
     spriteBank.drawSpriteTarget(
-      ctx,
+      spriteCtx,
       l.sheet,
       l.pose,
       {
@@ -1222,6 +1323,8 @@ function renderCombatCanvas(c: FpsArenaEngine, now: number): void {
         down: e.downMs > 0,
         unknown: !e.revealed,
         legStagger: e.legStagger,
+        fogAmount: enemyFog,
+        fogColor: atmSpec.fogColorCss,
         shieldActive: e.shieldHp > 0 && c.blindMs <= 0,
         regenerating: !!e.spec.regenPerSec && e.burnTimer <= 0 && e.frozenTimer <= 0 && e.hp < e.spec.maxHp,
         enraged: e.enraged,
@@ -1234,8 +1337,108 @@ function renderCombatCanvas(c: FpsArenaEngine, now: number): void {
         hoverPart: hoveredHit?.layout.enemy.uid === e.uid ? hoveredHit.part : null,
       },
     );
+  }
 
-    drawEnemyTacticalHud(ctx, {
+  // 3. Incoming flying axe bodies (warning ring & text live on crisp overlay pass)
+  for (const axe of c.incomingAxes) {
+    const st = getAxeWorldState(c, axe);
+    spriteCtx.save();
+    spriteCtx.translate(st.x, st.y);
+    spriteCtx.rotate(now * 0.022);
+    if (axeImg) {
+      const sz = st.r * 2.1;
+      spriteCtx.drawImage(axeImg, -sz / 2, -sz / 2, sz, sz);
+    } else {
+      spriteCtx.fillStyle = '#92400e';
+      spriteCtx.fillRect(-3, -st.r * 0.8, 6, st.r * 1.6);
+    }
+    spriteCtx.restore();
+  }
+
+  const beamDraw = aim.beamActive
+    ? {
+        x1: screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam).x,
+        y1: screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam).y,
+        x2: worldAim.x,
+        y2: worldAim.y,
+        frost: w.id === 'frost_prism',
+        focused: aim.adsProgress > 0.5,
+      }
+    : undefined;
+  vfx.drawBeamsAndProjectiles(spriteCtx, beamDraw);
+  vfx.drawParticles(spriteCtx, 'world');
+  spriteCtx.restore();
+
+  vfx.drawShells(spriteCtx);
+  vfx.drawParticles(spriteCtx, 'screen');
+
+  // 4. First-person weapon hands (enters the SAME Post-FX Shader as agreed!)
+  const inScope = w.optic === 'scope' && aim.adsProgress > 0.58;
+  const handsImg = spriteBank.handsImage;
+  const specQuad = SPECTRUM_HAND_QUAD[w.id];
+  const specSheetImg = specQuad
+    ? specQuad.sheet === 'arcane'
+      ? spriteBank.handsArcaneImage
+      : spriteBank.handsScifiImage
+    : null;
+  if (inScope) {
+    lastMuzzle = { x: width * 0.55, y: height * 0.8 };
+  } else if (specQuad && specSheetImg) {
+    const m = drawSpectrumHandsViewmodel(
+      spriteCtx,
+      specSheetImg,
+      specQuad.qx,
+      specQuad.qy,
+      w,
+      aim,
+      screenAim,
+      { width, height },
+      juice,
+      now,
+    );
+    lastMuzzle = { x: m.muzzleX, y: m.muzzleY };
+  } else if (handsImg && w.re4HandKind) {
+    const m = drawHandsViewmodel(
+      spriteCtx,
+      handsImg,
+      w.re4HandKind,
+      w,
+      aim,
+      screenAim,
+      { width, height },
+      juice,
+      c.guardRemainingMs > 0,
+    );
+    lastMuzzle = { x: m.muzzleX, y: m.muzzleY };
+  } else {
+    drawSpectrumViewmodel(spriteCtx, w, aim, screenAim, { width, height }, juice, now);
+    lastMuzzle = { x: width * 0.62, y: height * 0.72 };
+  }
+
+  // ============== PASS B: CRISP TACTICAL HUD OVERLAY (never pixelated or outlined) ==============
+  overlayCtx.save();
+  overlayCtx.translate(width / 2 + cam.shakeX, height / 2 + cam.shakeY);
+  overlayCtx.scale(scale, scale);
+  overlayCtx.translate(-cam.camX, -cam.camY);
+
+  for (const pl of props) {
+    const isHover = hoverCheck.prop?.prop.id === pl.prop.id;
+    overlayCtx.save();
+    if (isHover) {
+      overlayCtx.strokeStyle = pl.prop.kind === 'barrel' ? '#fb923c' : '#38bdf8';
+      overlayCtx.lineWidth = 2;
+      overlayCtx.strokeRect(pl.x - pl.size * 0.44, pl.y - pl.size, pl.size * 0.88, pl.size);
+    }
+    overlayCtx.font = 'bold 9.5px "JetBrains Mono", Consolas, monospace';
+    overlayCtx.textAlign = 'center';
+    overlayCtx.fillStyle = pl.prop.kind === 'barrel' ? '#fdba74' : '#7dd3fc';
+    overlayCtx.fillText(pl.prop.kind === 'barrel' ? '爆燃油桶' : '高压电箱', pl.x, pl.y - pl.size - 6);
+    overlayCtx.restore();
+  }
+
+  for (const l of layouts) {
+    const e = l.enemy;
+    drawEnemyTacticalHud(overlayCtx, {
       x: l.x,
       y: l.y - l.height - 8,
       label: `${e.uid} ${e.revealed ? e.spec.name : '未知'}`,
@@ -1258,114 +1461,47 @@ function renderCombatCanvas(c: FpsArenaEngine, now: number): void {
     });
   }
 
-  // 3. Incoming flying axes (realistic texture)
-  const axeImg = propImgs.flyingAxe;
   for (const axe of c.incomingAxes) {
     const st = getAxeWorldState(c, axe);
     const inYellow = c.isAxeInYellowWindow(axe);
-    ctx.save();
-    ctx.translate(st.x, st.y);
-    ctx.strokeStyle = inYellow ? '#fef08a' : '#f97316';
-    ctx.lineWidth = inYellow ? 3 : 2;
-    ctx.beginPath();
-    ctx.arc(0, 0, st.r + 5, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.rotate(now * 0.022);
-    if (axeImg) {
-      const sz = st.r * 2.1;
-      ctx.drawImage(axeImg, -sz / 2, -sz / 2, sz, sz);
-    } else {
-      ctx.fillStyle = '#92400e';
-      ctx.fillRect(-3, -st.r * 0.8, 6, st.r * 1.6);
-    }
-    ctx.restore();
+    overlayCtx.save();
+    overlayCtx.translate(st.x, st.y);
+    overlayCtx.strokeStyle = inYellow ? '#fef08a' : '#f97316';
+    overlayCtx.lineWidth = inYellow ? 3 : 2;
+    overlayCtx.beginPath();
+    overlayCtx.arc(0, 0, st.r + 5, 0, Math.PI * 2);
+    overlayCtx.stroke();
+    overlayCtx.restore();
 
-    ctx.save();
-    ctx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = inYellow ? '#fef08a' : '#fdba74';
-    ctx.fillText(inYellow ? '[SPACE] 弹斧!' : '射击拦截', st.x, st.y + st.r + 15);
-    ctx.restore();
+    overlayCtx.save();
+    overlayCtx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
+    overlayCtx.textAlign = 'center';
+    overlayCtx.fillStyle = inYellow ? '#fef08a' : '#fdba74';
+    overlayCtx.fillText(inYellow ? '[SPACE] 弹斧!' : '射击拦截', st.x, st.y + st.r + 15);
+    overlayCtx.restore();
   }
 
-  const beamDraw = aim.beamActive
-    ? {
-        x1: screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam).x,
-        y1: screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam).y,
-        x2: worldAim.x,
-        y2: worldAim.y,
-        frost: w.id === 'frost_prism',
-        focused: aim.adsProgress > 0.5,
-      }
-    : undefined;
-  vfx.drawBeamsAndProjectiles(ctx, beamDraw);
-  vfx.drawParticles(ctx, 'world');
-  vfx.drawTexts(ctx);
-  ctx.restore();
+  vfx.drawTexts(overlayCtx);
+  overlayCtx.restore();
 
-  vfx.drawShells(ctx);
-  vfx.drawParticles(ctx, 'screen');
   if (damageArc.value.timer > 0) {
-    drawDamageEdgeArc(ctx, { width, height }, damageArc.value.side, damageArc.value.timer * 1.8);
+    drawDamageEdgeArc(overlayCtx, { width, height }, damageArc.value.side, damageArc.value.timer * 1.8);
   }
-
-  // 4. Photorealistic first-person weapon hands across all 3 spectrums
-  const inScope = w.optic === 'scope' && aim.adsProgress > 0.58;
-  const handsImg = spriteBank.handsImage;
-  const specQuad = SPECTRUM_HAND_QUAD[w.id];
-  const specSheetImg = specQuad
-    ? specQuad.sheet === 'arcane'
-      ? spriteBank.handsArcaneImage
-      : spriteBank.handsScifiImage
-    : null;
   if (inScope) {
-    drawSniperScopeOverlay(ctx, aim, screenAim, { width, height }, now);
-    lastMuzzle = { x: width * 0.55, y: height * 0.8 };
-  } else if (specQuad && specSheetImg) {
-    const m = drawSpectrumHandsViewmodel(
-      ctx,
-      specSheetImg,
-      specQuad.qx,
-      specQuad.qy,
-      w,
-      aim,
-      screenAim,
-      { width, height },
-      juice,
-      now,
-    );
-    lastMuzzle = { x: m.muzzleX, y: m.muzzleY };
-  } else if (handsImg && w.re4HandKind) {
-    const m = drawHandsViewmodel(
-      ctx,
-      handsImg,
-      w.re4HandKind,
-      w,
-      aim,
-      screenAim,
-      { width, height },
-      juice,
-      c.guardRemainingMs > 0,
-    );
-    lastMuzzle = { x: m.muzzleX, y: m.muzzleY };
-  } else {
-    drawSpectrumViewmodel(ctx, w, aim, screenAim, { width, height }, juice, now);
-    lastMuzzle = { x: width * 0.62, y: height * 0.72 };
+    drawSniperScopeOverlay(overlayCtx, aim, screenAim, { width, height }, now);
   }
-
   if (!inScope && w.hasLaser && c.guardRemainingMs <= 0) {
     drawLaserSightBeam(
-      ctx,
+      overlayCtx,
       lastMuzzle,
       screenAim,
       Boolean(hoveredHit),
       hoveredHit?.part === 'head' || hoveredHit?.part === 'weak',
     );
   }
-
   if ((w.id === 'flare' || w.id === 'm79_launcher') && aim.adsProgress > 0.25) {
     drawGrenadeArcPreview(
-      ctx,
+      overlayCtx,
       screenAim,
       { width, height },
       w.id === 'flare' ? 'rgba(125,211,252,0.72)' : 'rgba(251,191,36,0.72)',
@@ -1377,7 +1513,7 @@ function renderCombatCanvas(c: FpsArenaEngine, now: number): void {
       .map((id) => getWorldEnemyCenter(c, id))
       .filter((p): p is { x: number; y: number } => !!p)
       .map((wp) => worldToScreen(wp.x, wp.y, vp, cam));
-    drawLockOnReticles(ctx, pts);
+    drawLockOnReticles(overlayCtx, pts);
   }
 
   let hoverLabel = '';
@@ -1394,7 +1530,7 @@ function renderCombatCanvas(c: FpsArenaEngine, now: number): void {
   }
 
   const pool = c.activeAmmo;
-  drawDynamicReticle(ctx, w, aim, screenAim, juice, {
+  drawDynamicReticle(overlayCtx, w, aim, screenAim, juice, {
     inScope,
     re4Style: true,
     muzzleOrigin: lastMuzzle,
@@ -1641,6 +1777,9 @@ onMounted(() => {
       knife: c?.knife ?? run.knife,
       activePreset: run.activePreset,
       mutator: run.nextWave.mutator ?? null,
+      renderStyle: renderStyle.value,
+      ps1Tier: ps1Tier.value,
+      postFxActive: Boolean(corridor3d && !useFallback.value && renderStyle.value !== 'realistic'),
       placedWeapons: run.board.placed.filter((i) => {
         const d = run.board.getDef(i);
         return d?.type === 'weapon' || i.id === 'combat_knife';
@@ -1742,6 +1881,28 @@ onUnmounted(() => {
           <span v-if="nextWaveMutator" class="fr-mutator-pill" :title="nextWaveMutator.desc">
             词条：{{ nextWaveMutator.name }}（{{ nextWaveMutator.tag }}）
           </span>
+          <div class="fr-style-pills" data-testid="run-style-switcher">
+            <button
+              v-for="st in STYLE_OPTIONS"
+              :key="st"
+              type="button"
+              class="fr-style-chip"
+              :class="{ 'is-active': renderStyle === st }"
+              :data-testid="`run-style-${st}`"
+              @click="setRenderStyle(st)"
+            >
+              {{ CORRIDOR_STYLE_LABELS[st] }}
+            </button>
+            <button
+              v-if="renderStyle === 'ps1_retro'"
+              type="button"
+              class="fr-style-chip is-tier"
+              data-testid="run-ps1-tier"
+              @click="setPs1Tier(ps1Tier === '360p' ? '270p' : '360p')"
+            >
+              {{ ps1Tier === '360p' ? '640×360' : '480×270' }}
+            </button>
+          </div>
         </div>
 
         <div v-if="runStageIndex === 0" class="fr-presets">
@@ -1889,6 +2050,10 @@ onUnmounted(() => {
       v-else-if="runPhase === 'combat' && runActiveCombat"
       ref="stageEl"
       class="fr-stage"
+      :class="{
+        'is-fallback-ps1': useFallback && renderStyle === 'ps1_retro',
+        'is-fallback-comic': useFallback && renderStyle === 'comic_ink',
+      }"
       data-testid="run-combat"
       @mousemove="onMouseMove"
       @mousedown="onMouseDown"
@@ -1906,9 +2071,33 @@ onUnmounted(() => {
           <b>飞斧来袭!</b>
           <span>左键凌空击落 / [SPACE] 弹反</span>
         </div>
-        <button type="button" class="fr-btn" @mousedown.stop @click="pauseCaseOpen = !pauseCaseOpen; if (run.activeCombat) run.activeCombat.paused = pauseCaseOpen;">
-          <kbd>TAB</kbd> 战术暂停
-        </button>
+        <div class="fr-top-actions" @mousedown.stop>
+          <div class="fr-style-pills">
+            <button
+              v-for="st in STYLE_OPTIONS"
+              :key="st"
+              type="button"
+              class="fr-style-chip"
+              :class="{ 'is-active': renderStyle === st }"
+              :data-testid="`run-hud-style-${st}`"
+              @click="setRenderStyle(st)"
+            >
+              {{ CORRIDOR_STYLE_LABELS[st] }}
+            </button>
+            <button
+              v-if="renderStyle === 'ps1_retro'"
+              type="button"
+              class="fr-style-chip is-tier"
+              data-testid="run-hud-ps1-tier"
+              @click="setPs1Tier(ps1Tier === '360p' ? '270p' : '360p')"
+            >
+              {{ ps1Tier === '360p' ? '360p' : '270p' }}
+            </button>
+          </div>
+          <button type="button" class="fr-btn" @mousedown.stop @click="pauseCaseOpen = !pauseCaseOpen; if (run.activeCombat) run.activeCombat.paused = pauseCaseOpen;">
+            <kbd>TAB</kbd> 战术暂停
+          </button>
+        </div>
       </header>
 
       <div ref="corridorHostEl" class="fr-corridor-3d" />
@@ -2171,6 +2360,16 @@ onUnmounted(() => {
   margin-left: auto; padding: 2px 8px; border-radius: 4px;
   background: rgba(244, 63, 94, 0.14); border: 1px solid rgba(244, 63, 94, 0.35); color: #fda4af;
 }
+.fr-style-pills { display: inline-flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
+.fr-style-chip {
+  background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #cbd5e1; border-radius: 4px; padding: 2px 7px; font-size: 10.5px; cursor: pointer; white-space: nowrap;
+}
+.fr-style-chip.is-active { border-color: #fbbf24; color: #fde68a; background: rgba(251, 191, 36, 0.16); }
+.fr-style-chip.is-tier { border-color: rgba(56, 189, 248, 0.45); color: #7dd3fc; }
+.fr-top-actions { display: flex; align-items: center; gap: 6px; }
+.fr-stage.is-fallback-ps1 .fr-corridor-fallback { filter: contrast(1.18) saturate(0.85) brightness(0.82); image-rendering: pixelated; }
+.fr-stage.is-fallback-comic .fr-corridor-fallback { filter: contrast(1.35) saturate(1.22); }
 .fr-mutator-mini, .fr-shield-mini {
   font-size: 10px; padding: 1px 6px; border-radius: 4px;
   background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.35); color: #7dd3fc;
