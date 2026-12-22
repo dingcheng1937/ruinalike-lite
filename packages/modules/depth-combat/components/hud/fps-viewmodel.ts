@@ -907,6 +907,8 @@ export function drawEnemyTacticalHud(
     burning?: boolean;
     enraged?: boolean;
     stunned?: boolean;
+    counterWindow?: boolean;
+    executable?: boolean;
   },
 ): void {
   const bw = 108;
@@ -985,10 +987,17 @@ export function drawEnemyTacticalHud(
   } else if (opts.downMs > 0) {
     ctx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#facc15';
-    ctx.fillText(`[F] 处决 ${(opts.downMs / 1000).toFixed(1)}s`, opts.x, top - 6);
+    ctx.fillStyle = opts.executable === false ? '#fcd34d' : '#facc15';
+    ctx.fillText(
+      opts.executable === false
+        ? `靠近处决 ${(opts.downMs / 1000).toFixed(1)}s`
+        : `[F] 处决 ${(opts.downMs / 1000).toFixed(1)}s`,
+      opts.x,
+      top - 6,
+    );
   } else {
     const tags: string[] = [];
+    if (opts.counterWindow) tags.push('反击暴击!');
     if (opts.enraged) tags.push('狂暴');
     if (opts.frozen) tags.push('冻结');
     if (opts.burning) tags.push('燃烧');
@@ -996,7 +1005,15 @@ export function drawEnemyTacticalHud(
     if (tags.length > 0) {
       ctx.font = 'bold 9px "JetBrains Mono", Consolas, monospace';
       ctx.textAlign = 'center';
-      ctx.fillStyle = opts.frozen ? '#7dd3fc' : opts.burning ? '#fb923c' : opts.stunned ? '#c084fc' : '#fca5a5';
+      ctx.fillStyle = opts.counterWindow
+        ? '#38bdf8'
+        : opts.frozen
+          ? '#7dd3fc'
+          : opts.burning
+            ? '#fb923c'
+            : opts.stunned
+              ? '#c084fc'
+              : '#fca5a5';
       ctx.fillText(tags.join(' · '), opts.x, top - 5);
     }
   }

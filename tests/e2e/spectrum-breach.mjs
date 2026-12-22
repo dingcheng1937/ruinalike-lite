@@ -102,6 +102,7 @@ try {
   const badgeText = await page.getByTestId('spectrum-style-badge').textContent();
   assert.ok(badgeText?.includes('720p'), `unexpected default style badge: ${badgeText}`);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.equal(await page.getByTestId('spectrum-start-drill').count(), 1, 'title must expose pistol+knife drill entry');
   await page.screenshot({ path: path.join(runDir, 'title-720.png') });
 
   // 2. Display & keymap settings modal (switch comic -> realistic, persisted)
@@ -130,11 +131,19 @@ try {
   assert.equal(st0.combat?.view,'first_person');
   assert.equal(st0.combat?.tactical?.position,0);
   await page.screenshot({ path: path.join(runDir, 'combat-720.png') });
-  await page.keyboard.down('Shift');
+  await page.mouse.move(640, 360);
+  await page.mouse.down({ button: 'right' });
   await page.waitForFunction(() => window.__fpsRunDebug?.().combat?.adsProgress > 0.9);
   await page.screenshot({ path: path.join(runDir, 'combat-ads.png') });
+  // Holding D while pressing Space must guard/parry instead of dashing.
   await page.keyboard.down('KeyD');
-  await page.keyboard.press('Space');
+  await page.keyboard.down('Space');
+  await page.waitForFunction(() => window.__fpsRunDebug?.().combat?.tactical?.guardHeld === true);
+  await page.keyboard.up('Space');
+  await page.waitForFunction(() => window.__fpsRunDebug?.().combat?.tactical?.guardHeld === false);
+  // Shift is dedicated to side-step dash and consumes stamina.
+  const staBeforeDash = (await page.evaluate(() => window.__fpsRunDebug())).combat.stamina;
+  await page.keyboard.press('Shift');
   await page.keyboard.up('KeyD');
   await page.waitForFunction(() => {
     const combat = window.__fpsRunDebug?.().combat;
@@ -144,10 +153,12 @@ try {
     const combat = window.__fpsRunDebug?.().combat;
     return combat?.tactical?.position > .8 && !combat.focusSuspended && combat.focusProgress > 0.4;
   });
+  const staAfterDash = (await page.evaluate(() => window.__fpsRunDebug())).combat.stamina;
+  assert.ok(staAfterDash < staBeforeDash, 'dash must spend stamina');
   await page.keyboard.press('KeyE');
   await page.waitForFunction(() => window.__fpsRunDebug?.().combat?.tactical?.crouchProgress >= 0.95);
   assert.equal((await page.evaluate(() => window.__fpsRunDebug())).combat.view, 'first_person');
-  await page.keyboard.up('Shift');
+  await page.mouse.up({ button: 'right' });
   await page.waitForFunction(() => window.__fpsRunDebug?.().combat?.adsProgress < 0.05);
   await page.screenshot({ path: path.join(runDir, 'combat-crouch.png') });
   await page.keyboard.press('KeyE');
@@ -157,7 +168,7 @@ try {
   await page.waitForFunction(() => window.__fpsRunDebug?.().combat?.enemies?.some((e) => e.attack?.height === 'mid'), null, { timeout: 15000 });
   await page.screenshot({ path: path.join(runDir, 'combat-threat.png') });
   await page.keyboard.down('KeyD');
-  await page.keyboard.press('Space');
+  await page.keyboard.press('Shift');
   await page.keyboard.up('KeyD');
   await page.waitForFunction(() => window.__fpsRunDebug?.().combat?.stats?.dodges >= 1, null, { timeout: 3000 });
   await page.keyboard.down('KeyA');
@@ -233,6 +244,7 @@ try {
     await page.getByTestId('drill-'+i).click({force:true});
     const start=await advance(0);
     assert.equal(start.drill,true);
+    assert.deepEqual(start.slots, ['sls_pistol', 'combat_knife']);
     assert.equal(start.enemies.length,i===4?3:1);
   };
   for(const [kind,mode] of [['hurt',0],['block',0],['parry',0],['dodge',1],['crouch_evade',2]]){
@@ -243,7 +255,7 @@ try {
     if(kind==='block')await page.keyboard.down('Space');
     if(kind==='crouch_evade')await page.keyboard.press('KeyE');
     if(kind==='dodge'){
-      await page.keyboard.down('KeyD');await page.keyboard.press('Space');await page.keyboard.up('KeyD');
+      await page.keyboard.down('KeyD');await page.keyboard.press('Shift');await page.keyboard.up('KeyD');
     }
     const delay=1100-ready.enemies[0].chargeMs;
     await advance(delay-100);
@@ -251,6 +263,9 @@ try {
     const after=await advance(160);
     assert.equal(after.impact?.kind,kind);
     assert.equal(after.hp<100,kind==='hurt'||kind==='block');
+    if(kind==='parry'||kind==='dodge'||kind==='crouch_evade'){
+      assert.ok(after.enemies[0].counterWindowMs>0, `${kind} must grant counter window`);
+    }
     await page.screenshot({path:path.join(runDir,kind+'.png')});
     await page.keyboard.up('Space');
   }

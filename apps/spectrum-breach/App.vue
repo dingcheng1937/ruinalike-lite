@@ -74,6 +74,11 @@ function startRun(): void {
   mode.value = 'run';
 }
 
+function startDrillRun(): void {
+  drill.value = true;
+  startRun();
+}
+
 function exitToTitle(): void {
   if (drill.value) {
     drill.value = false;
@@ -166,6 +171,14 @@ function exitToTitle(): void {
               <button
                 type="button"
                 class="sb-btn-secondary"
+                data-testid="spectrum-start-drill"
+                @click="startDrillRun"
+              >
+                手枪+小刀练习
+              </button>
+              <button
+                type="button"
+                class="sb-btn-secondary"
                 data-testid="spectrum-open-settings"
                 @click="settingsOpen = true"
               >
@@ -194,7 +207,7 @@ function exitToTitle(): void {
             </div>
 
             <div class="sb-panel">
-              <h3>三档后期画风快切</h3>
+              <h3>后期画风快切</h3>
               <p class="sb-panel-desc">固定第一人称，左右各可横移 1.2 米。橙色表示攻击范围，白色表示身体宽度。</p>
               <div class="sb-style-row">
                 <button
@@ -253,14 +266,15 @@ function exitToTitle(): void {
             <h4>键鼠操作速查</h4>
             <ul class="sb-keymap">
               <li><kbd>鼠标左键</kbd><span>开火 / 凌空击落飞斧 / 引爆机关</span></li>
-              <li><kbd>右键 / Shift</kbd><span>减速精瞄（右键兼容副手）</span></li>
-              <li><kbd>A / D</kbd><span>连续横移，按住方向再按空格侧闪</span></li>
-              <li><kbd>E</kbd><span>站立 / 蹲伏，躲避高位攻击</span></li>
+              <li><kbd>鼠标右键</kbd><span>专职精瞄收束（兼容副手）</span></li>
+              <li><kbd>A / D</kbd><span>连续横移调整站位</span></li>
+              <li><kbd>SHIFT</kbd><span>消耗耐力侧闪（避险回耐+反击窗）</span></li>
+              <li><kbd>SPACE</kbd><span>专职格挡与黄窗完美弹反</span></li>
+              <li><kbd>E</kbd><span>站立 / 蹲伏稳枪，躲避高位攻击</span></li>
+              <li><kbd>C</kbd><span>狙击开镜屏息稳枪</span></li>
               <li><kbd>1 – 8</kbd><span>切换武器、闪光弹与草药槽位</span></li>
               <li><kbd>R</kbd><span>整备旋转物品 / 战斗换弹散热</span></li>
-              <li><kbd>SPACE</kbd><span>格挡与黄窗完美弹反</span></li>
               <li><kbd>F</kbd><span>跪倒敌人近身处决（冰冻目标碎冰）</span></li>
-              <li><kbd>右键 + Shift</kbd><span>瞄准时屏息稳枪</span></li>
               <li><kbd>TAB / ESC</kbd><span>战术暂停并查看星标连线</span></li>
             </ul>
           </div>

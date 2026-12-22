@@ -585,12 +585,24 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
         spriteCtx.save();
         spriteCtx.globalAlpha = .25+.65*t;
         spriteCtx.lineWidth = 2 + 3*t;
-        spriteCtx.strokeStyle = engine.isEnemyInYellowWindow(e) ? '#ffe68b' : '#ff924f';
+        spriteCtx.strokeStyle = engine.isEnemyInYellowWindow(e)
+          ? '#ffe68b'
+          : low
+            ? '#ef4444'
+            : high
+              ? '#f59e0b'
+              : '#ff924f';
         spriteCtx.beginPath();
         const slope = high || low ? 0 : reach*.52;
         spriteCtx.moveTo(mid-reach,arcY-slope);
         spriteCtx.quadraticCurveTo(mid,arcY+54,mid+reach,arcY+slope);
         spriteCtx.stroke();
+        if (high) {
+          spriteCtx.font = 'bold 13px "JetBrains Mono", Consolas, monospace';
+          spriteCtx.textAlign = 'center';
+          spriteCtx.fillStyle = engine.isEnemyInYellowWindow(e) ? '#fef08a' : '#fcd34d';
+          spriteCtx.fillText('↓ E 蹲伏', mid, Math.max(92, arcY - 12));
+        }
         spriteCtx.restore();
       }
       spriteCtx.fillStyle = 'rgba(0,0,0,.52)';
@@ -626,6 +638,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
           e.hp < e.spec.maxHp,
         enraged: e.enraged,
         stunned: e.stunMs > 0,
+        counterWindow: Boolean(engine.tactical && (e.counterWindowMs ?? 0) > 0),
       },
       e.decals,
       {
@@ -792,9 +805,17 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
 
   for (const l of layouts) {
     const e = l.enemy;
+    let hudX = l.x;
+    let hudY = l.y - l.height - 8;
+    if (engine.tactical && hudY < 130) {
+      const side = l.x < worldW / 2 ? 1 : -1;
+      const desiredX = l.x + side * Math.max(82, l.width * 0.42 + 64);
+      hudX = Math.max(66, Math.min(worldW - 66, desiredX));
+      hudY = Math.max(146, Math.min(worldH - 140, l.y - l.height * 0.72));
+    }
     drawEnemyTacticalHud(overlayCtx, {
-      x: l.x,
-      y: engine.tactical ? Math.max(126, l.y - l.height - 8) : l.y - l.height - 8,
+      x: hudX,
+      y: hudY,
       label: `${e.uid} ${e.revealed ? e.spec.name : '未知'}`,
       distance: e.distance,
       hp: e.hp,
@@ -812,6 +833,8 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       burning: e.burnTimer > 0,
       enraged: e.enraged,
       stunned: e.stunMs > 0,
+      counterWindow: Boolean(engine.tactical && (e.counterWindowMs ?? 0) > 0),
+      executable: l.hud.executable,
     });
   }
 

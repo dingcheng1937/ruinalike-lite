@@ -201,7 +201,7 @@ let rafId = 0;
 let lastFrameTs = 0;
 let mouseDown = false;
 let rmbDown = false;
-let shiftDown = false;
+let breathDown = false;
 const held = new Set<string>();
 function direction() {
   return Number(held.has('KeyD') || held.has('ArrowRight')) - Number(held.has('KeyA') || held.has('ArrowLeft'));
@@ -279,6 +279,11 @@ function getCam(): FpsCamera {
 
 function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: number, fy: number): void {
   for (const ev of events) {
+    if (ev.focusBoost) {
+      aim.focusProgress = 1;
+      aim.bloom = 0;
+      vfx.spawnShockwave(FPS_WORLD_W * 0.5, FPS_WORLD_H * 0.5, 110, '#7dd3fc', 0.24);
+    }
     if (ev.strikeHeight && ['hurt','block','parry','dodge','crouch_evade','safe'].includes(ev.kind)) {
       impact = {kind:ev.kind, side:ev.laneSide ?? 'center', height:ev.strikeHeight, timer:.32};
     }
@@ -432,6 +437,20 @@ function startDrill(mode: number) {
   pendingCompleteTimer = 0;
   drillMode.value = mode;
   run.restart(42);
+  run.board.placed = [];
+  run.board.tray = [];
+  run.board.rebuildOccupancy();
+  const put = (id: string, x: number, y: number, count = 1) => {
+    const added = run.board.addItemToTray(id, count);
+    const inst = added[0] ?? run.board.tray.find((t) => t.id === id);
+    if (inst) run.board.placeFromTray(inst.uid, x, y, 0);
+  };
+  put('sls_pistol', 0, 0);
+  put('combat_knife', 6, 0);
+  put('pistol_round', 3, 0, 10);
+  put('pistol_round', 4, 0, 10);
+  put('pistol_round', 5, 0, 10);
+  run.board.rebuildOccupancy();
   Object.assign(aim, createFpsAimState(FPS_WORLD_W, FPS_WORLD_H));
   run.nextWave = {
     key: 'drill', label: '攻防练习', desc: '',
@@ -459,7 +478,7 @@ function startRunCombat(): void {
   mouseDown = false;
   rmbDown = false;
   held.clear();
-  shiftDown = false;
+  breathDown = false;
   aim.heat = 0;
   aim.overheated = false;
   aim.mana = 100;
@@ -491,7 +510,7 @@ function finishCombatNow(): void {
   mouseDown = false;
   rmbDown = false;
   held.clear();
-  shiftDown = false;
+  breathDown = false;
   uiTick.value++;
   caseRev.value++;
 }
@@ -540,7 +559,7 @@ function exitToTitle(): void {
   mouseDown = false;
   rmbDown = false;
   held.clear();
-  shiftDown = false;
+  breathDown = false;
   pauseCaseOpen.value = false;
   emit('exit-title');
 }
@@ -856,7 +875,7 @@ function tickFrame(now: number): void {
     const noSway = !juice.sway;
     if (c.tactical) {
       c.tactical.direction = direction();
-      c.tactical.aiming = rmbDown || shiftDown;
+      c.tactical.aiming = rmbDown;
     }
     const shifting = Boolean(c.tactical?.dashRemaining);
     aim.strafing = !shifting && Boolean(c.tactical?.moving);
@@ -865,10 +884,19 @@ function tickFrame(now: number): void {
       aim,
       w,
       juice,
-      { mouseX, mouseY, mouseDown: mouseDown && !pauseCaseOpen.value, rmbActive, shiftDown: shiftDown && rmbDown },
+      { mouseX, mouseY, mouseDown: mouseDown && !pauseCaseOpen.value, rmbActive, shiftDown: breathDown && rmbDown },
       rawDt,
       getViewport(),
-      { allowAds: true, aimActive: rmbDown || shiftDown, suspendFocus: shifting, allowPan: false, panScale: 0.2, canHoldBreath: w.optic === 'scope' || aim.adsProgress > 0.6 },
+      {
+        allowAds: true,
+        aimActive: rmbDown,
+        suspendFocus: shifting,
+        allowPan: false,
+        panScale: 0.2,
+        canHoldBreath: w.optic === 'scope' || aim.adsProgress > 0.6,
+        crouchProgress: c.tactical?.crouchProgress ?? 0,
+        pauseReload: Boolean(c.tactical?.guardHeld || c.tactical?.dashRemaining),
+      },
     );
 
     if (aimStep.reloadCompleted) {
@@ -1234,7 +1262,6 @@ function onKeyDown(e: KeyboardEvent): void {
     held.add(e.code);
   } else if (e.code === 'KeyE') {
     if (c.toggleCrouch()) {
-      aim.focusProgress = Math.min(aim.focusProgress, 0.45);
       uiTick.value++;
     }
   } else if (e.key >= '1' && e.key <= '8') {
@@ -1245,31 +1272,40 @@ function onKeyDown(e: KeyboardEvent): void {
     startReload();
   } else if (e.code === 'Space') {
     e.preventDefault();
-    const dir = direction();
-    if (dir) {
-      if (c.shiftLane(dir < 0 ? -1 : 1)) {
-        aim.focusProgress = aim.railCharge = aim.fireCharge = 0;
-        aim.focusSuspended = true;
-        lockedEnemyUids = [];
-      }
-      return;
-    }
     const ev = c.triggerGuard();
     if (ev) emitFeedback(c, [ev], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
     uiTick.value++;
+  } else if (e.key === 'Shift') {
+    e.preventDefault();
+    const activeAttack =
+      c.incomingAxes[0]?.tacticalAttack ??
+      c.livingEnemies.find((foe) => foe.chargeMs > 0)?.tacticalAttack;
+    const dir = direction() || c.tactical?.suggestedDodgeDirection(activeAttack) || 1;
+    if (c.shiftLane(dir < 0 ? -1 : 1)) {
+      aim.focusProgress = aim.railCharge = aim.fireCharge = 0;
+      aim.focusSuspended = true;
+      lockedEnemyUids = [];
+    } else if (
+      c.stamina < c.dashStaminaCost &&
+      (c.tactical?.cooldown ?? 0) <= 0 &&
+      !c.tactical?.guardHeld
+    ) {
+      vfx.spawnText(FPS_WORLD_W * 0.5, FPS_WORLD_H * 0.72, '耐力不足', '#f87171', false, 0.6);
+    }
+    uiTick.value++;
+  } else if (e.code === 'KeyC') {
+    breathDown = true;
   } else if (e.code === 'KeyF') {
     const ev = c.triggerExecute();
     if (ev) emitFeedback(c, [ev], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
     uiTick.value++;
     checkCombatEnd(c);
-  } else if (e.key === 'Shift') {
-    shiftDown = true;
   }
 }
 
 function onKeyUp(e: KeyboardEvent): void {
   held.delete(e.code);
-  if (e.key === 'Shift') shiftDown = false;
+  if (e.code === 'KeyC') breathDown = false;
   if (e.code === 'Space') currentCombat()?.releaseGuard();
 }
 
@@ -1277,7 +1313,7 @@ function releaseCombatInputs(): void {
   mouseDown = false;
   rmbDown = false;
   held.clear();
-  shiftDown = false;
+  breathDown = false;
   currentCombat()?.releaseGuard();
 }
 
@@ -1388,6 +1424,9 @@ onMounted(() => {
               outcome: c.outcome,
               impact, drill: props.drill,
               hp: c.hp,
+              stamina: c.stamina,
+              guardBrokenMs: c.guardBrokenMs,
+              slots: c.slots.map((s) => s.key),
               ammo: c.activeAmmo ? { ...c.activeAmmo } : null,
               activeWeaponId: c.activeWeapon.id,
               hasLaser: Boolean(c.activeWeapon.hasLaser),
@@ -1417,6 +1456,7 @@ onMounted(() => {
                 lanePosition: e.lanePosition,
                 attack: e.chargeMs > 0 ? e.tacticalAttack : undefined,
                 chargeMs: e.chargeMs,
+                counterWindowMs: e.counterWindowMs ?? 0,
                 decals: e.decals.length,
               })),
               partPoint: (uid: string, part: Part) => {
@@ -1747,7 +1787,16 @@ onUnmounted(() => {
           </svg>
           <div class="fr-vitals">
             <span>HP <b>{{ runActiveCombat.hp }}</b></span>
-            <span>STA <b>{{ Math.round(runActiveCombat.stamina) }}</b></span>
+            <span :class="{ 'is-low': runActiveCombat.stamina < runActiveCombat.dashStaminaCost, 'is-broken': runActiveCombat.guardBrokenMs > 0 }">
+              STA <b>{{ runActiveCombat.guardBrokenMs > 0 ? '破防' : Math.round(runActiveCombat.stamina) }}</b>
+            </span>
+          </div>
+          <div class="fr-sta-track" :class="{ 'is-broken': runActiveCombat.guardBrokenMs > 0 }">
+            <div
+              class="fr-sta-fill"
+              :class="{ 'is-low': runActiveCombat.stamina < runActiveCombat.dashStaminaCost }"
+              :style="{ width: `${Math.max(0, Math.min(100, (runActiveCombat.stamina / runActiveCombat.maxStamina) * 100))}%` }"
+            />
           </div>
         </div>
 
@@ -1772,7 +1821,7 @@ onUnmounted(() => {
             <strong>{{ activeAmmoReadout.main }}</strong>
             <span>{{ activeAmmoReadout.sub }}</span>
           </div>
-          <small>[A/D] 横移 · 方向＋空格 侧闪 · [E] 蹲伏 · 右键/Shift 瞄准 · [R] 换弹 · [SPACE] 弹反 · [F] 处决</small>
+          <small>[A/D] 横移 · [Shift] 侧闪 · [Space] 格挡/弹反 · [E] 蹲伏稳枪 · 右键 精瞄 · [R] 换弹 · [F] 处决</small>
         </div>
       </footer>
 
@@ -1848,6 +1897,7 @@ onUnmounted(() => {
               <li><span>脱靶耗弹</span><b>{{ latestRep.report.reactionSide.misses }}</b></li>
               <li><span>完美弹反 / 格挡</span><b>{{ latestRep.report.reactionSide.parries }} / {{ latestRep.report.reactionSide.blocks }}</b></li>
               <li><span>横向闪避 / 蹲伏</span><b>{{ latestRep.report.reactionSide.dodges }} / {{ latestRep.report.reactionSide.crouchEvades }}</b></li>
+              <li><span>反击暴击 / 破防</span><b>{{ latestRep.report.reactionSide.counterHits }} / {{ latestRep.report.reactionSide.guardBreaks }}</b></li>
               <li><span>体术处决 / 跳弹</span><b>{{ latestRep.report.reactionSide.executions }} / {{ latestRep.report.reactionSide.ricochets }}</b></li>
             </ul>
             <div v-if="latestRep.report.tacticalNotes.length > 0" class="fr-notes">
@@ -2165,6 +2215,16 @@ onUnmounted(() => {
 .fr-ecg.tone-danger { border-color: rgba(248,113,113,0.75); }
 .fr-ecg svg { width: 100%; height: 24px; fill: none; stroke: #4ade80; stroke-width: 2; }
 .fr-vitals { display: flex; justify-content: space-between; font-size: 11px; }
+.fr-vitals .is-low b { color: #fb923c; }
+.fr-vitals .is-broken b { color: #f87171; }
+.fr-sta-track {
+  margin-top: 4px; height: 4px; width: 100%; border-radius: 2px;
+  background: rgba(15, 23, 42, 0.9); overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+.fr-sta-track.is-broken { border-color: #ef4444; box-shadow: 0 0 6px rgba(239, 68, 68, 0.65); }
+.fr-sta-fill { height: 100%; background: #38bdf8; transition: width 0.06s linear; }
+.fr-sta-fill.is-low { background: #fb923c; }
 .fr-belt { display: flex; gap: 6px; }
 .fr-slot {
   position: relative; width: 68px; height: 50px; overflow: hidden;

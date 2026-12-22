@@ -36,6 +36,7 @@ export interface SpriteRenderTransform {
   regenerating?: boolean;
   enraged?: boolean;
   stunned?: boolean;
+  counterWindow?: boolean;
 }
 
 export interface SpriteHitResult {
@@ -658,6 +659,16 @@ export class SpriteAssetBank {
       ctx.moveTo(Math.cos(a) * width * 0.25, -height * 0.72);
       ctx.lineTo(-Math.sin(a) * width * 0.28, -height * 0.55);
       ctx.lineTo(Math.cos(a + 1.5) * width * 0.25, -height * 0.38);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (transform.counterWindow) {
+      const pulse = 0.55 + 0.35 * Math.sin(nowMs * 0.025);
+      ctx.save();
+      ctx.strokeStyle = `rgba(56, 189, 248, ${pulse.toFixed(3)})`;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.ellipse(0, -height * 0.5, width * 0.45, height * 0.48, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
