@@ -10,6 +10,9 @@ export interface TacticalAttack {
   playerPositionAtLock: number;
   crouchAtLock: number;
   isGrab?: boolean;
+  windupKind?: 'fast' | 'heavy' | 'grab' | 'axe';
+  windupMs?: number;
+  lungeDist?: number;
 }
 
 export type TacticalAvoidance = 'hit' | 'dodge' | 'crouch' | 'safe';
@@ -128,13 +131,42 @@ export function createEnemyAttack(
   kind: 'ranged' | 'elite' | 'melee',
   attackIndex: number,
 ): TacticalAttack {
-  if (kind === 'ranged') return player.lockAttack(0.24, 'high', '飞斧');
-  switch ((attackIndex + (kind === 'elite' ? 1 : 0)) % 3) {
+  if (kind === 'ranged') {
+    return {
+      ...player.lockAttack(0.24, 'high', '飞斧'),
+      windupKind: 'axe',
+      windupMs: 1650,
+    };
+  }
+  switch ((attackIndex + (kind === 'elite' ? 1 : 0)) % 4) {
     case 0:
-      return player.lockAttack(0.42, 'mid', '挥砍');
+      return {
+        ...player.lockAttack(0.42, 'mid', '快劈'),
+        windupKind: 'fast',
+        windupMs: 560,
+        lungeDist: 0.45,
+      };
     case 1:
-      return player.lockAttack(0.62, 'mid', '重劈');
+      return {
+        ...player.lockAttack(0.62, 'mid', '蓄力重劈'),
+        windupKind: 'heavy',
+        windupMs: 820,
+        lungeDist: 0.65,
+      };
+    case 2:
+      return {
+        ...player.lockAttack(0.44, 'mid', '斜斩'),
+        windupKind: 'fast',
+        windupMs: 620,
+        lungeDist: 0.48,
+      };
     default:
-      return { ...player.lockAttack(0.55, 'high', '扑抓'), isGrab: true };
+      return {
+        ...player.lockAttack(0.55, 'high', '猛扑抓投'),
+        isGrab: true,
+        windupKind: 'grab',
+        windupMs: 680,
+        lungeDist: 0.55,
+      };
   }
 }

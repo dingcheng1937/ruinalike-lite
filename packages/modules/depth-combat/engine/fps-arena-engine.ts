@@ -98,6 +98,9 @@ export class FpsArenaEngine {
   guardRemainingMs = 0;
   guardRecoveryMs = 0;
   guardBrokenMs = 0;
+  grabbedByUid: string | null = null;
+  grabRemainingMs = 0;
+  playerInvulnMs = 0;
   blindMs = 0;
   shieldReadyMs = 0;
   shieldConsumed = false;
@@ -698,6 +701,9 @@ export class FpsArenaEngine {
     this.guardRemainingMs = 0;
     this.guardRecoveryMs = 0;
     this.guardBrokenMs = 0;
+    this.grabbedByUid = null;
+    this.grabRemainingMs = 0;
+    this.playerInvulnMs = 0;
     this.blindMs = 0;
     this.shieldReadyMs = 0;
     this.shieldConsumed = false;
@@ -816,67 +822,142 @@ export class FpsArenaEngine {
     return { kind: 'safe', label: '后撤拉距', color: '#cbd5e1' };
   }
 
-  triggerQuickKnife(): ArenaEvent[] {
-    if (this.paused || this.outcome || !this.tactical || this.knife < 3) return [];
+  triggerQuickKnife(mode: 'light' | 'thrust' = 'light'): ArenaEvent[] {
+    if (this.paused || this.outcome || !this.tactical) return [];
+    if (this.grabbedByUid) {
+      const esc = this.triggerGrabEscape();
+      return esc ? [esc] : [];
+    }
+    const knifeCost = mode === 'thrust' ? 4 : 2;
+    if (this.knife < knifeCost) return [];
+    const maxLane = mode === 'thrust' ? 0.75 : 1.2;
+    const maxDist = mode === 'thrust' ? 2.95 : 2.75;
     const target = this.livingEnemies
-      .filter((e) => e.distance <= 2.75 && Math.abs((e.lanePosition ?? 0) - this.tactical!.position) <= 1.15)
+      .filter((e) => e.distance <= maxDist && Math.abs((e.lanePosition ?? 0) - this.tactical!.position) <= maxLane)
       .sort((a, b) => a.distance - b.distance)[0];
     if (!target) {
-      return [{ kind: 'safe', label: '挥刀', color: '#cbd5e1', isQuickKnife: true }];
+      return [
+        {
+          kind: 'safe',
+          label: mode === 'thrust' ? '空刺' : '挥刀',
+          color: '#cbd5e1',
+          isQuickKnife: true,
+          sfx: mode === 'thrust' ? 'stab' : 'slash',
+        },
+      ];
     }
-    this.knife = Math.max(0, this.knife - 3);
-    const finisher = target.downMs > 0 || target.stunMs > 0;
-    const rawDmg = finisher ? 55 : 28;
+    this.knife = Math.max(0, this.knife - knifeCost);
+    const inOpening = (target.recoveryMs ?? 0) > 0 || (target.winceMs ?? 0) > 0;
+    const finisher = target.downMs > 0 || (target.proneMs ?? 0) > 0 || target.stunMs > 0;
+    let rawDmg = mode === 'thrust' ? 38 : 18;
+    if (mode === 'thrust' && inOpening) rawDmg = Math.round(rawDmg * 1.35);
+    if (finisher) rawDmg = Math.max(rawDmg, mode === 'thrust' ? 58 : 42);
     const dealt = Math.min(target.hp, rawDmg);
     target.hp = Math.max(0, target.hp - rawDmg);
     target.hitFlash = 1;
     target.recentHitMs = 240;
     target.recentHitPart = finisher ? 'head' : 'body';
-    target.swayVel = Math.max(-8, Math.min(8, target.swayVel + 6));
-    const interrupted = target.chargeMs > 0;
+    target.swayVel = Math.max(-8, Math.min(8, target.swayVel + (mode === 'thrust' ? 7 : 5)));
+    const inLunge = target.aiState === 'lunge';
+    const interrupted = target.chargeMs > 0 && !inLunge && (mode === 'thrust' || !target.spec.elite);
     if (interrupted) {
       target.chargeMs = 0;
       target.defended = null;
       target.tacticalAttack = undefined;
-      target.restMs = Math.max(target.restMs, 1400);
+      target.recoveryMs = Math.max(target.recoveryMs ?? 0, 520);
+      target.aiState = 'recovery';
       this.stats.interrupts++;
     }
     if (target.hp > 0) {
-      target.stance = Math.max(0, target.stance - 24);
-      target.distance = Math.min(12, target.distance + 0.85);
-      if (target.stance <= 0 && target.downMs <= 0) {
-        target.downMs = 3000;
+      const stanceLoss = mode === 'thrust' ? 26 : 12;
+      target.stance = Math.max(0, target.stance - stanceLoss);
+      target.distance = Math.min(12, target.distance + (mode === 'thrust' ? 0.5 : 0.72));
+      if (target.stance <= 0 && target.downMs <= 0 && (target.proneMs ?? 0) <= 0) {
+        target.downMs = 2800;
+        target.staggerKind = 'face';
+        target.aiState = 'stagger';
+        target.distance = Math.max(target.distance, 2.25);
         target.stance = target.spec.maxStance;
         target.chargeMs = 0;
         target.defended = null;
+      } else if ((target.winceGuardMs ?? 0) <= 0 && !inLunge && (target.proneMs ?? 0) <= 0 && (target.getupMs ?? 0) <= 0 && target.downMs <= 0) {
+        target.winceMs = 360;
+        target.winceGuardMs = 950;
+        if (!interrupted) target.aiState = 'wince';
       }
     }
     this.stats.damageDealt += dealt;
     this.checkVictory();
-    this.pushLog(`${interrupted ? '快刀打断' : finisher ? '快刀补刀' : '快刀挥砍'} ${target.uid} −${dealt}`);
+    const label = interrupted
+      ? `打断 −${dealt}!`
+      : mode === 'thrust'
+        ? inOpening
+          ? `精准刺击 −${dealt}!`
+          : `刺击 −${dealt}`
+        : finisher
+          ? `补刀 −${dealt}!`
+          : `轻挥 −${dealt}`;
+    this.pushLog(`${label} (${target.uid})`);
     return [
       {
         kind: 'hit',
         enemyUid: target.uid,
         dmg: dealt,
-        label: interrupted ? `打断 −${dealt}!` : finisher ? `补刀 −${dealt}!` : `快刀 −${dealt}`,
-        color: '#e2e8f0',
-        big: interrupted || finisher,
-        isCrit: interrupted || finisher,
+        label,
+        color: mode === 'thrust' ? '#fde047' : '#e2e8f0',
+        big: interrupted || finisher || (mode === 'thrust' && inOpening),
+        isCrit: interrupted || (mode === 'thrust' && inOpening),
         isQuickKnife: true,
+        sfx: mode === 'thrust' ? 'stab' : 'slash',
       },
     ];
   }
 
+  triggerGrabEscape(): ArenaEvent | null {
+    if (this.paused || this.outcome || !this.grabbedByUid) return null;
+    const foe = this.enemies.find((e) => e.uid === this.grabbedByUid && e.hp > 0);
+    if (this.knife < 20) {
+      return { kind: 'block', label: '刀耐久不足，无法脱困', color: '#f87171', sfx: 'dry_fire' };
+    }
+    this.knife = Math.max(0, this.knife - 20);
+    this.grabbedByUid = null;
+    this.grabRemainingMs = 0;
+    this.playerInvulnMs = Math.max(this.playerInvulnMs, 350);
+    if (foe) {
+      const dealt = Math.min(foe.hp, 25);
+      foe.hp = Math.max(0, foe.hp - 25);
+      foe.distance = Math.max(2.8, foe.distance + 1.1);
+      foe.recoveryMs = 600;
+      foe.aiState = 'recovery';
+      foe.hitFlash = 1;
+      foe.recentHitMs = 260;
+      this.stats.damageDealt += dealt;
+    }
+    this.checkVictory();
+    this.pushLog('拔刀挣脱抓投 (−20 刀耐久)');
+    return {
+      kind: 'parry',
+      enemyUid: foe?.uid,
+      label: '拔刀脱困!',
+      color: '#fde047',
+      big: true,
+      isCrit: true,
+      sfx: 'escape',
+    };
+  }
+
   isEnemyInYellowWindow(e: ArenaEnemy): boolean {
-    if (e.hp <= 0 || e.downMs > 0 || e.chargeMs <= 0 || e.defended) return false;
+    if (e.hp <= 0 || e.downMs > 0 || (e.proneMs ?? 0) > 0 || e.chargeMs <= 0 || e.defended) return false;
     if (this.tactical && e.spec.ranged) return false;
+    const windup = this.tactical && e.tacticalAttack?.windupMs
+      ? e.tacticalAttack.windupMs
+      : e.spec.windupMs * (e.enraged ? 0.72 : 1);
     const perfectMs = this.tactical
-      ? 220
+      ? 260
       : e.spec.ranged
         ? this.perfectProjectileMs
         : this.perfectMeleeMs;
-    return e.spec.windupMs * (e.enraged ? 0.72 : 1) - e.chargeMs <= perfectMs;
+    return windup - e.chargeMs <= perfectMs;
   }
 
   isAxeInYellowWindow(axe: ArenaIncomingAxe): boolean {
@@ -886,8 +967,8 @@ export class FpsArenaEngine {
   private getGuardKnifeCost(perfect = false): number {
     const durable = this.hasCore('combat_knife', 'durable_grip');
     if (this.tactical) {
-      if (perfect) return durable ? 0 : 1;
-      return durable ? 3 : 6;
+      if (perfect) return durable ? 0 : 2;
+      return durable ? 5 : 10;
     }
     return durable ? 1 : 2;
   }
@@ -961,9 +1042,12 @@ export class FpsArenaEngine {
 
   triggerGuard(): ArenaEvent | null {
     if (this.paused || this.outcome) return null;
+    if (this.grabbedByUid) {
+      return this.triggerGrabEscape();
+    }
     if (this.tactical) {
       if (this.knife <= 0) {
-        return { kind: 'block', label: '短刀已损毁', color: '#f87171' };
+        return { kind: 'block', label: '短刀已损毁', color: '#f87171', sfx: 'dry_fire' };
       }
       this.tactical.guardHeld = true;
     }
@@ -1010,19 +1094,78 @@ export class FpsArenaEngine {
     );
   }
 
+  getProneFinishTarget(): ArenaEnemy | null {
+    if (this.paused || this.outcome || !this.tactical) return null;
+    return (
+      this.livingEnemies
+        .filter(
+          (e) =>
+            (e.proneMs ?? 0) > 0 &&
+            e.distance <= 5.2 &&
+            Math.abs((e.lanePosition ?? 0) - this.tactical!.position) <= 1.4,
+        )
+        .sort((a, b) => a.distance - b.distance)[0] ?? null
+    );
+  }
+
   triggerExecute(): ArenaEvent | null {
     const foe = this.getExecutionTarget();
+    if (!foe && this.tactical) {
+      const prone = this.getProneFinishTarget();
+      if (!prone) return null;
+      if (this.knife < 18) {
+        return { kind: 'block', label: '刀耐久不足 (需18)', color: '#f87171', sfx: 'dry_fire' };
+      }
+      this.knife = Math.max(0, this.knife - 18);
+      prone.proneMs = 0;
+      prone.getupMs = 0;
+      prone.aiState = 'approach';
+      const rawDmg = prone.frozenTimer > 0 ? 240 : 120;
+      if (prone.frozenTimer > 0) {
+        prone.frozenTimer = 0;
+        prone.chill = 0;
+        this.stats.shatters++;
+        this.stats.elementalCombos++;
+      }
+      const dealt = Math.min(prone.hp, rawDmg);
+      prone.hp = Math.max(0, prone.hp - rawDmg);
+      prone.hitFlash = 1;
+      prone.recentHitMs = 280;
+      prone.recentHitPart = 'head';
+      this.stats.executions++;
+      this.stats.damageDealt += dealt;
+      this.checkVictory();
+      this.pushLog(`刀刺处决 ${prone.uid} −${dealt}`);
+      return {
+        kind: 'execute',
+        enemyUid: prone.uid,
+        dmg: dealt,
+        label: `刀刺处决 −${dealt}!`,
+        color: '#fde047',
+        big: true,
+        isCrit: true,
+        isProneFinish: true,
+        sfx: 'stab',
+      };
+    }
     if (!foe) return null;
     if (!this.tactical) {
       this.knife = Math.max(0, this.knife - this.executeCost);
+    } else {
+      this.playerInvulnMs = Math.max(this.playerInvulnMs, 420);
     }
     foe.downMs = 0;
+    foe.staggerKind = undefined;
     foe.stance = foe.spec.maxStance;
     foe.chargeMs = 0;
     foe.tacticalAttack = undefined;
     foe.restMs = this.tactical ? 1100 : 900;
+    if (this.tactical) {
+      foe.proneMs = 3200;
+      foe.aiState = 'prone';
+    }
 
-    let rawDmg = this.tactical ? 110 : this.executeDamage;
+    let rawDmg = this.tactical ? 70 : this.executeDamage;
     let shattered = false;
     if (foe.frozenTimer > 0) {
       rawDmg = Math.round(rawDmg * 2.2);
@@ -1043,7 +1186,7 @@ export class FpsArenaEngine {
     const hitDist = foe.distance;
     for (const other of this.livingEnemies) {
       if (other.uid === foe.uid) {
-        other.distance = Math.min(12.2, other.distance + (this.tactical ? 2.6 : 1.8));
+        other.distance = Math.min(12.2, Math.max(3.8, other.distance + (this.tactical ? 1.85 : 1.8)));
       } else if (this.tactical && Math.abs(other.distance - hitDist) <= 3.2) {
         const splash = Math.min(other.hp, 38);
         other.hp = Math.max(0, other.hp - 38);
@@ -1060,7 +1203,7 @@ export class FpsArenaEngine {
       }
     }
     this.checkVictory();
-    const labelPrefix = this.tactical ? '回旋踢' : '体术处决';
+    const labelPrefix = this.tactical ? '踹飞' : '体术处决';
     this.pushLog(`${shattered ? `碎冰${labelPrefix}` : labelPrefix} ${foe.uid} −${dealt}`);
     return {
       kind: shattered ? 'shatter' : 'execute',
@@ -1071,6 +1214,7 @@ export class FpsArenaEngine {
       big: true,
       isCrit: true,
       aoeKnockback: Boolean(this.tactical),
+      sfx: 'kick',
     };
   }
 
@@ -1236,14 +1380,26 @@ export class FpsArenaEngine {
 
       if (part === 'head') {
         const near = foe.distance <= 6.0;
-        const focusDmgMult = this.tactical && opts?.focused ? 1.25 : 1;
-        pelletDmg *= (near ? 1.85 : 1.1) * (this.mutator?.headshotMult ?? 1) * focusDmgMult;
-        if (near && hasPrecision) {
-          pelletDmg *= 1.35;
-          this.recordModTrigger('精准机芯');
+        if (this.tactical) {
+          const isFocused = Boolean(opts?.focused);
+          const critRoll = this.rng() < (isFocused ? 0.3 : 0.08);
+          pelletDmg *= (near ? 1.85 : 1.15) * (this.mutator?.headshotMult ?? 1) * (critRoll ? 1.55 : 1);
+          if (near && hasPrecision) {
+            pelletDmg *= 1.35;
+            this.recordModTrigger('精准机芯');
+          }
+          const baseStance = isFocused ? (critRoll ? 38 : 22) : critRoll ? 28 : 14;
+          stanceLoss = (baseStance * ((foe.getupMs ?? 0) > 0 ? 0.25 : 1)) / totalPellets;
+          if (critRoll) agg.isCrit = true;
+        } else {
+          pelletDmg *= (near ? 1.85 : 1.1) * (this.mutator?.headshotMult ?? 1);
+          if (near && hasPrecision) {
+            pelletDmg *= 1.35;
+            this.recordModTrigger('精准机芯');
+          }
+          stanceLoss = 14 / totalPellets;
+          agg.isCrit = true;
         }
-        stanceLoss = (this.tactical && opts?.focused && near ? 42 : 14) / totalPellets;
-        agg.isCrit = true;
       } else if (part === 'weak') {
         pelletDmg *= 2.4 * (hasPrecision ? 1.35 : 1);
         if (hasPrecision) this.recordModTrigger('精准机芯');
@@ -1251,8 +1407,18 @@ export class FpsArenaEngine {
         agg.isCrit = true;
       } else if (part === 'legs') {
         pelletDmg *= 0.65;
-        const focusLegMult = this.tactical && opts?.focused ? 1.6 : 1;
-        stanceLoss = ((26 + (hasStagger && foe.distance <= 5.5 ? 14 : 0)) * focusLegMult) / totalPellets;
+        if (this.tactical) {
+          const isFocused = Boolean(opts?.focused);
+          const critRoll = this.rng() < (isFocused ? 0.3 : 0.08);
+          const baseStance = isFocused ? (critRoll ? 42 : 28) : 20;
+          stanceLoss = ((baseStance + (hasStagger && foe.distance <= 5.5 ? 14 : 0)) * ((foe.getupMs ?? 0) > 0 ? 0.25 : 1)) / totalPellets;
+          if (critRoll) {
+            pelletDmg *= 1.4;
+            agg.isCrit = true;
+          }
+        } else {
+          stanceLoss = (26 + (hasStagger && foe.distance <= 5.5 ? 14 : 0)) / totalPellets;
+        }
         foe.slowMs = Math.max(foe.slowMs, 2200);
         foe.legStagger = 1;
       } else if (part === 'hand') {
@@ -1264,8 +1430,13 @@ export class FpsArenaEngine {
           }
           agg.interrupted = true;
         }
-      } else if (part === 'body' && hasStagger && foe.distance <= 5.5) {
-        stanceLoss += 28 / totalPellets;
+      } else if (part === 'body') {
+        if (this.tactical) {
+          const baseStance = opts?.focused ? 12 : 8;
+          stanceLoss = ((baseStance + (hasStagger && foe.distance <= 5.5 ? 28 : 0)) * ((foe.getupMs ?? 0) > 0 ? 0.25 : 1)) / totalPellets;
+        } else if (hasStagger && foe.distance <= 5.5) {
+          stanceLoss += 28 / totalPellets;
+        }
       }
       if (weapon.paradigm === 'melee' && (part === 'body' || part === 'legs')) {
         stanceLoss += 10 / totalPellets;
@@ -1411,7 +1582,7 @@ export class FpsArenaEngine {
       this.stats.damageDealt += finalDmg;
 
       let secondaryRefund: ArenaEvent['secondaryRefund'];
-      if (agg.parts.has('head') && agg.isCrit) {
+      if (agg.parts.has('head')) {
         this.stats.headshots++;
         if (hasFlux && weapon.resType === 'ammo') {
           this.recordModTrigger('聚能转接环');
@@ -1503,11 +1674,40 @@ export class FpsArenaEngine {
         }
       }
 
-      if (foe.hp > 0 && foe.stance <= 0 && foe.downMs <= 0) {
-        foe.downMs = 3000;
+      let triggeredWince = false;
+      let triggeredStagger = false;
+      if (foe.hp > 0 && foe.stance <= 0 && foe.downMs <= 0 && (foe.proneMs ?? 0) <= 0) {
+        foe.downMs = this.tactical ? 2800 : 3000;
         foe.stance = foe.spec.maxStance;
         foe.chargeMs = 0;
         foe.defended = null;
+        if (this.tactical) {
+          foe.staggerKind = agg.parts.has('legs') ? 'knee' : 'face';
+          foe.aiState = 'stagger';
+          foe.distance = Math.max(foe.distance, 2.25);
+          triggeredStagger = true;
+        }
+      } else if (
+        this.tactical &&
+        foe.hp > 0 &&
+        !agg.isArmor &&
+        foe.downMs <= 0 &&
+        (foe.proneMs ?? 0) <= 0 &&
+        (foe.getupMs ?? 0) <= 0 &&
+        foe.aiState !== 'lunge' &&
+        (foe.winceGuardMs ?? 0) <= 0
+      ) {
+        foe.winceMs = 360;
+        foe.winceGuardMs = 950;
+        if (foe.chargeMs > 0 && agg.parts.has('head') && agg.isCrit) {
+          foe.chargeMs = 0;
+          foe.defended = null;
+          foe.tacticalAttack = undefined;
+          foe.aiState = 'wince';
+        } else if (foe.chargeMs <= 0) {
+          foe.aiState = 'wince';
+        }
+        triggeredWince = true;
       }
 
       const tag = agg.shattered
@@ -1563,6 +1763,7 @@ export class FpsArenaEngine {
         isCrit: agg.isCrit,
         resourceRefund: refund,
         secondaryRefund,
+        sfx: triggeredStagger ? 'stagger' : agg.isCrit ? 'crit' : triggeredWince ? 'wince' : 'hit',
       });
       this.pushLog(`${foe.uid} ${tag}`);
     }
@@ -1780,6 +1981,25 @@ export class FpsArenaEngine {
     this.tactical?.step(dtSec);
     if (this.tactical) this.coordinateSquad(this.tactical, dtSec);
     this.guardBrokenMs = 0;
+    this.playerInvulnMs = Math.max(0, this.playerInvulnMs - dtMs);
+    if (this.grabbedByUid) {
+      this.grabRemainingMs = Math.max(0, this.grabRemainingMs - dtMs);
+      if (this.grabRemainingMs <= 0) {
+        const grabber = this.enemies.find((e) => e.uid === this.grabbedByUid && e.hp > 0);
+        this.grabbedByUid = null;
+        if (grabber) {
+          grabber.distance = Math.max(2.3, grabber.distance);
+          grabber.recoveryMs = 500;
+          grabber.aiState = 'recovery';
+        }
+        const grabDmg = 26;
+        this.hp = Math.max(0, this.hp - grabDmg);
+        this.stats.damageTaken += grabDmg;
+        this.recordInjury(grabber ? `${grabber.uid} ${grabber.spec.name}` : '抓投', grabDmg, '被抓未能挣脱', 'center');
+        if (this.hp <= 0) this.outcome = 'defeated';
+        events.push({ kind: 'hurt', enemyUid: grabber?.uid, dmg: grabDmg, label: `抓投重创 −${grabDmg}`, color: '#ef4444', big: true, sfx: 'hurt' });
+      }
+    }
     this.stamina = Math.min(this.maxStamina, this.stamina + dtSec * 10);
     this.guardRemainingMs = this.tactical?.guardHeld ? this.guardDurationMs : Math.max(0, this.guardRemainingMs - dtMs);
     this.guardRecoveryMs = Math.max(0, this.guardRecoveryMs - dtMs);
@@ -1802,10 +2022,22 @@ export class FpsArenaEngine {
       if (foe.contactMs) foe.contactMs = Math.max(0, foe.contactMs - dtMs);
       if (foe.parriedMs) foe.parriedMs = Math.max(0, foe.parriedMs - dtMs);
       if (foe.counterWindowMs) foe.counterWindowMs = Math.max(0, foe.counterWindowMs - dtMs);
+      if (foe.winceGuardMs) foe.winceGuardMs = Math.max(0, foe.winceGuardMs - dtMs);
       if (foe.hitFlash > 0) foe.hitFlash = Math.max(0, foe.hitFlash - dtSec * 6.5);
       if (foe.recentHitMs > 0) foe.recentHitMs = Math.max(0, foe.recentHitMs - dtMs);
       if (foe.slowMs > 0) foe.slowMs = Math.max(0, foe.slowMs - dtMs);
       if (foe.legStagger > 0) foe.legStagger = Math.max(0, foe.legStagger - dtSec * 3.8);
+
+      // Slow stance decay when untouched (RE4R Stopping Power bar recovers over time)
+      if (
+        this.tactical &&
+        foe.recentHitMs <= 0 &&
+        foe.downMs <= 0 &&
+        (foe.proneMs ?? 0) <= 0 &&
+        foe.stance < foe.spec.maxStance
+      ) {
+        foe.stance = Math.min(foe.spec.maxStance, foe.stance + dtSec * 7);
+      }
 
       foe.swayVel += -foe.swayAngle * 46 * dtSec;
       foe.swayVel *= Math.pow(0.06, dtSec);
@@ -1829,8 +2061,43 @@ export class FpsArenaEngine {
         }
       }
 
+      if (this.grabbedByUid === foe.uid) {
+        foe.aiState = 'grabbing';
+        continue;
+      }
+      if ((foe.proneMs ?? 0) > 0) {
+        foe.proneMs = Math.max(0, (foe.proneMs ?? 0) - dtMs);
+        foe.aiState = 'prone';
+        if (foe.proneMs <= 0) {
+          foe.getupMs = 750;
+          foe.aiState = 'getup';
+        }
+        continue;
+      }
+      if ((foe.getupMs ?? 0) > 0) {
+        foe.getupMs = Math.max(0, (foe.getupMs ?? 0) - dtMs);
+        foe.aiState = 'getup';
+        if (foe.getupMs <= 0) foe.aiState = 'approach';
+        continue;
+      }
       if (foe.downMs > 0) {
         foe.downMs = Math.max(0, foe.downMs - dtMs);
+        foe.aiState = 'stagger';
+        if (foe.downMs <= 0) {
+          foe.staggerKind = undefined;
+          foe.aiState = 'approach';
+        }
+        continue;
+      }
+      if ((foe.winceMs ?? 0) > 0) {
+        foe.winceMs = Math.max(0, (foe.winceMs ?? 0) - dtMs);
+        if (foe.winceMs <= 0 && foe.chargeMs <= 0) foe.aiState = 'approach';
+        continue;
+      }
+      if ((foe.recoveryMs ?? 0) > 0) {
+        foe.recoveryMs = Math.max(0, (foe.recoveryMs ?? 0) - dtMs);
+        foe.aiState = 'recovery';
+        if (foe.recoveryMs <= 0) foe.aiState = 'approach';
         continue;
       }
       if (foe.stunMs > 0) {
@@ -1877,19 +2144,48 @@ export class FpsArenaEngine {
 
       const legSlow = foe.slowMs > 0 ? 0.6 : 1;
       const enrageSpeed = foe.enraged ? 1.45 : 1;
+      let burstMult = 1;
+      if (this.tactical && !foe.spec.ranged && foe.chargeMs <= 0 && foe.distance > foe.spec.range && foe.distance < 6.5) {
+        foe.strafePhase = (foe.strafePhase ?? 0) + dtSec;
+        foe.burstTimerMs = (foe.burstTimerMs ?? 1200) - dtMs;
+        if ((foe.burstTimerMs ?? 0) < 0) {
+          burstMult = 1.35;
+          if ((foe.burstTimerMs ?? 0) < -650) foe.burstTimerMs = 1500;
+        }
+        // Subtle weave so a stationary crosshair cannot camp one static pixel forever
+        foe.lanePosition = approachPosition(
+          foe.lanePosition ?? 0,
+          (foe.lanePosition ?? 0) + Math.sin(foe.strafePhase * 2.1) * 0.25,
+          dtSec * 0.42,
+        );
+      }
       const effSpeed =
-        foe.spec.speed * slowMult * legSlow * enrageSpeed * (this.mutator?.enemySpeedMult ?? 1);
-      const effWindupMs = foe.spec.windupMs * (foe.enraged ? 0.72 : 1);
+        foe.spec.speed * slowMult * legSlow * enrageSpeed * burstMult * (this.mutator?.enemySpeedMult ?? 1);
+      const effWindupMs =
+        this.tactical && foe.tacticalAttack?.windupMs
+          ? foe.tacticalAttack.windupMs
+          : foe.spec.windupMs * (foe.enraged ? 0.72 : 1);
 
       if (foe.chargeMs > 0) {
-        // A non-interrupting shot can push an attacker back during windup.
-        if (this.tactical && !foe.spec.ranged && foe.distance > foe.spec.range) {
-          const remaining = Math.max(0, effWindupMs - foe.chargeMs) / 1000;
-          foe.distance = Math.max(foe.spec.range, foe.distance - effSpeed * Math.min(dtSec, remaining));
+        const remMs = effWindupMs - foe.chargeMs;
+        if (this.tactical && !foe.spec.ranged) {
+          foe.aiState = remMs <= 140 ? 'lunge' : 'windup';
+          if (remMs <= 260 && !foe.glintFired) {
+            foe.glintFired = true;
+            events.push({ kind: 'safe', enemyUid: foe.uid, label: '', color: '#fef08a', sfx: 'windup_glint' });
+          }
+          // Lunge forward subtly to close spacing gap (no easy half-step free whiffs)
+          if (remMs <= 140 && foe.distance > foe.spec.range - 0.15) {
+            foe.distance = Math.max(1.55, foe.distance - dtSec * 1.45);
+          } else if (foe.distance > foe.spec.range) {
+            const remaining = Math.max(0, remMs) / 1000;
+            foe.distance = Math.max(foe.spec.range, foe.distance - effSpeed * Math.min(dtSec, remaining));
+          }
         }
         foe.chargeMs += dtMs;
         if (foe.chargeMs >= effWindupMs) {
           foe.chargeMs = 0;
+          foe.glintFired = false;
           foe.restMs =
             foe.spec.restMs *
             (foe.spec.ranged ? (this.mutator?.throwerRestMult ?? 1) : 1) *
@@ -1916,6 +2212,7 @@ export class FpsArenaEngine {
               enemyUid: foe.uid,
               label: '飞斧来袭!',
               color: '#fbbf24',
+              sfx: 'windup_glint',
             });
           } else {
             if (this.tactical) foe.contactMs = 180;
@@ -1933,14 +2230,17 @@ export class FpsArenaEngine {
 
       if (this.tactical && (foe.waiting || !foe.visibleMs)) continue;
       if (foe.distance > foe.spec.range) {
+        foe.aiState = 'approach';
         foe.distance = Math.max(foe.spec.range, foe.distance - effSpeed * dtSec);
       } else {
         if (this.tactical) {
           if ((foe.visibleMs ?? 0) < 400 || this.incomingAxes.length ||
               (foe.spec.ranged ? Math.abs((foe.lanePosition ?? 0) + this.tactical.position * .4) > .25 : Math.abs((foe.lanePosition ?? 0) - this.tactical.position) > .75)) continue;
           foe.defended = null;
+          foe.glintFired = false;
           foe.tacticalAttack = createEnemyAttack(this.tactical, foe.spec.ranged ? 'ranged' : foe.spec.elite ? 'elite' : 'melee', foe.attackIndex ?? 0);
           foe.attackIndex = (foe.attackIndex ?? 0) + 1;
+          foe.aiState = 'windup';
         }
         foe.chargeMs = 10;
       }
@@ -2078,6 +2378,11 @@ export class FpsArenaEngine {
   }
 
   private resolveEnemyAttack(foe: ArenaEnemy): ArenaEvent {
+    if (this.tactical && this.playerInvulnMs > 0) {
+      foe.tacticalAttack = undefined;
+      foe.defended = null;
+      return { kind: 'safe', label: '无敌闪过', enemyUid: foe.uid, color: '#a7e6d4' };
+    }
     const attack = foe.tacticalAttack;
     const rawDef =
       foe.defended === 'perfect'
@@ -2093,10 +2398,18 @@ export class FpsArenaEngine {
     foe.tacticalAttack = undefined;
     if (this.tactical && attack && foe.distance > foe.spec.range + 1e-6) {
       this.stats.safeAvoids++;
-      return { kind: 'safe', label: '击退 · 挥空', enemyUid: foe.uid, color: '#a7e6d4' };
+      foe.recoveryMs = 520;
+      foe.aiState = 'recovery';
+      return { kind: 'safe', label: '挥空 · 可反击', enemyUid: foe.uid, color: '#a7e6d4' };
     }
     const avoided = this.resolveTacticalAvoidance(attack, foe.uid);
-    if (avoided) return avoided;
+    if (avoided) {
+      if (this.tactical) {
+        foe.recoveryMs = 520;
+        foe.aiState = 'recovery';
+      }
+      return avoided;
+    }
     const damageMultiplier = attack && this.tactical ? this.tactical.damageMultiplier(attack) : 1;
     const damage = Math.ceil(foe.spec.damage * damageMultiplier);
     const perfectCost = this.getGuardKnifeCost(true);
@@ -2116,8 +2429,13 @@ export class FpsArenaEngine {
           foe.stance = Math.max(0, foe.stance - loss);
         }
         if (foe.stance <= 0) {
-          foe.downMs = 3000;
+          foe.downMs = this.tactical ? 2800 : 3000;
           foe.stance = foe.spec.maxStance;
+          if (this.tactical) {
+            foe.staggerKind = 'face';
+            foe.aiState = 'stagger';
+            foe.distance = Math.max(foe.distance, 2.35);
+          }
         }
       }
       if (this.tactical) {
@@ -2134,13 +2452,32 @@ export class FpsArenaEngine {
         isCrit: true,
         focusBoost: true,
         staminaDelta: this.perfectDefenseStaminaRefund,
+        sfx: 'parry',
       };
     }
 
     if (def === 'normal') {
       const hasDurable = this.hasCore('combat_knife', 'durable_grip');
       if (hasDurable) this.recordModTrigger('耐用刀柄');
-      const chip = Math.ceil(damage * (this.knife >= blockCost ? 0.3 : 0.65));
+      const fullBlock = !this.tactical || this.knife >= blockCost;
+      if (this.tactical && fullBlock) {
+        this.knife = Math.max(0, this.knife - blockCost);
+        foe.distance = Math.max(foe.distance, 2.3);
+        foe.recoveryMs = 450;
+        foe.aiState = 'recovery';
+        this.stats.blocks++;
+        this.pushLog(`小刀招架 ${foe.uid} (−${blockCost} 刀耐久)`);
+        return {
+          kind: 'block',
+          enemyUid: foe.uid,
+          dmg: 0,
+          label: `架刀 −${blockCost}耐久`,
+          color: '#e2e8f0',
+          laneSide,
+          sfx: 'block',
+        };
+      }
+      const chip = Math.ceil(damage * (this.tactical ? 0.5 : this.knife >= blockCost ? 0.3 : 0.65));
       if (this.knife >= blockCost) this.knife = Math.max(0, this.knife - blockCost);
       else this.knife = 0;
       this.stats.blocks++;
@@ -2155,6 +2492,26 @@ export class FpsArenaEngine {
         label: `格挡 −${chip}`,
         color: '#e2e8f0',
         laneSide,
+        sfx: 'block',
+      };
+    }
+
+    // Grab attack latches onto the player for knife-escape decision
+    if (this.tactical && attack?.isGrab) {
+      this.grabbedByUid = foe.uid;
+      this.grabRemainingMs = 1400;
+      foe.aiState = 'grabbing';
+      foe.distance = 1.65;
+      this.pushLog(`${foe.uid} 扑抓命中！按 [Space/V] 拔刀挣脱`);
+      return {
+        kind: 'hurt',
+        enemyUid: foe.uid,
+        dmg: 0,
+        label: '被抓! 拔刀挣脱',
+        color: '#fb923c',
+        big: true,
+        laneSide,
+        sfx: 'grab',
       };
     }
 
@@ -2163,17 +2520,18 @@ export class FpsArenaEngine {
 
     this.hp = Math.max(0, this.hp - damage);
     this.stats.damageTaken += damage;
-    this.recordInjury(`${foe.uid} ${foe.spec.name}`, damage, damageMultiplier > 1 ? '蹲伏遭低位攻击' : '未防御近战命中', laneSide);
+    this.recordInjury(`${foe.uid} ${foe.spec.name}`, damage, '未防御近战命中', laneSide);
     if (this.hp <= 0) this.outcome = 'defeated';
     this.pushLog(`${foe.uid} 命中 −${damage} HP`);
     return {
       kind: 'hurt',
       enemyUid: foe.uid,
       dmg: damage,
-      label: damageMultiplier > 1 ? `低扫 −${damage}` : `受击 −${damage}`,
+      label: `受击 −${damage}`,
       color: '#f87171',
       big: true,
       laneSide,
+      sfx: 'hurt',
     };
   }
 

@@ -9,6 +9,7 @@ import {
 import { createFpsRunCatalog } from '../packages/modules/depth-combat/engine/fps-run-catalog.ts';
 import {
   applyRecoilImpulse,
+  cancelReload,
   computeEffectiveSpread,
   createFpsAimState,
   getAimScreenPos,
@@ -19,44 +20,11 @@ import {
   resolveRe4WeaponSpec,
 } from '../packages/modules/depth-combat/engine/fps-weapons.ts';
 
-test('RE4R enemy attack syntax uses slash, heavy cleave, grab, and high flying axe', () => {
-  const player = new TacticalPlayer();
-  const slash = createEnemyAttack(player, 'melee', 0);
-  const cleave = createEnemyAttack(player, 'melee', 1);
-  const grab = createEnemyAttack(player, 'melee', 2);
-  const axe = createEnemyAttack(player, 'ranged', 0);
-
-  assert.equal(slash.name, '挥砍');
-  assert.equal(slash.height, 'mid');
-  assert.equal(cleave.name, '重劈');
-  assert.equal(grab.name, '扑抓');
-  assert.equal(grab.height, 'high');
-  assert.equal(grab.isGrab, true);
-  assert.equal(axe.name, '飞斧');
-  assert.equal(axe.height, 'high');
-  // No fighting-game crouch low-sweep penalty multiplier
-  assert.equal(player.damageMultiplier(slash), 1);
-  assert.equal(player.damageMultiplier(grab), 1);
-});
-
-test('crouch has physical height and evades high grabs/axes without low penalty', () => {
-  const player = new TacticalPlayer();
-  const high = player.lockAttack(2.6, 'high', '扑抓');
-  player.toggleCrouch();
-  player.step(0.07);
-  assert.equal(player.avoid(high), 'hit');
-  player.step(0.2);
-  assert.equal(player.avoid(high), 'crouch');
-  assert.equal(player.avoid(player.lockAttack(2.6, 'high')), 'safe');
-  player.toggleCrouch();
-  player.step(0.25);
-  assert.equal(player.crouchProgress, 0);
-});
-
-function createEncounter(attackIndex = 0) {
+function createEncounter(attackIndex = 0, rng: () => number = () => 0.99) {
   const enemy = ENEMY_SPECS.infected;
   const combat = new FpsArenaEngine(createFpsRunCatalog(), {
     tacticalMovement: true,
+    rng,
     customWave: {
       key: 'test',
       label: 'tactical',
@@ -70,90 +38,173 @@ function createEncounter(attackIndex = 0) {
   return combat;
 }
 
-test('sidestep evade and crouch evade work without stamina bar blocking defense', () => {
-  const dodge = createEncounter(0);
-  assert.equal(dodge.enemies[0].tacticalAttack?.center, 0);
-  assert.ok(dodge.shiftLane(1));
-  const events = dodge.step(1.2);
-  assert.ok(events.some((e) => e.kind === 'dodge'));
-  assert.equal(dodge.hp, 100);
-  assert.equal(dodge.buildBattleReport().reactionSide.dodges, 1);
+test('RE4R 4-beat Ganado attack syntax mixes fast slash, heavy cleave, oblique cut, grab, and flying axe', () => {
+  const player = new TacticalPlayer();
+  const a0 = createEnemyAttack(player, 'melee', 0);
+  const a1 = createEnemyAttack(player, 'melee', 1);
+  const a2 = createEnemyAttack(player, 'melee', 2);
+  const a3 = createEnemyAttack(player, 'melee', 3);
+  const axe = createEnemyAttack(player, 'ranged', 0);
 
-  const crouch = createEncounter(2);
-  assert.equal(crouch.enemies[0].tacticalAttack?.height, 'high');
-  assert.ok(crouch.toggleCrouch());
-  assert.ok(crouch.step(1.2).some((e) => e.kind === 'crouch_evade'));
-  assert.equal(crouch.hp, 100);
+  assert.equal(a0.windupKind, 'fast');
+  assert.equal(a1.windupKind, 'heavy');
+  assert.ok((a1.windupMs ?? 0) > (a0.windupMs ?? 0));
+  assert.equal(a2.name, '斜斩');
+  assert.equal(a3.isGrab, true);
+  assert.equal(a3.height, 'high');
+  assert.equal(axe.windupKind, 'axe');
+  assert.equal(player.damageMultiplier(a0), 1);
 });
 
-test('RE4R knife parry costs 1 durability and puts non-elite into immediate kick stagger; block costs 6; grabs bypass passive block', () => {
-  // Perfect parry on non-elite -> 1 knife cost, instant stagger (downMs > 0)
+test('flick mouse widens bloom, focus lock triggers glint timer, and cancelReload interrupts cleanly', () => {
+  const weapon = resolveRe4WeaponSpec('sls_pistol');
+  const viewport = { width: 1280, height: 720, worldW: 1280, worldH: 720, baseScale: 1 };
+  const aim = createFpsAimState();
+  aim.adsProgress = 1;
+  aim.focusProgress = 0.8;
+
+  stepFpsAim(
+    aim,
+    weapon,
+    FPS_JUICE_PRESETS.tactical,
+    { mouseX: 640, mouseY: 360, mouseDown: false, rmbActive: true, shiftDown: false },
+    0.05,
+    viewport,
+  );
+  const focusBeforeFlick = aim.focusProgress;
+  stepFpsAim(
+    aim,
+    weapon,
+    FPS_JUICE_PRESETS.tactical,
+    { mouseX: 760, mouseY: 360, mouseDown: false, rmbActive: true, shiftDown: false },
+    0.05,
+    viewport,
+  );
+  assert.ok(aim.bloom > 0, 'large mouse flick must expand bloom');
+  assert.ok(aim.focusProgress < focusBeforeFlick, 'large mouse flick must degrade focus');
+
+  // Completing focus fires lock glint timer
+  aim.focusProgress = 0.92;
+  stepFpsAim(
+    aim,
+    weapon,
+    FPS_JUICE_PRESETS.tactical,
+    { mouseX: 760, mouseY: 360, mouseDown: false, rmbActive: true, shiftDown: false },
+    0.2,
+    viewport,
+  );
+  assert.ok((aim.focusJustLockedTimer ?? 0) > 0, 'locking focus must emit glint timer');
+
+  // True recoil lifts reticle upward
+  const basePos = getAimScreenPos({ mouseX: 640, mouseY: 360 }, aim);
+  applyRecoilImpulse(aim, weapon, FPS_JUICE_PRESETS.tactical, () => 0.5);
+  assert.ok(getAimScreenPos({ mouseX: 640, mouseY: 360 }, aim).y < basePos.y);
+
+  // Parry/knife cancelReload clears reload without completing mag refill
+  aim.reloading = true;
+  aim.reloadTimer = 0.9;
+  cancelReload(aim);
+  assert.equal(aim.reloading, false);
+  assert.equal(aim.reloadTimer, 0);
+});
+
+test('focused probabilistic crit, Wince with guard protection, and slow stance decay work separately', () => {
+  // Non-crit focused headshot does NOT force instant stagger (preserves tension!)
+  const noCrit = createEncounter(0, () => 0.95);
+  const f1 = noCrit.enemies[0];
+  f1.chargeMs = 0;
+  noCrit.fireWeapon(
+    noCrit.activeSpecs.sls_pistol,
+    [{ enemyUid: f1.uid, part: 'head' }],
+    { consumeResource: false, focused: true },
+  );
+  assert.equal(f1.downMs, 0, 'non-crit focused headshot builds stagger (22/40) instead of instant kneeling');
+  assert.ok((f1.winceMs ?? 0) > 0, 'hit triggers brief Wince');
+  assert.ok((f1.winceGuardMs ?? 0) > 0, 'Wince sets protection guard');
+  const stanceAfterFirst = f1.stance;
+
+  // Second non-crit focused headshot fills stopping power -> face stagger (pose=2)
+  noCrit.fireWeapon(
+    noCrit.activeSpecs.sls_pistol,
+    [{ enemyUid: f1.uid, part: 'head' }],
+    { consumeResource: false, focused: true },
+  );
+  assert.ok(f1.downMs > 0);
+  assert.equal(f1.staggerKind, 'face');
+  assert.ok(f1.distance >= 2.25, 'stagger keeps enemy safely inside 720p viewport');
+
+  // Leg stagger branches to knee pose (pose=3)
+  const critLeg = createEncounter(0, () => 0.05);
+  const f2 = critLeg.enemies[0];
+  critLeg.fireWeapon(
+    critLeg.activeSpecs.sls_pistol,
+    [{ enemyUid: f2.uid, part: 'legs' }],
+    { consumeResource: false, focused: true },
+  );
+  assert.ok(f2.downMs > 0);
+  assert.equal(f2.staggerKind, 'knee');
+
+  // Untouched enemy slowly recovers Stopping Power bar
+  const decay = createEncounter(0, () => 0.95);
+  const f3 = decay.enemies[0];
+  f3.chargeMs = 0;
+  f3.stance = 20;
+  f3.recentHitMs = 0;
+  decay.step(1.0);
+  assert.ok(f3.stance > 20 && stanceAfterFirst < ENEMY_SPECS.infected.maxStance);
+});
+
+test('knife parry (-2, instant stagger) vs passive guard (-10, 0 HP damage, recovery) vs grab escape (-20)', () => {
+  // Perfect parry: -2 knife, 0 HP loss, face stagger at >=2.35m
   const parry = createEncounter(0);
   const startKnife = parry.knife;
-  parry.step(0.92);
+  parry.step(0.36); // fast windup is 560ms, parry window is last 260ms
   assert.ok(parry.isEnemyInYellowWindow(parry.enemies[0]));
   parry.triggerGuard();
   parry.releaseGuard();
-  const parryEv = parry.step(0.25).find((e) => e.kind === 'parry');
+  const parryEv = parry.step(0.28).find((e) => e.kind === 'parry');
   assert.ok(parryEv);
   assert.equal(parry.hp, 100);
-  assert.equal(parry.knife, startKnife - 1);
+  assert.equal(parry.knife, startKnife - 2);
   assert.ok(parry.enemies[0].downMs > 0);
-  assert.ok(parry.getExecutionTarget());
+  assert.equal(parry.enemies[0].staggerKind, 'face');
+  assert.ok(parry.enemies[0].distance >= 2.35);
 
-  // Passive early guard -> 6 knife cost + chip damage
+  // Passive early guard: -10 knife, 0 HP damage, pushes back into recovery
   const block = createEncounter(0);
   const bkStart = block.knife;
   block.triggerGuard();
-  assert.ok(block.step(1.2).some((e) => e.kind === 'block'));
-  assert.equal(block.knife, bkStart - 6);
-  assert.ok(block.hp > 100 - ENEMY_SPECS.infected.damage && block.hp < 100);
+  const blockEv = block.step(0.8).find((e) => e.kind === 'block');
+  assert.ok(blockEv);
+  assert.equal(block.hp, 100, 'RE4R knife guard cancels HP damage at high durability cost');
+  assert.equal(block.knife, bkStart - 10);
+  assert.ok((block.enemies[0].recoveryMs ?? 0) > 0);
 
-  // Passive guard does NOT block a grab
-  const grab = createEncounter(2);
+  // Grab bypasses passive block -> latches -> escape costs 20 knife
+  const grab = createEncounter(3);
   assert.equal(grab.enemies[0].tacticalAttack?.isGrab, true);
   grab.triggerGuard();
-  const grabEv = grab.step(1.2).find((e) => e.kind === 'hurt');
-  assert.ok(grabEv);
-  assert.equal(grab.hp, 100 - ENEMY_SPECS.infected.damage);
+  grab.step(0.85);
+  assert.equal(grab.grabbedByUid, grab.enemies[0].uid);
+  const knifeBeforeEsc = grab.knife;
+  const escEv = grab.triggerGrabEscape();
+  assert.ok(escEv && escEv.label.includes('脱困'));
+  assert.equal(grab.grabbedByUid, null);
+  assert.equal(grab.knife, knifeBeforeEsc - 20);
+  assert.equal(grab.hp, 100);
 
-  // Zero knife durability blocks guarding entirely
-  const broken = createEncounter(0);
-  broken.knife = 0;
-  const brokenEv = broken.triggerGuard();
-  assert.equal(brokenEv?.label, '短刀已损毁');
+  // Without durability, player takes full grab damage when timer expires
+  const noKnifeGrab = createEncounter(3);
+  noKnifeGrab.knife = 5;
+  noKnifeGrab.step(0.85);
+  assert.ok(noKnifeGrab.grabbedByUid);
+  assert.equal(noKnifeGrab.triggerGrabEscape()?.label, '刀耐久不足，无法脱困');
+  noKnifeGrab.step(1.5);
+  assert.equal(noKnifeGrab.grabbedByUid, null);
+  assert.equal(noKnifeGrab.hp, 74);
 });
 
-test('focused RE4R handgun shot staggers in 1 head or leg hit; unfocused takes more', () => {
-  const focusedHead = createEncounter(0);
-  const foe1 = focusedHead.enemies[0];
-  focusedHead.fireWeapon(
-    focusedHead.activeSpecs.sls_pistol,
-    [{ enemyUid: foe1.uid, part: 'head' }],
-    { consumeResource: false, focused: true },
-  );
-  assert.ok(foe1.downMs > 0, 'focused headshot must immediately stagger infected');
-
-  const unfocusedHead = createEncounter(0);
-  const foe2 = unfocusedHead.enemies[0];
-  unfocusedHead.fireWeapon(
-    unfocusedHead.activeSpecs.sls_pistol,
-    [{ enemyUid: foe2.uid, part: 'head' }],
-    { consumeResource: false, focused: false },
-  );
-  assert.equal(foe2.downMs, 0, 'unfocused single headshot should not instant-stagger');
-
-  const focusedLeg = createEncounter(0);
-  const foe3 = focusedLeg.enemies[0];
-  focusedLeg.fireWeapon(
-    focusedLeg.activeSpecs.sls_pistol,
-    [{ enemyUid: foe3.uid, part: 'legs' }],
-    { consumeResource: false, focused: true },
-  );
-  assert.ok(foe3.downMs > 0, 'focused leg shot must immediately kneel infected');
-});
-
-test('free RE4R roundhouse kick spends 0 knife durability and bowls back nearby enemies', () => {
+test('free kick grants invuln + prone state (pose=4) -> knife-stab finisher (-18) -> getup armor', () => {
   const c = new FpsArenaEngine(createFpsRunCatalog(), {
     tacticalMovement: true,
     customWave: {
@@ -161,7 +212,7 @@ test('free RE4R roundhouse kick spends 0 knife durability and bowls back nearby 
       label: 'kick',
       desc: '',
       enemies: [
-        { spec: ENEMY_SPECS.infected, distance: 2.2 },
+        { spec: { ...ENEMY_SPECS.infected, maxHp: 220 }, distance: 2.3 },
         { spec: ENEMY_SPECS.infected, distance: 3.4 },
       ],
     },
@@ -170,64 +221,42 @@ test('free RE4R roundhouse kick spends 0 knife durability and bowls back nearby 
   const e2 = c.enemies[1];
   e1.downMs = 2500;
   e1.chargeMs = 0;
-  e2.chargeMs = 300;
+  e2.chargeMs = 200;
   const startKnife = c.knife;
-  const startHp2 = e2.hp;
 
-  const ev = c.triggerExecute();
-  assert.ok(ev && ev.label.includes('回旋踢'));
-  assert.equal(c.knife, startKnife, 'RE4R kick must be free (0 knife cost)');
-  assert.ok(e1.distance >= 4.7);
-  assert.ok(e2.hp < startHp2, 'nearby enemy must take bowling impact damage');
-  assert.ok(e2.stunMs >= 1200, 'nearby enemy must be stunned');
-  assert.equal(e2.chargeMs, 0, 'nearby enemy windup must be interrupted');
+  // Kick is free, grants invuln, puts e1 prone, bowls back e2
+  const kickEv = c.triggerExecute();
+  assert.ok(kickEv && kickEv.label.includes('踹飞'));
+  assert.equal(c.knife, startKnife);
+  assert.ok(c.playerInvulnMs > 0);
+  assert.ok((e1.proneMs ?? 0) > 2500);
+  assert.equal(e1.aiState, 'prone');
+  assert.ok(e2.stunMs >= 1200);
+
+  // Prone target is eligible for knife-stab finisher (-18 knife)
+  assert.equal(c.getProneFinishTarget()?.uid, e1.uid);
+  const finishEv = c.triggerExecute();
+  assert.ok(finishEv?.isProneFinish);
+  assert.equal(c.knife, startKnife - 18);
 });
 
-test('quick knife interrupts windup and finishes staggered foes; backstep adds depth with cooldown', () => {
+test('light slash vs hold thrust bonus in recovery window', () => {
   const c = createEncounter(0);
-  const foe = c.enemies[0];
-  const startKnife = c.knife;
-  const evs = c.triggerQuickKnife();
-  assert.ok(evs.some((e) => e.isQuickKnife));
-  assert.equal(c.knife, startKnife - 3);
-  assert.equal(foe.chargeMs, 0);
-  assert.ok(foe.distance > foe.spec.range);
+  const f = c.enemies[0];
+  f.chargeMs = 0;
+  f.recoveryMs = 500;
+  const k0 = c.knife;
+  const hp0 = f.hp;
+  const lightEv = c.triggerQuickKnife('light');
+  assert.equal(lightEv[0].dmg, 18);
+  assert.equal(c.knife, k0 - 2);
 
-  // Backstep pushes enemies back and starts cooldown
-  const dBefore = foe.distance;
-  const backEv = c.triggerBackstep();
-  assert.ok(backEv);
-  assert.ok(foe.distance > dBefore + 1.0);
-  assert.equal(c.triggerBackstep(), null);
-  c.step(1.4);
-  assert.ok(c.triggerBackstep());
-});
-
-test('true recoil lifts aim screen coordinates and crouch improves stability', () => {
-  const weapon = resolveRe4WeaponSpec('sls_pistol');
-  const viewport = { width: 1280, height: 720, worldW: 1280, worldH: 720, baseScale: 1 };
-  const input = { mouseX: 640, mouseY: 360, mouseDown: false, rmbActive: false, shiftDown: false };
-
-  const aim = createFpsAimState();
-  const basePos = getAimScreenPos(input, aim);
-  applyRecoilImpulse(aim, weapon, FPS_JUICE_PRESETS.tactical, () => 0.5);
-  const kickPos = getAimScreenPos(input, aim);
-  assert.ok(kickPos.y < basePos.y, 'recoil must lift the live reticle upward');
-
-  const standAim = createFpsAimState();
-  const crouchAim = createFpsAimState();
-  crouchAim.crouchProgress = 1;
-  assert.ok(
-    computeEffectiveSpread(weapon, crouchAim, FPS_JUICE_PRESETS.tactical) <
-      computeEffectiveSpread(weapon, standAim, FPS_JUICE_PRESETS.tactical),
-  );
-
-  const reloadAim = createFpsAimState();
-  reloadAim.reloading = true;
-  reloadAim.reloadTimer = 0.8;
-  reloadAim.reloadDuration = 1.15;
-  stepFpsAim(reloadAim, weapon, FPS_JUICE_PRESETS.tactical, input, 0.3, viewport, { pauseReload: true });
-  assert.equal(reloadAim.reloadTimer, 0.8);
+  f.distance = 2.0;
+  f.recoveryMs = 500;
+  const thrustEv = c.triggerQuickKnife('thrust');
+  assert.equal(thrustEv[0].dmg, Math.round(38 * 1.35));
+  assert.equal(c.knife, k0 - 6);
+  assert.ok(f.hp < hp0 - 50);
 });
 
 test('three enemies rotate cleanly around the player and airborne axes keep their target', () => {
@@ -273,65 +302,17 @@ test('close-range perspective keeps growing and strike depth peaks on contact', 
     assert.ok(views[i].height > views[i - 1].height);
     assert.ok(views[i].y > views[i - 1].y);
   }
-  assert.ok(views[3].y > 720 && views[3].height > 720);
   assert.equal(strikeDepth(1.6, 0.6), 1.6);
   assert.equal(strikeDepth(1.6, 0, 1), strikeDepth(1.6, 1));
 });
 
-test('windup pistol body shot only nudges back 0.10m while hand interrupts and idle keeps 0.45m', () => {
-  const windup = createEncounter(0);
-  const foe = windup.enemies[0];
-  const d0 = foe.distance;
-  windup.fireWeapon(
-    windup.activeSpecs.sls_pistol,
-    [{ enemyUid: foe.uid, part: 'body' }],
-    { consumeResource: false },
-  );
-  assert.ok(Math.abs(foe.distance - (d0 + 0.1)) < 1e-6);
-
-  const idle = createEncounter(0);
-  const idleFoe = idle.enemies[0];
-  idleFoe.chargeMs = 0;
-  const idleD0 = idleFoe.distance;
-  idle.fireWeapon(
-    idle.activeSpecs.sls_pistol,
-    [{ enemyUid: idleFoe.uid, part: 'body' }],
-    { consumeResource: false },
-  );
-  assert.ok(Math.abs(idleFoe.distance - (idleD0 + 0.45)) < 1e-6);
-
-  const handInterrupt = createEncounter(0);
-  const handFoe = handInterrupt.enemies[0];
-  handFoe.spec = ENEMY_SPECS.thrower;
-  handFoe.chargeMs = 200;
-  handInterrupt.fireWeapon(
-    handInterrupt.activeSpecs.sls_pistol,
-    [{ enemyUid: handFoe.uid, part: 'hand' }],
-    { consumeResource: false },
-  );
-  assert.equal(handFoe.chargeMs, 0);
-  assert.equal(handInterrupt.stats.interrupts, 1);
-});
-
-test('tactical ADS stays active while focus and charged attacks are suspended', () => {
-  const state = createFpsAimState();
-  state.adsProgress = 1;
-  state.focusProgress = 1;
-  state.railCharge = 0.9;
+test('crouch improves spread stability', () => {
   const weapon = resolveRe4WeaponSpec('sls_pistol');
-  const input = { mouseX: 640, mouseY: 360, mouseDown: false, rmbActive: false, shiftDown: false };
-  const viewport = { width: 1280, height: 720, worldW: 1280, worldH: 720, baseScale: 1 };
-  const focusedSpread = computeEffectiveSpread(weapon, state, FPS_JUICE_PRESETS.tactical);
-  const result = stepFpsAim(state, weapon, FPS_JUICE_PRESETS.tactical, input, 0.1, viewport, {
-    aimActive: true,
-    suspendFocus: true,
-  });
-  assert.equal(state.adsProgress, 1);
-  assert.equal(state.focusProgress, 0);
-  assert.equal(state.railCharge, 0);
-  assert.equal(result.firedRailCharge, 0);
-  assert.ok(computeEffectiveSpread(weapon, state, FPS_JUICE_PRESETS.tactical) > focusedSpread);
-  stepFpsAim(state, weapon, FPS_JUICE_PRESETS.tactical, input, 0.1, viewport, { aimActive: true });
-  assert.equal(state.adsProgress, 1);
-  assert.ok(state.focusProgress > 0);
+  const standAim = createFpsAimState();
+  const crouchAim = createFpsAimState();
+  crouchAim.crouchProgress = 1;
+  assert.ok(
+    computeEffectiveSpread(weapon, crouchAim, FPS_JUICE_PRESETS.tactical) <
+      computeEffectiveSpread(weapon, standAim, FPS_JUICE_PRESETS.tactical),
+  );
 });

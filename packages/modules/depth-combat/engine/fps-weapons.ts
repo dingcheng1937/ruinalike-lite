@@ -1014,6 +1014,13 @@ const v2ById = Object.fromEntries(V2_SPECTRUM_WEAPONS.map((w) => [w.id, w])) as 
 export const SPECTRUM_RUN_WEAPONS: Record<string, FpsWeaponSpec> = {
   sls_pistol: {
     ...RE4_BASE_WEAPONS.sls_pistol,
+    rpm: 195,
+    reloadTime: 1.55,
+    hipSpread: 44,
+    adsSpread: 2.5,
+    focusDuration: 0.65,
+    bloomPerShot: 18,
+    maxBloom: 52,
     element: 'physical',
     caseItemId: 'sls_pistol',
     caseAmmoId: 'pistol_round',

@@ -162,6 +162,16 @@ export interface ArenaEnemy extends TargetStatusState {
   parriedMs?: number;
   waiting?: boolean;
   counterWindowMs?: number;
+  aiState?: 'approach' | 'windup' | 'lunge' | 'recovery' | 'wince' | 'stagger' | 'prone' | 'getup' | 'grabbing';
+  staggerKind?: 'face' | 'knee';
+  winceMs?: number;
+  winceGuardMs?: number;
+  proneMs?: number;
+  getupMs?: number;
+  recoveryMs?: number;
+  strafePhase?: number;
+  burstTimerMs?: number;
+  glintFired?: boolean;
 }
 
 export interface ArenaEvent {
@@ -210,6 +220,24 @@ export interface ArenaEvent {
   isFocused?: boolean;
   isQuickKnife?: boolean;
   aoeKnockback?: boolean;
+  isProneFinish?: boolean;
+  sfx?:
+    | 'shot'
+    | 'dry_fire'
+    | 'hit'
+    | 'crit'
+    | 'wince'
+    | 'stagger'
+    | 'parry'
+    | 'block'
+    | 'kick'
+    | 'slash'
+    | 'stab'
+    | 'windup_glint'
+    | 'grab'
+    | 'escape'
+    | 'reload'
+    | 'hurt';
 }
 
 export interface ArenaAmmoPool {

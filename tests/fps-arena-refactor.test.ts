@@ -107,14 +107,23 @@ test('main depth-combat story module stays isolated from fps components and spec
   }
 });
 
-test('zero-audio redline covers apps/spectrum-breach and shared fps components', () => {
+test('zero-audio redline allows only default-muted procedural placeholder SFX', () => {
+  const sfxRel = 'packages/modules/depth-combat/components/fps/fps-placeholder-sfx.ts';
+  const sfxSrc = fs.readFileSync(path.join(root, sfxRel), 'utf8');
+  assert.ok(/enabled\s*=\s*false/.test(sfxSrc), 'placeholder SFX must default to muted');
+  assert.ok(!/\.(mp3|wav|ogg)\b/i.test(sfxSrc) && !/<audio\b/i.test(sfxSrc), 'no static audio files allowed');
+
   const targets = [
     ...listFilesRecursive(path.join(root, 'apps/spectrum-breach')),
     ...listFilesRecursive(path.join(root, 'packages/modules/depth-combat/components/fps')),
     path.join(root, 'packages/modules/depth-combat/engine/fps-arena-types.ts'),
     path.join(root, 'packages/modules/depth-combat/engine/fps-arena-report.ts'),
     path.join(root, 'packages/modules/depth-combat/engine/fps-arena-engine.ts'),
-  ].filter((f) => /\.(ts|vue|js|mjs|html|css)$/.test(f));
+  ].filter(
+    (f) =>
+      /\.(ts|vue|js|mjs|html|css)$/.test(f) &&
+      path.basename(f) !== 'fps-placeholder-sfx.ts',
+  );
 
   const forbidden = [/AudioContext/, /webkitAudioContext/, /new\s+Audio\s*\(/, /<audio\b/i];
   for (const file of targets) {

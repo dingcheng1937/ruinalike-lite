@@ -31,6 +31,10 @@ export interface FpsAimState {
   crouchProgress?: number;
   strafing?: boolean;
   focusSuspended: boolean;
+  lastMouseX?: number;
+  lastMouseY?: number;
+  focusJustLockedTimer?: number;
+  dryFireTimer?: number;
   breathStamina: number;
   holdingBreath: boolean;
   swayTime: number;
@@ -75,6 +79,8 @@ export function createFpsAimState(worldW = 1280, worldH = 720): FpsAimState {
     focusProgress: 0,
     crouchProgress: 0,
     focusSuspended: false,
+    focusJustLockedTimer: 0,
+    dryFireTimer: 0,
     breathStamina: 1.0,
     holdingBreath: false,
     swayTime: 0,
@@ -198,6 +204,11 @@ export interface StepAimResult {
   overheatedNow: boolean;
 }
 
+export function cancelReload(state: FpsAimState): void {
+  state.reloading = false;
+  state.reloadTimer = 0;
+}
+
 export function stepFpsAim(
   state: FpsAimState,
   weapon: FpsWeaponSpec,
@@ -242,7 +253,20 @@ export function stepFpsAim(
   state.adsProgress += (targetAds - state.adsProgress) * Math.min(1, rawDt * weapon.adsSpeed);
   if (Math.abs(targetAds - state.adsProgress) < 0.004) state.adsProgress = targetAds;
 
-  // RE4R dynamic focus tightness (resets gradually on release or firing bloom)
+  // RE4R dynamic focus tightness (resets gradually on release, flick, or firing bloom)
+  const prevFocus = state.focusProgress;
+  if (state.lastMouseX !== undefined && state.lastMouseY !== undefined && dt > 0) {
+    const flickDist = Math.hypot(input.mouseX - state.lastMouseX, input.mouseY - state.lastMouseY);
+    if (flickDist > 8) {
+      state.bloom = Math.min(weapon.maxBloom, state.bloom + Math.min(14, (flickDist - 8) * 0.22));
+    }
+    if (flickDist > 16) {
+      state.focusProgress = Math.max(0, state.focusProgress - Math.min(0.42, (flickDist - 16) * 0.009));
+    }
+  }
+  state.lastMouseX = input.mouseX;
+  state.lastMouseY = input.mouseY;
+
   if (state.focusSuspended) {
     state.focusProgress = 0;
   } else if (wantAds && state.adsProgress > 0.35) {
@@ -250,6 +274,15 @@ export function stepFpsAim(
     state.focusProgress = Math.min(1, state.focusProgress + rawDt * focusRate);
   } else {
     state.focusProgress = Math.max(0, state.focusProgress - rawDt * 2.8);
+  }
+  if (prevFocus < 0.99 && state.focusProgress >= 0.99) {
+    state.focusJustLockedTimer = 0.24;
+  }
+  if ((state.focusJustLockedTimer ?? 0) > 0) {
+    state.focusJustLockedTimer = Math.max(0, (state.focusJustLockedTimer ?? 0) - rawDt);
+  }
+  if ((state.dryFireTimer ?? 0) > 0) {
+    state.dryFireTimer = Math.max(0, (state.dryFireTimer ?? 0) - rawDt);
   }
 
   // Breath hold (Shift while ADS on scoped weapons or any ADS weapon when sway enabled)
