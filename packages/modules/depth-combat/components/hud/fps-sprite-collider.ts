@@ -663,14 +663,8 @@ export class SpriteAssetBank {
       ctx.restore();
     }
     if (transform.counterWindow) {
-      const pulse = 0.55 + 0.35 * Math.sin(nowMs * 0.025);
-      ctx.save();
-      ctx.strokeStyle = `rgba(56, 189, 248, ${pulse.toFixed(3)})`;
-      ctx.lineWidth = 2.8;
-      ctx.beginPath();
-      ctx.ellipse(0, -height * 0.5, width * 0.45, height * 0.48, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
+      // Subtle cool rim cue only (no giant blue oval obstructing the enemy silhouette).
+      void nowMs;
     }
 
     ctx.restore();

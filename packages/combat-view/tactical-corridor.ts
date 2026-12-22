@@ -136,13 +136,6 @@ export function drawTacticalCorridor(
       line(ctx, leftLight, rightLight, rail, Math.max(2, near < 5 ? 5 : 2));
     }
   }
-  ctx.globalAlpha = 0.72;
-  for (const divider of [-1.2, 1.2]) {
-    const a = ground(divider, 24),
-      b = ground(divider, .55);
-    line(ctx, a, b, '#e1ab69', 2);
-
-  }
   ctx.globalAlpha = 1;
   ctx.save();
   ctx.globalAlpha = 0.52;
@@ -160,34 +153,25 @@ export function drawTacticalAttack(
   perfect: boolean,
   player: TacticalPlayer,
 ): void {
-  const color = perfect
-    ? '#f9d66b'
-    : attack.height === 'high'
-      ? '#e9a63a'
-      : attack.height === 'low'
-        ? '#dc6464'
-        : '#f49a58';
-  {
-    const center = attack.center - player.position;
-    const warningDepth = Math.max(4.5, distance);
-    const pts = [
-      projectTacticalGround(center - attack.halfWidth, warningDepth, width, height, player.crouchProgress),
-      projectTacticalGround(center + attack.halfWidth, warningDepth, width, height, player.crouchProgress),
-      { x: width/2 + (center+attack.halfWidth)*height*.58, y: height*1.15 },
-      { x: width/2 + (center-attack.halfWidth)*height*.58, y: height*1.15 },
-    ];
-    ctx.save();
-    ctx.globalAlpha = perfect ? 0.42 : 0.21;
-    fill(ctx, pts, color);
-    ctx.globalAlpha = 0.86;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = perfect ? 3 : 1.5;
-    path(ctx, pts);
-    ctx.stroke();
-    ctx.restore();
-  }
+  // Keep corridor floor clean in RE4R immersion mode; only show a subtle rim cue when very close or in parry window.
+  if (!perfect && distance > 4.2 && attack.name !== '飞斧') return;
+  const color = perfect ? '#fef08a' : attack.isGrab ? '#f97316' : '#ef4444';
+  const center = attack.center - player.position;
+  const warningDepth = Math.max(4.5, distance);
+  const pts = [
+    projectTacticalGround(center - attack.halfWidth, warningDepth, width, height, player.crouchProgress),
+    projectTacticalGround(center + attack.halfWidth, warningDepth, width, height, player.crouchProgress),
+    { x: width / 2 + (center + attack.halfWidth) * height * 0.58, y: height * 1.15 },
+    { x: width / 2 + (center - attack.halfWidth) * height * 0.58, y: height * 1.15 },
+  ];
+  ctx.save();
+  ctx.globalAlpha = perfect ? 0.14 : 0.07;
+  fill(ctx, pts, color);
+  ctx.restore();
 }
 
 export function tacticalAttackLabel(attack: TacticalAttack): string {
-  return attack.name + (attack.height === 'high' ? ' · 蹲伏' : attack.height === 'low' ? ' · 起身格挡或侧闪' : ' · 移出橙区或格挡');
+  if (attack.name === '飞斧') return '飞斧 · 射落/弹反/蹲躲';
+  if (attack.isGrab) return '扑抓 · 蹲伏/弹反';
+  return attack.name + ' · 弹反/后撤';
 }

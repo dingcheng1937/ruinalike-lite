@@ -1,5 +1,4 @@
 import { enemyViewDepth } from '../../engine/fps-arena-engine';
-import { BODY_HALF_WIDTH } from '../../../../combat-core/tactical';
 import type { ArenaEnemy, ArenaEnvProp, ArenaEvent, ArenaIncomingAxe, FpsArenaEngine } from '../../engine/fps-arena-engine';
 import {
   screenToWorld,
@@ -109,6 +108,8 @@ export interface FpsRenderCanvasContext {
   lockedEnemyUids: readonly string[];
   impact?: { kind: string; side: string; timer: number; height: string };
   damageArc?: { side: 'left' | 'center' | 'right'; timer: number };
+  kickTimer?: number;
+  knifeSlashTimer?: number;
   worldW?: number;
   worldH?: number;
 }
@@ -575,36 +576,6 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   const drawEnemy = (l: WorldEnemyLayout) => {
     const e = l.enemy;
     if (engine.tactical) {
-      if (e.chargeMs > 0 && !e.spec.ranged && e.tacticalAttack) {
-        const t = Math.min(1, e.chargeMs / (e.spec.windupMs * (e.enraged ? .72 : 1)));
-        const high = e.tacticalAttack.height === 'high';
-        const low = e.tacticalAttack.height === 'low';
-        const arcY = worldH * (high ? .24 : low ? .77 : .5);
-        const reach = Math.min(worldW*.44, e.tacticalAttack.halfWidth * 465);
-        const mid = worldW/2 + (e.tacticalAttack.center-engine.tactical.position)*worldH*.47;
-        spriteCtx.save();
-        spriteCtx.globalAlpha = .25+.65*t;
-        spriteCtx.lineWidth = 2 + 3*t;
-        spriteCtx.strokeStyle = engine.isEnemyInYellowWindow(e)
-          ? '#ffe68b'
-          : low
-            ? '#ef4444'
-            : high
-              ? '#f59e0b'
-              : '#ff924f';
-        spriteCtx.beginPath();
-        const slope = high || low ? 0 : reach*.52;
-        spriteCtx.moveTo(mid-reach,arcY-slope);
-        spriteCtx.quadraticCurveTo(mid,arcY+54,mid+reach,arcY+slope);
-        spriteCtx.stroke();
-        if (high) {
-          spriteCtx.font = 'bold 13px "JetBrains Mono", Consolas, monospace';
-          spriteCtx.textAlign = 'center';
-          spriteCtx.fillStyle = engine.isEnemyInYellowWindow(e) ? '#fef08a' : '#fcd34d';
-          spriteCtx.fillText('↓ E 蹲伏', mid, Math.max(92, arcY - 12));
-        }
-        spriteCtx.restore();
-      }
       spriteCtx.fillStyle = 'rgba(0,0,0,.52)';
       spriteCtx.beginPath();
       spriteCtx.ellipse(l.x, l.y + 2, l.width * 0.42, Math.max(3, l.height * 0.022), 0, 0, Math.PI * 2);
@@ -764,22 +735,41 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   }
 
   if (engine.tactical) {
-    const attack = engine.incomingAxes[0]?.tacticalAttack ??
-      engine.livingEnemies.find(e => e.chargeMs > 0)?.tacticalAttack;
-    const unit = Math.min(120, width / 4);
-    const map = (m: number) => width / 2 + unit * Math.max(-1.4, Math.min(1.4, m));
-    const y = height - 95;
-    overlayCtx.save();
-    overlayCtx.fillStyle = '#071318cc';
-    overlayCtx.fillRect(map(-1.4), y, unit*2.8, 12);
-    if (attack) {
-      const left = map(attack.center - attack.halfWidth);
-      overlayCtx.fillStyle = '#ff8448';
-      overlayCtx.fillRect(left, y, map(attack.center + attack.halfWidth) - left, 12);
+    // Keep the lower corridor clean (no debug position bar in RE4R immersion mode).
+    // Draw RE4R kick sweep & quick-knife slash arc right over the foreground.
+    const slashT = ctx.knifeSlashTimer ?? 0;
+    if (slashT > 0) {
+      const p = 1 - slashT / 0.22;
+      overlayCtx.save();
+      overlayCtx.globalAlpha = Math.max(0, 1 - p * 1.15);
+      overlayCtx.strokeStyle = '#e2e8f0';
+      overlayCtx.shadowColor = '#7dd3fc';
+      overlayCtx.shadowBlur = 14;
+      overlayCtx.lineWidth = Math.max(2, 11 * (1 - p));
+      overlayCtx.beginPath();
+      overlayCtx.moveTo(width * (0.2 + p * 0.14), height * (0.72 - p * 0.1));
+      overlayCtx.quadraticCurveTo(width * 0.52, height * 0.42, width * (0.86 - p * 0.06), height * (0.26 + p * 0.12));
+      overlayCtx.stroke();
+      overlayCtx.restore();
     }
-    overlayCtx.fillStyle = '#fff6de';
-    overlayCtx.fillRect(map(engine.tactical.position - BODY_HALF_WIDTH), y-2, unit*2*BODY_HALF_WIDTH, 16);
-    overlayCtx.restore();
+    const kickT = ctx.kickTimer ?? 0;
+    if (kickT > 0) {
+      const p = 1 - kickT / 0.28;
+      overlayCtx.save();
+      overlayCtx.globalAlpha = Math.max(0, 0.9 * (1 - p));
+      const g = overlayCtx.createRadialGradient(width * 0.5, height * 0.52, 18, width * 0.5, height * 0.52, width * 0.52);
+      g.addColorStop(0, 'rgba(250, 204, 21, 0.28)');
+      g.addColorStop(0.5, 'rgba(251, 146, 60, 0.16)');
+      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      overlayCtx.fillStyle = g;
+      overlayCtx.fillRect(0, 0, width, height);
+      overlayCtx.strokeStyle = '#fef08a';
+      overlayCtx.lineWidth = Math.max(2, 14 * (1 - p));
+      overlayCtx.beginPath();
+      overlayCtx.arc(width * 0.5, height * 0.56, width * (0.14 + p * 0.26), Math.PI * 0.15, Math.PI * 0.85);
+      overlayCtx.stroke();
+      overlayCtx.restore();
+    }
   }
 
   // ============== PASS B: CRISP TACTICAL HUD OVERLAY ==============
@@ -790,32 +780,111 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
 
   for (const pl of props) {
     const isHover = hoverCheck.prop?.prop.id === pl.prop.id;
+    if (engine.tactical && !isHover) continue;
     overlayCtx.save();
     if (isHover) {
       overlayCtx.strokeStyle = pl.prop.kind === 'barrel' ? '#fb923c' : '#38bdf8';
       overlayCtx.lineWidth = 2;
       overlayCtx.strokeRect(pl.x - pl.size * 0.44, pl.y - pl.size, pl.size * 0.88, pl.size);
     }
-    overlayCtx.font = 'bold 9.5px "JetBrains Mono", Consolas, monospace';
-    overlayCtx.textAlign = 'center';
-    overlayCtx.fillStyle = pl.prop.kind === 'barrel' ? '#fdba74' : '#7dd3fc';
-    overlayCtx.fillText(pl.prop.kind === 'barrel' ? '爆燃油桶' : '高压电箱', pl.x, pl.y - pl.size - 6);
+    if (!engine.tactical) {
+      overlayCtx.font = 'bold 9.5px "JetBrains Mono", Consolas, monospace';
+      overlayCtx.textAlign = 'center';
+      overlayCtx.fillStyle = pl.prop.kind === 'barrel' ? '#fdba74' : '#7dd3fc';
+      overlayCtx.fillText(pl.prop.kind === 'barrel' ? '爆燃油桶' : '高压电箱', pl.x, pl.y - pl.size - 6);
+    }
     overlayCtx.restore();
   }
 
   for (const l of layouts) {
     const e = l.enemy;
-    let hudX = l.x;
-    let hudY = l.y - l.height - 8;
-    if (engine.tactical && hudY < 130) {
-      const side = l.x < worldW / 2 ? 1 : -1;
-      const desiredX = l.x + side * Math.max(82, l.width * 0.42 + 64);
-      hudX = Math.max(66, Math.min(worldW - 66, desiredX));
-      hudY = Math.max(146, Math.min(worldH - 140, l.y - l.height * 0.72));
+    if (engine.tactical) {
+      const yellow = engine.isEnemyInYellowWindow(e);
+      if (e.chargeMs > 0 && !e.spec.ranged) {
+        const effWindup = Math.max(1, e.spec.windupMs * (e.enraged ? 0.72 : 1));
+        const prog = Math.min(1, e.chargeMs / effWindup);
+        const starX = Math.max(60, Math.min(worldW - 60, l.x - l.width * 0.28));
+        const starY = Math.max(88, Math.min(worldH - 160, l.y - l.height * 0.68));
+        const r = yellow ? 26 + Math.sin(now * 0.04) * 5 : 8 + prog * 10;
+        overlayCtx.save();
+        overlayCtx.translate(starX, starY);
+        if (yellow) {
+          // RE4R platinum cross-star parry glint
+          const g = overlayCtx.createRadialGradient(0, 0, 1, 0, 0, r * 1.45);
+          g.addColorStop(0, '#ffffff');
+          g.addColorStop(0.35, 'rgba(254, 240, 138, 0.88)');
+          g.addColorStop(1, 'rgba(254, 240, 138, 0)');
+          overlayCtx.fillStyle = g;
+          overlayCtx.beginPath();
+          overlayCtx.arc(0, 0, r * 1.45, 0, Math.PI * 2);
+          overlayCtx.fill();
+          overlayCtx.strokeStyle = '#ffffff';
+          overlayCtx.lineWidth = 2.6;
+          overlayCtx.beginPath();
+          overlayCtx.moveTo(-r * 1.2, 0);
+          overlayCtx.lineTo(r * 1.2, 0);
+          overlayCtx.moveTo(0, -r * 1.2);
+          overlayCtx.lineTo(0, r * 1.2);
+          overlayCtx.stroke();
+        } else {
+          overlayCtx.fillStyle = e.tacticalAttack?.isGrab
+            ? `rgba(249, 115, 22, ${(0.3 + 0.45 * prog).toFixed(2)})`
+            : `rgba(253, 224, 71, ${(0.2 + 0.45 * prog).toFixed(2)})`;
+          overlayCtx.beginPath();
+          overlayCtx.arc(0, 0, r, 0, Math.PI * 2);
+          overlayCtx.fill();
+        }
+        overlayCtx.restore();
+
+        if (yellow || e.tacticalAttack?.isGrab) {
+          const prompt = yellow ? '[SPACE] 弹反' : '[E] 蹲伏';
+          overlayCtx.save();
+          overlayCtx.font = 'bold 13px "JetBrains Mono", Consolas, monospace';
+          const tw = overlayCtx.measureText(prompt).width + 20;
+          const px = worldW * 0.5 - tw / 2;
+          const py = worldH - 138;
+          overlayCtx.fillStyle = 'rgba(4, 7, 12, 0.86)';
+          overlayCtx.strokeStyle = yellow ? '#fef08a' : '#fb923c';
+          overlayCtx.lineWidth = 1.8;
+          overlayCtx.beginPath();
+          overlayCtx.roundRect(px, py, tw, 26, 6);
+          overlayCtx.fill();
+          overlayCtx.stroke();
+          overlayCtx.fillStyle = yellow ? '#fef08a' : '#fdba74';
+          overlayCtx.textAlign = 'center';
+          overlayCtx.fillText(prompt, worldW * 0.5, py + 17.5);
+          overlayCtx.restore();
+        }
+      }
+
+      if (l.hud.executable) {
+        // RE4R iconic chest-mounted melee kick badge with countdown ring
+        const bx = Math.max(80, Math.min(worldW - 80, l.x));
+        const by = Math.max(120, Math.min(worldH - 140, l.y - l.height * 0.54));
+        const rem = Math.max(0, Math.min(1, e.downMs / 3000));
+        overlayCtx.save();
+        overlayCtx.font = 'bold 13px "JetBrains Mono", Consolas, monospace';
+        const label = '[F] 回旋踢';
+        const tw = overlayCtx.measureText(label).width + 24;
+        overlayCtx.fillStyle = 'rgba(10, 12, 18, 0.88)';
+        overlayCtx.strokeStyle = '#facc15';
+        overlayCtx.lineWidth = 2;
+        overlayCtx.beginPath();
+        overlayCtx.roundRect(bx - tw / 2, by - 14, tw, 28, 7);
+        overlayCtx.fill();
+        overlayCtx.stroke();
+        overlayCtx.fillStyle = '#fde047';
+        overlayCtx.textAlign = 'center';
+        overlayCtx.fillText(label, bx, by + 4.5);
+        overlayCtx.fillStyle = '#facc15';
+        overlayCtx.fillRect(bx - tw / 2 + 4, by + 10, (tw - 8) * rem, 2.5);
+        overlayCtx.restore();
+      }
+      continue;
     }
     drawEnemyTacticalHud(overlayCtx, {
-      x: hudX,
-      y: hudY,
+      x: l.x,
+      y: l.y - l.height - 8,
       label: `${e.uid} ${e.revealed ? e.spec.name : '未知'}`,
       distance: e.distance,
       hp: e.hp,
@@ -833,7 +902,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       burning: e.burnTimer > 0,
       enraged: e.enraged,
       stunned: e.stunMs > 0,
-      counterWindow: Boolean(engine.tactical && (e.counterWindowMs ?? 0) > 0),
+      counterWindow: false,
       executable: l.hud.executable,
     });
   }
@@ -895,7 +964,8 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   if (inScope) {
     drawSniperScopeOverlay(overlayCtx, aim, screenAim, { width, height }, now);
   }
-  if (!inScope && w.hasLaser && engine.guardRemainingMs <= 0) {
+  const drawLaser = !inScope && w.hasLaser && engine.guardRemainingMs <= 0 && (!engine.tactical || aim.adsProgress > 0.2);
+  if (drawLaser) {
     drawLaserSightBeam(
       overlayCtx,
       nextMuzzle,
@@ -924,20 +994,26 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   let hoverLabel = '';
   let isOutOfRange = false;
   if (hoverCheck.axe) {
-    hoverLabel = '飞斧 · 射击击落!';
+    hoverLabel = engine.tactical ? '' : '飞斧 · 射击击落!';
   } else if (hoverCheck.prop) {
-    hoverLabel =
-      hoverCheck.prop.prop.kind === 'barrel' ? '油桶 · 射击引爆挂火' : '电箱 · 射击麻痹过载';
+    hoverLabel = engine.tactical
+      ? ''
+      : hoverCheck.prop.prop.kind === 'barrel'
+        ? '油桶 · 射击引爆挂火'
+        : '电箱 · 射击麻痹过载';
   } else if (hoveredHit) {
     const foe = hoveredHit.layout.enemy;
     isOutOfRange = foe.distance > w.range;
-    hoverLabel = `${foe.uid} ${labels[hoveredHit.part]} · ${foe.distance.toFixed(1)}m${isOutOfRange ? ' 超距' : ''}`;
+    hoverLabel = engine.tactical
+      ? ''
+      : `${foe.uid} ${labels[hoveredHit.part]} · ${foe.distance.toFixed(1)}m${isOutOfRange ? ' 超距' : ''}`;
   }
 
   const pool = engine.activeAmmo;
   drawDynamicReticle(overlayCtx, w, aim, screenAim, juice, {
     inScope,
     re4Style: true,
+    hideLaser: true,
     muzzleOrigin: nextMuzzle,
     isEmpty: w.resType === 'ammo' && !!pool && pool.mag <= 0,
     isOutOfRange,

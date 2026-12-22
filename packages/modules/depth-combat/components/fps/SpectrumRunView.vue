@@ -12,7 +12,7 @@ import {
 } from '../hud/corridor-postfx';
 import { FOAM_BG } from '../hud/combat-art/items';
 import { CORRIDOR_TEXTURES } from '../hud/combat-art/corridor';
-import { tacticalAttackLabel, type TacticalCorridorTextures } from '../../../../combat-view/tactical-corridor';
+import { type TacticalCorridorTextures } from '../../../../combat-view/tactical-corridor';
 import {
   SPECTRUM_ENEMY_ART,
   SPECTRUM_HANDS_ART,
@@ -161,7 +161,9 @@ const baseScale = ref(1);
 const animTimeMs = ref(0);
 const record = ref<SavedRunRecord>(loadRecord());
 let impact: {kind: string; side: string; height: string; timer: number} | undefined;
-const drillModes = ['直刺','宽劈','高扫','低扫','三敌'];
+let kickTimer = 0;
+let knifeSlashTimer = 0;
+const drillModes = ['挥砍','重劈','扑抓','飞斧','三敌'];
 const drillMode = ref(0);
 const damageArc = ref<{ side: 'left' | 'center' | 'right'; timer: number }>({
   side: 'center',
@@ -458,13 +460,15 @@ function startDrill(mode: number) {
       {spec: ENEMY_SPECS.infected, distance: 4},
       {spec: ENEMY_SPECS.thrower, distance: 8.5},
       {spec: ENEMY_SPECS.infected, distance: 5.5},
-    ] : [{spec: ENEMY_SPECS.infected, distance: 4}],
+    ] : mode === 3 ? [{spec: ENEMY_SPECS.thrower, distance: 7.5}] : [{spec: ENEMY_SPECS.infected, distance: 4}],
   };
   startRunCombat();
 }
 
 function startRunCombat(): void {
   impact = undefined;
+  kickTimer = 0;
+  knifeSlashTimer = 0;
   pick.value = null;
   pauseCaseOpen.value = false;
   vfx.clear();
@@ -793,7 +797,10 @@ function firePrimary(): void {
     return;
   }
 
-  const events = c.fireWeapon(w, pelletInputs, { consumeResource: true });
+  const events = c.fireWeapon(w, pelletInputs, {
+    consumeResource: true,
+    focused: Boolean(c.tactical && aim.adsProgress > 0.55 && aim.focusProgress >= 0.85),
+  });
   emitFeedback(c, events, worldAim.x, worldAim.y);
   caseRev.value++;
   uiTick.value++;
@@ -865,6 +872,8 @@ function tickFrame(now: number): void {
   lastFrameTs = now;
   animTimeMs.value = now;
   if (impact && !pauseCaseOpen.value) impact.timer = Math.max(0, impact.timer - rawDt);
+  if (kickTimer > 0 && !pauseCaseOpen.value) kickTimer = Math.max(0, kickTimer - rawDt);
+  if (knifeSlashTimer > 0 && !pauseCaseOpen.value) knifeSlashTimer = Math.max(0, knifeSlashTimer - rawDt);
   if (damageArc.value.timer > 0) {
     damageArc.value.timer = Math.max(0, damageArc.value.timer - rawDt);
   }
@@ -895,7 +904,7 @@ function tickFrame(now: number): void {
         panScale: 0.2,
         canHoldBreath: w.optic === 'scope' || aim.adsProgress > 0.6,
         crouchProgress: c.tactical?.crouchProgress ?? 0,
-        pauseReload: Boolean(c.tactical?.guardHeld || c.tactical?.dashRemaining),
+        pauseReload: Boolean(c.tactical?.guardHeld || knifeSlashTimer > 0 || kickTimer > 0),
       },
     );
 
@@ -1036,7 +1045,7 @@ function tickFrame(now: number): void {
         uiTick.value++;
       }
 
-      if (props.drill && drillMode.value < 4 && c.enemies[0]) c.enemies[0].attackIndex = drillMode.value;
+      if (props.drill && drillMode.value < 3 && c.enemies[0]) c.enemies[0].attackIndex = drillMode.value;
       const simEvents = c.step(dt);
       if (simEvents.length > 0) {
         emitFeedback(c, simEvents, FPS_WORLD_W / 2, FPS_WORLD_H / 2);
@@ -1080,6 +1089,8 @@ function tickFrame(now: number): void {
         lockedEnemyUids,
         damageArc: damageArc.value,
         impact,
+        kickTimer,
+        knifeSlashTimer,
       });
     }
 
@@ -1260,6 +1271,22 @@ function onKeyDown(e: KeyboardEvent): void {
   if (e.code === 'KeyA' || e.code === 'KeyD' || e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
     e.preventDefault();
     held.add(e.code);
+  } else if (e.code === 'KeyS') {
+    e.preventDefault();
+    const ev = c.triggerBackstep();
+    if (ev) {
+      aim.shakePower = Math.max(aim.shakePower, 5);
+      emitFeedback(c, [ev], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
+      uiTick.value++;
+    }
+  } else if (e.code === 'KeyV') {
+    e.preventDefault();
+    knifeSlashTimer = 0.22;
+    aim.vmKick = Math.max(aim.vmKick, 18);
+    const evs = c.triggerQuickKnife();
+    if (evs.length > 0) emitFeedback(c, evs, FPS_WORLD_W / 2, FPS_WORLD_H / 2);
+    uiTick.value++;
+    checkCombatEnd(c);
   } else if (e.code === 'KeyE') {
     if (c.toggleCrouch()) {
       uiTick.value++;
@@ -1275,29 +1302,16 @@ function onKeyDown(e: KeyboardEvent): void {
     const ev = c.triggerGuard();
     if (ev) emitFeedback(c, [ev], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
     uiTick.value++;
-  } else if (e.key === 'Shift') {
-    e.preventDefault();
-    const activeAttack =
-      c.incomingAxes[0]?.tacticalAttack ??
-      c.livingEnemies.find((foe) => foe.chargeMs > 0)?.tacticalAttack;
-    const dir = direction() || c.tactical?.suggestedDodgeDirection(activeAttack) || 1;
-    if (c.shiftLane(dir < 0 ? -1 : 1)) {
-      aim.focusProgress = aim.railCharge = aim.fireCharge = 0;
-      aim.focusSuspended = true;
-      lockedEnemyUids = [];
-    } else if (
-      c.stamina < c.dashStaminaCost &&
-      (c.tactical?.cooldown ?? 0) <= 0 &&
-      !c.tactical?.guardHeld
-    ) {
-      vfx.spawnText(FPS_WORLD_W * 0.5, FPS_WORLD_H * 0.72, '耐力不足', '#f87171', false, 0.6);
-    }
-    uiTick.value++;
   } else if (e.code === 'KeyC') {
     breathDown = true;
   } else if (e.code === 'KeyF') {
     const ev = c.triggerExecute();
-    if (ev) emitFeedback(c, [ev], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
+    if (ev) {
+      kickTimer = 0.28;
+      aim.hitstopTimer = Math.max(aim.hitstopTimer, 0.055);
+      aim.shakePower = Math.max(aim.shakePower, 16);
+      emitFeedback(c, [ev], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
+    }
     uiTick.value++;
     checkCombatEnd(c);
   }
@@ -1325,26 +1339,6 @@ function toggleTacticalPause(): void {
   if (c.paused) releaseCombatInputs();
   uiTick.value++;
 }
-
-const tacticalStatus = computed(() => {
-  void animTimeMs.value;
-  const tactical = currentCombat()?.tactical;
-  return tactical ? {
-    offset: tactical.position.toFixed(2) + ' m',
-    action: tactical.dashRemaining ? '侧闪' : tactical.guardHeld ? '格挡' : tactical.cooldown ? '恢复中' : '',
-    stance: tactical.crouching ? '蹲伏' : '站立',
-    view: aim.adsProgress > 0.5 ? '精瞄' : '腰射',
-  } : null;
-});
-const tacticalThreats = computed(() => {
-  void animTimeMs.value;
-  const combat = currentCombat();
-  if (!combat?.tactical) return [];
-  return [
-    ...combat.livingEnemies.flatMap((enemy) => enemy.chargeMs > 0 && enemy.tacticalAttack ? [{ id: enemy.uid, label: tacticalAttackLabel(enemy.tacticalAttack), yellow: combat.isEnemyInYellowWindow(enemy) }] : []),
-    ...combat.incomingAxes.flatMap((axe) => axe.tacticalAttack ? [{ id: axe.id, label: `${tacticalAttackLabel(axe.tacticalAttack)}`, yellow: combat.isAxeInYellowWindow(axe) }] : []),
-  ];
-});
 
 const debugHost = window as unknown as Record<string, unknown>;
 const enableTestHook = typeof __RUINALIKE_TEST_HOOK__ === 'undefined' || __RUINALIKE_TEST_HOOK__;
@@ -1424,8 +1418,10 @@ onMounted(() => {
               outcome: c.outcome,
               impact, drill: props.drill,
               hp: c.hp,
-              stamina: c.stamina,
-              guardBrokenMs: c.guardBrokenMs,
+              knife: c.knife,
+              kickTimer,
+              knifeSlashTimer,
+              backstepCooldown: c.tactical?.backstepCooldown ?? 0,
               slots: c.slots.map((s) => s.key),
               ammo: c.activeAmmo ? { ...c.activeAmmo } : null,
               activeWeaponId: c.activeWeapon.id,
@@ -1452,6 +1448,7 @@ onMounted(() => {
                 distance: e.distance,
                 visualDistance: e.visualDistance,
                 downMs: e.downMs,
+                executable: c.getExecutionTarget()?.uid === e.uid,
                 lane: e.lane,
                 lanePosition: e.lanePosition,
                 attack: e.chargeMs > 0 ? e.tacticalAttack : undefined,
@@ -1724,6 +1721,7 @@ onUnmounted(() => {
       v-else-if="runPhase === 'combat' && runActiveCombat"
       ref="stageEl"
       class="fr-stage"
+      :class="{ 'is-paused': pauseCaseOpen }"
       data-testid="run-combat"
       @mousemove="onMouseMove"
       @mousedown="onMouseDown"
@@ -1734,17 +1732,13 @@ onUnmounted(() => {
           <span class="fr-dot" />
           <strong v-if="drill">练习</strong>
           <strong v-else>第 {{ runStageIndex + 1 }}/{{ run.totalStages }} 战</strong>
-          <span class="fr-dim">{{ runNextWave.label }} · {{ currentWeapon().name }}</span>
+          <span v-if="!drill" class="fr-dim">{{ runNextWave.label }} · {{ currentWeapon().name }}</span>
           <span v-if="runActiveCombat.mutator" class="fr-mutator-mini">{{ runActiveCombat.mutator.name }}</span>
           <span v-if="hasShieldActive" class="fr-shield-mini">护盾就绪</span>
-          <span v-if="tacticalStatus" class="fr-tactical-status" data-testid="run-tactical-status">{{ tacticalStatus.view }} · {{ tacticalStatus.offset }} · {{ tacticalStatus.action || tacticalStatus.stance }}</span>
         </div>
-        <div v-if="tacticalThreats.length" class="fr-threats" data-testid="run-tactical-threats">
-          <span v-for="threat in tacticalThreats" :key="threat.id" class="fr-alert" :class="{ 'is-yellow': threat.yellow }">{{ threat.label }}<b v-if="threat.yellow"> · 弹反!</b></span>
-        </div>
-        <div v-else-if="runActiveCombat.incomingAxes.length > 0" class="fr-alert is-yellow">
+        <div v-if="runActiveCombat.incomingAxes.length > 0" class="fr-alert is-yellow">
           <b>飞斧来袭!</b>
-          <span>左键凌空击落 / [SPACE] 弹反</span>
+          <span>左键射落 / [SPACE] 弹反 / [E] 蹲伏</span>
         </div>
         <div class="fr-top-actions" @mousedown.stop>
           <div v-if="drill" class="fr-style-pills">
@@ -1787,15 +1781,15 @@ onUnmounted(() => {
           </svg>
           <div class="fr-vitals">
             <span>HP <b>{{ runActiveCombat.hp }}</b></span>
-            <span :class="{ 'is-low': runActiveCombat.stamina < runActiveCombat.dashStaminaCost, 'is-broken': runActiveCombat.guardBrokenMs > 0 }">
-              STA <b>{{ runActiveCombat.guardBrokenMs > 0 ? '破防' : Math.round(runActiveCombat.stamina) }}</b>
+            <span :class="{ 'is-low': runActiveCombat.knife < 15, 'is-broken': runActiveCombat.knife <= 0 }">
+              刀 <b>{{ runActiveCombat.knife <= 0 ? '损毁' : runActiveCombat.knife }}</b>
             </span>
           </div>
-          <div class="fr-sta-track" :class="{ 'is-broken': runActiveCombat.guardBrokenMs > 0 }">
+          <div class="fr-sta-track" :class="{ 'is-broken': runActiveCombat.knife <= 0 }">
             <div
-              class="fr-sta-fill"
-              :class="{ 'is-low': runActiveCombat.stamina < runActiveCombat.dashStaminaCost }"
-              :style="{ width: `${Math.max(0, Math.min(100, (runActiveCombat.stamina / runActiveCombat.maxStamina) * 100))}%` }"
+              class="fr-sta-fill is-knife"
+              :class="{ 'is-low': runActiveCombat.knife < 15 }"
+              :style="{ width: `${Math.max(0, Math.min(100, (runActiveCombat.knife / runActiveCombat.maxKnife) * 100))}%` }"
             />
           </div>
         </div>
@@ -1821,7 +1815,7 @@ onUnmounted(() => {
             <strong>{{ activeAmmoReadout.main }}</strong>
             <span>{{ activeAmmoReadout.sub }}</span>
           </div>
-          <small>[A/D] 横移 · [Shift] 侧闪 · [Space] 格挡/弹反 · [E] 蹲伏稳枪 · 右键 精瞄 · [R] 换弹 · [F] 处决</small>
+          <small>[A/D] 走位 · [S] 后撤 · 右键 举枪精瞄 · [V] 快刀 · [Space] 弹反 · [E] 蹲伏 · [F] 回旋踢 · [R] 换弹</small>
         </div>
       </footer>
 
@@ -2185,7 +2179,8 @@ onUnmounted(() => {
   border: 1px solid #fbbf24; color: #fff; font-weight: 700; font-size: 13px;
   border-radius: 7px; padding: 9px 14px; cursor: pointer;
 }
-.fr-stage { position: relative; width: 100%; height: 100%; overflow: hidden; cursor: crosshair; background: #04060a; }
+.fr-stage { position: relative; width: 100%; height: 100%; overflow: hidden; cursor: none; background: #04060a; }
+.fr-stage.is-paused { cursor: default; }
 .fr-fps-canvas, .fr-flash-veil {
   position: absolute; inset: 0; width: 100%; height: 100%;
 }
@@ -2224,6 +2219,7 @@ onUnmounted(() => {
 }
 .fr-sta-track.is-broken { border-color: #ef4444; box-shadow: 0 0 6px rgba(239, 68, 68, 0.65); }
 .fr-sta-fill { height: 100%; background: #38bdf8; transition: width 0.06s linear; }
+.fr-sta-fill.is-knife { background: #cbd5e1; }
 .fr-sta-fill.is-low { background: #fb923c; }
 .fr-belt { display: flex; gap: 6px; }
 .fr-slot {

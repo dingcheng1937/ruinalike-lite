@@ -437,6 +437,7 @@ export interface ReticleDrawOptions {
   isEmpty?: boolean;
   isOutOfRange?: boolean;
   hoverLabel?: string;
+  hideLaser?: boolean;
 }
 
 export function drawDynamicReticle(
@@ -447,8 +448,8 @@ export function drawDynamicReticle(
   juice: FpsJuiceConfig,
   opts: ReticleDrawOptions,
 ): void {
-  // Optional laser sight beam (RE4R tactical attachment feedback)
-  if (weapon.hasLaser && opts.muzzleOrigin && !opts.inScope) {
+  // Optional laser sight beam (skipped when caller draws the raycasted beam directly)
+  if (weapon.hasLaser && opts.muzzleOrigin && !opts.inScope && !opts.hideLaser) {
     ctx.save();
     ctx.strokeStyle = 'rgba(244, 63, 94, 0.55)';
     ctx.lineWidth = 1.4;
@@ -690,36 +691,21 @@ export function drawHandsViewmodel(
   );
   ctx.restore();
 
-  // Subtle translucent tactical ADS reference dots/ring anchored directly at the crosshair
-  if (!guarding && ads > 0.48 && weapon.optic !== 'scope') {
-    const alpha = Math.min(0.88, (ads - 0.48) / 0.52);
+  // Subtle translucent tactical ADS dot anchored at the crosshair (only non-laser iron sights)
+  if (!guarding && ads > 0.55 && weapon.optic !== 'scope' && !weapon.hasLaser) {
+    const alpha = Math.min(0.65, (ads - 0.55) / 0.45);
     ctx.save();
     ctx.translate(aim.x, aim.y);
     ctx.globalAlpha = alpha;
-    if (weapon.optic === 'iron') {
-      ctx.fillStyle = '#4ade80';
-      ctx.shadowColor = '#4ade80';
-      ctx.shadowBlur = 6;
-      for (const [dx, dy] of [
-        [-13, 2],
-        [13, 2],
-        [0, 0],
-      ]) {
-        ctx.beginPath();
-        ctx.arc(dx, dy, 2.0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    } else if (weapon.optic === 'ghost_ring') {
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.82)';
-      ctx.lineWidth = 4;
+    if (weapon.optic === 'ghost_ring') {
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
+      ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.arc(0, 0, 22, 0, Math.PI * 2);
       ctx.stroke();
       ctx.fillStyle = '#f43f5e';
-      ctx.shadowColor = '#f43f5e';
-      ctx.shadowBlur = 6;
       ctx.beginPath();
-      ctx.arc(0, 0, 2.6, 0, Math.PI * 2);
+      ctx.arc(0, 0, 2.2, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
