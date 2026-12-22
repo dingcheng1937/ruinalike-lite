@@ -207,6 +207,9 @@ export interface ArenaEvent {
   secondaryRefund?: { mana?: number; heat?: number };
   focusBoost?: boolean;
   staminaDelta?: number;
+  isFocused?: boolean;
+  isQuickKnife?: boolean;
+  aoeKnockback?: boolean;
 }
 
 export interface ArenaAmmoPool {

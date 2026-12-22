@@ -9,6 +9,7 @@ export interface TacticalAttack {
   height: AttackHeight;
   playerPositionAtLock: number;
   crouchAtLock: number;
+  isGrab?: boolean;
 }
 
 export type TacticalAvoidance = 'hit' | 'dodge' | 'crouch' | 'safe';
@@ -39,6 +40,7 @@ export class TacticalPlayer {
   guardHeld = false;
   dashRemaining = 0;
   cooldown = 0;
+  backstepCooldown = 0;
   private start = 0;
   private end = 0;
 
@@ -55,12 +57,19 @@ export class TacticalPlayer {
     return true;
   }
 
+  triggerBackstep(): boolean {
+    if (this.backstepCooldown > 0 || this.guardHeld) return false;
+    this.backstepCooldown = 1.35;
+    return true;
+  }
+
   toggleCrouch(): void {
     this.crouching = !this.crouching;
   }
 
   step(dt: number): void {
     this.cooldown = Math.max(0, this.cooldown - dt);
+    this.backstepCooldown = Math.max(0, this.backstepCooldown - dt);
     const walking = Math.max(0, dt - this.dashRemaining);
     if (this.dashRemaining > 0) {
       this.dashRemaining = Math.max(0, this.dashRemaining - dt);
@@ -100,12 +109,12 @@ export class TacticalPlayer {
     return 'hit';
   }
 
-  damageMultiplier(attack: TacticalAttack): number {
-    return attack.height === 'low' && this.crouchProgress >= 0.5 ? 1.3 : 1;
+  damageMultiplier(_attack: TacticalAttack): number {
+    return 1;
   }
 
   reset(): void {
-    this.direction = this.dashRemaining = this.cooldown = 0;
+    this.direction = this.dashRemaining = this.cooldown = this.backstepCooldown = 0;
     this.aiming = false;
     this.position = 0;
     this.crouching = false;
@@ -119,11 +128,13 @@ export function createEnemyAttack(
   kind: 'ranged' | 'elite' | 'melee',
   attackIndex: number,
 ): TacticalAttack {
-  if (kind === 'ranged') return player.lockAttack(.22, 'mid', '飞斧');
-  switch ((attackIndex + (kind === 'elite' ? 2 : 0)) % 4) {
-    case 0: return player.lockAttack(.2, 'mid', '直刺');
-    case 1: return player.lockAttack(.58, 'mid', '宽劈');
-    case 2: return player.lockAttack(2.6, 'high', '高扫');
-    default: return player.lockAttack(.52, 'low', '低扫');
+  if (kind === 'ranged') return player.lockAttack(0.24, 'high', '飞斧');
+  switch ((attackIndex + (kind === 'elite' ? 1 : 0)) % 3) {
+    case 0:
+      return player.lockAttack(0.42, 'mid', '挥砍');
+    case 1:
+      return player.lockAttack(0.62, 'mid', '重劈');
+    default:
+      return { ...player.lockAttack(0.55, 'high', '扑抓'), isGrab: true };
   }
 }

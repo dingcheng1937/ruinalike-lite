@@ -125,11 +125,11 @@ export function computeZoom(weapon: Pick<FpsWeaponSpec, 'adsZoom'>, adsProgress:
 
 export function getAimScreenPos(
   input: Pick<FpsInputFrame, 'mouseX' | 'mouseY'>,
-  state: Pick<FpsAimState, 'swayX' | 'swayY'>,
+  state: Pick<FpsAimState, 'swayX' | 'swayY'> & Partial<Pick<FpsAimState, 'recoilPitch' | 'recoilYaw'>>,
 ): { x: number; y: number } {
   return {
-    x: input.mouseX + state.swayX,
-    y: input.mouseY + state.swayY,
+    x: input.mouseX + state.swayX + (state.recoilYaw ?? 0) * 0.9,
+    y: input.mouseY + state.swayY + (state.recoilPitch ?? 0) * 0.9,
   };
 }
 
@@ -171,7 +171,7 @@ export function computeEffectiveSpread(
 ): number {
   const focus = weapon.hasLaser ? Math.max(0.85, state.focusProgress) : state.focusProgress;
   const adsBlend = state.focusSuspended ? 0 : state.adsProgress * (0.38 + 0.62 * easeOutCubic(focus));
-  const crouchMult = 1 - 0.3 * (state.crouchProgress ?? 0);
+  const crouchMult = 1 - 0.25 * (state.crouchProgress ?? 0);
   const baseSpread = (weapon.hipSpread * (1 - adsBlend) + weapon.adsSpread * adsBlend) * crouchMult;
   const bloomWeight = juice.shakeScale > 0 ? 1 : 0.25;
   return Math.max(0.2, baseSpread + (state.strafing ? 1.5 : 0) + state.bloom * bloomWeight);
@@ -268,7 +268,7 @@ export function stepFpsAim(
   // Aim breathing sway
   state.swayTime += dt;
   if (juice.sway && !state.holdingBreath) {
-    const crouchSwayMult = 1 - 0.5 * (state.crouchProgress ?? 0);
+    const crouchSwayMult = 1 - 0.45 * (state.crouchProgress ?? 0);
     const amp = weapon.swayAmp * crouchSwayMult * (weapon.optic === 'scope' ? 0.3 + state.adsProgress : 0.32 + state.adsProgress * 0.65);
     state.swayX = Math.sin(state.swayTime * 1.4) * amp;
     state.swayY = Math.cos(state.swayTime * 2.0) * amp * 0.7;
@@ -360,7 +360,7 @@ export function applyRecoilImpulse(
   juice: FpsJuiceConfig,
   rng: () => number = Math.random,
 ): void {
-  const crouchRecoilMult = 1 - 0.25 * (state.crouchProgress ?? 0);
+  const crouchRecoilMult = 1 - 0.2 * (state.crouchProgress ?? 0);
   const rScale = juice.shakeScale * (1 - state.adsProgress * 0.25) * crouchRecoilMult;
   state.recoilPitch -= weapon.recoilPitch * rScale;
   state.recoilYaw += (rng() - 0.5) * 2 * weapon.recoilYaw * rScale;
