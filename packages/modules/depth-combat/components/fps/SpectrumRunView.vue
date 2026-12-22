@@ -50,6 +50,7 @@ import {
 } from '../../engine/fps-run';
 import {
   CORRIDOR_MUTATORS,
+  ENEMY_SPECS,
   type ArenaEvent,
   type ArenaIncomingAxe,
   type FpsArenaEngine,
@@ -79,6 +80,7 @@ const props = withDefaults(
     initialPreset?: FpsRunPresetId;
     initialSeed?: number;
     standalone?: boolean;
+    drill?: boolean;
     renderStyle?: CorridorStylePresetId;
     ps1Tier?: Ps1ResolutionTier;
   }>(),
@@ -158,6 +160,9 @@ const stageSize = ref({ width: 960, height: 640 });
 const baseScale = ref(1);
 const animTimeMs = ref(0);
 const record = ref<SavedRunRecord>(loadRecord());
+let impact: {kind: string; side: string; height: string; timer: number} | undefined;
+const drillModes = ['直刺','宽劈','高扫','低扫','三敌'];
+const drillMode = ref(0);
 const damageArc = ref<{ side: 'left' | 'center' | 'right'; timer: number }>({
   side: 'center',
   timer: 0,
@@ -273,6 +278,11 @@ function getCam(): FpsCamera {
 }
 
 function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: number, fy: number): void {
+  for (const ev of events) {
+    if (ev.strikeHeight && ['hurt','block','parry','dodge','crouch_evade','safe'].includes(ev.kind)) {
+      impact = {kind:ev.kind, side:ev.laneSide ?? 'center', height:ev.strikeHeight, timer:.32};
+    }
+  }
   spawnArenaEventFeedback(c, events, fx, fy, {
     aim,
     vfx,
@@ -417,7 +427,25 @@ function rotatePick(): void {
   if (pick.value) pick.value.rotation = (pick.value.rotation + 1) % 4;
 }
 
+function startDrill(mode: number) {
+  if (pendingCompleteTimer) window.clearTimeout(pendingCompleteTimer);
+  pendingCompleteTimer = 0;
+  drillMode.value = mode;
+  run.restart(42);
+  Object.assign(aim, createFpsAimState(FPS_WORLD_W, FPS_WORLD_H));
+  run.nextWave = {
+    key: 'drill', label: '攻防练习', desc: '',
+    enemies: mode === 4 ? [
+      {spec: ENEMY_SPECS.infected, distance: 4},
+      {spec: ENEMY_SPECS.thrower, distance: 8.5},
+      {spec: ENEMY_SPECS.infected, distance: 5.5},
+    ] : [{spec: ENEMY_SPECS.infected, distance: 4}],
+  };
+  startRunCombat();
+}
+
 function startRunCombat(): void {
+  impact = undefined;
   pick.value = null;
   pauseCaseOpen.value = false;
   vfx.clear();
@@ -787,7 +815,8 @@ function checkCombatEnd(c: FpsArenaEngine): void {
   if (c.outcome && !pendingCompleteTimer) {
     pendingCompleteTimer = window.setTimeout(() => {
       pendingCompleteTimer = 0;
-      finishCombatNow();
+      if (props.drill) startDrill(drillMode.value);
+      else finishCombatNow();
     }, 650);
   }
 }
@@ -816,6 +845,7 @@ function tickFrame(now: number): void {
   const rawDt = lastFrameTs > 0 ? Math.min(0.05, (now - lastFrameTs) / 1000) : 0.016;
   lastFrameTs = now;
   animTimeMs.value = now;
+  if (impact && !pauseCaseOpen.value) impact.timer = Math.max(0, impact.timer - rawDt);
   if (damageArc.value.timer > 0) {
     damageArc.value.timer = Math.max(0, damageArc.value.timer - rawDt);
   }
@@ -978,6 +1008,7 @@ function tickFrame(now: number): void {
         uiTick.value++;
       }
 
+      if (props.drill && drillMode.value < 4 && c.enemies[0]) c.enemies[0].attackIndex = drillMode.value;
       const simEvents = c.step(dt);
       if (simEvents.length > 0) {
         emitFeedback(c, simEvents, FPS_WORLD_W / 2, FPS_WORLD_H / 2);
@@ -1020,6 +1051,7 @@ function tickFrame(now: number): void {
         lastMuzzle,
         lockedEnemyUids,
         damageArc: damageArc.value,
+        impact,
       });
     }
 
@@ -1354,6 +1386,8 @@ onMounted(() => {
         combat: c
           ? {
               outcome: c.outcome,
+              impact, drill: props.drill,
+              hp: c.hp,
               ammo: c.activeAmmo ? { ...c.activeAmmo } : null,
               activeWeaponId: c.activeWeapon.id,
               hasLaser: Boolean(c.activeWeapon.hasLaser),
@@ -1377,6 +1411,7 @@ onMounted(() => {
                 hp: e.hp,
                 stance: e.stance,
                 distance: e.distance,
+                visualDistance: e.visualDistance,
                 downMs: e.downMs,
                 lane: e.lane,
                 lanePosition: e.lanePosition,
@@ -1407,6 +1442,7 @@ onMounted(() => {
       for (let i = 0; i < steps; i++) tickFrame(lastFrameTs + 1000 / 60);
     };
   }
+  if (props.drill) startDrill(0);
   lastFrameTs = performance.now();
   rafId = requestAnimationFrame(tick);
 });
@@ -1656,7 +1692,8 @@ onUnmounted(() => {
       <header class="fr-top">
         <div class="fr-chip">
           <span class="fr-dot" />
-          <strong>第 {{ runStageIndex + 1 }}/{{ run.totalStages }} 战</strong>
+          <strong v-if="drill">练习</strong>
+          <strong v-else>第 {{ runStageIndex + 1 }}/{{ run.totalStages }} 战</strong>
           <span class="fr-dim">{{ runNextWave.label }} · {{ currentWeapon().name }}</span>
           <span v-if="runActiveCombat.mutator" class="fr-mutator-mini">{{ runActiveCombat.mutator.name }}</span>
           <span v-if="hasShieldActive" class="fr-shield-mini">护盾就绪</span>
@@ -1670,7 +1707,12 @@ onUnmounted(() => {
           <span>左键凌空击落 / [SPACE] 弹反</span>
         </div>
         <div class="fr-top-actions" @mousedown.stop>
-          <div class="fr-style-pills">
+          <div v-if="drill" class="fr-style-pills">
+            <button v-for="(name,i) in drillModes" :key="name" type="button" class="fr-style-chip"
+              :data-testid="'drill-'+i" :class="{ 'is-active':drillMode===i }" @click="startDrill(i)">{{ name }}</button>
+            <button class="fr-style-chip" @click="exitToTitle">退出</button>
+          </div>
+          <div v-else class="fr-style-pills">
             <button
               v-for="st in STYLE_OPTIONS"
               :key="st"

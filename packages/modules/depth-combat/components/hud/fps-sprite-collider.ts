@@ -226,10 +226,26 @@ export class SpriteAssetBank {
       for (let idx = 1; idx < PART_INDEX_TO_NAME.length; idx++) {
         const part = PART_INDEX_TO_NAME[idx];
         if (!part || counts[idx] === 0) continue;
-        centers[part] = {
-          lx: sumX[idx] / counts[idx],
-          ly: sumY[idx] / counts[idx],
-        };
+        // Split regions (legs, hands) can have a transparent centroid. Prefer an
+        // interior pixel close to the centroid so the diagnostic aim point is usable.
+        const cx = sumX[idx] / counts[idx], cy = sumY[idx] / counts[idx];
+        let best = Infinity;
+        for (let i=0; i<labels.length; i++) {
+          if (labels[i] !== idx) continue;
+          const x = i % FRAME_W, y = Math.floor(i / FRAME_W);
+          const distance = (x-cx)**2 + (y-cy)**2;
+          if (distance >= best) continue;
+          let inset = 0;
+          for (let r=1; r<=5 && x>=r && x+r<FRAME_W; r++) {
+            if ([i-r,i+r,i-r*FRAME_W,i+r*FRAME_W].some(j=>labels[j]!==idx)) break;
+            inset = r;
+          }
+          const score = distance + (5-inset)*250;
+          if (score < best) {
+            best = score;
+            centers[part] = {lx:x+.5, ly:y+.5};
+          }
+        }
       }
 
       const result: CachedMask = { labels, centers };
@@ -386,6 +402,7 @@ export class SpriteAssetBank {
       nowMs?: number;
       isStandee?: boolean;
       armorBadge?: boolean;
+      localFlash?: boolean;
     },
   ): void {
     const { x, y, width, height, swayAngle, hitFlash, chill, frozen, burning, unknown } = transform;
@@ -457,6 +474,16 @@ export class SpriteAssetBank {
         const white = this.getTintedSilhouette(sheet, safePose, '#ffffff', this.whiteCanvasCache);
         if (white) {
           ctx.save();
+          const point = opts?.localFlash ? decals.at(-1) : undefined;
+          if (point) {
+            // Clip the silhouette to the last impact, in the same frame as the decal.
+            ctx.globalAlpha = .16 * hitFlash;
+            ctx.drawImage(white, -width / 2, -height, width, height);
+            ctx.beginPath();
+            ctx.arc((point.lx/FRAME_W-.5)*width, (point.ly/FRAME_H-1)*height,
+              Math.max(12,width*(.18-.09*hitFlash)),0,2*Math.PI);
+            ctx.clip();
+          }
           ctx.globalAlpha = Math.min(0.82, hitFlash * 0.85);
           ctx.drawImage(white, -width / 2, -height, width, height);
           ctx.restore();

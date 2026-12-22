@@ -36,7 +36,8 @@ function loadLocalRecord(): SavedRunRecord {
 }
 
 const savedStyle = loadSavedCorridorStyle();
-const mode = ref<'title' | 'run'>('title');
+const drill = ref(new URLSearchParams(location.search).has('drill'));
+const mode = ref<'title' | 'run'>(drill.value ? 'run' : 'title');
 const runInstanceKey = ref(0);
 const selectedPreset = ref<FpsRunPresetId>('precision_exec');
 const selectedSeed = ref<number>(BENCHMARK_SEEDS[0]);
@@ -74,6 +75,12 @@ function startRun(): void {
 }
 
 function exitToTitle(): void {
+  if (drill.value) {
+    drill.value = false;
+    const url = new URL(location.href);
+    url.searchParams.delete('drill');
+    history.replaceState(null, '', url);
+  }
   localRecord.value = loadLocalRecord();
   mode.value = 'title';
 }
@@ -265,6 +272,7 @@ function exitToTitle(): void {
       v-else
       :key="runInstanceKey"
       :standalone="true"
+      :drill="drill"
       :initial-preset="selectedPreset"
       :initial-seed="selectedSeed"
       :render-style="renderStyle"

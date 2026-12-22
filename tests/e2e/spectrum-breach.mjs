@@ -219,6 +219,46 @@ try {
   await page.waitForTimeout(100);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
+  // Use the real combat loop, pausing the browser clock to compare identical swings.
+  await page.setViewportSize({width:1280,height:720});
+  await page.clock.install();
+  await page.goto(url+'?drill',{waitUntil:'networkidle'});
+  await page.waitForFunction(()=>window.__fpsRunDebug?.().assetsReady);
+  await page.clock.pauseAt(new Date(Date.now()+1000));
+  const advance = ms=>page.evaluate(ms=>{
+    window.advanceTime(ms);
+    return window.__fpsRunDebug().combat;
+  },ms);
+  const drill = async i=>{
+    await page.getByTestId('drill-'+i).click({force:true});
+    const start=await advance(0);
+    assert.equal(start.drill,true);
+    assert.equal(start.enemies.length,i===4?3:1);
+  };
+  for(const [kind,mode] of [['hurt',0],['block',0],['parry',0],['dodge',1],['crouch_evade',2]]){
+    await drill(mode);
+    const ready=await advance(3100);
+    assert.ok(ready.enemies[0].chargeMs>0);
+    if(kind==='hurt')await page.screenshot({path:path.join(runDir,'near.png')});
+    if(kind==='block')await page.keyboard.down('Space');
+    if(kind==='crouch_evade')await page.keyboard.press('KeyE');
+    if(kind==='dodge'){
+      await page.keyboard.down('KeyD');await page.keyboard.press('Space');await page.keyboard.up('KeyD');
+    }
+    const delay=1100-ready.enemies[0].chargeMs;
+    await advance(delay-100);
+    if(kind==='parry')await page.keyboard.press('Space');
+    const after=await advance(160);
+    assert.equal(after.impact?.kind,kind);
+    assert.equal(after.hp<100,kind==='hurt'||kind==='block');
+    await page.screenshot({path:path.join(runDir,kind+'.png')});
+    await page.keyboard.up('Space');
+  }
+  await drill(4);
+  await advance(1700);
+  await page.screenshot({path:path.join(runDir,'squad.png')});
+  await page.getByRole('button',{name:'退出',exact:true}).click({force:true});
+  await page.getByTestId('spectrum-title').waitFor();
   assert.equal(errors.length, 0, `Unexpected runtime errors:\n${errors.join('\n')}`);
   console.log(`PASS spectrum-breach (${isProduction ? 'prod' : 'dev'}): title + settings + prep + tactical 2D combat + report + defeat + restart verified, artifacts -> ${runDir}`);
 } finally {
