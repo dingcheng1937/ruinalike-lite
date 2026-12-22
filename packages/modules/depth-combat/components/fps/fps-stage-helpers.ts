@@ -8,9 +8,12 @@ import {
 } from '../../engine/fps-ballistics';
 import type { FpsJuiceConfig, FpsWeaponSpec } from '../../engine/fps-weapons';
 import { labels, type Part } from '../../engine/track';
+import { projectTacticalEnemy, projectTacticalGround } from '../../../../combat-space/tactical-projection';
+import { drawShoulderAvatar, drawTacticalAttack, drawTacticalCorridor, tacticalAttackLabel, type TacticalCorridorTextures } from '../../../../combat-view/tactical-corridor';
 import { SPECTRUM_HAND_QUAD } from '../hud/combat-art/spectrum';
 import {
   computeSpriteFogFactor,
+  computeRetroTargetSize,
   resolveCorridorAtmosphere,
   resolvePostFxConfig,
   type CorridorStylePresetId,
@@ -83,6 +86,7 @@ export interface FpsRenderCanvasContext {
   canvas: HTMLCanvasElement;
   worldSpriteCanvas: HTMLCanvasElement | null;
   propScratchCanvas: HTMLCanvasElement | null;
+  corridorTextures?: TacticalCorridorTextures;
   engine: FpsArenaEngine;
   spriteBank: SpriteAssetBank;
   vfx: FpsVfxPool;
@@ -137,8 +141,12 @@ export function computeWorldEnemies(
   const living = [...engine.livingEnemies].sort((a, b) => b.visualDistance - a.visualDistance);
   return living.map((e, idx) => {
     const hud = enemyToHudShape(e, engine);
-    const proj = projectEnemy(hud, idx, living.length, worldW / worldH, noSway);
     const vis = resolveEnemyVisual(hud, e.recentHitMs > 0);
+    if (engine.tactical) {
+      const p = projectTacticalEnemy(e.lanePosition ?? 0, e.visualDistance, worldW, worldH);
+      return { enemy: e, hud, sheet: vis.sheet, pose: vis.pose, parts: e.revealed ? e.spec.parts : ['shell'], x: p.x, y: p.y, width: p.width, height: p.height };
+    }
+    const proj = projectEnemy(hud, idx, living.length, worldW / worldH, noSway);
     return {
       enemy: e,
       hud,
@@ -174,6 +182,10 @@ export function computeWorldProps(
   return engine.props
     .filter((p) => !p.triggered)
     .map((p) => {
+      if (engine.tactical) {
+        const ground = projectTacticalGround(p.lane, p.distance, worldW, worldH);
+        return { prop: p, x: ground.x, y: ground.y, size: Math.max(35, ground.scale * 0.8) };
+      }
       const z = Math.max(2.2, p.distance);
       const scale = Math.max(0.45, Math.min(1.15, 4.6 / z));
       const size = Math.round(92 * scale);
@@ -190,6 +202,12 @@ export function getAxeWorldState(
   worldW = FPS_WORLD_W,
   worldH = FPS_WORLD_H,
 ): { x: number; y: number; r: number } {
+  if (engine.tactical && axe.tacticalAttack) {
+    const from = projectTacticalGround(axe.sourceLane ?? 0, axe.startDist, worldW, worldH);
+    const to = projectTacticalGround(axe.tacticalAttack.lanes[0], 1.5, worldW, worldH);
+    const t = Math.min(1, axe.progress);
+    return { x: from.x + (to.x - from.x) * t, y: (from.y - from.scale * 1.4) * (1 - t) + (to.y - to.scale * 1.42) * t - Math.sin(t * Math.PI) * 70, r: 14 + t * 28 };
+  }
   const thrower = computeWorldEnemies(engine, noSway, worldW, worldH).find(
     (l) => l.enemy.uid === axe.enemyUid,
   );
@@ -220,10 +238,12 @@ export function hitTestWorldAll(
       return { axe, hits: [] };
     }
   }
+  let propHit: WorldPropLayout | undefined;
   if (includeProps && engine.props.length > 0) {
     for (const pl of computeWorldProps(engine, worldW, worldH)) {
       if (Math.abs(wx - pl.x) <= pl.size * 0.44 && wy >= pl.y - pl.size && wy <= pl.y + 6) {
-        return { prop: pl, hits: [] };
+        if (!engine.tactical) return { prop: pl, hits: [] };
+        if (!propHit || pl.prop.distance < propHit.prop.distance) propHit = pl;
       }
     }
   }
@@ -232,6 +252,7 @@ export function hitTestWorldAll(
   );
   const hits: WorldHitEntry[] = [];
   for (const l of layouts) {
+    if (propHit && propHit.prop.distance < l.enemy.visualDistance) break;
     const res = spriteBank.hitTestSprite(wx, wy, l.sheet, l.pose, l.parts, {
       x: l.x,
       y: l.y,
@@ -244,6 +265,7 @@ export function hitTestWorldAll(
       if (!penetrate) break;
     }
   }
+  if (hits.length === 0 && propHit) return { prop: propHit, hits: [] };
   return { hits };
 }
 
@@ -303,6 +325,8 @@ export function spawnArenaEventFeedback(
       if (showVfx) {
         vfx.spawnText(worldW * 0.5, worldH * 0.28, ev.label, ev.color, true);
       }
+    } else if (ev.kind === 'dodge' || ev.kind === 'crouch_evade' || ev.kind === 'safe') {
+      if (showVfx) vfx.spawnText(worldW * 0.5, worldH * 0.67, ev.label, ev.color, ev.big ?? false, 0.75);
     } else if (ev.kind === 'parry' || ev.kind === 'axe_intercept') {
       if (allowHitstop) aim.hitstopTimer = 0.045;
       if (showVfx) {
@@ -437,15 +461,18 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
 
   let spriteCtx: CanvasRenderingContext2D = overlayCtx;
   if (usePostFx && ctx.worldSpriteCanvas) {
-    const targetW = Math.max(160, Math.floor(width));
-    const targetH = Math.max(120, Math.floor(height));
+    const target = engine.tactical && renderStyle === 'ps1_retro' ? computeRetroTargetSize(width, height, ps1Tier === '270p' ? 270 : 360) : { width: Math.max(160, Math.floor(width)), height: Math.max(120, Math.floor(height)) };
+    const targetW = target.width;
+    const targetH = target.height;
     if (ctx.worldSpriteCanvas.width !== targetW || ctx.worldSpriteCanvas.height !== targetH) {
       ctx.worldSpriteCanvas.width = targetW;
       ctx.worldSpriteCanvas.height = targetH;
     }
     const wctx = ctx.worldSpriteCanvas.getContext('2d');
     if (wctx) {
+      wctx.setTransform(1, 0, 0, 1, 0, 0);
       wctx.clearRect(0, 0, targetW, targetH);
+      if (engine.tactical) wctx.setTransform(targetW / width, 0, 0, targetH / height, 0, 0);
       wctx.imageSmoothingEnabled = renderStyle !== 'ps1_retro';
       spriteCtx = wctx;
     }
@@ -482,7 +509,18 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   spriteCtx.scale(scale, scale);
   spriteCtx.translate(-cam.camX, -cam.camY);
 
-  for (const pl of props) {
+  if (engine.tactical) {
+    drawTacticalCorridor(spriteCtx, worldW, worldH, engine.mutator?.atmosphere ?? 'standard', renderStyle, ctx.corridorTextures);
+    for (const l of layouts) {
+      const e = l.enemy;
+      if (e.chargeMs > 0 && e.tacticalAttack) drawTacticalAttack(spriteCtx, e.tacticalAttack, e.distance, worldW, worldH, engine.isEnemyInYellowWindow(e));
+    }
+    for (const axe of engine.incomingAxes) {
+      if (axe.tacticalAttack) drawTacticalAttack(spriteCtx, axe.tacticalAttack, axe.startDist, worldW, worldH, engine.isAxeInYellowWindow(axe));
+    }
+  }
+
+  const drawProp = (pl: WorldPropLayout) => {
     const img = pl.prop.kind === 'barrel' ? propImgs.barrel : propImgs.electricBox;
     const propFog = computeSpriteFogFactor(pl.prop.distance, atmSpec.fogDensity, fxCfg.spriteFogMax);
     spriteCtx.save();
@@ -506,10 +544,16 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       spriteCtx.fillRect(pl.x - pl.size * 0.3, pl.y - pl.size * 0.9, pl.size * 0.6, pl.size * 0.9);
     }
     spriteCtx.restore();
-  }
+  };
 
-  for (const l of layouts) {
+  const drawEnemy = (l: WorldEnemyLayout) => {
     const e = l.enemy;
+    if (engine.tactical) {
+      spriteCtx.fillStyle = 'rgba(0,0,0,.52)';
+      spriteCtx.beginPath();
+      spriteCtx.ellipse(l.x, l.y + 2, l.width * 0.42, Math.max(3, l.height * 0.022), 0, 0, Math.PI * 2);
+      spriteCtx.fill();
+    }
     const enemyFog = computeSpriteFogFactor(e.visualDistance, atmSpec.fogDensity, fxCfg.spriteFogMax);
     spriteBank.drawSpriteTarget(
       spriteCtx,
@@ -546,6 +590,17 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
         hoverPart: hoveredHit?.layout.enemy.uid === e.uid ? hoveredHit.part : null,
       },
     );
+  };
+
+  if (engine.tactical) {
+    const layers = [
+      ...props.map((p) => ({ depth: p.prop.distance, draw: () => drawProp(p) })),
+      ...layouts.map((l) => ({ depth: l.enemy.visualDistance, draw: () => drawEnemy(l) })),
+    ];
+    for (const layer of layers.sort((a, b) => b.depth - a.depth)) layer.draw();
+  } else {
+    props.forEach(drawProp);
+    layouts.forEach(drawEnemy);
   }
 
   for (const axe of engine.incomingAxes) {
@@ -597,6 +652,15 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       ? spriteBank.handsArcaneImage
       : spriteBank.handsScifiImage
     : null;
+  let shoulderMuzzle: { x: number; y: number } | null = null;
+  if (engine.tactical) {
+    const p = projectTacticalGround(engine.tactical.position, 1.5, worldW, worldH);
+    const sp = worldToScreen(p.x, p.y, vp, cam);
+    shoulderMuzzle = drawShoulderAvatar(spriteCtx, engine.tactical, sp.x, width, height, aim.adsProgress, screenAim.x, Math.min(1, aim.vmKick / 40));
+    spriteCtx.save();
+    spriteCtx.globalAlpha = aim.adsProgress;
+    spriteCtx.translate(0, engine.tactical.crouchProgress * height * 0.035);
+  }
   if (inScope) {
     nextMuzzle = { x: width * 0.55, y: height * 0.8 };
   } else if (specQuad && specSheetImg) {
@@ -629,6 +693,19 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   } else {
     drawSpectrumViewmodel(spriteCtx, w, aim, screenAim, { width, height }, juice, now);
     nextMuzzle = { x: width * 0.62, y: height * 0.72 };
+  }
+  if (engine.tactical) {
+    spriteCtx.restore();
+    if (shoulderMuzzle) nextMuzzle = {
+      x: shoulderMuzzle.x * (1 - aim.adsProgress) + nextMuzzle.x * aim.adsProgress,
+      y: shoulderMuzzle.y * (1 - aim.adsProgress) + nextMuzzle.y * aim.adsProgress + engine.tactical.crouchProgress * height * 0.035 * aim.adsProgress,
+    };
+    if (spriteCtx !== overlayCtx && ctx.worldSpriteCanvas) {
+      overlayCtx.save();
+      overlayCtx.imageSmoothingEnabled = renderStyle !== 'ps1_retro';
+      overlayCtx.drawImage(ctx.worldSpriteCanvas, 0, 0, width, height);
+      overlayCtx.restore();
+    }
   }
 
   // ============== PASS B: CRISP TACTICAL HUD OVERLAY ==============
@@ -675,6 +752,14 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       enraged: e.enraged,
       stunned: e.stunMs > 0,
     });
+    if (engine.tactical && e.chargeMs > 0 && e.tacticalAttack) {
+      overlayCtx.save();
+      overlayCtx.font = 'bold 12px sans-serif';
+      overlayCtx.textAlign = 'center';
+      overlayCtx.fillStyle = engine.isEnemyInYellowWindow(e) ? '#fff1a0' : '#ffc387';
+      overlayCtx.fillText(tacticalAttackLabel(e.tacticalAttack), l.x, l.y + 22);
+      overlayCtx.restore();
+    }
   }
 
   for (const axe of engine.incomingAxes) {
@@ -693,7 +778,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     overlayCtx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
     overlayCtx.textAlign = 'center';
     overlayCtx.fillStyle = inYellow ? '#fef08a' : '#fdba74';
-    overlayCtx.fillText(inYellow ? '[SPACE] 弹斧!' : '射击拦截', st.x, st.y + st.r + 15);
+    overlayCtx.fillText(inYellow ? '[SPACE] 弹斧!' : axe.tacticalAttack ? tacticalAttackLabel(axe.tacticalAttack) + ' / 截击' : '射击拦截', st.x, st.y + st.r + 15);
     overlayCtx.restore();
   }
 

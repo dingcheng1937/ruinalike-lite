@@ -1,6 +1,7 @@
 import type { GridCaseCatalog } from '../../../schema/grid-case.ts';
 import { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
 import type { Part } from './track.ts';
+import { TacticalPlayer, closestLane, approachPosition, createEnemyAttack, type TacticalAttack } from '../../../combat-core/tactical.ts';
 import {
   SPECTRUM_RUN_WEAPONS,
   V2_SPECTRUM_WEAPONS,
@@ -68,6 +69,7 @@ export class FpsArenaEngine {
   readonly board: AttacheCaseBoard;
   readonly ammoMode: ArenaAmmoMode;
   readonly usePlacedWeaponsOnly: boolean;
+  readonly tactical: TacticalPlayer | null;
   private readonly rng: () => number;
   private customWave: ArenaWaveDef | null = null;
 
@@ -120,6 +122,7 @@ export class FpsArenaEngine {
     this.board = opts?.existingBoard ?? new AttacheCaseBoard(catalog);
     this.ammoMode = opts?.ammoMode ?? 'pool';
     this.usePlacedWeaponsOnly = opts?.usePlacedWeaponsOnly ?? false;
+    this.tactical = opts?.tacticalMovement ? new TacticalPlayer() : null;
     this.customWave = opts?.customWave ?? null;
     this.rng = opts?.rng ?? Math.random;
     this.maxHp = opts?.maxHp ?? 100;
@@ -160,7 +163,45 @@ export class FpsArenaEngine {
   }
 
   private getEnemyLaneSide(uid?: string): 'left' | 'center' | 'right' {
+    if (this.tactical) {
+      const enemy = this.enemies.find((foe) => foe.uid === uid);
+      const lane = closestLane(enemy?.lanePosition ?? 0);
+      return lane < 0 ? 'left' : lane > 0 ? 'right' : 'center';
+    }
     return resolveEnemyLaneSide(this.livingEnemies, uid);
+  }
+
+  shiftLane(direction: -1 | 1): boolean {
+    return !this.paused && !this.outcome && (this.tactical?.shift(direction) ?? false);
+  }
+
+  toggleCrouch(): boolean {
+    if (this.paused || this.outcome || !this.tactical) return false;
+    this.tactical.toggleCrouch();
+    return true;
+  }
+
+  releaseGuard(): void {
+    if (this.tactical) {
+      this.tactical.guardHeld = false;
+      this.guardRemainingMs = 0;
+    }
+  }
+
+  private resolveTacticalAvoidance(attack: TacticalAttack | undefined, enemyUid: string): ArenaEvent | null {
+    if (!this.tactical || !attack) return null;
+    const avoidance = this.tactical.avoid(attack);
+    if (avoidance === 'hit') return null;
+    const event = avoidance === 'dodge'
+      ? { kind: 'dodge' as const, label: '换轨闪避!' }
+      : avoidance === 'crouch'
+        ? { kind: 'crouch_evade' as const, label: '蹲伏避险!' }
+        : { kind: 'safe' as const, label: '避开攻击' };
+    if (avoidance === 'dodge') this.stats.dodges++;
+    else if (avoidance === 'crouch') this.stats.crouchEvades++;
+    else this.stats.safeAvoids++;
+    this.pushLog(`${enemyUid} ${event.label}`);
+    return { ...event, enemyUid, color: '#98cc8b', big: avoidance !== 'safe' };
   }
 
   private hasAnyFluxConduit(): boolean {
@@ -520,6 +561,7 @@ export class FpsArenaEngine {
     const stanceMult = this.mutator?.enemyStanceMult ?? 1;
     this.enemies = def.enemies.map((item, idx) => {
       const maxStance = Math.max(10, Math.round(item.spec.maxStance * stanceMult));
+      const lane = ([0, 1, -1] as const)[idx % 3];
       return {
         uid: `E${idx + 1}`,
         spec: item.spec,
@@ -544,6 +586,7 @@ export class FpsArenaEngine {
         enraged: false,
         stunMs: 0,
         regenTick: 0,
+        ...(this.tactical ? { lane, lanePosition: lane, attackIndex: 0 } : {}),
         ...createTargetStatus(),
       };
     });
@@ -564,6 +607,7 @@ export class FpsArenaEngine {
     this.shieldConsumed = false;
     this.retreatMs = 0;
     this.withdrawing = false;
+    this.tactical?.reset();
     this.stats = this.emptyStats();
     this.log = [];
 
@@ -668,12 +712,13 @@ export class FpsArenaEngine {
 
   isEnemyInYellowWindow(e: ArenaEnemy): boolean {
     if (e.hp <= 0 || e.downMs > 0 || e.chargeMs <= 0 || e.defended) return false;
+    if (this.tactical && e.spec.ranged) return false;
     const perfectMs = e.spec.ranged ? this.perfectProjectileMs : this.perfectMeleeMs;
-    return e.spec.windupMs - e.chargeMs <= perfectMs;
+    return e.spec.windupMs * (e.enraged ? 0.72 : 1) - e.chargeMs <= perfectMs;
   }
 
   isAxeInYellowWindow(axe: ArenaIncomingAxe): boolean {
-    return !axe.defended && axe.progress >= 0.6;
+    return !axe.defended && (this.tactical ? (1 - axe.progress) * axe.durationMs <= this.perfectProjectileMs : axe.progress >= 0.6);
   }
 
   private getGuardKnifeCost(): number {
@@ -748,21 +793,23 @@ export class FpsArenaEngine {
   }
 
   triggerGuard(): ArenaEvent | null {
-    if (this.paused || this.outcome || this.guardRecoveryMs > 0) return null;
+    if (this.paused || this.outcome) return null;
+    if (this.tactical) this.tactical.guardHeld = true;
+    if (this.guardRecoveryMs > 0) return null;
     this.guardRemainingMs = this.guardDurationMs;
     this.guardRecoveryMs = this.guardCooldownMs;
     let markedPerfect = false;
     for (const e of this.livingEnemies) {
       if (e.chargeMs > 0 && !e.defended) {
         const perfect = this.isEnemyInYellowWindow(e);
-        e.defended = perfect ? 'perfect' : 'normal';
+        if (perfect || !this.tactical) e.defended = perfect ? 'perfect' : 'normal';
         if (perfect) markedPerfect = true;
       }
     }
     for (const axe of this.incomingAxes) {
       if (!axe.defended) {
         const perfect = this.isAxeInYellowWindow(axe);
-        axe.defended = perfect ? 'perfect' : 'normal';
+        if (perfect || !this.tactical) axe.defended = perfect ? 'perfect' : 'normal';
         if (perfect) markedPerfect = true;
       }
     }
@@ -775,7 +822,7 @@ export class FpsArenaEngine {
 
   getExecutionTarget(): ArenaEnemy | null {
     if (this.paused || this.outcome || this.knife < this.executeCost) return null;
-    return this.livingEnemies.find((e) => e.downMs > 0) ?? null;
+    return this.livingEnemies.find((e) => e.downMs > 0 && (!this.tactical || (e.distance <= 3.6 && Math.abs((e.lanePosition ?? 0) - this.tactical.position) <= 0.9))) ?? null;
   }
 
   triggerExecute(): ArenaEvent | null {
@@ -1481,8 +1528,9 @@ export class FpsArenaEngine {
     this.elapsedMs += dtMs;
     const events: ArenaEvent[] = [];
 
+    this.tactical?.step(dtSec);
     this.stamina = Math.min(this.maxStamina, this.stamina + dtSec * 10);
-    this.guardRemainingMs = Math.max(0, this.guardRemainingMs - dtMs);
+    this.guardRemainingMs = this.tactical?.guardHeld ? this.guardDurationMs : Math.max(0, this.guardRemainingMs - dtMs);
     this.guardRecoveryMs = Math.max(0, this.guardRecoveryMs - dtMs);
     this.blindMs = Math.max(0, this.blindMs - dtMs);
     this.shieldReadyMs = Math.max(0, this.shieldReadyMs - dtMs);
@@ -1500,6 +1548,9 @@ export class FpsArenaEngine {
 
     for (const foe of this.enemies) {
       if (foe.hp <= 0) continue;
+      if (this.tactical && foe.chargeMs <= 0 && foe.downMs <= 0 && foe.stunMs <= 0) {
+        foe.lanePosition = approachPosition(foe.lanePosition ?? 0, foe.lane ?? 0, dtSec * 2.7);
+      }
       if (foe.hitFlash > 0) foe.hitFlash = Math.max(0, foe.hitFlash - dtSec * 6.5);
       if (foe.recentHitMs > 0) foe.recentHitMs = Math.max(0, foe.recentHitMs - dtMs);
       if (foe.slowMs > 0) foe.slowMs = Math.max(0, foe.slowMs - dtMs);
@@ -1597,8 +1648,11 @@ export class FpsArenaEngine {
               damage: foe.spec.damage,
               xOffset: (this.rng() - 0.5) * 40,
               defended: foe.defended,
+              tacticalAttack: foe.tacticalAttack,
+              sourceLane: foe.lane,
             };
             foe.defended = null;
+            foe.tacticalAttack = undefined;
             this.incomingAxes.push(axe);
             this.pushLog(`${foe.uid} 掷出飞斧！`);
             events.push({
@@ -1617,6 +1671,16 @@ export class FpsArenaEngine {
       if (foe.distance > foe.spec.range) {
         foe.distance = Math.max(foe.spec.range, foe.distance - effSpeed * dtSec);
       } else {
+        if (this.tactical) {
+          if (!foe.spec.ranged) {
+            const occupied = this.livingEnemies.some((other) => other.uid !== foe.uid && !other.spec.ranged && other.chargeMs > 0 && other.downMs <= 0 && other.stunMs <= 0);
+            if (occupied) continue;
+            foe.lane = closestLane(this.tactical.position);
+            if (Math.abs((foe.lanePosition ?? 0) - foe.lane) > 0.06) continue;
+          }
+          foe.tacticalAttack = createEnemyAttack(this.tactical, foe.lane ?? 0, foe.spec.ranged ? 'ranged' : foe.spec.elite ? 'elite' : 'melee', foe.attackIndex ?? 0);
+          foe.attackIndex = (foe.attackIndex ?? 0) + 1;
+        }
         foe.chargeMs = 10;
       }
     }
@@ -1677,9 +1741,13 @@ export class FpsArenaEngine {
   }
 
   private resolveIncomingAxeHit(axe: ArenaIncomingAxe): ArenaEvent {
+    const avoided = this.resolveTacticalAvoidance(axe.tacticalAttack, axe.enemyUid);
+    if (avoided) return avoided;
+    const damage = Math.ceil(axe.damage * (axe.tacticalAttack && this.tactical ? this.tactical.damageMultiplier(axe.tacticalAttack) : 1));
+    const def = axe.defended === 'perfect' ? 'perfect' : this.tactical ? (this.tactical.guardHeld ? 'normal' : null) : axe.defended;
     const cost = this.getGuardKnifeCost();
-    const laneSide = this.getEnemyLaneSide(axe.enemyUid);
-    if (axe.defended === 'perfect' && this.knife >= cost) {
+    const laneSide = axe.sourceLane === undefined ? this.getEnemyLaneSide(axe.enemyUid) : axe.sourceLane < 0 ? 'left' : axe.sourceLane > 0 ? 'right' : 'center';
+    if (def === 'perfect' && this.knife >= cost) {
       this.knife = Math.max(0, this.knife - cost);
       this.stats.parries++;
       this.pushLog(`完美弹开飞斧 (${axe.enemyUid})`);
@@ -1692,10 +1760,10 @@ export class FpsArenaEngine {
         isCrit: true,
       };
     }
-    if (axe.defended === 'normal') {
+    if (def === 'normal') {
       const hasDurable = this.hasCore('combat_knife', 'durable_grip');
       if (hasDurable) this.recordModTrigger('耐用刀柄');
-      const chip = Math.ceil(axe.damage * (this.knife >= cost ? 0.3 : 0.65));
+      const chip = Math.ceil(damage * (this.knife >= cost ? 0.3 : 0.65));
       if (this.knife >= cost) this.knife = Math.max(0, this.knife - cost);
       this.stats.blocks++;
       this.hp = Math.max(0, this.hp - chip);
@@ -1712,19 +1780,19 @@ export class FpsArenaEngine {
       };
     }
 
-    const shielded = this.tryConsumeShieldOrWard(`${axe.enemyUid} 飞斧`, axe.damage);
+    const shielded = this.tryConsumeShieldOrWard(`${axe.enemyUid} 飞斧`, damage);
     if (shielded) return { ...shielded, enemyUid: axe.enemyUid };
 
-    this.hp = Math.max(0, this.hp - axe.damage);
-    this.stats.damageTaken += axe.damage;
-    this.recordInjury(`${axe.enemyUid} 飞斧`, axe.damage, '未格挡或未击落', laneSide);
+    this.hp = Math.max(0, this.hp - damage);
+    this.stats.damageTaken += damage;
+    this.recordInjury(`${axe.enemyUid} 飞斧`, damage, '未格挡或未击落', laneSide);
     if (this.hp <= 0) this.outcome = 'defeated';
-    this.pushLog(`被飞斧命中 −${axe.damage} HP`);
+    this.pushLog(`被飞斧命中 −${damage} HP`);
     return {
       kind: 'hurt',
       enemyUid: axe.enemyUid,
-      dmg: axe.damage,
-      label: `飞斧 −${axe.damage}`,
+      dmg: damage,
+      label: `飞斧 −${damage}`,
       color: '#f87171',
       big: true,
       laneSide,
@@ -1732,8 +1800,14 @@ export class FpsArenaEngine {
   }
 
   private resolveEnemyAttack(foe: ArenaEnemy): ArenaEvent {
-    const def = foe.defended;
+    const def = foe.defended === 'perfect' ? 'perfect' : this.tactical ? (this.tactical.guardHeld ? 'normal' : null) : foe.defended;
     foe.defended = null;
+    const attack = foe.tacticalAttack;
+    foe.tacticalAttack = undefined;
+    const avoided = this.resolveTacticalAvoidance(attack, foe.uid);
+    if (avoided) return avoided;
+    const damageMultiplier = attack && this.tactical ? this.tactical.damageMultiplier(attack) : 1;
+    const damage = Math.ceil(foe.spec.damage * damageMultiplier);
     const cost = this.getGuardKnifeCost();
     const laneSide = this.getEnemyLaneSide(foe.uid);
 
@@ -1762,7 +1836,7 @@ export class FpsArenaEngine {
     if (def === 'normal') {
       const hasDurable = this.hasCore('combat_knife', 'durable_grip');
       if (hasDurable) this.recordModTrigger('耐用刀柄');
-      const chip = Math.ceil(foe.spec.damage * (this.knife >= cost ? 0.3 : 0.65));
+      const chip = Math.ceil(damage * (this.knife >= cost ? 0.3 : 0.65));
       if (this.knife >= cost) this.knife = Math.max(0, this.knife - cost);
       this.stats.blocks++;
       this.hp = Math.max(0, this.hp - chip);
@@ -1779,19 +1853,19 @@ export class FpsArenaEngine {
       };
     }
 
-    const shielded = this.tryConsumeShieldOrWard(`${foe.uid} ${foe.spec.name}`, foe.spec.damage);
+    const shielded = this.tryConsumeShieldOrWard(`${foe.uid} ${foe.spec.name}`, damage);
     if (shielded) return { ...shielded, enemyUid: foe.uid };
 
-    this.hp = Math.max(0, this.hp - foe.spec.damage);
-    this.stats.damageTaken += foe.spec.damage;
-    this.recordInjury(`${foe.uid} ${foe.spec.name}`, foe.spec.damage, '未防御近战命中', laneSide);
+    this.hp = Math.max(0, this.hp - damage);
+    this.stats.damageTaken += damage;
+    this.recordInjury(`${foe.uid} ${foe.spec.name}`, damage, damageMultiplier > 1 ? '蹲伏遭低位攻击' : '未防御近战命中', laneSide);
     if (this.hp <= 0) this.outcome = 'defeated';
-    this.pushLog(`${foe.uid} 命中 −${foe.spec.damage} HP`);
+    this.pushLog(`${foe.uid} 命中 −${damage} HP`);
     return {
       kind: 'hurt',
       enemyUid: foe.uid,
-      dmg: foe.spec.damage,
-      label: `受击 −${foe.spec.damage}`,
+      dmg: damage,
+      label: damageMultiplier > 1 ? `低扫 −${damage}` : `受击 −${damage}`,
       color: '#f87171',
       big: true,
       laneSide,

@@ -26,6 +26,9 @@ export function createEmptyArenaStats(): ArenaStats {
     damageDealt: 0,
     damageTaken: 0,
     interrupts: 0,
+    dodges: 0,
+    crouchEvades: 0,
+    safeAvoids: 0,
     injuries: [],
   };
 }
@@ -106,6 +109,9 @@ export function buildArenaBattleReport(params: BuildArenaReportParams): ArenaBat
       executions: stats.executions,
       axesShotDown: stats.axesShotDown,
       interrupts: stats.interrupts,
+      dodges: stats.dodges,
+      crouchEvades: stats.crouchEvades,
+      safeAvoids: stats.safeAvoids,
       ricochets: stats.ricochets,
       damageDealt: stats.damageDealt,
       damageTaken: stats.damageTaken,

@@ -1,6 +1,7 @@
 import type { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
 import type { TargetStatusState } from './fps-ballistics.ts';
 import type { Part } from './track.ts';
+import type { TacticalAttack, TacticalLane } from '../../../combat-core/tactical.ts';
 
 export type ArenaWaveKey = 'mixed' | 'near' | 'elite' | 'gauntlet';
 export type ArenaWeaponPack = 'rpd_case' | 're4_expanded' | 'v2_experimental' | 'grid_loadout';
@@ -123,6 +124,8 @@ export interface ArenaIncomingAxe {
   damage: number;
   xOffset: number;
   defended: 'perfect' | 'normal' | null;
+  tacticalAttack?: TacticalAttack;
+  sourceLane?: TacticalLane;
 }
 
 export interface ArenaEnemy extends TargetStatusState {
@@ -150,6 +153,10 @@ export interface ArenaEnemy extends TargetStatusState {
   enraged: boolean;
   stunMs: number;
   regenTick: number;
+  lane?: TacticalLane;
+  lanePosition?: number;
+  tacticalAttack?: TacticalAttack;
+  attackIndex?: number;
 }
 
 export interface ArenaEvent {
@@ -175,7 +182,10 @@ export interface ArenaEvent {
     | 'prop'
     | 'regen'
     | 'shield_absorb'
-    | 'enrage';
+    | 'enrage'
+    | 'dodge'
+    | 'crouch_evade'
+    | 'safe';
   enemyUid?: string;
   part?: Part;
   dmg?: number;
@@ -242,6 +252,9 @@ export interface ArenaStats {
   damageDealt: number;
   damageTaken: number;
   interrupts: number;
+  dodges: number;
+  crouchEvades: number;
+  safeAvoids: number;
   injuries: ArenaInjuryEntry[];
 }
 
@@ -274,6 +287,9 @@ export interface ArenaBattleReport {
     executions: number;
     axesShotDown: number;
     interrupts: number;
+    dodges: number;
+    crouchEvades: number;
+    safeAvoids: number;
     ricochets: number;
     damageDealt: number;
     damageTaken: number;
@@ -441,5 +457,6 @@ export interface FpsArenaOptions {
   maxHp?: number;
   initialKnife?: number;
   usePlacedWeaponsOnly?: boolean;
+  tacticalMovement?: boolean;
   rng?: () => number;
 }

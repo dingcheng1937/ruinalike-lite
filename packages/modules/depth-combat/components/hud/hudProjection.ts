@@ -1,7 +1,7 @@
 import { headAnchors } from '@combat-art';
 import type { HudSnapshot } from '../../hud';
 import type { Part } from '../../engine/track';
-import { CORRIDOR_CAMERA_SPEC } from './corridor3d';
+import { CORRIDOR_CAMERA_SPEC } from '../../../../combat-space/tactical-projection';
 
 export type HudEnemy = HudSnapshot['enemies'][number];
 export type HudWeapon = NonNullable<HudSnapshot['weapon']>;

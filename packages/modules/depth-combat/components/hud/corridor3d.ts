@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CORRIDOR_CAMERA_SPEC } from '../../../../combat-space/tactical-projection';
 import { CORRIDOR_TEXTURES } from './combat-art/corridor';
 import {
   CORRIDOR_POSTFX_FRAG,
@@ -11,13 +12,7 @@ import {
   type Ps1ResolutionTier,
 } from './corridor-postfx';
 
-export const CORRIDOR_CAMERA_SPEC = {
-  fovDeg: 58,
-  eyeY: 1.56,
-  halfWidth: 2.3,
-  ceilingH: 3.25,
-  humanH: 1.82,
-} as const;
+export { CORRIDOR_CAMERA_SPEC };
 
 export interface CorridorFrameState {
   timeMs: number;

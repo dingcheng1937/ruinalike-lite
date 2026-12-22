@@ -296,12 +296,14 @@ function exitToTitle(): void {
             <h4>键鼠操作速查</h4>
             <ul class="sb-keymap">
               <li><kbd>鼠标左键</kbd><span>开火 / 凌空击落飞斧 / 引爆机关</span></li>
-              <li><kbd>鼠标右键</kbd><span>开镜收束（ADS）/ 冰矛 / 蓄力副手</span></li>
+              <li><kbd>右键 / Shift</kbd><span>越肩切第一人称瞄准（右键兼容副手）</span></li>
+              <li><kbd>A / D</kbd><span>三轨换位，位移期间打断收束</span></li>
+              <li><kbd>E</kbd><span>站立 / 蹲伏，躲避高位攻击</span></li>
               <li><kbd>1 – 8</kbd><span>切换武器、闪光弹与草药槽位</span></li>
               <li><kbd>R</kbd><span>整备旋转物品 / 战斗换弹散热</span></li>
               <li><kbd>SPACE</kbd><span>格挡与黄窗完美弹反</span></li>
               <li><kbd>F</kbd><span>跪倒敌人近身处决（冰冻目标碎冰）</span></li>
-              <li><kbd>SHIFT</kbd><span>狙击镜屏息稳枪</span></li>
+              <li><kbd>右键 + Shift</kbd><span>瞄准时屏息稳枪</span></li>
               <li><kbd>TAB / ESC</kbd><span>战术暂停并查看星标连线</span></li>
             </ul>
           </div>

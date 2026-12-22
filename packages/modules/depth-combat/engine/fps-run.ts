@@ -552,6 +552,7 @@ export class FpsRunController {
       ammoMode: 'grid',
       weaponPack: 'grid_loadout',
       usePlacedWeaponsOnly: true,
+      tacticalMovement: true,
       initialHp: this.hp,
       maxHp: this.maxHp,
       initialKnife: this.knife,
@@ -721,7 +722,7 @@ export class FpsRunController {
     return {
       outcome: this.outcome ?? 'defeated',
       seed: this.seed,
-      stagesCleared: this.reports.length,
+      stagesCleared: this.reports.filter((stage) => stage.report.outcome === 'victory').length,
       totalStages: this.totalStages,
       grade,
       accuracyPct,

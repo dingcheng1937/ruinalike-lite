@@ -3,7 +3,6 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import art from '@combat-art';
 import type { CaseInstance } from '../../../../shared/case/engine/case-board';
 import CaseCanvas from '../../../../shared/case/components/CaseCanvas.vue';
-import { Corridor3D } from '../hud/corridor3d';
 import {
   CORRIDOR_STYLE_LABELS,
   loadSavedCorridorStyle,
@@ -11,8 +10,9 @@ import {
   type CorridorStylePresetId,
   type Ps1ResolutionTier,
 } from '../hud/corridor-postfx';
-import fallbackBackdropUrl from '../hud/combat-art/corridor_realistic.jpg?url';
 import { FOAM_BG } from '../hud/combat-art/items';
+import { CORRIDOR_TEXTURES } from '../hud/combat-art/corridor';
+import { tacticalAttackLabel, type TacticalCorridorTextures } from '../../../../combat-view/tactical-corridor';
 import {
   SPECTRUM_ENEMY_ART,
   SPECTRUM_HANDS_ART,
@@ -143,12 +143,11 @@ if (props.initialPreset && props.initialPreset !== 'precision_exec') {
 const aim = createFpsAimState(FPS_WORLD_W, FPS_WORLD_H);
 const vfx = new FpsVfxPool();
 const spriteBank = new SpriteAssetBank();
+const corridorTextures: TacticalCorridorTextures = {};
 const juice = reactive<FpsJuiceConfig>({ ...FPS_JUICE_PRESETS.tactical });
 
 const stageEl = ref<HTMLElement | null>(null);
-const corridorHostEl = ref<HTMLElement | null>(null);
 const fpsCanvasEl = ref<HTMLCanvasElement | null>(null);
-const useFallback = ref(false);
 const pauseCaseOpen = ref(false);
 const uiTick = ref(0);
 const caseRev = ref(0);
@@ -194,7 +193,6 @@ function setPs1Tier(tier: Ps1ResolutionTier): void {
   emit('style-change', { preset: renderStyle.value, ps1Tier: tier });
 }
 
-let corridor3d: Corridor3D | null = null;
 let worldSpriteCanvas: HTMLCanvasElement | null = null;
 let propScratchCanvas: HTMLCanvasElement | null = null;
 let resizeObserver: ResizeObserver | null = null;
@@ -264,9 +262,10 @@ function currentWeapon(): FpsWeaponSpec {
 }
 
 function getCam(): FpsCamera {
+  const movement = currentCombat()?.tactical;
   return {
-    camX: aim.camX,
-    camY: aim.camY,
+    camX: aim.camX + (movement?.position ?? 0) * 55,
+    camY: aim.camY - (movement?.crouchProgress ?? 0) * 55,
     zoom: computeZoom(currentWeapon(), aim.adsProgress),
     shakeX: aim.shakeX,
     shakeY: aim.shakeY,
@@ -347,8 +346,6 @@ function selectPreset(id: FpsRunPresetId): void {
 }
 
 function switchSeed(newSeed: number): void {
-  corridor3d?.dispose();
-  corridor3d = null;
   run.restart(newSeed);
   resultRecordedForRun = false;
   pick.value = null;
@@ -426,6 +423,14 @@ function startRunCombat(): void {
   vfx.clear();
   lockedEnemyUids = [];
   aim.reloading = false;
+  aim.adsProgress = 0;
+  aim.focusProgress = 0;
+  aim.focusSuspended = false;
+  aim.railCharge = 0;
+  aim.fireCharge = 0;
+  mouseDown = false;
+  rmbDown = false;
+  shiftDown = false;
   aim.heat = 0;
   aim.overheated = false;
   aim.mana = 100;
@@ -438,7 +443,6 @@ function startRunCombat(): void {
   uiTick.value++;
   caseRev.value++;
   window.setTimeout(() => {
-    initCorridor();
     updateSizes();
   }, 30);
 }
@@ -457,8 +461,7 @@ function finishCombatNow(): void {
   }
   mouseDown = false;
   rmbDown = false;
-  corridor3d?.dispose();
-  corridor3d = null;
+  shiftDown = false;
   uiTick.value++;
   caseRev.value++;
 }
@@ -490,8 +493,6 @@ function pickRoute(routeId: RunRouteChoice['id']): void {
 }
 
 function restartWholeRun(newSeed = run.seed): void {
-  corridor3d?.dispose();
-  corridor3d = null;
   run.restart(newSeed);
   resultRecordedForRun = false;
   vfx.clear();
@@ -508,9 +509,8 @@ function exitToTitle(): void {
   }
   mouseDown = false;
   rmbDown = false;
+  shiftDown = false;
   pauseCaseOpen.value = false;
-  corridor3d?.dispose();
-  corridor3d = null;
   emit('exit-title');
 }
 
@@ -794,8 +794,7 @@ function updateSizes(): void {
   const rect = stageEl.value.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return;
   stageSize.value = { width: rect.width, height: rect.height };
-  baseScale.value = Math.max(rect.width / FPS_WORLD_W, rect.height / FPS_WORLD_H);
-  corridor3d?.resize(rect.width, rect.height);
+  baseScale.value = Math.min(rect.width / FPS_WORLD_W, rect.height / FPS_WORLD_H);
   const cv = fpsCanvasEl.value;
   if (cv) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -810,19 +809,7 @@ function updateSizes(): void {
   worldSpriteCanvas.height = Math.max(120, Math.floor(rect.height));
 }
 
-function initCorridor(): void {
-  if (!corridorHostEl.value || corridor3d) return;
-  try {
-    corridor3d = new Corridor3D(corridorHostEl.value);
-    useFallback.value = false;
-    updateSizes();
-  } catch {
-    corridor3d = null;
-    useFallback.value = true;
-  }
-}
-
-function tick(now: number): void {
+function tickFrame(now: number): void {
   const rawDt = lastFrameTs > 0 ? Math.min(0.05, (now - lastFrameTs) / 1000) : 0.016;
   lastFrameTs = now;
   animTimeMs.value = now;
@@ -834,15 +821,16 @@ function tick(now: number): void {
   if (run.phase === 'combat' && c) {
     const w = c.activeWeapon;
     const noSway = !juice.sway;
-    const rmbActive = !pauseCaseOpen.value && !aim.reloading && rmbDown;
-    const aimStep = stepFpsAim(
+    const shifting = c.tactical?.moving ?? false;
+    const rmbActive = !pauseCaseOpen.value && !aim.reloading && !shifting && rmbDown;
+    const aimStep = pauseCaseOpen.value || c.outcome ? { dt: 0, frozenByHitstop: true, firedRailCharge: 0, firedMeteorCharge: 0, reloadCompleted: false, overheatedNow: false } : stepFpsAim(
       aim,
       w,
       juice,
-      { mouseX, mouseY, mouseDown: mouseDown && !pauseCaseOpen.value, rmbActive, shiftDown },
+      { mouseX, mouseY, mouseDown: mouseDown && !pauseCaseOpen.value, rmbActive, shiftDown: shiftDown && rmbDown },
       rawDt,
       getViewport(),
-      { allowPan: true, panScale: 0.2, canHoldBreath: w.optic === 'scope' || aim.adsProgress > 0.6 },
+      { allowAds: true, aimActive: rmbDown || shiftDown, suspendFocus: shifting, allowPan: true, panScale: 0.2, canHoldBreath: w.optic === 'scope' || aim.adsProgress > 0.6 },
     );
 
     if (aimStep.reloadCompleted) {
@@ -941,7 +929,7 @@ function tick(now: number): void {
               lockScanCooldown = 0.16;
             }
           }
-        } else if (!rmbActive && lockedEnemyUids.length > 0) {
+        } else if (!rmbActive && lockedEnemyUids.length > 0 && !shifting) {
           fireLockedMissiles(c);
         }
       } else {
@@ -991,10 +979,7 @@ function tick(now: number): void {
       vfx.step(dt, rawDt);
     }
 
-    const closestDist = c.livingEnemies[0]?.visualDistance ?? 9;
-    const zoom = computeZoom(w, aim.adsProgress);
-    const activeAtm = c.mutator?.atmosphere ?? 'standard';
-    const usePostFx = Boolean(corridor3d && !useFallback.value && renderStyle.value !== 'realistic');
+    const usePostFx = renderStyle.value !== 'realistic';
 
     const cv = fpsCanvasEl.value;
     if (cv) {
@@ -1006,6 +991,7 @@ function tick(now: number): void {
         canvas: cv,
         worldSpriteCanvas,
         propScratchCanvas,
+        corridorTextures,
         engine: c,
         spriteBank,
         vfx,
@@ -1029,33 +1015,11 @@ function tick(now: number): void {
       });
     }
 
-    if (corridor3d && !pauseCaseOpen.value) {
-      corridor3d.render({
-        timeMs: now,
-        closestDistance: closestDist,
-        withdrawing: false,
-        retreatRatio: 0,
-        lightX: stageSize.value.width > 0 ? mouseX / stageSize.value.width : 0.5,
-        lightY: stageSize.value.height > 0 ? mouseY / stageSize.value.height : 0.45,
-        muzzleFlash: juice.flash ? Math.min(1, aim.flashTimer * 18) : 0,
-        recoilKick: Math.min(1, aim.vmKick / 40),
-        hitShake: Math.min(1, aim.shakePower / 18),
-        parryFlash: 0,
-        dangerIntensity: c.hp <= 35 || c.incomingAxes.length > 0 ? 0.85 : 0,
-        reducedMotion: false,
-        adsZoom: zoom,
-        aimPanX: (aim.camX - FPS_WORLD_W / 2) / (FPS_WORLD_W * 0.45),
-        aimPanY: (aim.camY - FPS_WORLD_H / 2) / (FPS_WORLD_H * 0.45),
-        recoilPitch: -aim.recoilPitch * 0.0022,
-        recoilYaw: aim.recoilYaw * 0.0022,
-        atmospherePreset: activeAtm,
-        stylePreset: usePostFx ? renderStyle.value : 'realistic',
-        ps1Tier: ps1Tier.value,
-        spriteCanvas: usePostFx ? worldSpriteCanvas : null,
-      });
-    }
   }
+}
 
+function tick(now: number): void {
+  tickFrame(now);
   rafId = requestAnimationFrame(tick);
 }
 
@@ -1181,7 +1145,8 @@ function onMouseDown(e: MouseEvent): void {
     firePrimary();
   } else if (e.button === 2) {
     const c = currentCombat();
-    if (c && c.activeWeapon.id === 'frost_prism') {
+    rmbDown = true;
+    if (c && c.activeWeapon.id === 'frost_prism' && !c.tactical?.moving) {
       const vp = getViewport();
       const cam = getCam();
       const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
@@ -1201,7 +1166,6 @@ function onMouseDown(e: MouseEvent): void {
       });
       return;
     }
-    rmbDown = true;
   }
 }
 
@@ -1217,16 +1181,32 @@ function onKeyDown(e: KeyboardEvent): void {
   }
   if (run.phase !== 'combat') return;
   const c = currentCombat();
-  if (!c) return;
+  if (!c || c.outcome) return;
+  if (e.repeat) return;
   if (e.code === 'Tab' || e.code === 'Escape') {
     e.preventDefault();
-    pauseCaseOpen.value = !pauseCaseOpen.value;
-    c.paused = pauseCaseOpen.value;
-    uiTick.value++;
+    toggleTacticalPause();
     return;
   }
   if (pauseCaseOpen.value) return;
-  if (e.key >= '1' && e.key <= '8') {
+  if (e.code === 'KeyA' || e.code === 'KeyD' || e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+    e.preventDefault();
+    if (c.shiftLane(e.code === 'KeyA' || e.code === 'ArrowLeft' ? -1 : 1)) {
+      aim.focusProgress = 0;
+      aim.focusSuspended = true;
+      aim.railCharge = 0;
+      aim.fireCharge = 0;
+      aim.reloading = false;
+      aim.reloadTimer = 0;
+      lockedEnemyUids = [];
+      uiTick.value++;
+    }
+  } else if (e.code === 'KeyE') {
+    if (c.toggleCrouch()) {
+      aim.focusProgress = Math.min(aim.focusProgress, 0.45);
+      uiTick.value++;
+    }
+  } else if (e.key >= '1' && e.key <= '8') {
     c.selectSlot(Number(e.key) - 1);
     aim.reloading = false;
     uiTick.value++;
@@ -1249,12 +1229,54 @@ function onKeyDown(e: KeyboardEvent): void {
 
 function onKeyUp(e: KeyboardEvent): void {
   if (e.key === 'Shift') shiftDown = false;
+  if (e.code === 'Space') currentCombat()?.releaseGuard();
 }
+
+function releaseCombatInputs(): void {
+  mouseDown = false;
+  rmbDown = false;
+  shiftDown = false;
+  currentCombat()?.releaseGuard();
+}
+
+function toggleTacticalPause(): void {
+  const c = currentCombat();
+  if (!c || c.outcome) return;
+  pauseCaseOpen.value = !pauseCaseOpen.value;
+  c.paused = pauseCaseOpen.value;
+  if (c.paused) releaseCombatInputs();
+  uiTick.value++;
+}
+
+const tacticalStatus = computed(() => {
+  void animTimeMs.value;
+  const tactical = currentCombat()?.tactical;
+  return tactical ? {
+    lane: tactical.lane === -1 ? '左轨' : tactical.lane === 1 ? '右轨' : '中轨',
+    moving: tactical.moving,
+    stance: tactical.crouching ? '蹲伏' : '站立',
+    view: aim.adsProgress > 0.5 ? '第一人称' : '越肩',
+  } : null;
+});
+const tacticalThreats = computed(() => {
+  void animTimeMs.value;
+  const combat = currentCombat();
+  if (!combat?.tactical) return [];
+  return [
+    ...combat.livingEnemies.flatMap((enemy) => enemy.chargeMs > 0 && enemy.tacticalAttack ? [{ id: enemy.uid, label: tacticalAttackLabel(enemy.tacticalAttack), yellow: combat.isEnemyInYellowWindow(enemy) }] : []),
+    ...combat.incomingAxes.flatMap((axe) => axe.tacticalAttack ? [{ id: axe.id, label: `飞斧 · ${tacticalAttackLabel(axe.tacticalAttack)}`, yellow: combat.isAxeInYellowWindow(axe) }] : []),
+  ];
+});
 
 const debugHost = window as unknown as Record<string, unknown>;
 const enableTestHook = typeof __RUINALIKE_TEST_HOOK__ === 'undefined' || __RUINALIKE_TEST_HOOK__;
 
 onMounted(() => {
+  for (const key of Object.keys(CORRIDOR_TEXTURES) as (keyof TacticalCorridorTextures)[]) {
+    const texture = new Image();
+    texture.src = CORRIDOR_TEXTURES[key];
+    corridorTextures[key] = texture;
+  }
   for (const url of Object.values(SPECTRUM_ROUTE_ART)) {
     const pre = new Image();
     pre.src = url;
@@ -1275,15 +1297,15 @@ onMounted(() => {
     barrel: SPECTRUM_PROP_ART.barrel,
     electricBox: SPECTRUM_PROP_ART.electricBox,
     flyingAxe: SPECTRUM_PROP_ART.flyingAxe,
-    corridor: fallbackBackdropUrl,
   });
-  if (typeof ResizeObserver !== 'undefined' && stageEl.value) {
+  if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => updateSizes());
-    resizeObserver.observe(stageEl.value);
+    if (stageEl.value) resizeObserver.observe(stageEl.value);
   }
   window.addEventListener('mouseup', onMouseUp);
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', releaseCombatInputs);
   if (enableTestHook) {
     debugHost.__fpsRunDebug = () => {
       const c = currentCombat();
@@ -1300,14 +1322,15 @@ onMounted(() => {
           spriteBank.spritesReady &&
           !!spriteBank.handsImage &&
           !!spriteBank.handsScifiImage &&
-          !!spriteBank.handsArcaneImage,
+          !!spriteBank.handsArcaneImage &&
+          Object.values(corridorTextures).every((texture) => texture.complete && texture.naturalWidth > 0),
         hp: c?.hp ?? run.hp,
         knife: c?.knife ?? run.knife,
         activePreset: run.activePreset,
         mutator: run.nextWave.mutator ?? null,
         renderStyle: renderStyle.value,
         ps1Tier: ps1Tier.value,
-        postFxActive: Boolean(corridor3d && !useFallback.value && renderStyle.value !== 'realistic'),
+        postFxActive: Boolean(fpsCanvasEl.value && renderStyle.value !== 'realistic'),
         placedWeapons: run.board.placed.filter((i) => {
           const d = run.board.getDef(i);
           return d?.type === 'weapon' || i.id === 'combat_knife';
@@ -1323,6 +1346,11 @@ onMounted(() => {
               ammo: c.activeAmmo ? { ...c.activeAmmo } : null,
               activeWeaponId: c.activeWeapon.id,
               hasLaser: Boolean(c.activeWeapon.hasLaser),
+              view: aim.adsProgress > 0.5 ? 'first_person' : 'shoulder',
+              adsProgress: aim.adsProgress,
+              focusProgress: aim.focusProgress,
+              focusSuspended: aim.focusSuspended,
+              tactical: c.tactical ? { lane: c.tactical.lane, position: c.tactical.position, moving: c.tactical.moving, crouching: c.tactical.crouching, crouchProgress: c.tactical.crouchProgress, guardHeld: c.tactical.guardHeld } : null,
               stats: { ...c.stats },
               props: computeWorldProps(c).map((p) => {
                 const sp = worldToScreen(p.x, p.y - p.size * 0.5, vp, cam);
@@ -1339,6 +1367,10 @@ onMounted(() => {
                 stance: e.stance,
                 distance: e.distance,
                 downMs: e.downMs,
+                lane: e.lane,
+                lanePosition: e.lanePosition,
+                attack: e.chargeMs > 0 ? e.tacticalAttack : undefined,
+                chargeMs: e.chargeMs,
                 decals: e.decals.length,
               })),
               partPoint: (uid: string, part: Part) => {
@@ -1357,20 +1389,38 @@ onMounted(() => {
           : null,
       };
     };
+    debugHost.render_game_to_text = () => JSON.stringify((debugHost.__fpsRunDebug as () => unknown)());
+    debugHost.advanceTime = (ms: number) => {
+      cancelAnimationFrame(rafId);
+      const steps = Math.max(1, Math.round(ms / (1000 / 60)));
+      for (let i = 0; i < steps; i++) tickFrame(lastFrameTs + 1000 / 60);
+    };
   }
   lastFrameTs = performance.now();
   rafId = requestAnimationFrame(tick);
+});
+
+watch(stageEl, (next, previous) => {
+  if (previous) resizeObserver?.unobserve(previous);
+  if (next) {
+    resizeObserver?.observe(next);
+    updateSizes();
+  }
 });
 
 onUnmounted(() => {
   cancelAnimationFrame(rafId);
   if (pendingCompleteTimer) window.clearTimeout(pendingCompleteTimer);
   resizeObserver?.disconnect();
-  corridor3d?.dispose();
   window.removeEventListener('mouseup', onMouseUp);
   window.removeEventListener('keydown', onKeyDown);
   window.removeEventListener('keyup', onKeyUp);
-  if (enableTestHook) delete debugHost.__fpsRunDebug;
+  window.removeEventListener('blur', releaseCombatInputs);
+  if (enableTestHook) {
+    delete debugHost.__fpsRunDebug;
+    delete debugHost.render_game_to_text;
+    delete debugHost.advanceTime;
+  }
 });
 </script>
 
@@ -1595,10 +1645,6 @@ onUnmounted(() => {
       v-else-if="runPhase === 'combat' && runActiveCombat"
       ref="stageEl"
       class="fr-stage"
-      :class="{
-        'is-fallback-ps1': useFallback && renderStyle === 'ps1_retro',
-        'is-fallback-comic': useFallback && renderStyle === 'comic_ink',
-      }"
       data-testid="run-combat"
       @mousemove="onMouseMove"
       @mousedown="onMouseDown"
@@ -1611,8 +1657,12 @@ onUnmounted(() => {
           <span class="fr-dim">{{ runNextWave.label }} · {{ currentWeapon().name }}</span>
           <span v-if="runActiveCombat.mutator" class="fr-mutator-mini">{{ runActiveCombat.mutator.name }}</span>
           <span v-if="hasShieldActive" class="fr-shield-mini">护盾就绪</span>
+          <span v-if="tacticalStatus" class="fr-tactical-status" data-testid="run-tactical-status">{{ tacticalStatus.view }} · {{ tacticalStatus.lane }} · {{ tacticalStatus.moving ? '换轨中' : tacticalStatus.stance }}</span>
         </div>
-        <div v-if="runActiveCombat.incomingAxes.length > 0" class="fr-alert is-yellow">
+        <div v-if="tacticalThreats.length" class="fr-threats" data-testid="run-tactical-threats">
+          <span v-for="threat in tacticalThreats" :key="threat.id" class="fr-alert" :class="{ 'is-yellow': threat.yellow }">{{ threat.label }}<b v-if="threat.yellow"> · 弹反!</b></span>
+        </div>
+        <div v-else-if="runActiveCombat.incomingAxes.length > 0" class="fr-alert is-yellow">
           <b>飞斧来袭!</b>
           <span>左键凌空击落 / [SPACE] 弹反</span>
         </div>
@@ -1643,18 +1693,15 @@ onUnmounted(() => {
             type="button"
             class="fr-btn"
             @mousedown.stop
-            @click="pauseCaseOpen = !pauseCaseOpen; if (run.activeCombat) run.activeCombat.paused = pauseCaseOpen;"
+            @click="toggleTacticalPause"
           >
             <kbd>TAB</kbd> 战术暂停
           </button>
         </div>
       </header>
 
-      <div ref="corridorHostEl" class="fr-corridor-3d" />
-      <img v-if="useFallback" class="fr-corridor-fallback" :src="fallbackBackdropUrl" alt="" />
-      <div class="fr-vignette" />
-      <div v-if="runActiveCombat.blindMs > 0" class="fr-flash-veil" />
       <canvas ref="fpsCanvasEl" class="fr-fps-canvas" />
+      <div v-if="runActiveCombat.blindMs > 0" class="fr-flash-veil" />
 
       <footer class="fr-bottom" @mousedown.stop>
         <div class="fr-ecg" :class="`tone-${ecgTone}`">
@@ -1688,7 +1735,7 @@ onUnmounted(() => {
             <strong>{{ activeAmmoReadout.main }}</strong>
             <span>{{ activeAmmoReadout.sub }}</span>
           </div>
-          <small>[R] 换弹 · 右键开镜/副手 · [SPACE] 弹反 · [F] 处决</small>
+          <small>[A/D] 换轨 · [E] 蹲伏 · 右键/Shift 瞄准 · [R] 换弹 · [SPACE] 弹反 · [F] 处决</small>
         </div>
       </footer>
 
@@ -1763,6 +1810,7 @@ onUnmounted(() => {
               <li><span>爆头 / 打腿 / 断斧</span><b>{{ latestRep.report.reactionSide.headshots }} / {{ latestRep.report.reactionSide.legHits }} / {{ latestRep.report.reactionSide.axesShotDown }}</b></li>
               <li><span>脱靶耗弹</span><b>{{ latestRep.report.reactionSide.misses }}</b></li>
               <li><span>完美弹反 / 格挡</span><b>{{ latestRep.report.reactionSide.parries }} / {{ latestRep.report.reactionSide.blocks }}</b></li>
+              <li><span>换轨闪避 / 蹲伏</span><b>{{ latestRep.report.reactionSide.dodges }} / {{ latestRep.report.reactionSide.crouchEvades }}</b></li>
               <li><span>体术处决 / 跳弹</span><b>{{ latestRep.report.reactionSide.executions }} / {{ latestRep.report.reactionSide.ricochets }}</b></li>
             </ul>
             <div v-if="latestRep.report.tacticalNotes.length > 0" class="fr-notes">
@@ -1971,8 +2019,6 @@ onUnmounted(() => {
 .fr-style-chip.is-active { border-color: #fbbf24; color: #fde68a; background: rgba(251, 191, 36, 0.16); }
 .fr-style-chip.is-tier { border-color: rgba(56, 189, 248, 0.45); color: #7dd3fc; }
 .fr-top-actions { display: flex; align-items: center; gap: 6px; }
-.fr-stage.is-fallback-ps1 .fr-corridor-fallback { filter: contrast(1.18) saturate(0.85) brightness(0.82); image-rendering: pixelated; }
-.fr-stage.is-fallback-comic .fr-corridor-fallback { filter: contrast(1.35) saturate(1.22); }
 .fr-mutator-mini, .fr-shield-mini {
   font-size: 10px; padding: 1px 6px; border-radius: 4px;
   background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.35); color: #7dd3fc;
@@ -2053,11 +2099,11 @@ onUnmounted(() => {
   border-radius: 7px; padding: 9px 14px; cursor: pointer;
 }
 .fr-stage { position: relative; width: 100%; height: 100%; overflow: hidden; cursor: crosshair; background: #04060a; }
-.fr-corridor-3d, .fr-corridor-fallback, .fr-fps-canvas, .fr-vignette, .fr-flash-veil {
+.fr-fps-canvas, .fr-flash-veil {
   position: absolute; inset: 0; width: 100%; height: 100%;
 }
-.fr-vignette { pointer-events: none; background: radial-gradient(circle at center, transparent 48%, rgba(0,0,0,0.72) 100%); }
 .fr-flash-veil { pointer-events: none; background: rgba(248, 250, 252, 0.72); }
+.fr-tactical-status { color: #9ad4b2; font-size: 11px; white-space: nowrap; }
 .fr-top {
   position: absolute; top: 10px; left: 12px; right: 12px; z-index: 6;
   display: flex; justify-content: space-between; align-items: center; gap: 10px; pointer-events: none;
@@ -2103,7 +2149,10 @@ onUnmounted(() => {
 .fr-ammo-num strong { font-size: 22px; color: #f8fafc; font-family: Consolas, monospace; }
 .fr-ammo-num.is-empty strong { color: #f87171; }
 .fr-ammo-num span { font-size: 11px; color: #94a3b8; margin-left: 4px; }
-.fr-ammo-panel small { display: block; font-size: 9.5px; color: #64748b; }
+.fr-ammo-panel small { display: block; font-size: 10px; color: #a8b6c0; line-height: 1.3; max-width: 290px; }
+.fr-threats { position: absolute; top: 38px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; width: min(94%, 600px); pointer-events: none; }
+.fr-threats .fr-alert { color: #ffc48c; background: rgba(26, 13, 9, .85); }
+.fr-threats .fr-alert.is-yellow { color: #fff2ac; border-color: #fef08a; }
 .fr-modal-backdrop { position: absolute; inset: 0; background: rgba(2,6,23,0.72); z-index: 20; display: grid; place-items: center; }
 .fr-modal { width: 360px; background: #0f172a; border: 1px solid rgba(251,191,36,0.5); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
 .fr-center-panel { width: 100%; height: 100%; display: grid; place-items: center; padding: 16px; box-sizing: border-box; overflow: auto; }

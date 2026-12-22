@@ -28,6 +28,7 @@ export interface FpsAimState {
   adsProgress: number;
   /** 0..1 RE4R crosshair focus tightness while holding ADS. */
   focusProgress: number;
+  focusSuspended: boolean;
   breathStamina: number;
   holdingBreath: boolean;
   swayTime: number;
@@ -70,6 +71,7 @@ export function createFpsAimState(worldW = 1280, worldH = 720): FpsAimState {
   return {
     adsProgress: 0,
     focusProgress: 0,
+    focusSuspended: false,
     breathStamina: 1.0,
     holdingBreath: false,
     swayTime: 0,
@@ -161,11 +163,11 @@ export function screenToWorld(
  */
 export function computeEffectiveSpread(
   weapon: Pick<FpsWeaponSpec, 'hipSpread' | 'adsSpread' | 'hasLaser'>,
-  state: Pick<FpsAimState, 'adsProgress' | 'focusProgress' | 'bloom'>,
+  state: Pick<FpsAimState, 'adsProgress' | 'focusProgress' | 'bloom'> & Partial<Pick<FpsAimState, 'focusSuspended'>>,
   juice: Pick<FpsJuiceConfig, 'shakeScale'>,
 ): number {
   const focus = weapon.hasLaser ? Math.max(0.85, state.focusProgress) : state.focusProgress;
-  const adsBlend = state.adsProgress * (0.38 + 0.62 * easeOutCubic(focus));
+  const adsBlend = state.focusSuspended ? 0 : state.adsProgress * (0.38 + 0.62 * easeOutCubic(focus));
   const baseSpread = weapon.hipSpread * (1 - adsBlend) + weapon.adsSpread * adsBlend;
   const bloomWeight = juice.shakeScale > 0 ? 1 : 0.25;
   return Math.max(0.2, baseSpread + state.bloom * bloomWeight);
@@ -199,7 +201,7 @@ export function stepFpsAim(
   input: FpsInputFrame,
   rawDt: number,
   viewport: FpsViewport,
-  opts?: { allowAds?: boolean; allowPan?: boolean; panScale?: number; canHoldBreath?: boolean },
+  opts?: { allowAds?: boolean; allowPan?: boolean; panScale?: number; canHoldBreath?: boolean; aimActive?: boolean; suspendFocus?: boolean },
 ): StepAimResult {
   const res: StepAimResult = {
     dt: 0,
@@ -229,13 +231,16 @@ export function stepFpsAim(
 
   // ADS interpolation
   const allowAds = opts?.allowAds ?? (weapon.tab === 0 || weapon.optic === 'ladder' || weapon.optic === 'laser' || weapon.optic === 'flashbang');
-  const wantAds = !state.reloading && input.rmbActive && allowAds;
+  const wantAds = !state.reloading && (opts?.aimActive ?? input.rmbActive) && allowAds;
+  state.focusSuspended = opts?.suspendFocus ?? false;
   const targetAds = wantAds ? 1 : 0;
   state.adsProgress += (targetAds - state.adsProgress) * Math.min(1, rawDt * weapon.adsSpeed);
   if (Math.abs(targetAds - state.adsProgress) < 0.004) state.adsProgress = targetAds;
 
   // RE4R dynamic focus tightness (resets gradually on release or firing bloom)
-  if (wantAds && state.adsProgress > 0.35) {
+  if (state.focusSuspended) {
+    state.focusProgress = 0;
+  } else if (wantAds && state.adsProgress > 0.35) {
     const focusRate = 1 / Math.max(0.08, weapon.focusDuration);
     state.focusProgress = Math.min(1, state.focusProgress + rawDt * focusRate);
   } else {
@@ -275,7 +280,10 @@ export function stepFpsAim(
     state.minigunSpin = 0;
   }
 
-  if (weapon.paradigm === 'charge_pierce') {
+  if (state.focusSuspended) {
+    state.railCharge = 0;
+    state.fireCharge = 0;
+  } else if (weapon.paradigm === 'charge_pierce') {
     const charging = (input.mouseDown || input.rmbActive) && state.fireCooldown <= 0 && !state.reloading;
     if (charging) {
       state.railCharge = Math.min(1, state.railCharge + dt * 1.35);
@@ -287,7 +295,7 @@ export function stepFpsAim(
     state.railCharge = 0;
   }
 
-  if (weapon.id === 'fire_tome') {
+  if (!state.focusSuspended && weapon.id === 'fire_tome') {
     if (input.rmbActive && state.mana >= 25) {
       state.fireCharge = Math.min(1, state.fireCharge + dt * 1.1);
     } else if (state.fireCharge > 0.15) {
