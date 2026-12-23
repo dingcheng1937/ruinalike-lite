@@ -65,7 +65,7 @@ export interface VfxDelayedRing {
  * Pure Canvas 2D visual effects pool for 2D FPS combat & shooting ranges.
  * Zero audio dependencies — all impact/delay cues are strictly visual.
  */
-export type ImpactMaterial = 'target' | 'wall' | 'floor' | 'metal' | 'body' | 'head';
+export type ImpactMaterial = 'wood' | 'target' | 'wall' | 'floor' | 'metal' | 'body' | 'head';
 
 export class FpsVfxPool {
   shells: VfxShell[] = [];
@@ -93,6 +93,7 @@ export class FpsVfxPool {
 
   impact(x: number, y: number, material: ImpactMaterial): void {
     switch (material) {
+      case 'wood': return this.spawnSparks(x, y, 7, '#d9a46d');
       case 'metal': return this.spawnRicochetSparks(x, y);
       case 'head':
       case 'body': return this.spawnBloodMist(x, y, material === 'head');

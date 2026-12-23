@@ -1,4 +1,5 @@
 import { projectTacticalEnemy, strikeDepth, TACTICAL_ROOMS, type TacticalRoom } from '../../../combat-space/tactical-projection.ts';
+import { DrillCorridor, axePoint } from './drill-corridor.ts';
 import type { GridCaseCatalog } from '../../../schema/grid-case.ts';
 import { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
 import type { Part } from './track.ts';
@@ -100,6 +101,23 @@ export class FpsArenaEngine {
   readonly ammoMode: ArenaAmmoMode;
   readonly usePlacedWeaponsOnly: boolean;
   readonly tactical: TacticalPlayer | null;
+  corridor?: DrillCorridor;
+  interaction?: {
+    kind: 'kick' | 'finish' | 'grab' | 'escape' | 'stab' | 'toss';
+    foe: ArenaEnemy; start: number; ms: number; duration: number;
+  };
+  get canStruggle() {
+    return !!this.grabbedByUid && (!this.interaction || this.interaction.ms >= 260);
+  }
+
+  enableDrillCorridor(seed: number) {
+    this.corridor = new DrillCorridor(seed);
+    this.room = 'corridor';
+    for (const e of this.enemies) {
+      e.lanePosition = Math.max(-1.6, Math.min(1.6, e.lanePosition ?? 0));
+      this.corridor.resolveEnemy(e, e.distance);
+    }
+  }
   private readonly rng: () => number;
   private customWave: ArenaWaveDef | null = null;
 
@@ -218,6 +236,10 @@ export class FpsArenaEngine {
   private coordinateSquad(player: TacticalPlayer, dt: number): void {
     const living = this.livingEnemies;
     if (this.grabbedByUid) return;
+    if (this.corridor) {
+      this.lead = this.corridor.coordinate(living, dt, this.lead);
+      return;
+    }
     const ready = living.filter(e => e.downMs <= 0 && e.stunMs <= 0 && e.restMs <= 0 &&
       !e.proneMs && !e.getupMs && !e.recoveryMs);
     if (!this.lead || !ready.includes(this.lead)) {
@@ -262,7 +284,7 @@ export class FpsArenaEngine {
       // Require a readable windup. Once locked, a sidestep may clip an arm.
       const margin = 90 + Math.min(220, p.width * (e.chargeMs ? .1 : .28));
       const visible = p.x > margin && p.x < 1280-margin &&
-        !projected.some(q => q.e !== e && q.e.visualDistance < e.visualDistance && q.e.downMs <= 0 &&
+        !projected.some(q => q.e !== e && q.e.distance > 0 && q.e.visualDistance < e.visualDistance && q.e.downMs <= 0 &&
           Math.abs(q.x-p.x) < .36*q.width + .16*p.width);
       e.visibleMs = visible ? (e.visibleMs ?? 0) + dt*1000 : 0;
       if (e.chargeMs > 0 && (!visible || e.waiting)) {
@@ -722,6 +744,7 @@ export class FpsArenaEngine {
     const def =
       customWave ?? this.customWave ?? ARENA_WAVES.find((w) => w.key === waveKey) ?? ARENA_WAVES[0];
     this.lead = undefined;
+    this.corridor = undefined;
     this.room = def.room ?? 'corridor';
     this.mutator = def.mutator ? CORRIDOR_MUTATORS[def.mutator] : null;
     const stanceMult = this.mutator?.enemyStanceMult ?? 1;
@@ -773,6 +796,7 @@ export class FpsArenaEngine {
     this.guardRecoveryMs = 0;
     this.weakAttackReadyMs = 0;
     this.guardBrokenMs = 0;
+    this.interaction = undefined;
     this.clearGrab();
     this.playerInvulnMs = 0;
     this.blindMs = 0;
@@ -893,12 +917,18 @@ export class FpsArenaEngine {
     return { kind: 'safe', label: '后撤拉距', color: '#cbd5e1' };
   }
 
+  strikeBox(bay: number, damage: number): ArenaEvent {
+    const broken = this.corridor?.damageBox(bay, damage);
+    return {kind:'hit', hitSource:'wood', label:broken ? '掩体破碎' : '击中木箱', color:'#e6b070'};
+  }
+
   triggerQuickKnife(mode: 'light' | 'thrust' = 'light'): ArenaEvent[] {
     if (this.paused || this.outcome || !this.tactical) return [];
     if (this.grabbedByUid) {
       const esc = this.triggerGrabEscape();
       return esc ? [esc] : [];
     }
+    if (this.interaction) return [];
     const knifeCost = mode === 'thrust' ? 4 : 2;
     const weak = mode === 'light' && this.knife < knifeCost;
     if (weak) {
@@ -908,8 +938,17 @@ export class FpsArenaEngine {
     const maxLane = mode === 'thrust' ? 0.75 : 1.2;
     const maxDist = mode === 'thrust' ? 2.95 : 2.75;
     const target = this.livingEnemies
-      .filter((e) => e.distance <= maxDist && Math.abs((e.lanePosition ?? 0) - this.tactical!.position) <= maxLane)
+      .filter((e) => (!this.corridor || this.corridor.reachable(e)) && e.distance <= maxDist && Math.abs((e.lanePosition ?? 0) - this.tactical!.position) <= maxLane)
       .sort((a, b) => a.distance - b.distance)[0];
+    const p = this.corridor;
+    if (p) {
+      const dx = Math.sin(p.yaw*Math.PI/180), dz = Math.cos(p.yaw*Math.PI/180);
+      const b = p.trace(p.x,p.z,p.x+dx*maxDist,p.z+dz*maxDist);
+      if (b && (!target || target.distance >= b.z-b.half-p.z)) {
+        if (!weak) this.knife -= knifeCost;
+        return [this.strikeBox(b.bay, weak ? 12 : mode === 'thrust' ? 65 : 40)];
+      }
+    }
     if (!target) {
       return [
         {
@@ -957,12 +996,14 @@ export class FpsArenaEngine {
     if (target.hp > 0) {
       const stanceLoss = mode === 'thrust' ? 26 : 12;
       target.stance = Math.max(0, target.stance - stanceLoss);
-      target.distance = Math.min(12, target.distance + (mode === 'thrust' ? 0.5 : 0.72));
+      const dest = target.distance + (mode === 'thrust' ? 0.5 : 0.72);
+      if (this.corridor) this.corridor.push(target,dest);
+      else target.distance = Math.min(12,dest);
       if (target.stance <= 0 && target.downMs <= 0 && (target.proneMs ?? 0) <= 0) {
         target.downMs = 2800;
         target.staggerKind = 'face';
         target.aiState = 'stagger';
-        target.distance = Math.max(target.distance, 2.25);
+        if (!this.corridor) target.distance = Math.max(target.distance, 2.25);
         target.stance = target.spec.maxStance;
         target.chargeMs = 0;
         target.defended = null;
@@ -1008,24 +1049,27 @@ export class FpsArenaEngine {
   private pushGrabber(foe: ArenaEnemy): void {
     this.clearGrab();
     this.playerInvulnMs = Math.max(this.playerInvulnMs, 350);
-    foe.distance = Math.max(2.8, foe.distance + 1.1);
+    const dest = Math.max(2.8, foe.distance + 1.1);
+    if (this.corridor) this.corridor.push(foe, dest);
+    else foe.distance = dest;
     foe.recoveryMs = 600;
     foe.aiState = 'recovery';
   }
 
   struggle(): ArenaEvent | null {
-    if (this.paused || this.outcome || !this.grabbedByUid || this.hp <= GRAB.struggleCost) return null;
+    if (this.paused || this.outcome || !this.canStruggle || this.hp <= GRAB.struggleCost) return null;
     const foe = this.livingEnemies.find(e => e.uid === this.grabbedByUid);
     if (!foe || ++this.struggleCount < GRAB.presses) return null;
     this.hp -= GRAB.struggleCost;
     this.stats.damageTaken += GRAB.struggleCost;
     this.recordInjury(foe.spec.name, GRAB.struggleCost, '徒手挣脱');
+    this.endHold('escape');
     this.pushGrabber(foe);
     return { kind: 'safe', enemyUid: foe.uid, label: '挣脱', color: '#b5e7eb', strikeHeight: 'mid' };
   }
 
   triggerGrabEscape(): ArenaEvent | null {
-    if (this.paused || this.outcome || !this.grabbedByUid) return null;
+    if (this.paused || this.outcome || !this.canStruggle) return null;
     const foe = this.livingEnemies.find(e => e.uid === this.grabbedByUid);
     if (!foe) return null;
     if (this.knife < GRAB.knifeCost) {
@@ -1034,6 +1078,7 @@ export class FpsArenaEngine {
     this.knife -= GRAB.knifeCost;
     const dealt = Math.min(foe.hp, GRAB.stabDamage);
     foe.hp -= dealt;
+    this.endHold('stab');
     this.pushGrabber(foe);
     foe.hitFlash = 1;
     foe.recentHitMs = 260;
@@ -1052,6 +1097,7 @@ export class FpsArenaEngine {
   }
 
   isEnemyInYellowWindow(e: ArenaEnemy): boolean {
+    if (e.smashBay !== undefined) return false;
     if (e.hp <= 0 || e.downMs > 0 || (e.proneMs ?? 0) > 0 || e.chargeMs <= 0 || e.defended) return false;
     if (this.tactical && (e.spec.ranged || !this.canAffordParry)) return false;
     const windup = attackWindupMs(e);
@@ -1064,7 +1110,11 @@ export class FpsArenaEngine {
   }
 
   isAxeInYellowWindow(axe: ArenaIncomingAxe): boolean {
-    return !axe.defended && (this.tactical ? this.canAffordParry && (1 - axe.progress) * axe.durationMs <= 360 : axe.progress >= 0.6);
+    const f = axe.flight;
+    const reach = this.corridor && f ? (f.z - this.corridor.z) / (f.z - f.tz) : 1;
+    return !axe.defended && (this.tactical
+      ? this.canAffordParry && (reach - axe.progress) * axe.durationMs <= 360
+      : axe.progress >= 0.6);
   }
 
   get canAffordParry(): boolean {
@@ -1152,6 +1202,7 @@ export class FpsArenaEngine {
     if (this.grabbedByUid) {
       return this.triggerGrabEscape();
     }
+    if (this.interaction) return null;
     if (this.tactical) {
       if (this.knife <= 0) {
         return { kind: 'block', label: '短刀已损毁', color: '#f87171', sfx: 'dry_fire' };
@@ -1194,6 +1245,7 @@ export class FpsArenaEngine {
         .filter(
           (e) =>
             e.downMs > 0 &&
+            (!this.corridor || (!this.interaction && this.corridor.frontTarget(e,this.livingEnemies))) &&
             e.distance <= 4.4 &&
             Math.abs((e.lanePosition ?? 0) - this.tactical!.position) <= 1.35,
         )
@@ -1208,6 +1260,7 @@ export class FpsArenaEngine {
         .filter(
           (e) =>
             (e.proneMs ?? 0) > 0 &&
+            (!this.corridor || (!this.interaction && this.corridor.frontTarget(e,this.livingEnemies))) &&
             e.distance <= 5.2 &&
             Math.abs((e.lanePosition ?? 0) - this.tactical!.position) <= 1.4,
         )
@@ -1218,8 +1271,18 @@ export class FpsArenaEngine {
   triggerExecute(): ArenaEvent | null {
     if (this.grabbedByUid) return this.struggle();
     const foe = this.getExecutionTarget();
+    const prone = foe ? null : this.getProneFinishTarget();
+    const target = foe ?? prone;
+    if (this.corridor && target && (foe || this.knife >= 18)) {
+      this.interaction = {kind: foe ? 'kick' : 'finish', foe: target, start: target.distance,
+        ms: 0, duration: foe ? 550 : 850};
+      return null;
+    }
+    return this.applyExecution(foe, prone);
+  }
+
+  private applyExecution(foe: ArenaEnemy | null, prone: ArenaEnemy | null): ArenaEvent | null {
     if (!foe && this.tactical) {
-      const prone = this.getProneFinishTarget();
       if (!prone) return null;
       if (this.knife < 18) {
         return { kind: 'block', label: '刀耐久不足 (需18)', color: '#f87171', sfx: 'dry_fire' };
@@ -1292,7 +1355,9 @@ export class FpsArenaEngine {
     this.stats.executions++;
     this.stats.damageDealt += dealt;
     const hitDist = foe.distance;
-    for (const other of this.livingEnemies) {
+    // A drill kick is single-target. Bystanders cannot change during the animation.
+    if (this.corridor) this.corridor.push(foe, hitDist + 1.85);
+    else for (const other of this.livingEnemies) {
       if (other.uid === foe.uid) {
         other.distance = Math.min(12.2, Math.max(3.8, other.distance + (this.tactical ? 1.85 : 1.8)));
       } else if (this.tactical && Math.abs(other.distance - hitDist) <= 3.2) {
@@ -1321,7 +1386,7 @@ export class FpsArenaEngine {
       color: shattered ? '#38bdf8' : '#facc15',
       big: true,
       isCrit: true,
-      aoeKnockback: Boolean(this.tactical),
+      aoeKnockback: Boolean(this.tactical && !this.corridor),
       sfx: 'kick',
     };
   }
@@ -1379,7 +1444,7 @@ export class FpsArenaEngine {
     if (this.paused || this.outcome) return [];
 
     const consume = opts?.consumeResource ?? true;
-    if (consume && this.grabbedByUid) return [];
+    if (this.interaction || (consume && this.grabbedByUid)) return [];
     if (consume) {
       if (!this.consumeResourceForWeapon(weapon)) return [];
       this.stats.shotsFired++;
@@ -1812,7 +1877,8 @@ export class FpsArenaEngine {
                   : weapon.paradigm === 'melee'
                     ? 0.65
                     : 0.45;
-        foe.distance = Math.min(12.5, foe.distance + push);
+        if (this.corridor) this.corridor.push(foe,foe.distance+push);
+        else foe.distance = Math.min(12.5,foe.distance+push);
         if (launch) {
           foe.chargeMs = 0;
           foe.defended = null;
@@ -1831,7 +1897,7 @@ export class FpsArenaEngine {
         if (this.tactical) {
           foe.staggerKind = agg.parts.has('legs') ? 'knee' : 'face';
           foe.aiState = 'stagger';
-          foe.distance = Math.max(foe.distance, 2.25);
+          if (!this.corridor) foe.distance = Math.max(foe.distance, 2.25);
           triggeredStagger = true;
         }
       } else if (
@@ -1960,7 +2026,8 @@ export class FpsArenaEngine {
       foe.stance = Math.max(0, foe.stance - Math.round(dealt * 0.35));
       foe.hitFlash = 1;
       foe.recentHitMs = 260;
-      foe.distance = Math.min(12.5, foe.distance + 1.4);
+      if (this.corridor) this.corridor.push(foe,foe.distance+1.4);
+      else foe.distance = Math.min(12.5, foe.distance + 1.4);
       if (opts?.burn) {
         foe.burnTimer = 3.5;
         foe.burnTick = 0.4;
@@ -2132,24 +2199,10 @@ export class FpsArenaEngine {
     return out;
   }
 
-  step(dtSec: number): ArenaEvent[] {
-    if (this.paused || this.outcome) return [];
-    const dtMs = dtSec * 1000;
-    this.elapsedMs += dtMs;
-    const events: ArenaEvent[] = [];
-
-    if (this.knife <= 0 && this.tactical?.guardHeld) this.releaseGuard();
-    const priorPosition = this.tactical?.position;
-    if (this.tactical && !this.grabbedByUid) {
-      this.tactical.step(dtSec);
-      this.coordinateSquad(this.tactical, dtSec);
-    }
-    const moved = this.tactical && priorPosition !== this.tactical.position;
-    this.guardBrokenMs = 0;
-    this.playerInvulnMs = Math.max(0, this.playerInvulnMs - dtMs);
+  private advanceGrab(dtMs: number, events: ArenaEvent[]) {
     if (this.grabbedByUid) {
       this.grabRemainingMs = Math.max(0, this.grabRemainingMs - dtMs);
-      if (this.grabRemainingMs <= 0) {
+      if (this.grabRemainingMs < 1e-6) {
         const grabber = this.enemies.find((e) => e.uid === this.grabbedByUid && e.hp > 0);
         this.clearGrab();
         if (grabber) {
@@ -2160,10 +2213,79 @@ export class FpsArenaEngine {
         this.hp = Math.max(0, this.hp - grabDmg);
         this.stats.damageTaken += grabDmg;
         this.recordInjury(grabber ? `${grabber.uid} ${grabber.spec.name}` : '抓投', grabDmg, '被抓未能挣脱', 'center');
-        if (this.hp <= 0) this.outcome = 'defeated';
+        if (this.interaction) this.endHold('toss');
+        else if (this.hp <= 0) this.outcome = 'defeated';
         events.push({ kind: 'hurt', enemyUid: grabber?.uid, dmg: grabDmg, label: `抓投重创 −${grabDmg}`, color: '#ef4444', big: true, sfx: 'hurt' });
       }
     }
+  }
+
+  private endHold(kind: 'escape' | 'stab' | 'toss') {
+    const a = this.interaction;
+    if (a) Object.assign(a, {kind, ms: 0, duration: 340});
+  }
+
+  private shiftPlayerDepth(dz: number) {
+    for (const enemy of this.enemies) {
+      enemy.distance -= dz;
+      enemy.visualDistance -= dz;
+    }
+    for (const prop of this.props) prop.distance -= dz;
+    for (const axe of this.incomingAxes) axe.startDist -= dz;
+  }
+
+  private advanceInteraction(dtMs: number): ArenaEvent[] {
+    const a = this.interaction!;
+    const events: ArenaEvent[] = [];
+    const before = a.ms;
+    a.ms = Math.min(a.duration, a.ms + dtMs);
+    if (a.kind === 'grab') {
+      this.advanceGrab(Math.max(0, a.ms - Math.max(before, 260)), events);
+      return events;
+    }
+    if (a.kind === 'toss' && this.corridor) {
+      const progress = (ms: number) => 1 - (1 - ms / a.duration) ** 3;
+      const dz = this.corridor.knockBack(.62 * (progress(a.ms) - progress(before)));
+      this.shiftPlayerDepth(dz);
+      a.start -= dz;
+    }
+    const contact = a.kind === 'kick' ? 220 : 410;
+    if ((a.kind === 'kick' || a.kind === 'finish') && before < contact && a.ms >= contact) {
+      const hit = this.applyExecution(a.kind === 'kick' ? a.foe : null, a.foe);
+      if (hit) events.push(hit);
+    }
+    const travel = a.kind === 'kick' ? Math.max(0,(a.ms-contact)/(a.duration-contact)) : a.ms/a.duration;
+    a.foe.visualDistance = a.start + (a.foe.distance-a.start)*(1-(1-travel)**2);
+    if (a.ms >= a.duration) {
+      this.interaction = undefined;
+      if (this.hp <= 0) this.outcome = 'defeated';
+      this.checkVictory();
+    }
+    return events;
+  }
+
+  step(dtSec: number): ArenaEvent[] {
+    if (this.paused || this.outcome) return [];
+    const dtMs = dtSec * 1000;
+    if (this.interaction) return this.advanceInteraction(dtMs);
+    this.elapsedMs += dtMs;
+    const events: ArenaEvent[] = [];
+
+    if (this.knife <= 0 && this.tactical?.guardHeld) this.releaseGuard();
+    const priorPosition = this.tactical?.position;
+    const corridor = this.corridor;
+    const priorDepths = corridor && this.enemies.map(e => corridor.z + e.distance);
+    if (this.tactical && !this.grabbedByUid) {
+      if (corridor) {
+        const dz = corridor.advance(this.tactical, dtSec, this.livingEnemies[0]?.distance);
+        this.shiftPlayerDepth(dz);
+      } else this.tactical.step(dtSec);
+      this.coordinateSquad(this.tactical, dtSec);
+    }
+    const moved = this.tactical && priorPosition !== this.tactical.position;
+    this.guardBrokenMs = 0;
+    this.playerInvulnMs = Math.max(0, this.playerInvulnMs - dtMs);
+    this.advanceGrab(dtMs, events);
     this.stamina = Math.min(this.maxStamina, this.stamina + dtSec * 10);
     this.guardRemainingMs = this.tactical?.guardHeld ? this.guardDurationMs : Math.max(0, this.guardRemainingMs - dtMs);
     this.guardRecoveryMs = Math.max(0, this.guardRecoveryMs - dtMs);
@@ -2310,6 +2432,7 @@ export class FpsArenaEngine {
         continue;
       }
 
+      if (corridor && foe.distance <= 0) continue;
       const limping = foe.limbHits && foe.limbHits.legs === foe.spec.limbBreakHits;
       const legSlow = limping ? 0.5 : foe.slowMs > 0 ? 0.6 : 1;
       const enrageSpeed = foe.enraged ? 1.45 : 1;
@@ -2322,7 +2445,7 @@ export class FpsArenaEngine {
           if ((foe.burstTimerMs ?? 0) < -650) foe.burstTimerMs = 1500;
         }
         // Subtle weave so a stationary crosshair cannot camp one static pixel forever
-        foe.lanePosition = approachPosition(
+        if (!corridor) foe.lanePosition = approachPosition(
           foe.lanePosition ?? 0,
           (foe.lanePosition ?? 0) + Math.sin(foe.strafePhase * 2.1) * 0.25,
           dtSec * 0.42,
@@ -2341,9 +2464,9 @@ export class FpsArenaEngine {
             events.push({ kind: 'safe', enemyUid: foe.uid, label: '', color: '#fef08a', sfx: 'windup_glint' });
           }
           // Lunge forward subtly to close spacing gap (no easy half-step free whiffs)
-          if (remMs <= 140 && foe.distance > foe.spec.range - 0.15) {
+          if (foe.smashBay === undefined && remMs <= 140 && foe.distance > foe.spec.range - 0.15) {
             foe.distance = Math.max(1.55, foe.distance - dtSec * 1.45);
-          } else if (foe.distance > foe.spec.range) {
+          } else if (foe.smashBay === undefined && foe.distance > foe.spec.range) {
             const remaining = Math.max(0, remMs) / 1000;
             foe.distance = Math.max(foe.spec.range, foe.distance - effSpeed * Math.min(dtSec, remaining));
           }
@@ -2369,6 +2492,13 @@ export class FpsArenaEngine {
               tacticalAttack: foe.tacticalAttack,
               sourceLane: foe.lanePosition,
             };
+            if (corridor && axe.tacticalAttack) {
+              foe.hasThrown = true;
+              const b = corridor.boxes.find(b => b.bay === foe.coverBay);
+              axe.flight = { x: foe.lanePosition ?? 0, z: corridor.z + foe.distance,
+                y: Math.max(1.52,(b?.height ?? 0)+.24), tx: axe.tacticalAttack.center,
+                tz: corridor.z, ty: corridor.shelter ? (this.tactical?.aiming ? corridor.shelter.height+.14 : corridor.shelter.height-.35) : 1.28 };
+            }
             foe.defended = null;
             foe.tacticalAttack = undefined;
             if (this.tactical) {
@@ -2388,7 +2518,15 @@ export class FpsArenaEngine {
           } else {
             if (this.tactical) foe.contactMs = 180;
             const locked = foe.tacticalAttack;
-            const event = this.resolveEnemyAttack(foe);
+            const box = corridor && (foe.smashBay !== undefined
+              ? corridor.boxes.find(b => b.bay === foe.smashBay)
+              : locked && corridor.trace(foe.lanePosition ?? 0, corridor.z+foe.distance, locked.center,
+                  corridor.z+foe.distance-foe.spec.range));
+            const event = box ? this.strikeBox(box.bay,55) : foe.smashBay !== undefined
+              ? {kind:'safe' as const, label:'挥空',color:'#ffffff'} as ArenaEvent
+              : this.resolveEnemyAttack(foe);
+            foe.smashBay = undefined;
+            foe.tacticalAttack = undefined;
             if (locked && this.tactical) {
               if (foe.aiState !== 'grabbing' && !foe.downMs && !foe.recoveryMs) {
                 // Follow through within the existing rest interval after a connected strike.
@@ -2399,17 +2537,22 @@ export class FpsArenaEngine {
               event.strikeHeight = locked.height;
               event.laneSide ??= relativeSide(locked.center - this.tactical.position);
             }
+            event.hitSource ??= locked?.windupKind === 'heavy' ? 'heavy' : 'slash';
             events.push(event);
+            if (this.interaction) return events;
           }
         }
         continue;
       }
 
-      if (this.tactical && (foe.waiting || !foe.visibleMs)) continue;
-      if (foe.distance > foe.spec.range) {
+      if (this.tactical && (foe.waiting || (!corridor && !foe.visibleMs))) continue;
+      const smash = corridor?.boxes.find(b => b.bay === foe.smashBay);
+      const range = smash && corridor ? Math.max(1.55,smash.z+smash.half+.35-corridor.z)
+        : corridor ? Math.max(1.55,foe.spec.range) : foe.spec.range;
+      if (foe.distance > range + 1e-6) {
         foe.aiState = 'approach';
         const previous = foe.distance;
-        foe.distance = Math.max(foe.spec.range, foe.distance - effSpeed * dtSec);
+        foe.distance = Math.max(range, foe.distance - effSpeed * dtSec);
         if (this.tactical && !foe.spec.ranged) {
           foe.walkPhase = ((foe.walkPhase ?? 0) + (previous - foe.distance) * 6.4) % (Math.PI * 2);
           foe.walkWeight = Math.min(1, (foe.walkWeight ?? 0) + dtSec * 10);
@@ -2417,14 +2560,17 @@ export class FpsArenaEngine {
       } else {
         if (this.tactical) {
           if ((foe.visibleMs ?? 0) < 400 || this.incomingAxes.length ||
-              (foe.spec.ranged ? Math.abs((foe.lanePosition ?? 0) + this.tactical.position * .4) > .25 : Math.abs((foe.lanePosition ?? 0) - this.tactical.position) > .75)) continue;
+              (corridor && !smash && !foe.spec.ranged && !corridor.reachable(foe)) ||
+              (foe.spec.ranged ? !corridor && Math.abs((foe.lanePosition ?? 0) + this.tactical.position * .4) > .25 :
+                Math.abs((foe.lanePosition ?? 0) - (smash?.x ?? this.tactical.position)) > (smash ? smash.half+.4 : .7))) continue;
           foe.defended = null;
           foe.glintFired = false;
           // One roll on attack selection. Holding a blocked direction or dodging a locked
           // swing never rerolls the attack. Elite attack sequences have a one-beat offset.
           const grab = moved && !foe.spec.ranged && this.rng() < GRAB.lateralChance;
-          const index = grab ? (foe.spec.elite ? 2 : 3) : foe.attackIndex ?? 0;
+          const index = smash ? 0 : grab ? (foe.spec.elite ? 2 : 3) : foe.attackIndex ?? 0;
           foe.tacticalAttack = createEnemyAttack(this.tactical, foe.spec.ranged ? 'ranged' : foe.spec.elite ? 'elite' : 'melee', index);
+          if (corridor) foe.turns = (foe.turns ?? 0) + 1;
           foe.attackIndex = (foe.attackIndex ?? 0) + 1;
           foe.aiState = 'windup';
         }
@@ -2432,6 +2578,9 @@ export class FpsArenaEngine {
       }
     }
 
+    if (corridor && priorDepths) {
+      this.enemies.forEach((e, i) => corridor.resolveEnemy(e, priorDepths[i]));
+    }
     if (this.tactical) {
       for (const e of this.livingEnemies) {
         e.visualDistance = e.distance <= e.visualDistance ? e.distance
@@ -2440,10 +2589,30 @@ export class FpsArenaEngine {
     }
     for (let i = this.incomingAxes.length - 1; i >= 0; i--) {
       const axe = this.incomingAxes[i];
+      const last = axe.progress;
       axe.progress += dtMs / axe.durationMs;
-      if (axe.progress >= 1) {
+      if (corridor && axe.flight) {
+        const f = axe.flight;
+        const reach = (f.z-corridor.z)/(f.z-f.tz);
+        const a = axePoint(f,last), b = axePoint(f,Math.min(axe.progress,reach));
+        const box = corridor.trace(a.x,a.z,b.x,b.z,a.y,b.y);
+        if (box) {
+          this.incomingAxes.splice(i,1);
+          events.push(this.strikeBox(box.bay,34));
+          continue;
+        }
+        if (axe.progress < reach && axe.progress < 2) continue;
+        if (axe.tacticalAttack) axe.tacticalAttack.center = b.x;
+        if (axe.progress >= 2 || (corridor.shelter && b.y > 1.56-.47*(this.tactical?.crouchProgress ?? 0)+.13)) {
+          this.incomingAxes.splice(i,1);
+          events.push({kind:'safe',label:'飞斧掠过',color:'#cdefff'});
+          continue;
+        }
+      }
+      if (axe.flight || axe.progress >= 1) {
         this.incomingAxes.splice(i, 1);
         const event = this.resolveIncomingAxeHit(axe);
+        event.hitSource = 'axe';
         if (axe.tacticalAttack && this.tactical) {
           event.laneSide ??= relativeSide(axe.tacticalAttack.center - this.tactical.position);
           event.strikeHeight = 'mid';
@@ -2499,7 +2668,10 @@ export class FpsArenaEngine {
   }
 
   private resolveIncomingAxeHit(axe: ArenaIncomingAxe): ArenaEvent {
-    const avoided = this.resolveTacticalAvoidance(axe.tacticalAttack, axe.enemyUid);
+    // In cover the actual head height has already been tested, including low crates.
+    const attack = this.corridor?.shelter && axe.flight && axe.tacticalAttack
+      ? {...axe.tacticalAttack, height:'mid' as const} : axe.tacticalAttack;
+    const avoided = this.resolveTacticalAvoidance(attack, axe.enemyUid);
     if (avoided) return avoided;
     const damage = Math.ceil(axe.damage * (axe.tacticalAttack && this.tactical ? this.tactical.damageMultiplier(axe.tacticalAttack) : 1));
     const def = axe.defended === 'perfect' ? 'perfect' : this.tactical ? (this.tactical.guardHeld && this.knife > 0 ? 'normal' : null) : axe.defended;
@@ -2582,7 +2754,7 @@ export class FpsArenaEngine {
     const def = this.tactical && attack?.isGrab && rawDef === 'normal' ? null : rawDef;
     foe.defended = null;
     foe.tacticalAttack = undefined;
-    if (this.tactical && attack && foe.distance > foe.spec.range + 1e-6) {
+    if (this.tactical && attack && (foe.distance > (this.corridor ? Math.max(1.55,foe.spec.range) : foe.spec.range) + 1e-6 || (this.corridor && !this.corridor.reachable(foe)))) {
       this.stats.safeAvoids++;
       foe.recoveryMs = 520;
       foe.aiState = 'recovery';
@@ -2620,7 +2792,7 @@ export class FpsArenaEngine {
           if (this.tactical) {
             foe.staggerKind = 'face';
             foe.aiState = 'stagger';
-            foe.distance = Math.max(foe.distance, 2.35);
+            if (!this.corridor) foe.distance = Math.max(foe.distance, 2.35);
           }
         }
       }
@@ -2648,7 +2820,8 @@ export class FpsArenaEngine {
       const fullBlock = !this.tactical || this.knife >= blockCost;
       if (this.tactical && fullBlock) {
         this.knife = Math.max(0, this.knife - blockCost);
-        foe.distance = Math.max(foe.distance, 2.3);
+        if (this.corridor) this.corridor.push(foe, Math.max(foe.distance,2.3));
+        else foe.distance = Math.max(foe.distance, 2.3);
         foe.recoveryMs = 450;
         foe.aiState = 'recovery';
         this.stats.blocks++;
@@ -2684,6 +2857,7 @@ export class FpsArenaEngine {
 
     // A successful grab pins both hands until a counter or timeout.
     if (this.tactical && attack?.isGrab) {
+      if (this.corridor) this.interaction = {kind:'grab', foe, start:foe.distance, ms:0, duration:260+GRAB.durationMs};
       this.grabbedByUid = foe.uid;
       this.grabRemainingMs = GRAB.durationMs;
       this.struggleCount = 0;
@@ -2750,6 +2924,7 @@ export class FpsArenaEngine {
   }
 
   private checkVictory(): void {
+    if (this.interaction) return;
     if (this.grabbedByUid && !this.enemies.some(e => e.uid === this.grabbedByUid && e.hp > 0)) this.clearGrab();
     if (!this.outcome && this.enemies.length > 0 && this.enemies.every((e) => e.hp <= 0)) {
       this.outcome = 'victory';

@@ -117,6 +117,7 @@ export interface ArenaEnemyDecal {
 }
 
 export interface ArenaIncomingAxe {
+  flight?: { x: number; z: number; y: number; tx: number; tz: number; ty: number };
   id: string;
   enemyUid: string;
   startDist: number;
@@ -130,6 +131,13 @@ export interface ArenaIncomingAxe {
 }
 
 export interface ArenaEnemy extends TargetStatusState {
+  coverBay?: number;
+  duck?: number;
+  turns?: number;
+  hasThrown?: boolean;
+  retreated?: boolean;
+  smashBay?: number;
+  blockedMs?: number;
   uid: string;
   spec: ArenaEnemySpec;
   limbHits?: { hand: number; legs: number };
@@ -181,6 +189,7 @@ export interface ArenaEnemy extends TargetStatusState {
 }
 
 export interface ArenaEvent {
+  hitSource?: 'heavy' | 'slash' | 'axe' | 'wood';
   kind:
     | 'shot'
     | 'hit'

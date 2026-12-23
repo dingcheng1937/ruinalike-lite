@@ -50,9 +50,23 @@ export class MovementCorridor {
     this.buffer = new Uint32Array(this.frame.data.buffer);
   }
 
-  draw(p: CorridorMovement, boxes: Crate[], pulse: number) {
+  draw(
+    p: CorridorMovement,
+    boxes: Crate[],
+    pulse: number,
+    lens?: {
+      x: number;
+      y: number;
+      focal: number;
+      focalY: number;
+      eye: number;
+      onFace: (box: Crate, points: Vertex[]) => void;
+    },
+  ) {
     const { width, height } = this.frame;
-    const focal = Math.min(height, width / 1.2) / (2 * Math.tan(((fovDeg + pulse * 4) * Math.PI) / 360));
+    const focal =
+      lens?.focal ??
+      Math.min(height, width / 1.2) / (2 * Math.tan(((fovDeg + pulse * 4) * Math.PI) / 360));
     const yaw = (p.yaw * Math.PI) / 180;
     const pitch = (p.pitch * Math.PI) / 180;
     const sy = Math.sin(yaw),
@@ -61,13 +75,14 @@ export class MovementCorridor {
       cp = Math.cos(pitch);
     const view = ([x, y, z]: Point, u: number, v: number) => {
       x -= p.x;
-      y -= eyeY;
+      y -= lens?.eye ?? eyeY;
       z -= p.z;
       const forward = x * sy + z * cy;
       return { x: x * cy - z * sy, y: forward * sp - y * cp, z: forward * cp + y * sp, u, v };
     };
 
     this.buffer.fill(FOG);
+    let currentCrate: Crate | undefined;
     const face = (
       a: Point,
       b: Point,
@@ -85,12 +100,21 @@ export class MovementCorridor {
         bottom = 0;
       for (const v of polygon) {
         v.z = 1 / v.z;
-        v.x = width / 2 + v.x * focal * v.z;
-        v.y = height / 2 + v.y * focal * v.z;
+        v.x = (lens?.x ?? width / 2) + v.x * focal * v.z;
+        v.y = (lens?.y ?? height / 2) + v.y * (lens?.focalY ?? focal) * v.z;
         v.u *= v.z;
         v.v *= v.z;
         top = Math.min(top, v.y);
         bottom = Math.max(bottom, v.y);
+      }
+      if (
+        currentCrate &&
+        top < height &&
+        bottom > 0 &&
+        polygon.some((v) => v.x > 0) &&
+        polygon.some((v) => v.x < width)
+      ) {
+        lens?.onFace(currentCrate, polygon);
       }
       for (let row = Math.max(0, Math.ceil(top - 0.5)); row < Math.min(height, bottom - 0.5); row++) {
         const y = row + 0.5;
@@ -175,18 +199,19 @@ export class MovementCorridor {
         end = z + BAY,
         x = HALF,
         h = ceilingH;
-      face([-x, 0, end], [x, 0, end], [x, 0, z], [-x, 0, z], t.floor, 1, box);
+      face([-x, 0, end], [x, 0, end], [x, 0, z], [-x, 0, z], t.floor, 1, p.solid(box) ? box : undefined);
       face([-x, h, end], [x, h, end], [x, h, z], [-x, h, z], t.ceiling);
       face([-x, h, z], [-x, h, end], [-x, 0, end], [-x, 0, z], t.left);
       face([x, h, z], [x, h, end], [x, 0, end], [x, 0, z], t.right);
     }
     for (const box of boxes) {
+      if (!p.solid(box)) continue;
       // A target lies strictly between this box and the next one. Paint far to near
       // so the actual crate faces occlude it even when the player is looking sideways.
       const { x, z, height: h, half } = box;
       const { x: ex, z: ez } = targetAt(box);
       const opacity = Math.min(1, (ez - p.z - 0.22) / 0.55);
-      if (opacity > 0) {
+      if (opacity > 0 && t.shadow && t.enemy) {
         const body = CORRIDOR_CAMERA_SPEC.humanH;
         const w = body * 0.31;
         face(
@@ -210,6 +235,7 @@ export class MovementCorridor {
           opacity,
         );
       }
+      currentCrate = box;
       const l = x - half,
         r = x + half,
         a = z - half,
@@ -218,7 +244,7 @@ export class MovementCorridor {
       if (p.z > b) face([r, h, b], [l, h, b], [l, 0, b], [r, 0, b], t.front);
       if (p.x < l) face([l, h, b], [l, h, a], [l, 0, a], [l, 0, b], t.front, 0.67);
       if (p.x > r) face([r, h, a], [r, h, b], [r, 0, b], [r, 0, a], t.front, 0.67);
-      face([l, h, b], [r, h, b], [r, h, a], [l, h, a], t.lid);
+      if ((lens?.eye ?? eyeY) > h) face([l, h, b], [r, h, b], [r, h, a], [l, h, a], t.lid);
     }
     this.context.putImageData(this.frame, 0, 0);
   }

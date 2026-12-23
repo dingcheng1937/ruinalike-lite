@@ -2,7 +2,10 @@
 import { SPECTRUM_RUN_WEAPONS } from '../../engine/fps-weapons';
 import { FirearmMotion, firearmModel } from '../../engine/firearm-motion';
 import { MOVE_LIMIT } from '../../../../combat-core/tactical';
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
+import { movementSnapshot } from '../../../../combat-core/corridor-movement';
+import { aimPitch, DrillView } from './drill-view';
+import MovementHud from './MovementHud.vue';
 import art from '@combat-art';
 import type { CaseInstance } from '../../../../shared/case/engine/case-board';
 import CaseCanvas from '../../../../shared/case/components/CaseCanvas.vue';
@@ -171,12 +174,29 @@ const pick = ref<{ mode: 'board' | 'tray'; uid: string; itemId: string; rotation
 const stageSize = ref({ width: 960, height: 640 });
 const baseScale = ref(1);
 const record = ref<SavedRunRecord>(loadRecord());
-let impact: {kind: string; side: string; height: string; timer: number} | undefined;
+let impact: {source?: string; kind: string; side: string; height: string; timer: number} | undefined;
 let kickTimer = 0;
 let knifeSlashTimer = 0;
 let knifeHeldSinceMs = 0;
 let knifeThrustProgress = 0;
-const drillModes = ['1v1 博弈','快劈重劈','扑抓脱困','后排飞斧','三敌控场','最后一挡','部位拆解','四枪实战','装卸大厅'];
+const drillModes = ['1v1 博弈','快劈重劈','扑抓脱困','后排飞斧','三敌控场','最后一挡','部位拆解','四枪实战','双敌逼近'];
+let drillView: DrillView | undefined;
+let lookX = .5, lookY = .5;
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+function drillSnapshot(c: FpsArenaEngine) {
+  const player = c.corridor!;
+  return {
+    position: movementSnapshot(player),
+    boxes: player.boxes,
+    notice: c.interaction ? '' : c.getExecutionTarget() ? 'F  踢开' :
+      c.getProneFinishTarget() ? (c.knife >= 18 ? 'F  处决' : '刀耐久不足') :
+      player.frontBlocked ? '前排拦截 · 可侧闪' :
+      player.shelter ? (c.tactical?.aiming ? '探身中 · 松开右键缩回' : '蹲藏 · 右键探身') : '',
+    enemies: c.livingEnemies.filter(e => e.distance >= -4 && e.distance <= 12)
+      .map(e => ({ bay: e.uid, x: e.lanePosition ?? 0, z: player.z + e.distance })),
+  };
+}
+const drillHud = shallowRef<ReturnType<typeof drillSnapshot>>();
 const LOADING_DRILL = 8;
 const LAST_GUARD_DRILL = 5;
 const PARTS_DRILL = 6;
@@ -313,6 +333,8 @@ function sightFor(c: FpsArenaEngine) {
 }
 
 function getCam(): FpsCamera {
+  const recoil = !reducedMotion.matches && currentCombat()?.corridor && impact?.kind === 'hurt'
+    ? Math.sin((.32-impact.timer)*30)*Math.pow(impact.timer/.32,2) : 0;
   const weapon = currentWeapon();
   const zoom = computeZoom(weapon, aim.adsProgress);
   const normal = Math.min(1.16, zoom);
@@ -323,9 +345,9 @@ function getCam(): FpsCamera {
   return {
     camX: aim.camX + (mouseX - vp.width / 2) * offset,
     camY: aim.camY + (mouseY - vp.height / 2) * offset,
-    zoom: scope ? zoom : normal,
-    shakeX: 0,
-    shakeY: 0,
+    zoom: (scope ? zoom : normal) * (reducedMotion.matches ? 1 : 1 - .074 * Math.sin((currentCombat()?.corridor?.pulse ?? 0) * Math.PI)),
+    shakeX: recoil * ((impact?.side === 'left' ? 1 : -1) * (impact?.source === 'heavy' ? 2 : 11)),
+    shakeY: recoil * (impact?.source === 'heavy' ? -16 : 6),
   };
 }
 
@@ -336,8 +358,8 @@ function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: numb
       aim.focusProgress = 1;
       aim.bloom = 0;
     }
-    if (ev.strikeHeight && ['hurt','block','parry','dodge','crouch_evade','safe'].includes(ev.kind)) {
-      impact = {kind:ev.kind, side:ev.laneSide ?? 'center', height:ev.strikeHeight, timer:.32};
+    if (!c.interaction && ev.hitSource !== 'wood' && ev.strikeHeight && ['hurt','block','parry','dodge','crouch_evade','safe'].includes(ev.kind)) {
+      impact = {source:ev.hitSource,kind:ev.kind, side:ev.laneSide ?? 'center', height:ev.strikeHeight, timer:.32};
     }
   }
   spawnArenaEventFeedback(c, events, fx, fy, {
@@ -544,6 +566,11 @@ function startRunCombat(): void {
   releaseCombatInputs();
   lastShot = null;
   const combat = run.startCombat();
+  if (props.drill) {
+    combat.enableDrillCorridor(42);
+    lookX = lookY = .5;
+    drillHud.value = drillSnapshot(combat);
+  }
   if (props.drill && drillMode.value === LAST_GUARD_DRILL) {
     combat.selectSlot(combat.slots.findIndex((slot) => slot.key === 'combat_knife'));
   }
@@ -686,7 +713,7 @@ function performKnifeAttack(c: FpsArenaEngine, mode: 'light' | 'thrust'): void {
 
 function canRaise(c: FpsArenaEngine): boolean {
   return rmbDown && !c.paused && !c.outcome && !aim.reloading && !c.grabbedByUid &&
-    !c.tactical?.dashRemaining && !c.tactical?.guardHeld && !knifeHeldSinceMs &&
+    !c.corridor?.dodging && !c.tactical?.dashRemaining && !c.tactical?.guardHeld && !knifeHeldSinceMs &&
     knifeSlashTimer <= 0 && kickTimer <= 0 && c.activeSlot.kind !== 'heal' &&
     c.activeWeapon.paradigm !== 'melee';
 }
@@ -705,7 +732,7 @@ function cancelTrigger(): void {
 
 function selectCombatSlot(index: number): void {
   const c = currentCombat();
-  if (!c || c.outcome || !c.slots[index] || index === c.activeSlotIndex) return;
+  if (!c || c.interaction || c.outcome || !c.slots[index] || index === c.activeSlotIndex) return;
   cancelTrigger();
   cancelReload(aim);
   aim.adsProgress = aim.focusProgress = 0;
@@ -721,6 +748,7 @@ function selectCombatSlot(index: number): void {
 function impactMaterials(
   c: FpsArenaEngine, wp: { x: number; y: number }, q: ReturnType<typeof hitTestWorldAll>,
 ): ImpactMaterial[] {
+  if (q.bay !== undefined) return ['wood'];
   if (q.axe || q.prop) return ['metal'];
   if (!q.hits.length) return [roomSurface(wp.x, wp.y, FPS_WORLD_W, FPS_WORLD_H,
     c.room, c.tactical?.position ?? 0, c.tactical?.crouchProgress ?? 0)];
@@ -734,7 +762,7 @@ function impactMaterials(
 
 function firePrimary(): void {
   const c = currentCombat();
-  if (!c || c.paused || c.outcome || c.grabbedByUid || pauseCaseOpen.value) return;
+  if (!c || c.interaction || c.paused || c.outcome || c.grabbedByUid || pauseCaseOpen.value) return;
   const slot = c.activeSlot;
   if (slot.kind === 'heal') {
     const ev = c.useHeal();
@@ -881,6 +909,7 @@ function firePrimary(): void {
 
   const pelletInputs: Array<{ enemyUid: string; part: Part; lx?: number; ly?: number; wx?: number; wy?: number }> = [];
   const axes = new Map<string, { x: number; y: number }>();
+  const crates = new Map<number,number>();
   const propsHit = new Map<string, WorldPropLayout>();
   const contacts: { x: number; y: number; material: ImpactMaterial }[] = [];
 
@@ -888,6 +917,7 @@ function firePrimary(): void {
     const wp = screenToWorld(pt.sx, pt.sy, vp, cam);
     const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, !!w.pierce, noSway);
     for (const material of impactMaterials(c, wp, q)) contacts.push({ ...wp, material });
+    if (q.bay !== undefined) crates.set(q.bay,(crates.get(q.bay)??0)+w.damage);
     if (q.axe) axes.set(q.axe.id, wp);
     if (q.prop) propsHit.set(q.prop.prop.id, q.prop);
     for (const h of q.hits) {
@@ -897,9 +927,10 @@ function firePrimary(): void {
 
   const shotsBefore = c.stats.shotsFired;
   const events = c.fireWeapon(w, pelletInputs, {
-    consumeResource: true, focused, hitObject: Boolean(axes.size || propsHit.size),
+    consumeResource: true, focused, hitObject: Boolean(crates.size || axes.size || propsHit.size),
   });
   if (c.stats.shotsFired === shotsBefore) return;
+  for (const [bay,damage] of crates) events.push(c.strikeBox(bay,damage));
   if (shared) {
     aim.flashTimer = .055;
     vfx.ejectShell(w.shell, gun.gunPose);
@@ -988,8 +1019,10 @@ function updateSizes(): void {
 // A fallen enemy is visual only, even during the delay before the combat report.
 const fallAge = new Map<string, number>();
 function tickFrame(now: number): void {
-  const rawDt = lastFrameTs > 0 ? Math.min(0.05, (now - lastFrameTs) / 1000) : 0.016;
+  const frameDt = lastFrameTs > 0 ? Math.min(0.05, (now - lastFrameTs) / 1000) : 0.016;
   lastFrameTs = now;
+  const locked = !!currentCombat()?.interaction;
+  const rawDt = locked ? 0 : frameDt;
   if (impact && !pauseCaseOpen.value) impact.timer = Math.max(0, impact.timer - rawDt);
   if (kickTimer > 0 && !pauseCaseOpen.value) kickTimer = Math.max(0, kickTimer - rawDt);
   if (knifeSlashTimer > 0 && !pauseCaseOpen.value) knifeSlashTimer = Math.max(0, knifeSlashTimer - rawDt);
@@ -1007,14 +1040,14 @@ function tickFrame(now: number): void {
     const rmbActive = canRaise(c);
     if (!weaponRaised(c)) cancelTrigger();
     if (c.tactical) {
-      c.tactical.direction = direction();
+      if (!c.corridor) c.tactical.direction = direction();
       c.tactical.aiming = rmbActive;
     }
-    const shifting = Boolean(c.tactical?.dashRemaining);
-    aim.strafing = !shifting && Boolean(c.tactical?.moving);
+    const shifting = Boolean(c.corridor?.dodging || c.tactical?.dashRemaining);
+    aim.strafing = !shifting && (c.corridor?.moved ?? Boolean(c.tactical?.moving));
 
     const cooldown = aim.fireCooldown;
-    const aimStep = pauseCaseOpen.value || c.outcome ? { dt: 0, frozenByHitstop: true, firedRailCharge: 0, firedMeteorCharge: 0, reloadCompleted: false, overheatedNow: false } : stepFpsAim(
+    const aimStep = locked || pauseCaseOpen.value || c.outcome ? { dt: 0, frozenByHitstop: true, firedRailCharge: 0, firedMeteorCharge: 0, reloadCompleted: false, overheatedNow: false } : stepFpsAim(
       aim,
       w,
       juice,
@@ -1040,6 +1073,21 @@ function tickFrame(now: number): void {
       const dt = aimStep.dt;
       gun.clock += dt;
       gun.followLimited(dt);
+      if (c.corridor) {
+        // Blend from free observation into the existing precision aiming camera.
+        c.corridor.lookAtPointer(lookX, lookY);
+        c.corridor.yaw *= 1 - aim.adsProgress;
+        if (c.corridor.shelter && c.tactical) {
+          // Lift the gaze a little when tucked directly against the front face.
+          const below = c.corridor.shelter.height - 1.56 + .47*c.tactical.crouchProgress;
+          c.corridor.pitch += Math.max(0,Math.min(1,below/.14))*19;
+        }
+        c.corridor.pitch += (aimPitch - c.corridor.pitch) * aim.adsProgress;
+        if (!aim.adsProgress) {
+          aim.camX = FPS_WORLD_W / 2;
+          aim.camY = FPS_WORLD_H / 2;
+        }
+      }
       if (isFirearm(c)) {
         gun.stepMotion(dt, aim.strafing || shifting);
         if (cycleRemaining > 0 && (cycleRemaining -= dt) <= 0) {
@@ -1077,7 +1125,12 @@ function tickFrame(now: number): void {
       });
     }
 
-    if (!pauseCaseOpen.value && !aimStep.frozenByHitstop) {
+    if (locked && !pauseCaseOpen.value) {
+      const events = c.step(frameDt);
+      if (events.length) emitFeedback(c,events,FPS_WORLD_W/2,FPS_WORLD_H/2);
+      uiTick.value++;
+      checkCombatEnd(c);
+    } else if (!pauseCaseOpen.value && !aimStep.frozenByHitstop) {
       const dt = aimStep.dt;
       aim.beamActive = false;
 
@@ -1191,7 +1244,10 @@ function tickFrame(now: number): void {
       }
       const heldBy = c.grabbedByUid;
       const simEvents = c.step(dt);
-      if (heldBy !== c.grabbedByUid) {
+      if (c.interaction) {
+        releaseCombatInputs();
+        impact = undefined;
+      } else if (heldBy !== c.grabbedByUid) {
         releaseCombatInputs();
         cancelReload(aim);
       }
@@ -1202,12 +1258,12 @@ function tickFrame(now: number): void {
         checkCombatEnd(c);
       }
       if (priorHeat !== Math.round(aim.heat) || priorMana !== Math.round(aim.mana)) uiTick.value++;
-      vfx.step(dt, rawDt);
+      if (!c.interaction) vfx.step(dt, rawDt);
     } else if (c.outcome && !pauseCaseOpen.value) {
       vfx.step(rawDt, rawDt);
     }
 
-    if (!pauseCaseOpen.value) {
+    if (!locked && !c.interaction && !pauseCaseOpen.value) {
       for (const e of c.enemies) {
         if (e.hp <= 0) fallAge.set(e.uid, (fallAge.get(e.uid) ?? 0) + rawDt);
       }
@@ -1216,12 +1272,19 @@ function tickFrame(now: number): void {
 
     const cv = fpsCanvasEl.value;
     if (cv) {
+      if (c.corridor) {
+        drillHud.value = drillSnapshot(c);
+        if (!drillView && Object.values(corridorTextures).every(img => img.complete)) {
+          drillView = new DrillView(corridorTextures);
+        }
+      }
       const vp = getViewport();
       const cam = getCam();
       const screenAim = sightFor(c);
       const worldAim = screenToWorld(screenAim.x, screenAim.y, vp, cam);
       lastMuzzle = renderFpsCombatCanvas({
         canvas: cv,
+        drillView,
         worldSpriteCanvas,
         propScratchCanvas,
         corridorTextures,
@@ -1236,7 +1299,7 @@ function tickFrame(now: number): void {
         baseScale: baseScale.value,
         width: stageSize.value.width,
         height: stageSize.value.height,
-        now,
+        now: c.corridor ? c.elapsedMs : now,
         usePostFx,
         renderStyle: renderStyle.value,
         ps1Tier: ps1Tier.value,
@@ -1335,7 +1398,7 @@ const runActiveCombat = computed(() => {
 const grabHud = computed(() => {
   void uiTick.value;
   const c = currentCombat();
-  if (!c?.grabbedByUid || c.outcome) return null;
+  if (!c?.canStruggle || c.outcome) return null;
   return {
     time: c.grabRemainingMs / GRAB.durationMs,
     count: c.struggleCount,
@@ -1369,16 +1432,21 @@ function slotArt(key: string, label: string): string {
 }
 
 function onMouseMove(e: MouseEvent): void {
+  if (currentCombat()?.interaction) return;
   const rect = stageEl.value?.getBoundingClientRect();
   if (!rect) return;
   mouseX = e.clientX - rect.left;
   mouseY = e.clientY - rect.top;
+  if (props.drill && !pauseCaseOpen.value && rect.width && rect.height) {
+    lookX = mouseX / rect.width;
+    lookY = mouseY / rect.height;
+  }
 }
 
 function onMouseDown(e: MouseEvent): void {
   if (run.phase !== 'combat' || pauseCaseOpen.value) return;
   const c = currentCombat();
-  if (!c || c.paused || c.outcome || c.grabbedByUid) return;
+  if (!c || c.paused || c.outcome || c.grabbedByUid || c.interaction) return;
   onMouseMove(e);
   if (e.button === 2) {
     rmbDown = true;
@@ -1445,12 +1513,13 @@ function onKeyDown(e: KeyboardEvent): void {
     return;
   }
   if (pauseCaseOpen.value || c.outcome) return;
+  if (c.interaction && !c.canStruggle) return;
   if (c.grabbedByUid) {
     e.preventDefault();
     const ev = e.code === 'KeyF' ? c.struggle()
       : e.code === 'Space' || e.code === 'KeyV' ? c.triggerGrabEscape() : null;
     if (ev) emitFeedback(c, [ev], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
-    if (!c.grabbedByUid) {
+    if (!c.grabbedByUid && !c.interaction) {
       releaseCombatInputs();
       if (e.code === 'KeyF') kickTimer = .22;
       else knifeSlashTimer = .24;
@@ -1459,6 +1528,12 @@ function onKeyDown(e: KeyboardEvent): void {
     uiTick.value++;
     return;
   }
+  if (c.corridor && c.corridor.key(e.code, true)) {
+    e.preventDefault();
+    if (c.corridor.dodging) cancelTrigger();
+    return;
+  }
+  if (c.corridor && e.code.startsWith('Arrow')) return;
   if (e.code === 'KeyA' || e.code === 'KeyD' || e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
     e.preventDefault();
     held.add(e.code);
@@ -1497,7 +1572,10 @@ function onKeyDown(e: KeyboardEvent): void {
     breathDown = true;
   } else if (e.code === 'KeyF') {
     const ev = c.triggerExecute();
-    if (ev && ev.kind !== 'block') {
+    if (c.interaction) {
+      releaseCombatInputs();
+      impact = undefined;
+    } else if (ev && ev.kind !== 'block') {
       cancelTrigger();
       cancelReload(aim);
       if (ev.isProneFinish) {
@@ -1513,6 +1591,7 @@ function onKeyDown(e: KeyboardEvent): void {
 }
 
 function onKeyUp(e: KeyboardEvent): void {
+  currentCombat()?.corridor?.key(e.code, false);
   held.delete(e.code);
   if (e.code === 'KeyC') breathDown = false;
   if (e.code === 'Space') currentCombat()?.releaseGuard();
@@ -1527,6 +1606,12 @@ function onKeyUp(e: KeyboardEvent): void {
 }
 
 function releaseCombatInputs(): void {
+  const c = currentCombat();
+  if (c?.corridor && c.tactical) {
+    c.corridor.release();
+    c.corridor.moved = false;
+    c.tactical.direction = c.tactical.dashRemaining = 0;
+  }
   gun.resetStability();
   cancelTrigger();
   aim.adsProgress = aim.focusProgress = 0;
@@ -1605,6 +1690,7 @@ onMounted(() => {
         seed: run.seed,
         outcome: run.outcome,
         assetsReady:
+          (!c?.corridor || !!drillView) &&
           spriteBank.spritesReady &&
           !!spriteBank.handsImage &&
           !!spriteBank.handsScifiImage &&
@@ -1630,7 +1716,10 @@ onMounted(() => {
         combat: c
           ? {
               outcome: c.outcome,
+              interaction: c.interaction ? {kind:c.interaction.kind,ms:c.interaction.ms} : null,
+              cover: c.corridor?.boxes.map(b=>[b.bay,c.corridor!.integrity(b.bay)]),
               impact, drill: props.drill, room: c.room,
+              movement: c.corridor ? drillSnapshot(c) : null,
               falling: [...fallAge.values()].filter(age => age < FALL_SECONDS).length,
               particles: vfx.particles.length, shells: vfx.shells.length,
               marker: aim.hitmarkerTimer > 0 && aim.hitmarkerType !== 'miss' ? aim.hitmarkerType : null,
@@ -1658,7 +1747,7 @@ onMounted(() => {
               adsProgress: aim.adsProgress,
               focusProgress: aim.focusProgress,
               focusSuspended: aim.focusSuspended,
-              tactical: c.tactical ? { dash: c.tactical.dashRemaining, direction: c.tactical.direction, position: c.tactical.position, moving: c.tactical.moving, crouching: c.tactical.crouching, crouchProgress: c.tactical.crouchProgress, guardHeld: c.tactical.guardHeld } : null,
+              tactical: c.tactical ? { dash: c.tactical.dashRemaining, direction: c.tactical.direction, position: c.tactical.position, moving: c.corridor?.moved ?? c.tactical.moving, crouching: c.tactical.crouching, crouchProgress: c.tactical.crouchProgress, guardHeld: c.tactical.guardHeld } : null,
               stats: { ...c.stats },
               props: computeWorldProps(c).map((p) => {
                 const sp = worldToScreen(p.x, p.y - p.size * 0.5, vp, cam);
@@ -1725,6 +1814,7 @@ onMounted(() => {
     const modes = new Map([
       ['melee', 1], ['grab', 2], ['loading', LOADING_DRILL], ['firearms', FIREARMS_DRILL],
       ['parts', PARTS_DRILL], ['last-guard', LAST_GUARD_DRILL],
+      ['axe', 3], ['squad', 4],
     ]);
     startDrill(modes.get(drill ?? '') ?? 0);
   }
@@ -1976,6 +2066,7 @@ onUnmounted(() => {
       @contextmenu.prevent
     >
       <canvas ref="fpsCanvasEl" class="fr-fps-canvas" />
+      <MovementHud v-if="drillHud && !pauseCaseOpen && !partsResult" v-bind="drillHud" combat />
       <aside v-if="partDrill && partsResult" class="fr-parts" data-testid="part-drill">
         <strong>投掷手 · 部位拆解</strong>
         <div :class="{ broken: partDrill.hand === partDrill.limit }">
@@ -2016,7 +2107,8 @@ onUnmounted(() => {
         <div class="fr-modal">
           <h3>战术暂停 · {{ drill ? drillModes[drillMode] : runNextWave.label }}</h3>
           <p class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
-          <p class="fr-desc">鼠标移向上下边缘可抬头或低头。A / D 走位，S 后撤，E 蹲伏，空格格挡或弹反，V 挥刀，F 踢击或处决。</p>
+          <p v-if="drill" class="fr-desc">鼠标观察，WASD 四向行走，Shift + WASD 闪避。撞箱后按住方向半速绕行。E 蹲伏，空格格挡或弹反，V 挥刀，F 踢击或处决。</p>
+          <p v-else class="fr-desc">鼠标移向上下边缘可抬头或低头。A / D 走位，S 后撤，E 蹲伏，空格格挡或弹反，V 挥刀，F 踢击或处决。</p>
           <p class="fr-desc">贴身横移容易引来扑抓。蹲下或后撤可躲开。被抓时按 V 或空格耗刀刺退，或连按 F 四次消耗 8 点生命挣脱。</p>
           <p v-if="!drill" class="fr-desc">举枪后按住左键给轨炮蓄力，松开左键发射。Shift + 左键使用冰矛、蓄力陨石或强化激光。星杖举起扫过敌人后按左键齐射。</p>
           <span v-if="hasShieldActive">护盾就绪</span>

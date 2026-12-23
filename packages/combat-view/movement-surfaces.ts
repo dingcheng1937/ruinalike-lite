@@ -3,7 +3,7 @@ import type { TacticalCorridorTextures } from './tactical-corridor';
 export const SIZE = 1024;
 
 /** Bake static light and markings once. Each corridor surface spans one bay. */
-export function movementSurfaces(images: TacticalCorridorTextures & { enemy: HTMLImageElement }) {
+export function movementSurfaces(images: TacticalCorridorTextures & { enemy?: HTMLImageElement }) {
   const tile = document.createElement('canvas');
   tile.width = tile.height = SIZE;
   const c = tile.getContext('2d', { willReadFrequently: true })!;
@@ -182,6 +182,7 @@ export function movementSurfaces(images: TacticalCorridorTextures & { enemy: HTM
   }
   const front = crate(false),
     lid = crate(true);
+  if (!images.enemy) return { left, right, floor, ceiling, front, lid };
   c.clearRect(0, 0, SIZE, SIZE);
   glow('#01060bf0', SIZE / 2, SIZE / 2, SIZE / 2, SIZE / 2);
   const shadow = pixels();

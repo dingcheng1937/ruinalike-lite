@@ -52,6 +52,11 @@ export function nearbyBoxes(seed: number, z: number) {
   return Array.from({ length: 9 }, (_, i) => crateAt(seed, bay + 6 - i));
 }
 
+export function movementSnapshot(player: CorridorMovement) {
+  const { x, z, yaw, pitch, cooldown, pulse, lastDodge, blocked, sliding } = player;
+  return { x, z, yaw, pitch, cooldown, pulse, lastDodge, blocked, sliding, dodge: player.dodging };
+}
+
 export class CorridorMovement {
   readonly seed: number;
   x = 0;
@@ -78,6 +83,23 @@ export class CorridorMovement {
 
   get dodging() {
     return this.dash;
+  }
+
+  get dashRemaining() {
+    return this.dash ? this.remaining : 0;
+  }
+
+  get pulse() {
+    return this.lastDodge ? Math.max(0, 1 - (DODGE.cooldown - this.cooldown) / 0.26) : 0;
+  }
+
+  boxAt(bay: number) {
+    return crateAt(this.seed, bay);
+  }
+
+  lookAtPointer(x: number, y: number) {
+    const axis = (n: number) => (Math.sign(n) * Math.max(0, Math.abs(n) - 0.05)) / 0.95;
+    this.look(axis(x * 2 - 1), axis(y * 2 - 1));
   }
 
   private get combo() {
@@ -112,6 +134,10 @@ export class CorridorMovement {
     this.pitch = -7 - clamp(vertical, 1) * 35;
   }
 
+  protected forwardLimit = Infinity;
+  protected allowSlide = true;
+  solid(_box: Crate) { return true; }
+
   step(seconds: number) {
     if (!Number.isFinite(seconds) || seconds <= 0) return;
     this.cooldown = this.cooldown - seconds < EPS ? 0 : this.cooldown - seconds;
@@ -130,7 +156,7 @@ export class CorridorMovement {
     // A frame can include approach, contact, half-speed slide and normal walking.
     while (seconds > EPS) {
       const { elapsed, box } = this.sweep(walk, seconds, WALK_SPEED);
-      if (!box) break;
+      if (!box || !this.allowSlide) break;
       seconds -= elapsed;
       const cross = directions[walk][0] ? 'z' : 'x';
       const extent = box.half + RADIUS;
@@ -143,6 +169,7 @@ export class CorridorMovement {
       }
       // Each expanded crate fits inside its bay, so the tangent path is clear.
       const corner = positive ? high : low;
+      if (cross === 'z' && corner > this.forwardLimit) break;
       const time = Math.abs(corner - this[cross]) / SLIDE_SPEED;
       if (seconds + EPS < time) {
         this[cross] += (positive ? 1 : -1) * seconds * SLIDE_SPEED;
@@ -164,14 +191,14 @@ export class CorridorMovement {
     const sign = dx || dz;
     const start = this[axis];
     const goal = start + sign * seconds * speed;
-    let end = dx ? clamp(goal, LIMIT) : goal;
+    let end = dx ? clamp(goal, LIMIT) : Math.min(goal, this.forwardLimit);
     let contact: Crate | undefined;
     const first = Math.floor(this.z / BAY);
     const last = dx ? first : Math.floor(end / BAY);
     for (let i = first; ; i += sign) {
-      const box = crateAt(this.seed, i);
+      const box = this.boxAt(i);
       const extent = box.half + RADIUS;
-      if (Math.abs(this[cross] - box[cross]) < extent - EPS) {
+      if (this.solid(box) && Math.abs(this[cross] - box[cross]) < extent - EPS) {
         const face = box[axis] - sign * extent;
         if ((face - start) * sign >= -EPS && (end - face) * sign >= -EPS) {
           end = face;

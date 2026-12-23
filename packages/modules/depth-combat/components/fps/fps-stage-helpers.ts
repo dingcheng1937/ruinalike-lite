@@ -1,6 +1,9 @@
 import type { FirearmMotion } from '../../engine/firearm-motion';
+import { drawInteraction, drawStrike, poseContact } from './close-combat';
+import { axePoint } from '../../engine/drill-corridor';
 import { drawFirearm } from '../hud/firearm-view';
 import { enemyMotion, FALL_SECONDS } from './enemy-motion';
+import { rotateAnchor, sceneFor, type DrillView } from './drill-view';
 import { enemyViewDepth } from '../../engine/fps-arena-engine';
 import type { ArenaEnemy, ArenaEnvProp, ArenaEvent, ArenaIncomingAxe, FpsArenaEngine } from '../../engine/fps-arena-engine';
 import {
@@ -71,6 +74,7 @@ export interface WorldHitEntry {
 }
 
 export interface WorldHitTestResult {
+  bay?: number;
   axe?: ArenaIncomingAxe;
   prop?: WorldPropLayout;
   hits: WorldHitEntry[];
@@ -89,6 +93,7 @@ export interface FpsEventFeedbackOptions {
 }
 
 export interface FpsRenderCanvasContext {
+  drillView?: DrillView;
   canvas: HTMLCanvasElement;
   worldSpriteCanvas: HTMLCanvasElement | null;
   propScratchCanvas: HTMLCanvasElement | null;
@@ -113,7 +118,7 @@ export interface FpsRenderCanvasContext {
   worldAim: { x: number; y: number };
   lastMuzzle: { x: number; y: number };
   lockedEnemyUids: readonly string[];
-  impact?: { kind: string; side: string; timer: number; height: string };
+  impact?: { source?: string; kind: string; side: string; timer: number; height: string };
   fallAge?: ReadonlyMap<string, number>;
   damageArc?: { side: 'left' | 'center' | 'right'; timer: number };
   kickTimer?: number;
@@ -184,6 +189,39 @@ function tacticalLayout(
   const motion = enemyMotion(e, age);
   const p = projectTacticalEnemy((e.lanePosition ?? 0) - player.position,
     enemyViewDepth(e), worldW, worldH, player.crouchProgress, e.spec.range);
+  if (engine.corridor) {
+    const ground = projectTacticalGround((e.lanePosition ?? 0)-player.position,enemyViewDepth(e),worldW,worldH,player.crouchProgress);
+    // Keep an actual metre scale in drills, including the muzzle, eyes and cover edge.
+    const box = engine.corridor.boxes.find(b=>b.bay===e.coverBay);
+    const duck = box ? (e.duck ?? 0)*(1.82-box.height+.16) : 0;
+    p.height = ground.scale*1.82;
+    p.width = p.height*160/300;
+    const anchor = rotateAnchor(engine.corridor, ground.x, ground.y+duck*ground.scale - .54 * p.height);
+    p.x = anchor.x;
+    p.width *= anchor.scale;
+    p.height *= anchor.scale;
+    p.y = anchor.y + .54 * p.height;
+    // Ease into a shoulder-height composition at arm's length. Never lift a
+    // concealed actor above the crate or move a prone body off the floor.
+    if (!box && motion.pose !== 4 && engine.corridor.reachable(e)) {
+      p.y -= worldH * p.close * (.218 - Math.min(1,player.crouchProgress)*.135);
+    }
+    if (engine.interaction?.foe === e) {
+      const a = engine.interaction;
+      const {zoom,drop} = poseContact(a);
+      p.y += (zoom-1)*p.height*.68 - drop*worldH;
+      p.height *= zoom;
+      p.width *= zoom;
+      if (a.kind === 'finish') {
+        motion.pose = 4;
+        p.y = worldH*(.94+drop);
+      }
+      if (a.kind === 'kick' && a.ms>=220 && a.ms<365) {
+        motion.pose = 2;
+        motion.swayAngle = (a.ms-220)/30;
+      }
+    }
+  }
   // Pivot close-range motion around the sternum, keeping the head and knees reachable.
   const pivot = p.close * p.height * .54;
   const angle = motion.swayAngle * .08;
@@ -203,7 +241,8 @@ export function computeWorldEnemies(
   worldW = FPS_WORLD_W,
   worldH = FPS_WORLD_H,
 ): WorldEnemyLayout[] {
-  const living = [...engine.livingEnemies].sort((a, b) => b.visualDistance - a.visualDistance);
+  const living = engine.livingEnemies.filter(e => !engine.corridor || e.distance > 0)
+    .sort((a, b) => b.visualDistance - a.visualDistance);
   return living.map((e, idx) => {
     if (engine.tactical) return tacticalLayout(e, engine, worldW, worldH);
     const hud = enemyToHudShape(e, engine);
@@ -243,10 +282,14 @@ export function computeWorldProps(
   worldH = FPS_WORLD_H,
 ): WorldPropLayout[] {
   return engine.props
-    .filter((p) => !p.triggered)
+    .filter((p) => !p.triggered && (!engine.corridor || p.distance > 0))
     .map((p) => {
       if (engine.tactical) {
         const ground = projectTacticalGround(p.lane * TACTICAL_LANE_WIDTH - engine.tactical.position, p.distance, worldW, worldH, engine.tactical.crouchProgress);
+        if (engine.corridor) {
+          const anchor = rotateAnchor(engine.corridor, ground.x, ground.y);
+          return { prop: p, x: anchor.x, y: anchor.y, size: ground.scale * .8 * anchor.scale };
+        }
         return { prop: p, x: ground.x, y: ground.y, size: Math.max(35, ground.scale * 0.8) };
       }
       const z = Math.max(2.2, p.distance);
@@ -265,11 +308,22 @@ export function getAxeWorldState(
   worldW = FPS_WORLD_W,
   worldH = FPS_WORLD_H,
 ): { x: number; y: number; r: number } {
+  if (engine.tactical && engine.corridor && axe.flight) {
+    const p = engine.corridor;
+    const point = axePoint(axe.flight,axe.progress);
+    const depth = point.z-p.z;
+    const ground = projectTacticalGround(point.x-p.x,depth,worldW,worldH,engine.tactical.crouchProgress,.58);
+    const pos = rotateAnchor(p,ground.x,ground.y-point.y*ground.scale);
+    return {x:pos.x,y:pos.y,r:Math.max(12,Math.min(84,ground.scale*.13))};
+  }
   if (engine.tactical && axe.tacticalAttack) {
     const from = projectTacticalGround((axe.sourceLane ?? 0) - engine.tactical.position, axe.startDist, worldW, worldH, engine.tactical.crouchProgress);
     const to = projectTacticalGround(axe.tacticalAttack.center - engine.tactical.position, 1.5, worldW, worldH, engine.tactical.crouchProgress);
     const t = Math.min(1, axe.progress);
-    return { x: from.x + (to.x - from.x) * t, y: (from.y - from.scale * 1.4) * (1 - t) + (to.y - to.scale * 1.42) * t - Math.sin(t * Math.PI) * 70, r: 14 + t * 28 };
+    const x = from.x + (to.x - from.x) * t;
+    const y = (from.y - from.scale * 1.4) * (1 - t) + (to.y - to.scale * 1.42) * t - Math.sin(t * Math.PI) * 70;
+    const pt = engine.corridor ? rotateAnchor(engine.corridor,x,y) : {x,y};
+    return { x:pt.x, y:pt.y, r: 14 + t * 28 };
   }
   const thrower = computeWorldEnemies(engine, noSway, worldW, worldH).find(
     (l) => l.enemy.uid === axe.enemyUid,
@@ -296,14 +350,17 @@ export function hitTestWorldAll(
   worldH = FPS_WORLD_H,
 ): WorldHitTestResult {
   for (const axe of engine.incomingAxes) {
+    if (axe.flight && engine.corridor && sceneFor(engine.corridor)?.covers(wx,wy,axePoint(axe.flight,axe.progress).z-engine.corridor.z)) continue;
     const st = getAxeWorldState(engine, axe, noSway, worldW, worldH);
     if (Math.hypot(wx - st.x, wy - st.y) <= st.r + 8) {
       return { axe, hits: [] };
     }
   }
   let propHit: WorldPropLayout | undefined;
+  const scene = sceneFor(engine.corridor);
   if (includeProps && engine.props.length > 0) {
     for (const pl of computeWorldProps(engine, worldW, worldH)) {
+      if (scene?.covers(wx, wy, pl.prop.distance)) continue;
       if (Math.abs(wx - pl.x) <= pl.size * 0.44 && wy >= pl.y - pl.size && wy <= pl.y + 6) {
         if (!engine.tactical) return { prop: pl, hits: [] };
         if (!propHit || pl.prop.distance < propHit.prop.distance) propHit = pl;
@@ -315,6 +372,7 @@ export function hitTestWorldAll(
   );
   const hits: WorldHitEntry[] = [];
   for (const l of layouts) {
+    if (scene?.covers(wx, wy, l.enemy.visualDistance)) continue;
     if (propHit && propHit.prop.distance < l.enemy.visualDistance) break;
     const res = spriteBank.hitTestSprite(wx, wy, l.sheet, l.pose, l.parts, {
       x: l.x,
@@ -329,6 +387,7 @@ export function hitTestWorldAll(
     }
   }
   if (hits.length === 0 && propHit) return { prop: propHit, hits: [] };
+  if (!hits.length && scene) return { bay:scene.boxAt(wx,wy), hits };
   return { hits };
 }
 
@@ -632,7 +691,9 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   spriteCtx.scale(scale, scale);
   spriteCtx.translate(-cam.camX, -cam.camY);
 
-  if (engine.tactical) {
+  if (engine.corridor && ctx.drillView) {
+    ctx.drillView.draw(spriteCtx, engine.corridor, engine.tactical?.crouchProgress ?? 0, vp, cam);
+  } else if (engine.tactical) {
     drawTacticalCorridor(spriteCtx, worldW, worldH, engine.mutator?.atmosphere ?? 'standard', renderStyle, ctx.corridorTextures, engine.tactical, engine.room);
   }
 
@@ -716,27 +777,64 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     // Corpses never enter computeWorldEnemies or obscure a live target.
     for (const e of engine.enemies) {
       const age = ctx.fallAge?.get(e.uid);
-      if (e.hp > 0 || age === undefined || age >= FALL_SECONDS) continue;
+      if (engine.interaction?.foe === e || e.hp > 0 || age === undefined || age >= FALL_SECONDS) continue;
       spriteCtx.save();
       spriteCtx.globalAlpha = Math.min(1, (FALL_SECONDS - age) / .23);
+      ctx.drillView?.clip(spriteCtx, e.visualDistance);
       drawEnemy(tacticalLayout(e, engine, worldW, worldH, age));
       spriteCtx.restore();
     }
+    const actor = engine.interaction?.foe;
+    if (actor && actor.hp <= 0) layouts.push(tacticalLayout(actor, engine, worldW, worldH));
     const layers = [
       ...props.map((p) => ({ depth: p.prop.distance, draw: () => drawProp(p) })),
       ...layouts.map((l) => ({ depth: l.enemy.visualDistance, draw: () => drawEnemy(l) })),
     ];
-    for (const layer of layers.sort((a, b) => b.depth - a.depth)) layer.draw();
+    for (const layer of layers.sort((a, b) => b.depth - a.depth)) {
+      spriteCtx.save();
+      ctx.drillView?.clip(spriteCtx, layer.depth);
+      layer.draw();
+      spriteCtx.restore();
+    }
   } else {
     props.forEach(drawProp);
     layouts.forEach(drawEnemy);
   }
 
+  if (engine.corridor && axeImg) {
+    for (const l of layouts) {
+      const e = l.enemy, attack = e.tacticalAttack;
+      if (!attack || attack.isGrab || e.spec.ranged || !e.chargeMs || e.smashBay !== undefined) continue;
+      const t=1-((attack.windupMs ?? e.spec.windupMs)-e.chargeMs)/145;
+      if (t<=0) continue;
+      const k=t*t;
+      const heavy=attack.windupKind==='heavy';
+      const target = projectTacticalGround(attack.center-engine.corridor.x,1.2,worldW,worldH);
+      const end = rotateAnchor(engine.corridor,target.x,worldH*.53);
+      const span = l.height*(.19+.34*k);
+      spriteCtx.save();
+      ctx.drillView?.clip(spriteCtx,e.distance);
+      spriteCtx.translate(l.x+(end.x-l.x)*k+(heavy?-.07:-.24)*(1-k)*l.height,
+        (l.y-l.height*.94)*(1-k)+end.y*k);
+      spriteCtx.rotate((heavy?-.3:-1.28)+k*1.25);
+      spriteCtx.globalAlpha=Math.min(1,t*3);
+      spriteCtx.drawImage(axeImg,-span/2,-span/2,span,span);
+      spriteCtx.restore();
+    }
+  }
   for (const axe of engine.incomingAxes) {
     const st = getAxeWorldState(engine, axe, noSway, worldW, worldH);
     spriteCtx.save();
+    if (axe.flight && engine.corridor) ctx.drillView?.clip(spriteCtx,axePoint(axe.flight,axe.progress).z-engine.corridor.z);
     spriteCtx.translate(st.x, st.y);
-    spriteCtx.rotate(now * 0.022);
+    spriteCtx.rotate(axe.flight ? axe.progress*21 : now * 0.022);
+    if (axe.flight) {
+      spriteCtx.lineWidth = Math.max(1,st.r*.085);
+      spriteCtx.strokeStyle = '#f9c99d85';
+      spriteCtx.beginPath();
+      spriteCtx.arc(0,0,st.r*.88,-3.85,-1.66);
+      spriteCtx.stroke();
+    }
     if (axeImg) {
       const sz = st.r * 2.1;
       spriteCtx.drawImage(axeImg, -sz / 2, -sz / 2, sz, sz);
@@ -787,7 +885,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     spriteCtx.save();
     spriteCtx.translate(0, dy);
   }
-  if (engine.grabbedByUid) {
+  if (engine.grabbedByUid || engine.interaction) {
     // Both hands are pinned. Do not fall back to a different weapon sheet.
     nextMuzzle = { x: width / 2, y: height };
   } else if (ctx.firearm) {
@@ -837,8 +935,23 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       overlayCtx.restore();
     }
 
-    if (ctx.firearm) drawFirearm(overlayCtx, ctx.firearm);
     vfx.drawShells(overlayCtx);
+    if (engine.interaction) {
+      const actor = layouts.find(l=>l.enemy===engine.interaction?.foe);
+      const anchorX = actor ? width/2+(actor.x-cam.camX)*scale : width/2;
+      drawInteraction(overlayCtx,engine,width,height,anchorX);
+      return nextMuzzle;
+    }
+    if (ctx.firearm) {
+      overlayCtx.save();
+      if (engine.corridor && impact?.timer && ['hurt','block','parry'].includes(impact.kind)) {
+        const force = Math.sin(impact.timer/.32*Math.PI)*impact.timer/.32;
+        overlayCtx.translate((impact.side==='left'?1:-1)*width*.05*force,height*(impact.source==='heavy'?.17:.1)*force);
+        overlayCtx.rotate((impact.side==='left'?1:-1)*.04*force);
+      }
+      drawFirearm(overlayCtx, ctx.firearm);
+      overlayCtx.restore();
+    }
 
     // Keep cues attached to the attacker's silhouette.
     overlayCtx.save();
@@ -899,7 +1012,10 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       overlayCtx.stroke();
     }
     overlayCtx.restore();
-    if (impact && impact.timer > 0) drawContactCue(overlayCtx, width, height, impact);
+    if (impact && impact.timer > 0) {
+      if (engine.corridor && impact.source) drawStrike(overlayCtx,width,height,impact.kind,impact.source,impact.side,impact.timer/.32,axeImg);
+      drawContactCue(overlayCtx, width, height, impact);
+    }
     if (!ctx.firearm && ctx.showReticle) drawSpectrumReticle(overlayCtx, screenAim, w, aim, juice);
     return nextMuzzle;
   }

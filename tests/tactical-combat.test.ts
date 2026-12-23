@@ -25,6 +25,61 @@ import {
   resolveRe4WeaponSpec,
 } from '../packages/modules/depth-combat/engine/fps-weapons.ts';
 
+test('drill movement changes depth without moving the barrel or an idle foe in world space', () => {
+  const c = new FpsArenaEngine(createFpsRunCatalog(), {
+    tacticalMovement: true, customWave: loadingBayWave(),
+  });
+  assert.equal(c.corridor, undefined);
+  c.enableDrillCorridor(42);
+  const p = c.corridor!;
+  const foe = c.enemies[0];
+  const barrel = c.props[0];
+  const z = foe.distance, propZ = barrel.distance;
+  foe.restMs = 5000;
+  c.enemies[1].restMs = 5000;
+  p.key('KeyW', true);
+  c.step(.2);
+  assert.equal(p.z, .45);
+  assert.equal(foe.distance + p.z, z);
+  assert.equal(foe.visualDistance, foe.distance);
+  assert.equal(barrel.distance + p.z, propZ);
+  p.key('KeyW', false);
+  p.key('ShiftLeft', true);
+  p.key('KeyS', true);
+  c.step(.2);
+  assert.ok(Math.abs(p.z + .6) < 1e-8);
+  assert.equal(c.tactical!.backstepCooldown, 0);
+  assert.ok(Math.abs(foe.distance + p.z - z) < 1e-8);
+  assert.ok(Math.abs(barrel.distance + p.z - propZ) < 1e-8);
+  p.release();
+  c.resetWave();
+  assert.equal(c.corridor, undefined);
+});
+
+test('a crate blocks a drill melee hit and prevents pursuit through its footprint', () => {
+  const c = new FpsArenaEngine(createFpsRunCatalog(), {
+    tacticalMovement: true, customWave: loadingBayWave(),
+  });
+  c.enableDrillCorridor(42);
+  const p = c.corridor!;
+  const box = p.boxAt(0);
+  const foe = c.enemies[0];
+  p.x = c.tactical!.position = foe.lanePosition = box.x;
+  p.z = box.z - 1;
+  foe.distance = foe.visualDistance = 2;
+  assert.equal(p.reachable(foe), false);
+  const hp = foe.hp;
+  c.triggerQuickKnife('light');
+  assert.equal(foe.hp, hp);
+  for (let i = 0; i < 160; i++) {
+    c.step(1/60);
+    const gap = Math.max(Math.abs(foe.lanePosition! - box.x), Math.abs(foe.distance + p.z - box.z));
+    assert.ok(gap >= box.half + .26 - 1e-7);
+  }
+  foe.distance = -.5;
+  assert.equal(p.reachable(foe), false);
+});
+
 function partsEncounter(spec = PART_DRILL_THROWER) {
   const c = new FpsArenaEngine(createFpsRunCatalog(), {
     tacticalMovement: true,
@@ -728,4 +783,231 @@ test('Spectrum grid stores independent magazines and one reserve per ammunition 
  c.selectSlot(1);
  assert.equal(c.activeAmmo?.reserve,14);
  assert.equal(c.countGridAmmo('pistol_round'),57);
+});
+
+function corridorFight(n = 1) {
+  const c = new FpsArenaEngine(createFpsRunCatalog(), {
+    tacticalMovement: true,
+    rng: () => 0.99,
+    customWave: {
+      key: 'drill',
+      label: '近身',
+      desc: '',
+      enemies: Array.from({ length: n }, (_, i) => ({
+        spec: ENEMY_SPECS.infected,
+        distance: 1.6 + i * 3,
+      })),
+    },
+  });
+  c.enableDrillCorridor(42);
+  const p = c.corridor!,
+    e = c.enemies[0];
+  e.lanePosition = 0;
+  return { c, p, e, player: c.tactical! };
+}
+
+test('drill front line stops a dash even alongside prone enemies, updates immediately on death', () => {
+  const { c, p, e } = corridorFight(2);
+  e.proneMs = 2000;
+  p.x = 1.3;
+  p.key('KeyW', true);
+  p.key('ShiftLeft', true);
+  c.step(0.2);
+  assert.equal(e.distance, 1.55);
+  assert.equal(p.dodging, null);
+  assert.ok(p.frontBlocked);
+  assert.equal(c.getProneFinishTarget(), null);
+  e.hp = 0;
+  c.step(0.2);
+  assert.ok(p.z > 0.48);
+});
+
+test('drill F needs facing and proximity, freezes world, applies kick and knife only at contact', () => {
+  const { c, p, e } = corridorFight(2);
+  const other = c.enemies[1];
+  other.stunMs = 340;
+  e.downMs = 1500;
+  e.lanePosition = 0.65;
+  assert.equal(c.getExecutionTarget(), null);
+  e.lanePosition = 0;
+  p.yaw = 42;
+  assert.equal(c.getExecutionTarget(), null);
+  p.yaw = 0;
+  e.distance = 1.91;
+  assert.equal(c.getExecutionTarget(), null);
+  e.distance = 1.6;
+  const hp = e.hp,
+    knife = c.knife;
+  c.incomingAxes.push({
+    id: 'a',
+    enemyUid: other.uid,
+    startDist: 6,
+    progress: 0.4,
+    durationMs: 900,
+    damage: 20,
+    xOffset: 0,
+    defended: null,
+  });
+  c.triggerExecute();
+  c.step(0.18);
+  assert.equal(e.hp, hp);
+  c.triggerExecute();
+  c.step(0.08);
+  assert.equal(e.hp, hp - 70);
+  c.step(0.3);
+  assert.equal(other.stunMs, 340);
+  assert.equal(c.elapsedMs, 0);
+  assert.equal(c.incomingAxes[0].progress, 0.4);
+  assert.equal(c.getProneFinishTarget(), null);
+  c.incomingAxes = [];
+  other.hp = 0;
+  p.key('KeyW', true);
+  c.step(0.9);
+  p.release();
+  assert.equal(c.getProneFinishTarget(), e);
+  c.triggerExecute();
+  c.step(0.35);
+  assert.equal(c.knife, knife);
+  c.step(0.15);
+  assert.equal(c.knife, knife - 18);
+  assert.equal(c.outcome, null);
+  c.step(0.4);
+  assert.equal(c.outcome, 'victory');
+});
+
+test('drill crouch, peek, axe interception and break persist across bays without piercing', () => {
+  const { c, p, e, player } = corridorFight();
+  e.restMs = 10000;
+  e.distance = 5;
+  const b = p.boxAt(0);
+  p.z = b.z - b.half - 0.24;
+  p.x = player.position = b.x;
+  player.crouching = true;
+  c.step(0.3);
+  assert.equal(p.shelter?.bay, 0);
+  assert.ok(1.56 - 0.47 * player.crouchProgress < b.height);
+  const axe = (ty: number) =>
+    c.incomingAxes.push({
+      id: 'ax',
+      enemyUid: e.uid,
+      startDist: 5,
+      progress: 0,
+      durationMs: 300,
+      damage: 20,
+      xOffset: 0,
+      defended: null,
+      flight: { x: b.x, z: p.z + 5, y: 1.6, tx: b.x, tz: p.z, ty },
+      tacticalAttack: createEnemyAttack(player, 'ranged', 0),
+    });
+  axe(0.8);
+  c.step(0.31);
+  assert.equal(p.integrity(0), 66);
+  assert.equal(c.hp, 100);
+  player.aiming = true;
+  c.step(0.25);
+  assert.ok(1.56 - 0.47 * player.crouchProgress > b.height);
+  axe(b.height + 0.14);
+  c.step(0.31);
+  assert.equal(c.hp, 80);
+  const hp = e.hp;
+  c.triggerQuickKnife('light');
+  c.triggerQuickKnife('light');
+  assert.equal(p.integrity(0), 0);
+  assert.equal(e.hp, hp);
+  assert.equal(p.shelter, undefined);
+  p.key('KeyW', true);
+  p.advance(player, 3);
+  p.release();
+  assert.ok(p.z > b.z + 4);
+  p.key('KeyS', true);
+  p.advance(player, 3);
+  assert.ok(!p.boxes.some((box) => box.bay === 0));
+  assert.equal(p.solid(p.boxAt(0)), false);
+});
+
+test('drill melee destroys a shelter before damaging its occupant', () => {
+  const { c, p, e, player } = corridorFight();
+  const b = p.boxAt(0);
+  p.z = b.z - b.half - 0.24;
+  p.x = e.lanePosition = player.position = b.x;
+  player.crouching = true;
+  e.distance = e.visualDistance = 2.4;
+  for (let i = 0; i < 600 && p.solid(b); i++) c.step(1 / 60);
+  assert.equal(p.integrity(0), 0);
+  assert.equal(c.hp, 100);
+  assert.ok(e.recoveryMs);
+  for (let i = 0; i < 300 && c.hp === 100; i++) c.step(1 / 60);
+  assert.ok(c.hp < 100);
+});
+
+test('drill grab gives full input window after latch, freezes timers through timeout and exit', () => {
+  const { c, e, p } = corridorFight();
+  e.attackIndex = 3;
+  for (let i = 0; i < 150 && !c.interaction; i++) c.step(0.016);
+  assert.equal(c.interaction?.kind, 'grab');
+  const elapsed = c.elapsedMs;
+  c.step(0.24);
+  assert.equal(c.triggerGrabEscape(), null);
+  assert.equal(c.grabRemainingMs, 1400);
+  c.step(0.02);
+  c.step(1.4);
+  assert.equal(c.interaction?.kind, 'toss');
+  assert.ok(c.hp < 100);
+  const worldZ=e.distance+p.z;
+  c.step(0.35);
+  assert.ok(p.z < -.6);
+  assert.ok(Math.abs(e.distance+p.z-worldZ)<1e-6);
+  assert.equal(c.elapsedMs, elapsed);
+  assert.equal(c.interaction, undefined);
+});
+
+test('box corner and wall do not starve the only available squad attacker', () => {
+  for (const x of [-1.61, -1.12, 2]) {
+    const c = new FpsArenaEngine(createFpsRunCatalog(), {
+      tacticalMovement: true,
+      rng: () => 0.99,
+      customWave: {
+        key: 'drill',
+        label: '侧墙',
+        desc: '',
+        enemies: [
+          { spec: ENEMY_SPECS.infected, distance: 4 },
+          { spec: ENEMY_SPECS.thrower, distance: 8.5 },
+          { spec: ENEMY_SPECS.infected, distance: 5.5 },
+        ],
+      },
+    });
+    c.enableDrillCorridor(42);
+    const p = c.corridor!;
+    p.x = x;
+    p.key('KeyW', true);
+    c.toggleCrouch();
+    const actors = new Set<string>();
+    for (let i = 0; i < 900; i++) {
+      c.step(1 / 60);
+      const winding = c.enemies.filter((e) => e.chargeMs > 0);
+      if (winding[0]) actors.add(winding[0].uid);
+      assert.ok(winding.length <= 1);
+      assert.ok(c.livingEnemies.every((e) => e.distance >= 1.55 - 1e-6));
+    }
+    assert.ok(actors.size >= 2);
+    assert.ok(c.hp < 100);
+    if (x === -1.61) assert.equal(p.integrity(0), 0);
+  }
+});
+
+test('thrower seeks a box after the first throw and exposes itself before throwing again', () => {
+  const { c, foe } = partsEncounter(ENEMY_SPECS.thrower);
+  c.enableDrillCorridor(42);
+  let hidden = false,
+    peeked = false;
+  for (let i = 0; i < 800; i++) {
+    c.step(1 / 60);
+    if (foe.duck === 1 && foe.coverBay === 0) hidden = true;
+    if (foe.chargeMs > 0) {
+      assert.equal(foe.duck, 0);
+      if (hidden) peeked = true;
+    }
+  }
+  assert.ok(hidden && peeked);
 });

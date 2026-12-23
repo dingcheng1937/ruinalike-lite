@@ -1,0 +1,267 @@
+import type { FpsArenaEngine } from '../../engine/fps-arena-engine';
+
+type Ink = CanvasRenderingContext2D;
+type Action = NonNullable<FpsArenaEngine['interaction']>;
+const unit = (v: number) => Math.min(1, Math.max(0, v));
+const ease = (v: number) => {
+  const t = unit(v);
+  return t * t * (3 - 2 * t);
+};
+
+function shape(c: Ink, path: string, fill: string | CanvasGradient, line = '#110f10', weight = 3) {
+  const p = new Path2D(path);
+  c.fillStyle = fill;
+  c.fill(p);
+  c.strokeStyle = line;
+  c.lineWidth = weight;
+  c.stroke(p);
+}
+
+function leather(c: Ink, w = 66) {
+  const g = c.createLinearGradient(-w, 0, w, 0);
+  ['#0b0d0f', '#343033', '#544e47', '#272528', '#111217'].forEach((s, i) =>
+    g.addColorStop(i / 4, s),
+  );
+  return g;
+}
+
+function blade(c: Ink) {
+  shape(c, 'M-12 30 L-13 -184 Q-11 -220 14 -243 L15 30Z', '#a8b3af');
+  shape(c, 'M-10 11 L-10 -181 L6 -215 L5 15Z', '#4c5559', '#262627', 1);
+  shape(c, 'M8 -222 L13 -237 L13 0 L8 0Z', '#e4f0e6', '#cdd5d1', 1);
+  shape(c, 'M-37 0 L32 -2 L36 9 L14 13 L16 125 L-17 125 L-16 14 L-36 11Z', leather(c, 28));
+}
+
+// Local origin is the knuckles. The sleeve follows the vector from wrist to elbow.
+function arm(
+  c: Ink,
+  x: number,
+  y: number,
+  side: number,
+  tilt: number,
+  scale: number,
+  knife = false,
+  hostile = false,
+) {
+  c.save();
+  c.translate(x, y);
+  c.scale(side * scale, scale);
+  c.rotate(tilt);
+  const fill = leather(c);
+  const glove = hostile ? '#885943' : fill;
+  const shade = hostile ? '#4d3028' : '#201e20';
+  const light = hostile ? '#c4916e' : '#8c8070';
+  if (hostile) {
+    const skin = c.createLinearGradient(-42, 0, 40, 0);
+    skin.addColorStop(0, '#43261d');
+    skin.addColorStop(0.45, '#b47a59');
+    skin.addColorStop(1, '#633525');
+    shape(c, 'M-32 30 Q-62 102 -32 153 Q6 192 39 146 L39 40Z', skin);
+    shape(c, 'M-38 122 L-22 149 L17 160 L33 137 L23 147 L-9 144Z', '#6b3927', '#653825', 1);
+  } else {
+    shape(
+      c,
+      'M-35 44 L38 49 L59 126 Q76 158 69 173 L109 397 L-113 396 L-62 164 L-66 131Z',
+      hostile ? '#776043' : fill,
+    );
+    shape(c, 'M-42 65 L46 65 L59 126 L-3 138 L-60 119Z', hostile ? '#a28266' : '#292929');
+    shape(c, 'M-53 128 L-62 166 L23 195 L-43 163 L-11 156 L-39 153Z', shade, shade, 1);
+  }
+  shape(c, 'M-45 15 Q-42 -13 -27 -24 L33 -18 Q64 8 41 66 L-25 74 L-46 45Z', glove);
+  if (knife) {
+    c.save();
+    c.translate(-41, 26);
+    c.rotate(-2.35);
+    blade(c);
+    c.restore();
+  }
+  for (let i = 3; i >= 0; i--) {
+    c.save();
+    c.translate(-30 + i * 20, Math.abs(i - 1) * 5);
+    c.rotate((i - 1) * 0.08);
+    shape(c, 'M-11 18 L-11 -17 Q-6 -35 8 -27 L12 -20 L10 11 L4 18Z', glove, '#171515', 2);
+    shape(c, 'M-7 -19 L-4 -24 L6 -22 L7 -18Z', light, shade, 1);
+    c.restore();
+  }
+  shape(c, 'M-26 57 Q-58 50 -60 19 L-54 0 Q-47 -9 -38 0 L-29 18 L-10 30Z', glove);
+  shape(c, 'M-23 32 L23 23 L33 42 L-7 54Z', shade, '#151516', 1);
+  if (!hostile) {
+    shape(c, 'M-43 68 L43 60 L50 85 L-46 94Z', '#181b1e');
+    shape(c, 'M-32 69 L-8 67 L-7 85 L-31 86Z', '#78736a', '#212224', 3);
+  }
+  c.restore();
+}
+
+function boot(c: Ink, x: number, y: number, k: number) {
+  c.save();
+  c.translate(x, y);
+  c.rotate(-0.32 + 0.18 * k);
+  c.scale(0.85 + 0.28 * k, 0.85 + 0.28 * k);
+  shape(c, 'M-57 96 L51 78 Q77 128 69 166 L112 436 L-151 438 L-91 179Z', leather(c, 112));
+  shape(c, 'M-75 142 L20 200 L-22 167 L62 147 L-7 151Z', '#14161a');
+  shape(c, 'M-57 104 L-65 -38 Q-60 -86 -10 -88 Q49 -87 61 -48 L54 112 L4 138Z', '#101116');
+  shape(c, 'M-52 50 L-55 -45 Q-21 -98 38 -65 L54 -37 L47 92 L-43 109Z', leather(c));
+  shape(c, 'M-54 -11 Q-5 -29 51 -14 L52 -42 Q13 -87 -42 -58Z', leather(c, 78));
+  for (let i = 0; i < 5; i++) {
+    c.save();
+    c.translate(0, 1 + i * 19);
+    shape(c, 'M-29 0 L29 9 M28 0 L-28 9', '#0000', '#0a0c0c', 7);
+    shape(c, 'M-29 0 L29 9 M28 0 L-28 9', '#0000', '#6d685d', 2);
+    c.restore();
+  }
+  c.restore();
+}
+
+// The same interaction time drives the foreground and the actor in the world layer.
+export function poseContact(a: Action) {
+  const t = a.ms / a.duration;
+  if (a.kind === 'kick') return { zoom: 1, drop: 0 };
+  if (a.kind === 'finish') {
+    const bend = ease(t * 3) * (1 - ease((t - 0.74) * 4));
+    return { zoom: 1 + 0.38 * bend, drop: -0.09 * bend };
+  }
+  const pull = a.kind === 'grab' ? ease(a.ms / 260) : 1 - ease(t);
+  return { zoom: 1 + 1.02 * pull, drop: 0.18 * pull };
+}
+
+export function drawInteraction(
+  c: Ink,
+  engine: FpsArenaEngine,
+  w: number,
+  h: number,
+  anchorX: number,
+) {
+  const a = engine.interaction!;
+  const t = a.ms / a.duration;
+  const edge = c.createRadialGradient(w * 0.5, h * 0.47, h * 0.1, w * 0.5, h * 0.47, w * 0.6);
+  edge.addColorStop(0, '#100e0c00');
+  edge.addColorStop(1, a.kind === 'toss' ? '#7a180ec2' : '#100e0cbd');
+  c.save();
+  c.fillStyle = edge;
+  c.fillRect(0, 0, w, h);
+  c.translate(anchorX, 0);
+  c.scale(h / 720, h / 720);
+  if (a.kind === 'kick') {
+    const k = ease(t / 0.4) * (1 - ease((t - 0.43) / 0.57));
+    boot(c, 180 - 108 * k, 850 - 458 * k + Math.sin(Math.PI * k) * -48, k);
+    arm(c, -290 - 82 * k, 755 - 200 * k, -1, 0.54, 1);
+  } else if (a.kind === 'finish') {
+    const down = ease(t / 0.3) * (1 - ease((t - 0.72) / 0.28));
+    const thrust = ease((t - 0.29) / 0.19) * (1 - ease((t - 0.57) / 0.21));
+    arm(c, -280 + 184 * down, 820 - 318 * down, -1, -0.61, 1);
+    arm(
+      c,
+      448 - 161 * down - 83 * thrust,
+      896 - 780 * down + 120 * thrust,
+      1,
+      -0.75 + 0.61 * thrust,
+      1.09,
+      true,
+    );
+  } else {
+    const pull = a.kind === 'grab' ? ease(a.ms / 260) : 1 - ease(t);
+    const fight = a.kind === 'grab' ? Math.sin(a.ms * 0.043) * 5 + engine.struggleCount * 12 : 0;
+    for (const side of [-1, 1]) {
+      c.save();
+      // Attach the grasp to the shoulders, fading into the sprite's own
+      // arms as the enemy recoils out of reach.
+      c.globalAlpha = ease((pull - 0.45) / 0.4);
+      c.translate(side * (102 + 122 * pull + fight), 475 - 49 * pull);
+      c.rotate(side * 2.95);
+      arm(c, 0, 0, side, 0, 0.5 + pull * 0.43, false, true);
+      c.restore();
+      const stab = a.kind === 'stab' && side === 1 ? Math.sin(Math.PI * t) : 0;
+      arm(
+        c,
+        side * (304 - 114 * pull + fight - 126 * stab),
+        876 - 427 * pull - 215 * stab,
+        side,
+        -0.44 + stab * 1.25,
+        1.25,
+        !!stab,
+      );
+    }
+  }
+  c.restore();
+}
+
+export function drawStrike(
+  c: Ink,
+  w: number,
+  h: number,
+  kind: string,
+  source: string,
+  side: string,
+  life: number,
+  axe?: CanvasImageSource | null,
+) {
+  const t = 1 - life,
+    hurt = kind === 'hurt',
+    guard = kind === 'block' || kind === 'parry';
+  const sign = side === 'left' ? -1 : 1;
+  c.save();
+  if (hurt) {
+    const g = c.createRadialGradient(
+      w * (0.5 - 0.13 * sign),
+      h * 0.52,
+      h * 0.13,
+      w * 0.5,
+      h * 0.5,
+      w * 0.56,
+    );
+    g.addColorStop(0, '#33000000');
+    g.addColorStop(0.72, '#9b170a66');
+    g.addColorStop(1, '#b11e0dd9');
+    c.globalAlpha = life * life;
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, h);
+  }
+  c.globalAlpha = life;
+  c.translate(w / 2, h / 2);
+  c.scale((sign * h) / 720, h / 720);
+  if (hurt) {
+    const recoil = Math.sin(Math.PI * t) ** 0.65;
+    arm(c, -305 - 100 * t, 534 - 318 * recoil, -1, -0.35 - 0.6 * recoil, 0.92);
+  }
+  if (source === 'axe') {
+    if (hurt && axe && t < 0.56) {
+      c.save();
+      c.globalAlpha = 1 - ease(t / 0.56);
+      c.translate(12 + 148 * t, 148 + 630 * t);
+      c.rotate(-0.7 + t * 2.8);
+      const r = 114 + 178 * t;
+      c.drawImage(axe, -r, -r, r * 2, r * 2);
+      c.restore();
+    }
+    if (guard) {
+      c.translate(40 + 610 * t, -50 - 380 * t);
+      c.rotate(t * 11);
+      shape(c, 'M-6 -60 L8 -60 L10 121 L-7 121Z', '#6f4738');
+      shape(c, 'M-16 -66 L77 -94 Q109 -51 79 -4 L-16 -31Z', '#9babae');
+    }
+  } else if (!hurt && !guard && source !== 'wood') {
+    c.translate(340 + t * 550, -180 + t * 520);
+    c.rotate(1.6 + 2 * t);
+    if (axe) c.drawImage(axe, -94, -94, 188, 188);
+  } else if (hurt || guard) {
+    c.rotate(source === 'heavy' ? 1.25 : -0.49);
+    c.translate(-t * 525, 0);
+    shape(
+      c,
+      'M-362 7 Q-84 -51 350 -16 L360 0 Q-63 5 -362 7Z',
+      guard ? '#ddffffba' : '#ffb185b8',
+      '#ffeecc88',
+      2,
+    );
+  }
+  if (hurt || guard)
+    for (let i = 0; i < 19; i++) {
+      c.save();
+      c.rotate(i * 2.4);
+      c.translate(20 + t * (90 + i * 18), 0);
+      c.fillStyle = guard ? '#fff4b2' : '#ae2719';
+      c.fillRect(0, 0, 7 + (i % 7) * 5, 2 + (i % 4));
+      c.restore();
+    }
+  c.restore();
+}
