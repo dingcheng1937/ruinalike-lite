@@ -79,7 +79,7 @@ export class TacticalPlayer {
       this.position = this.end + (this.start - this.end) * (this.dashRemaining / .2) ** 2;
     }
     const crouchMult = 1 - this.crouchProgress * 0.4;
-    const speed = (this.aiming ? .94 : 1.9) * (this.guardHeld ? .45 : 1) * crouchMult;
+    const speed = (this.aiming ? 1.152 : 1.9) * (this.guardHeld ? .45 : 1) * crouchMult;
     this.position = Math.max(-MOVE_LIMIT, Math.min(MOVE_LIMIT, this.position + this.direction * speed * walking));
     this.crouchProgress = approachPosition(this.crouchProgress, this.crouching ? 1 : 0, dt * 7);
   }
