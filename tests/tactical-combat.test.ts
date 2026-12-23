@@ -287,7 +287,7 @@ test('focused probabilistic crit, Wince with guard protection, and slow stance d
   assert.ok(f3.stance > 20 && stanceAfterFirst < ENEMY_SPECS.infected.maxStance);
 });
 
-test('knife parry (-2, instant stagger) vs passive guard (-10, 0 HP damage, recovery) vs grab escape (-20)', () => {
+test('knife parry (-2, instant stagger) vs passive guard (-10, 0 HP damage, recovery) vs grab bypass', () => {
   // Perfect parry: -2 knife, 0 HP loss, face stagger at >=2.35m
   const parry = createEncounter(0);
   const startKnife = parry.knife;
@@ -313,32 +313,19 @@ test('knife parry (-2, instant stagger) vs passive guard (-10, 0 HP damage, reco
   assert.equal(block.knife, bkStart - 10);
   assert.ok((block.enemies[0].recoveryMs ?? 0) > 0);
 
-  // Grab bypasses passive block -> latches -> escape costs 20 knife
+  // Passive guard and the knife cannot release a latched grab.
   const grab = createEncounter(3);
-  assert.equal(grab.enemies[0].tacticalAttack?.isGrab, true);
   grab.triggerGuard();
-  grab.step(0.85);
+  grab.step(.85);
+  const knife = grab.knife;
   assert.equal(grab.grabbedByUid, grab.enemies[0].uid);
-  const knifeBeforeEsc = grab.knife;
-  const hpBeforeEsc = grab.enemies[0].hp;
-  const escEv = grab.triggerGrabEscape();
-  assert.ok(escEv && escEv.label.includes('脱困'));
-  assert.equal(grab.grabbedByUid, null);
-  assert.equal(grab.knife, knifeBeforeEsc - 20);
-  assert.equal(grab.hp, 100);
-  assert.equal(grab.enemies[0].hp, hpBeforeEsc - 25);
-  assert.ok(grab.enemies[0].distance >= 2.8);
-
-  // Without durability, player takes full grab damage when timer expires
-  const noKnifeGrab = createEncounter(3);
-  noKnifeGrab.knife = 5;
-  noKnifeGrab.step(0.85);
-  assert.ok(noKnifeGrab.grabbedByUid);
-  assert.equal(noKnifeGrab.triggerGrabEscape()?.label, '刀耐久不足，无法脱困');
-  noKnifeGrab.step(1.5);
-  assert.equal(noKnifeGrab.grabbedByUid, null);
-  assert.equal(noKnifeGrab.hp, 74);
-  assert.ok(noKnifeGrab.enemies[0].distance <= noKnifeGrab.enemies[0].spec.range);
+  assert.equal(grab.triggerGuard(), null);
+  assert.deepEqual(grab.triggerQuickKnife(), []);
+  assert.equal(grab.knife, knife);
+  assert.equal(grab.struggleCount, 0);
+  assert.equal(grab.step(1.5).filter(ev => ev.kind === 'hurt').length, 3);
+  assert.equal(grab.hp, 85);
+  assert.ok(grab.grabbedByUid);
 });
 
 test('lateral grab rolls once on real movement and can be dodged or ducked', () => {
@@ -361,7 +348,7 @@ test('lateral grab rolls once on real movement and can be dodged or ducked', () 
   assert.equal(locked.enemies[0].tacticalAttack?.windupKind, 'fast');
 });
 
-test('struggle charges only the fourth input, cannot self-kill and resets on timeout', () => {
+test('four presses escape at any HP, partial progress persists, pause freezes damage', () => {
   const c = createEncounter(3);
   c.step(.7);
   assert.ok(c.grabbedByUid);
@@ -375,9 +362,13 @@ test('struggle charges only the fourth input, cannot self-kill and resets on tim
   c.step(2);
   assert.equal(c.struggle(), null);
   assert.equal(c.struggleCount, 3);
+  assert.equal(c.hp, 100);
   c.paused = false;
+  c.step(1);
+  assert.equal(c.struggleCount, 3);
+  assert.equal(c.hp, 90);
   assert.equal(c.struggle()?.kind, 'safe');
-  assert.equal(c.hp, 92);
+  assert.equal(c.hp, 90);
   assert.equal(c.knife, knife);
   assert.equal(c.grabbedByUid, null);
   assert.equal(c.struggleCount, 0);
@@ -385,13 +376,27 @@ test('struggle charges only the fourth input, cannot self-kill and resets on tim
   assert.ok(c.enemies[0].distance >= 2.8);
   const low = createEncounter(3);
   low.step(.7);
-  low.hp = 8;
+  low.hp = 1;
   for (let i = 0; i < 4; i++) low.struggle();
-  assert.equal(low.hp, 8);
-  assert.ok(low.grabbedByUid);
-  low.step(1.41);
+  assert.equal(low.hp, 1);
   assert.equal(low.grabbedByUid, null);
+  assert.equal(low.outcome, null);
+});
+
+test('grab damage only records remaining HP and death stops the QTE', () => {
+  const low = createEncounter(3);
+  low.step(.7);
+  low.hp = 8;
+  low.struggle();
+  const events = low.step(4);
+  assert.deepEqual(events.map(e => e.dmg), [5, 3]);
+  assert.equal(low.hp, 0);
+  assert.equal(low.stats.damageTaken, 8);
+  assert.equal(low.grabbedByUid, null);
+  assert.equal(low.struggleCount, 0);
   assert.equal(low.outcome, 'defeated');
+  assert.equal(low.struggle(), null);
+  assert.deepEqual(low.step(1), []);
 });
 
 test('a close enemy holds ground through recovery and chains another attack', () => {
@@ -928,25 +933,30 @@ test('drill melee destroys a shelter before damaging its occupant', () => {
   assert.ok(c.hp < 100);
 });
 
-test('drill grab gives full input window after latch, freezes timers through timeout and exit', () => {
-  const { c, e, p } = corridorFight();
+test('drill grab drains from latch until death and freezes combat during the QTE', () => {
+  const { c, e } = corridorFight();
   e.attackIndex = 3;
-  for (let i = 0; i < 150 && !c.interaction; i++) c.step(0.016);
+  for (let i = 0; i < 150 && !c.interaction; i++) c.step(.016);
   assert.equal(c.interaction?.kind, 'grab');
   const elapsed = c.elapsedMs;
-  c.step(0.24);
-  assert.equal(c.triggerGrabEscape(), null);
-  assert.equal(c.grabRemainingMs, 1400);
-  c.step(0.02);
-  c.step(1.4);
-  assert.equal(c.interaction?.kind, 'toss');
-  assert.ok(c.hp < 100);
-  const worldZ=e.distance+p.z;
-  c.step(0.35);
-  assert.ok(p.z < -.6);
-  assert.ok(Math.abs(e.distance+p.z-worldZ)<1e-6);
+  c.step(.24);
+  assert.equal(c.struggle(), null);
+  assert.equal(c.struggleCount, 0);
+  c.step(.519);
+  assert.equal(c.hp, 100);
+  c.step(.001);
+  assert.equal(c.hp, 95);
+  c.struggle();
+  c.step(9.499);
+  assert.equal(c.hp, 5);
+  assert.equal(c.struggleCount, 1);
+  assert.equal(c.interaction?.kind, 'grab');
+  c.step(.001);
+  assert.equal(c.outcome, 'defeated');
+  assert.equal(c.hp, 0);
   assert.equal(c.elapsedMs, elapsed);
   assert.equal(c.interaction, undefined);
+  assert.equal(c.grabbedByUid, null);
 });
 
 test('box corner and wall do not starve the only available squad attacker', () => {

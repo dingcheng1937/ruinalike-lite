@@ -275,7 +275,7 @@ function exitToTitle(): void {
               <li><kbd>SPACE</kbd><span>一键小刀格挡 / 白金闪光完美弹反</span></li>
               <li><kbd>V</kbd><span>一键快刀挥砍打断与近身补刀</span></li>
               <li><kbd>E</kbd><span>蹲伏躲飞斧或扑抓，贴脸横移易引发扑抓</span></li>
-              <li><kbd>被抓</kbd><span>V 或空格刺退（刀 −20），连按 F 四次挣脱（生命 −8）</span></li>
+              <li><kbd>被抓</kbd><span>连按 F 四次填满挣脱条，被抓期间持续扣血直至死亡</span></li>
               <li><kbd>F</kbd><span>踉跄敌人免费回旋踢（震退周围）</span></li>
               <li><kbd>C</kbd><span>狙击开镜屏息稳枪</span></li>
               <li><kbd>R</kbd><span>整备旋转物品 / 战斗换弹散热</span></li>

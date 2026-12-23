@@ -121,16 +121,6 @@ export class DrillCorridor extends CorridorMovement {
     this.boxes = this.bays.filter((b) => this.solid(b));
   }
 
-  // No walk input or automatic sliding during a forced retreat.
-  knockBack(amount: number) {
-    const start = this.z;
-    const box = this.boxes.find(b => b.z < this.z && Math.abs(b.x - this.x) < b.half + RADIUS);
-    const stop = box ? box.z + box.half + RADIUS : -Infinity;
-    this.z = Math.min(start, Math.max(this.z - amount, stop));
-    if (Math.floor(start / BAY) !== Math.floor(this.z / BAY)) this.refresh();
-    return this.z - start;
-  }
-
   advance(player: TacticalPlayer, dt: number, nearest = Infinity) {
     const { x, z } = this;
     this.forwardLimit = z + Math.max(0, nearest - 1.55);

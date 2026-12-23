@@ -918,8 +918,8 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     vfx.drawShells(overlayCtx);
     if (engine.interaction) {
       const actor = layouts.find(l=>l.enemy===engine.interaction?.foe);
-      const anchorX = actor ? width/2+(actor.x-cam.camX)*scale : width/2;
-      drawInteraction(overlayCtx,engine,width,height,anchorX);
+      const shoulder = actor && worldToScreen(actor.x, actor.y - actor.height * .63, vp, cam);
+      drawInteraction(overlayCtx, engine, width, height, shoulder);
       return nextMuzzle;
     }
     if (ctx.firearm) {

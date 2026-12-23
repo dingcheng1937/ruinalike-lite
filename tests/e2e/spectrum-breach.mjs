@@ -558,20 +558,30 @@ try {
   await page.screenshot({path:path.join(runDir,'finish.png')});
   assert.equal(afterFinish.knife, pStart - 20, 'prone finisher costs 18 durability');
 
-  // Grab -> knife escape (-20 knife)
+  // Neither guard nor knife can skip the QTE. Failure keeps draining through death.
   await drill(2);
   const gStart = (await advance(0)).knife;
   const gReady = await waitWindupStart();
   const gWind = gReady.enemies[0].attack?.windupMs ?? 680;
-  const gAfter = await advance(gWind - gReady.enemies[0].chargeMs + 340);
+  const grabContact = await advance(gWind - gReady.enemies[0].chargeMs + 40);
+  assert.equal(grabContact.interaction?.kind, 'grab');
+  const gAfter = await advance(300);
   assert.equal(gAfter.grabbed, true, 'grab must latch onto player');
+  assert.ok(Math.abs(gAfter.enemies[0].bounds.height - grabContact.enemies[0].bounds.height) < 1,
+    'the same enemy must not zoom in when a grab connects');
   await page.screenshot({ path: path.join(runDir, 'grabbed.png') });
   await page.keyboard.press('Space');
-  const gEsc = await advance(80);
-  assert.equal(gEsc.grabbed, false);
-  assert.equal(gEsc.knife, gStart - 20, 'grab escape costs 20 durability');
-  assert.equal(gEsc.enemies[0].hp, gAfter.enemies[0].hp - 25);
-  assert.ok(gEsc.enemies[0].distance > gAfter.enemies[0].distance);
+  await page.keyboard.press('KeyV');
+  const stuck = await advance(1500);
+  assert.equal(stuck.grabbed, true);
+  assert.equal(stuck.struggle, 0);
+  assert.equal(stuck.knife, gStart);
+  assert.equal(stuck.hp, gAfter.hp - 15);
+  const dead = await advance(8500);
+  assert.equal(dead.hp, 0);
+  assert.equal(dead.outcome, 'defeated');
+  assert.equal(dead.grabbed, false);
+  assert.equal(dead.interaction, null);
 
   await drill(2);
   const grapple = (await waitWindupStart()).enemies[0];
@@ -585,13 +595,25 @@ try {
   await page.keyboard.press('Tab');
   await page.keyboard.press('f');
   const frozen = await advance(1600);
-  assert.equal(frozen.grabRemainingMs, attempt.grabRemainingMs);
+  assert.equal(frozen.hp, attempt.hp);
   assert.equal(frozen.struggle, 1);
   await page.keyboard.press('Tab');
-  for (let i = 0; i < 3; i++) await page.keyboard.press('f');
+  await page.keyboard.press('f');
+  const half = await advance(1000);
+  assert.equal(half.struggle, 2);
+  assert.equal(half.hp, held.hp - 10);
+  const bar = page.getByTestId('grab-prompt').getByRole('progressbar');
+  assert.equal(await bar.getAttribute('aria-valuenow'), '2');
+  assert.equal(await bar.locator('i.filled').count(), 2);
+  await page.screenshot({path:path.join(runDir, 'grab-half.png')});
+  await page.keyboard.press('f');
+  await page.keyboard.press('f');
   const escaped = await advance(60);
   assert.equal(escaped.grabbed, false);
-  assert.equal(escaped.hp, held.hp - 8);
+  assert.equal(escaped.hp, half.hp);
+  assert.equal(await bar.locator('i.filled').count(), 4);
+  assert.equal((await advance(300)).hp, half.hp);
+  assert.equal(await bar.count(), 0);
   assert.equal(escaped.knife, held.knife);
   assert.equal(escaped.enemies[0].hp, held.enemies[0].hp);
   assert.ok(escaped.enemies[0].distance > held.enemies[0].distance);

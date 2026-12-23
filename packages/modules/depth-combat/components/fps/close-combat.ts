@@ -40,33 +40,18 @@ function arm(
   tilt: number,
   scale: number,
   knife = false,
-  hostile = false,
 ) {
   c.save();
   c.translate(x, y);
   c.scale(side * scale, scale);
   c.rotate(tilt);
   const fill = leather(c);
-  const glove = hostile ? '#885943' : fill;
-  const shade = hostile ? '#4d3028' : '#201e20';
-  const light = hostile ? '#c4916e' : '#8c8070';
-  if (hostile) {
-    const skin = c.createLinearGradient(-42, 0, 40, 0);
-    skin.addColorStop(0, '#43261d');
-    skin.addColorStop(0.45, '#b47a59');
-    skin.addColorStop(1, '#633525');
-    shape(c, 'M-32 30 Q-62 102 -32 153 Q6 192 39 146 L39 40Z', skin);
-    shape(c, 'M-38 122 L-22 149 L17 160 L33 137 L23 147 L-9 144Z', '#6b3927', '#653825', 1);
-  } else {
-    shape(
-      c,
-      'M-35 44 L38 49 L59 126 Q76 158 69 173 L109 397 L-113 396 L-62 164 L-66 131Z',
-      hostile ? '#776043' : fill,
-    );
-    shape(c, 'M-42 65 L46 65 L59 126 L-3 138 L-60 119Z', hostile ? '#a28266' : '#292929');
-    shape(c, 'M-53 128 L-62 166 L23 195 L-43 163 L-11 156 L-39 153Z', shade, shade, 1);
-  }
-  shape(c, 'M-45 15 Q-42 -13 -27 -24 L33 -18 Q64 8 41 66 L-25 74 L-46 45Z', glove);
+  const shade = '#201e20';
+  const light = '#8c8070';
+  shape(c, 'M-35 44 L38 49 L59 126 Q76 158 69 173 L109 397 L-113 396 L-62 164 L-66 131Z', fill);
+  shape(c, 'M-42 65 L46 65 L59 126 L-3 138 L-60 119Z', '#292929');
+  shape(c, 'M-53 128 L-62 166 L23 195 L-43 163 L-11 156 L-39 153Z', shade, shade, 1);
+  shape(c, 'M-45 15 Q-42 -13 -27 -24 L33 -18 Q64 8 41 66 L-25 74 L-46 45Z', fill);
   if (knife) {
     c.save();
     c.translate(-41, 26);
@@ -78,16 +63,14 @@ function arm(
     c.save();
     c.translate(-30 + i * 20, Math.abs(i - 1) * 5);
     c.rotate((i - 1) * 0.08);
-    shape(c, 'M-11 18 L-11 -17 Q-6 -35 8 -27 L12 -20 L10 11 L4 18Z', glove, '#171515', 2);
+    shape(c, 'M-11 18 L-11 -17 Q-6 -35 8 -27 L12 -20 L10 11 L4 18Z', fill, '#171515', 2);
     shape(c, 'M-7 -19 L-4 -24 L6 -22 L7 -18Z', light, shade, 1);
     c.restore();
   }
-  shape(c, 'M-26 57 Q-58 50 -60 19 L-54 0 Q-47 -9 -38 0 L-29 18 L-10 30Z', glove);
+  shape(c, 'M-26 57 Q-58 50 -60 19 L-54 0 Q-47 -9 -38 0 L-29 18 L-10 30Z', fill);
   shape(c, 'M-23 32 L23 23 L33 42 L-7 54Z', shade, '#151516', 1);
-  if (!hostile) {
-    shape(c, 'M-43 68 L43 60 L50 85 L-46 94Z', '#181b1e');
-    shape(c, 'M-32 69 L-8 67 L-7 85 L-31 86Z', '#78736a', '#212224', 3);
-  }
+  shape(c, 'M-43 68 L43 60 L50 85 L-46 94Z', '#181b1e');
+  shape(c, 'M-32 69 L-8 67 L-7 85 L-31 86Z', '#78736a', '#212224', 3);
   c.restore();
 }
 
@@ -116,17 +99,17 @@ export function drawInteraction(
   engine: FpsArenaEngine,
   w: number,
   h: number,
-  anchorX: number,
+  shoulder?: { x: number; y: number },
 ) {
   const a = engine.interaction!;
   const t = a.ms / a.duration;
   const edge = c.createRadialGradient(w * 0.5, h * 0.47, h * 0.1, w * 0.5, h * 0.47, w * 0.6);
   edge.addColorStop(0, '#100e0c00');
-  edge.addColorStop(1, a.kind === 'toss' ? '#7a180ec2' : '#100e0cbd');
+  edge.addColorStop(1, '#100e0cbd');
   c.save();
   c.fillStyle = edge;
   c.fillRect(0, 0, w, h);
-  c.translate(anchorX, 0);
+  c.translate(shoulder?.x ?? w / 2, 0);
   c.scale(h / 720, h / 720);
   if (a.kind === 'kick') {
     const k = ease(t / 0.4) * (1 - ease((t - 0.43) / 0.57));
@@ -146,28 +129,13 @@ export function drawInteraction(
       true,
     );
   } else {
-    const pull = a.kind === 'grab' ? ease(a.ms / 260) : 1 - ease(t);
+    const pull = a.kind === 'grab' ? ease(t) : 1 - ease(t);
     const fight = a.kind === 'grab' ? Math.sin(a.ms * 0.043) * 5 + engine.struggleCount * 12 : 0;
-    for (const side of [-1, 1]) {
-      c.save();
-      // Attach the grasp to the shoulders, fading into the sprite's own
-      // arms as the enemy recoils out of reach.
-      c.globalAlpha = ease((pull - 0.45) / 0.4);
-      c.translate(side * (102 + 122 * pull + fight), 475 - 49 * pull);
-      c.rotate(side * 2.95);
-      arm(c, 0, 0, side, 0, 0.5 + pull * 0.43, false, true);
-      c.restore();
-      const stab = a.kind === 'stab' && side === 1 ? Math.sin(Math.PI * t) : 0;
-      arm(
-        c,
-        side * (304 - 114 * pull + fight - 126 * stab),
-        876 - 427 * pull - 215 * stab,
-        side,
-        -0.44 + stab * 1.25,
-        1.25,
-        !!stab,
-      );
-    }
+    // Brace the player's hands against the projected chest as the grab closes.
+    const chest = Math.max(340, Math.min(510, (shoulder?.y ?? h * .62) * 720 / h + 65));
+    const handX = 300 - 224 * pull + fight;
+    const handY = 876 + (chest - 876) * pull;
+    for (const side of [-1, 1]) arm(c, side * handX, handY, side, -0.58, 1.1);
   }
   c.restore();
 }

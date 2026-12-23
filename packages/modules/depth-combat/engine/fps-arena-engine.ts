@@ -69,8 +69,7 @@ const KNOWN_SPECTRUM_WEAPON_IDS = new Set([
  * Zero DOM / zero Vue / zero audio dependencies so unit tests run directly in Node.
  */
 export const GRAB = {
-  lateralChance: .7, durationMs: 1400, presses: 4, struggleCost: 8,
-  knifeCost: 20, stabDamage: 25, timeoutDamage: 26,
+  lateralChance: .7, latchMs: 260, presses: 4, tickMs: 500, damage: 5,
 } as const;
 
 function relativeSide(offset: number): 'left' | 'center' | 'right' {
@@ -98,11 +97,11 @@ export class FpsArenaEngine {
   readonly tactical: TacticalPlayer | null;
   corridor?: DrillCorridor;
   interaction?: {
-    kind: 'kick' | 'finish' | 'grab' | 'escape' | 'stab' | 'toss';
+    kind: 'kick' | 'finish' | 'grab' | 'escape';
     foe: ArenaEnemy; start: number; ms: number; duration: number;
   };
   get canStruggle() {
-    return !!this.grabbedByUid && (!this.interaction || this.interaction.ms >= 260);
+    return !!this.grabbedByUid && (!this.interaction || this.interaction.ms >= GRAB.latchMs);
   }
 
   enableDrillCorridor(seed: number) {
@@ -133,7 +132,7 @@ export class FpsArenaEngine {
   private weakAttackReadyMs = 0;
   guardBrokenMs = 0;
   grabbedByUid: string | null = null;
-  grabRemainingMs = 0;
+  private grabTickMs = 0;
   struggleCount = 0;
   playerInvulnMs = 0;
   blindMs = 0;
@@ -868,7 +867,7 @@ export class FpsArenaEngine {
   }
 
   useHeal(): ArenaEvent | null {
-    if (this.outcome || this.healCount <= 0 || this.hp >= this.maxHp) return null;
+    if (this.outcome || this.grabbedByUid || this.healCount <= 0 || this.hp >= this.maxHp) return null;
     let amount = 60;
     if (this.ammoMode === 'grid') {
       const med = this.board.placed.find((i) => {
@@ -919,11 +918,7 @@ export class FpsArenaEngine {
 
   triggerQuickKnife(mode: 'light' | 'thrust' = 'light'): ArenaEvent[] {
     if (this.paused || this.outcome || !this.tactical) return [];
-    if (this.grabbedByUid) {
-      const esc = this.triggerGrabEscape();
-      return esc ? [esc] : [];
-    }
-    if (this.interaction) return [];
+    if (this.grabbedByUid || this.interaction) return [];
     const knifeCost = mode === 'thrust' ? 4 : 2;
     const weak = mode === 'light' && this.knife < knifeCost;
     if (weak) {
@@ -1037,7 +1032,7 @@ export class FpsArenaEngine {
 
   private clearGrab(): void {
     this.grabbedByUid = null;
-    this.grabRemainingMs = 0;
+    this.grabTickMs = 0;
     this.struggleCount = 0;
   }
 
@@ -1052,43 +1047,14 @@ export class FpsArenaEngine {
   }
 
   struggle(): ArenaEvent | null {
-    if (this.paused || this.outcome || !this.canStruggle || this.hp <= GRAB.struggleCost) return null;
-    const foe = this.livingEnemies.find(e => e.uid === this.grabbedByUid);
-    if (!foe || ++this.struggleCount < GRAB.presses) return null;
-    this.hp -= GRAB.struggleCost;
-    this.stats.damageTaken += GRAB.struggleCost;
-    this.recordInjury(foe.spec.name, GRAB.struggleCost, '徒手挣脱');
-    this.endHold('escape');
-    this.pushGrabber(foe);
-    return { kind: 'safe', enemyUid: foe.uid, label: '挣脱', color: '#b5e7eb', strikeHeight: 'mid' };
-  }
-
-  triggerGrabEscape(): ArenaEvent | null {
     if (this.paused || this.outcome || !this.canStruggle) return null;
     const foe = this.livingEnemies.find(e => e.uid === this.grabbedByUid);
-    if (!foe) return null;
-    if (this.knife < GRAB.knifeCost) {
-      return { kind: 'block', label: '刀耐久不足，无法脱困', color: '#f87171', sfx: 'dry_fire' };
+    if (!foe || ++this.struggleCount < GRAB.presses) return null;
+    if (this.interaction) {
+      this.interaction = { kind: 'escape', foe, ms: 0, duration: 340, start: foe.visualDistance };
     }
-    this.knife -= GRAB.knifeCost;
-    const dealt = Math.min(foe.hp, GRAB.stabDamage);
-    foe.hp -= dealt;
-    this.endHold('stab');
     this.pushGrabber(foe);
-    foe.hitFlash = 1;
-    foe.recentHitMs = 260;
-    this.stats.damageDealt += dealt;
-    this.checkVictory();
-    this.pushLog('拔刀挣脱抓投 (−20 刀耐久)');
-    return {
-      kind: 'parry',
-      enemyUid: foe?.uid,
-      label: '拔刀脱困!',
-      color: '#fde047',
-      big: true,
-      isCrit: true,
-      sfx: 'escape',
-    };
+    return { kind: 'safe', enemyUid: foe.uid, label: '挣脱', color: '#b5e7eb', strikeHeight: 'mid' };
   }
 
   isEnemyInYellowWindow(e: ArenaEnemy): boolean {
@@ -1194,10 +1160,7 @@ export class FpsArenaEngine {
 
   triggerGuard(): ArenaEvent | null {
     if (this.paused || this.outcome) return null;
-    if (this.grabbedByUid) {
-      return this.triggerGrabEscape();
-    }
-    if (this.interaction) return null;
+    if (this.grabbedByUid || this.interaction) return null;
     if (this.tactical) {
       if (this.knife <= 0) {
         return { kind: 'block', label: '短刀已损毁', color: '#f87171', sfx: 'dry_fire' };
@@ -2195,29 +2158,27 @@ export class FpsArenaEngine {
   }
 
   private advanceGrab(dtMs: number, events: ArenaEvent[]) {
-    if (this.grabbedByUid) {
-      this.grabRemainingMs = Math.max(0, this.grabRemainingMs - dtMs);
-      if (this.grabRemainingMs < 1e-6) {
-        const grabber = this.enemies.find((e) => e.uid === this.grabbedByUid && e.hp > 0);
+    const foe = this.enemies.find(e => e.uid === this.grabbedByUid && e.hp > 0);
+    if (!foe) {
+      this.clearGrab();
+      this.interaction = undefined;
+      return;
+    }
+    this.grabTickMs += dtMs;
+    while (this.grabTickMs + 1e-6 >= GRAB.tickMs) {
+      this.grabTickMs = Math.max(0, this.grabTickMs - GRAB.tickMs);
+      const dmg = Math.min(this.hp, GRAB.damage);
+      this.hp -= dmg;
+      this.stats.damageTaken += dmg;
+      this.recordInjury(foe.uid + ' ' + foe.spec.name, dmg, '抓抱', 'center');
+      events.push({ kind: 'hurt', enemyUid: foe.uid, dmg, label: '抓抱 −' + dmg, color: '#ef4444' });
+      if (this.hp <= 0) {
         this.clearGrab();
-        if (grabber) {
-          grabber.recoveryMs = 500;
-          grabber.aiState = 'recovery';
-        }
-        const grabDmg = GRAB.timeoutDamage;
-        this.hp = Math.max(0, this.hp - grabDmg);
-        this.stats.damageTaken += grabDmg;
-        this.recordInjury(grabber ? `${grabber.uid} ${grabber.spec.name}` : '抓投', grabDmg, '被抓未能挣脱', 'center');
-        if (this.interaction) this.endHold('toss');
-        else if (this.hp <= 0) this.outcome = 'defeated';
-        events.push({ kind: 'hurt', enemyUid: grabber?.uid, dmg: grabDmg, label: `抓投重创 −${grabDmg}`, color: '#ef4444', big: true, sfx: 'hurt' });
+        this.interaction = undefined;
+        this.outcome = 'defeated';
+        return;
       }
     }
-  }
-
-  private endHold(kind: 'escape' | 'stab' | 'toss') {
-    const a = this.interaction;
-    if (a) Object.assign(a, {kind, ms: 0, duration: 340});
   }
 
   private shiftPlayerDepth(dz: number) {
@@ -2233,17 +2194,13 @@ export class FpsArenaEngine {
     const a = this.interaction!;
     const events: ArenaEvent[] = [];
     const before = a.ms;
-    a.ms = Math.min(a.duration, a.ms + dtMs);
     if (a.kind === 'grab') {
-      this.advanceGrab(Math.max(0, a.ms - Math.max(before, 260)), events);
+      // Only the initial pull has a fixed duration. Time under restraint is unbounded.
+      a.ms += dtMs;
+      this.advanceGrab(Math.max(0, a.ms - Math.max(before, GRAB.latchMs)), events);
       return events;
     }
-    if (a.kind === 'toss' && this.corridor) {
-      const progress = (ms: number) => 1 - (1 - ms / a.duration) ** 3;
-      const dz = this.corridor.knockBack(.62 * (progress(a.ms) - progress(before)));
-      this.shiftPlayerDepth(dz);
-      a.start -= dz;
-    }
+    a.ms = Math.min(a.duration, a.ms + dtMs);
     const contact = a.kind === 'kick' ? 220 : 410;
     if ((a.kind === 'kick' || a.kind === 'finish') && before < contact && a.ms >= contact) {
       const hit = this.applyExecution(a.kind === 'kick' ? a.foe : null, a.foe);
@@ -2280,7 +2237,10 @@ export class FpsArenaEngine {
     const moved = this.tactical && priorPosition !== this.tactical.position;
     this.guardBrokenMs = 0;
     this.playerInvulnMs = Math.max(0, this.playerInvulnMs - dtMs);
-    this.advanceGrab(dtMs, events);
+    if (this.grabbedByUid) {
+      this.advanceGrab(dtMs, events);
+      if (this.outcome) return events;
+    }
     this.stamina = Math.min(this.maxStamina, this.stamina + dtSec * 10);
     this.guardRemainingMs = this.tactical?.guardHeld ? this.guardDurationMs : Math.max(0, this.guardRemainingMs - dtMs);
     this.guardRecoveryMs = Math.max(0, this.guardRecoveryMs - dtMs);
@@ -2850,21 +2810,21 @@ export class FpsArenaEngine {
       };
     }
 
-    // A successful grab pins both hands until a counter or timeout.
+    // A successful grab pins both hands until the struggle bar is full.
     if (this.tactical && attack?.isGrab) {
-      if (this.corridor) this.interaction = {kind:'grab', foe, start:foe.distance, ms:0, duration:260+GRAB.durationMs};
+      if (this.corridor) this.interaction = {kind:'grab', foe, start:foe.distance, ms:0, duration:GRAB.latchMs};
       this.grabbedByUid = foe.uid;
-      this.grabRemainingMs = GRAB.durationMs;
+      this.grabTickMs = 0;
       this.struggleCount = 0;
       this.tactical.direction = this.tactical.dashRemaining = 0;
       this.releaseGuard();
       foe.aiState = 'grabbing';
-      this.pushLog(`${foe.uid} 扑抓命中！按 [Space/V] 拔刀或连按 [F] 挣脱`);
+      this.pushLog(`${foe.uid} 扑抓命中！连按 [F] 填满挣脱条`);
       return {
         kind: 'hurt',
         enemyUid: foe.uid,
         dmg: 0,
-        label: '被抓！拔刀或连按 F',
+        label: '被抓！连按 F 挣脱',
         color: '#fb923c',
         big: true,
         laneSide,

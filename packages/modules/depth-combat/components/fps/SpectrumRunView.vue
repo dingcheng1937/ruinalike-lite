@@ -1398,13 +1398,9 @@ const runActiveCombat = computed(() => {
 const grabHud = computed(() => {
   void uiTick.value;
   const c = currentCombat();
-  if (!c?.canStruggle || c.outcome) return null;
-  return {
-    time: c.grabRemainingMs / GRAB.durationMs,
-    count: c.struggleCount,
-    blade: c.knife >= GRAB.knifeCost,
-    stamina: c.hp > GRAB.struggleCost,
-  };
+  const escaped = c?.interaction?.kind === 'escape';
+  if (!c || c.outcome || (!c.canStruggle && !escaped)) return null;
+  return { count: escaped ? GRAB.presses : c.struggleCount, hp: c.hp, escaped };
 });
 const partDrill = computed(() => {
   void uiTick.value;
@@ -1516,14 +1512,12 @@ function onKeyDown(e: KeyboardEvent): void {
   if (c.interaction && !c.canStruggle) return;
   if (c.grabbedByUid) {
     e.preventDefault();
-    const ev = e.code === 'KeyF' ? c.struggle()
-      : e.code === 'Space' || e.code === 'KeyV' ? c.triggerGrabEscape() : null;
-    if (ev) emitFeedback(c, [ev], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
-    if (!c.grabbedByUid && !c.interaction) {
+    if (e.code !== 'KeyF') return;
+    const ev = c.struggle();
+    if (ev) {
+      emitFeedback(c, [ev], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
       releaseCombatInputs();
-      if (e.code === 'KeyF') kickTimer = .22;
-      else knifeSlashTimer = .24;
-      checkCombatEnd(c);
+      if (!c.interaction) kickTimer = .22;
     }
     uiTick.value++;
     return;
@@ -1736,7 +1730,7 @@ onMounted(() => {
               kickTimer,
               knifeSlashTimer,
               grabbed: Boolean(c.grabbedByUid),
-              grabRemainingMs: c.grabRemainingMs, struggle: c.struggleCount,
+              struggle: c.struggleCount, struggleGoal: GRAB.presses,
               sfxEnabled: sfxEnabled.value,
               reloading: aim.reloading,
               backstepCooldown: c.tactical?.backstepCooldown ?? 0,
@@ -2092,16 +2086,16 @@ onUnmounted(() => {
         <button class="fr-btn" data-testid="parts-retry" @mousedown.stop @click="startDrill(PARTS_DRILL)">再练一次</button>
       </aside>
       <aside v-if="!pauseCaseOpen && grabHud" class="fr-grab" data-testid="grab-prompt">
-        <strong>被抓住了</strong>
-        <div class="fr-grab-time"><i :style="{transform: 'scaleX(' + grabHud.time + ')'}" /></div>
-        <div :class="{ unavailable: !grabHud.blade }">
-          <kbd>V</kbd> / <kbd>空格</kbd>
-          {{ grabHud.blade ? '刺击推开　刀 −' + GRAB.knifeCost : '刀耐久不足' }}
+        <div class="fr-grab-label">
+          <strong v-if="grabHud.escaped">已挣脱</strong>
+          <strong v-else>连按 <kbd>F</kbd> 挣脱</strong>
+          <span>{{ grabHud.count }} / {{ GRAB.presses }}</span>
         </div>
-        <div :class="{ unavailable: !grabHud.stamina }">
-          连按 <kbd>F</kbd> {{ grabHud.count }}/{{ GRAB.presses }}
-          {{ grabHud.stamina ? '挣脱　生命 −' + GRAB.struggleCost : '生命不足' }}
+        <div class="fr-grab-bar" role="progressbar" aria-label="挣脱进度"
+          :aria-valuenow="grabHud.count" :aria-valuemax="GRAB.presses" aria-valuemin="0">
+          <i v-for="n in GRAB.presses" :key="n" :class="{ filled: n <= grabHud.count }" />
         </div>
+        <div class="fr-grab-health">生命 {{ grabHud.hp }}<span v-if="!grabHud.escaped">　每 {{ GRAB.tickMs / 1000 }} 秒 −{{ GRAB.damage }}</span></div>
       </aside>
       <footer v-if="!pauseCaseOpen && !runActiveCombat.outcome" class="fr-bottom">
         <span>生命 {{ runActiveCombat.hp }}　刀 {{ runActiveCombat.knife }}</span>
@@ -2119,7 +2113,7 @@ onUnmounted(() => {
           <p class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
           <p v-if="drill" class="fr-desc">鼠标观察，WASD 四向行走，Shift + WASD 闪避。撞箱后按住方向半速绕行。E 蹲伏，空格格挡或弹反，V 挥刀，F 踢击或处决。</p>
           <p v-else class="fr-desc">鼠标移向上下边缘可抬头或低头。A / D 走位，S 后撤，E 蹲伏，空格格挡或弹反，V 挥刀，F 踢击或处决。</p>
-          <p class="fr-desc">贴身横移容易引来扑抓。蹲下或后撤可躲开。被抓时按 V 或空格耗刀刺退，或连按 F 四次消耗 8 点生命挣脱。</p>
+          <p class="fr-desc">贴身横移容易引来扑抓。蹲下或后撤可躲开。被抓后连续敲击 F {{ GRAB.presses }} 次挣脱。停手保留进度，生命会持续减少直至死亡。</p>
           <p v-if="!drill" class="fr-desc">举枪后按住左键给轨炮蓄力，松开左键发射。Shift + 左键使用冰矛、蓄力陨石或强化激光。星杖举起扫过敌人后按左键齐射。</p>
           <span v-if="hasShieldActive">护盾就绪</span>
           <span v-if="runActiveCombat.mutator">{{ runActiveCombat.mutator.name }}</span>
@@ -2557,9 +2551,11 @@ onUnmounted(() => {
 }
 .fr-grab strong { color: #ffb57f; letter-spacing: .15em; }
 .fr-grab kbd { color: #fff; font-weight: 700; padding: 1px 5px; border: 1px solid #a19b90; border-radius: 3px; }
-.fr-grab .unavailable { opacity: .55; }
-.fr-grab-time { height: 4px; background: #ffffff26; }
-.fr-grab-time i { display: block; height: 100%; transform-origin: left; background: #ff8751; }
+.fr-grab-label { display: flex; justify-content: space-between; align-items: center; font-size: 16px; }
+.fr-grab-bar { display: flex; gap: 4px; }
+.fr-grab-bar i { flex: 1; height: 9px; background: #ffffff30; }
+.fr-grab-bar .filled { background: #ffbd72; box-shadow: 0 0 8px #ff8a4244; }
+.fr-grab-health { color: #ffa497; font-weight: 600; }
 .fr-bottom {
   position: absolute; bottom: 18px; left: 22px; right: 22px; pointer-events: none;
   display: flex; justify-content: space-between; align-items: baseline;
