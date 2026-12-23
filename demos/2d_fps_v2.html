@@ -1,0 +1,2674 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2D FPS 全谱系远程武器与魔法靶场 (Juice Lab)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap');
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #07090e;
+      color: #e2e8f0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    .font-mono-num {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      background: #1e293b;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: #f59e0b;
+      cursor: pointer;
+      box-shadow: 0 0 8px rgba(245, 158, 11, 0.65);
+    }
+
+    #rangeCanvas {
+      cursor: none;
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: #0b0f17; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+  </style>
+</head>
+<body class="flex h-screen w-screen bg-[#07090e] text-slate-200 overflow-hidden">
+
+  <!-- 左侧：主视区 -->
+  <main class="flex-1 relative flex flex-col min-w-0 h-full bg-[#05070b]">
+    <div id="canvasContainer" class="flex-1 relative overflow-hidden">
+      <canvas id="rangeCanvas"></canvas>
+
+      <!-- 顶部战术 HUD 条 -->
+      <div class="pointer-events-none absolute top-3 left-3 right-3 flex items-center justify-between gap-2 flex-wrap">
+        <div class="pointer-events-auto flex items-center gap-2 bg-slate-950/80 backdrop-blur-md border border-slate-800/90 px-3 py-1.5 rounded-xl shadow-lg">
+          <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse shadow-[0_0_8px_#f59e0b]"></span>
+          <span class="text-xs font-bold tracking-wider text-slate-100">全谱系远程靶场</span>
+          <span class="text-slate-600">|</span>
+          <span id="hudWeaponName" class="text-xs font-bold text-amber-400">G19 战术手枪</span>
+          <span id="hudArchetypeBadge" class="font-mono-num text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+            Hitscan 半自动
+          </span>
+          <span id="hudAdsBadge" class="font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">
+            腰射 HIP
+          </span>
+        </div>
+
+        <!-- 顶部中/右：DPS、命中统计与快捷操作 -->
+        <div class="pointer-events-auto flex items-center gap-2">
+          <div class="hidden md:flex items-center gap-3 bg-slate-950/80 backdrop-blur-md border border-slate-800/90 px-3 py-1.5 rounded-xl text-[11px] font-mono-num shadow-lg">
+            <div><span class="text-slate-400">DPS </span><span id="hudDps" class="text-emerald-400 font-bold">0</span></div>
+            <div><span class="text-slate-400">总分 </span><span id="hudScore" class="text-amber-400 font-bold">0</span></div>
+            <div><span class="text-slate-400">连击 </span><span id="hudCombo" class="text-cyan-400 font-bold">0</span></div>
+          </div>
+
+          <button id="btnTopSlowMo" class="px-2.5 py-1.5 rounded-xl bg-slate-950/80 hover:bg-slate-800 border border-slate-800 text-[11px] font-medium text-cyan-300 transition shadow-lg">
+            子弹时间 (Space)
+          </button>
+          <button id="btnTopReset" class="px-2.5 py-1.5 rounded-xl bg-slate-950/80 hover:bg-slate-800 border border-slate-800 text-[11px] font-medium text-slate-200 transition shadow-lg">
+            重置靶标 (T)
+          </button>
+          <button id="btnTogglePanel" class="px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-[11px] font-bold text-amber-300 transition shadow-lg">
+            图鉴面板
+          </button>
+        </div>
+      </div>
+
+      <!-- 首次音频激活提示 -->
+      <div id="audioPrompt" class="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 bg-amber-500/15 border border-amber-500/40 text-amber-300 px-4 py-1 rounded-full text-xs backdrop-blur-sm transition-opacity duration-500">
+        左键开火/施法 · 右键瞄准/副功能 (F键备用) · 点击画布激活 Web Audio 合成器
+      </div>
+
+      <!-- 底部武器快捷槽与资源条 -->
+      <div class="pointer-events-none absolute bottom-3 left-3 right-3 flex flex-col gap-2">
+        <div class="flex items-end justify-between gap-3">
+          <!-- 当前分类的 4 把武器槽 -->
+          <div id="bottomWeaponBar" class="pointer-events-auto flex items-center gap-1.5 bg-slate-950/85 backdrop-blur-md border border-slate-800/90 p-1.5 rounded-xl shadow-lg overflow-x-auto max-w-full">
+            <!-- JS 动态渲染 -->
+          </div>
+
+          <!-- 弹药 / 热量 / 法力 读数 -->
+          <div class="bg-slate-950/85 backdrop-blur-md border border-slate-800/90 px-3.5 py-2 rounded-xl shadow-lg flex flex-col items-end min-w-[165px]">
+            <div class="flex items-baseline gap-1.5 font-mono-num">
+              <span id="hudResLabel" class="text-[10px] text-slate-400 mr-1">AMMO</span>
+              <span id="hudAmmo" class="text-xl font-bold text-amber-400 leading-none">15</span>
+              <span id="hudMagMax" class="text-xs text-slate-500">/ 15</span>
+            </div>
+            <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden mt-1.5 border border-slate-800">
+              <div id="hudResBar" class="h-full bg-amber-400 transition-all duration-75" style="width: 100%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 底部极简操作提示 -->
+        <div class="flex items-center justify-between text-[10px] text-slate-400 px-1">
+          <div class="bg-slate-950/70 px-2.5 py-1 rounded-lg border border-slate-800/70">
+            左键: 主攻击 | 右键 / F: 瞄准/充能/锁定/预热 | Shift: 屏息 | R: 换弹/散热 | 1-4: 切当前组 | Q/E: 切分类
+          </div>
+          <div id="hudLastShot" class="hidden lg:block bg-slate-950/70 px-2.5 py-1 rounded-lg border border-slate-800/70 font-mono-num text-slate-300">
+            最近着弹: --
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- 右侧：可折叠“手感实验室 & 机制图鉴”面板 -->
+  <aside id="sidePanel" class="w-[320px] shrink-0 bg-[#0b0f17] border-l border-slate-800/90 flex flex-col h-full z-20 transition-all duration-200">
+    <div class="px-4 py-3 border-b border-slate-800/90 bg-[#101622] flex items-center justify-between">
+      <div>
+        <h1 class="text-xs font-bold uppercase tracking-wider text-amber-400">手感实验室 & 机制图鉴</h1>
+        <p class="text-[10px] text-slate-400 mt-0.5">12 种远程范式 · 实时手感参数对比</p>
+      </div>
+      <span class="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">12 LABS</span>
+    </div>
+
+    <div class="flex-1 overflow-y-auto p-3.5 space-y-3.5 text-xs">
+      <!-- 1. 三大分类切换 Tabs -->
+      <section class="space-y-2">
+        <div class="grid grid-cols-3 gap-1 bg-slate-900/90 p-1 rounded-xl border border-slate-800">
+          <button data-tab="0" class="tab-btn py-1.5 rounded-lg text-[11px] font-bold bg-amber-500 text-slate-950 transition">
+            现代枪械
+          </button>
+          <button data-tab="1" class="tab-btn py-1.5 rounded-lg text-[11px] font-bold text-slate-400 hover:text-slate-200 transition">
+            重火科幻
+          </button>
+          <button data-tab="2" class="tab-btn py-1.5 rounded-lg text-[11px] font-bold text-slate-400 hover:text-slate-200 transition">
+            元素魔法
+          </button>
+        </div>
+
+        <!-- 武器卡片列表 -->
+        <div id="weaponCardList" class="grid grid-cols-2 gap-1.5">
+          <!-- JS 动态渲染 -->
+        </div>
+      </section>
+
+      <!-- 2. 当前武器机制图鉴卡片 -->
+      <section class="p-3 rounded-xl bg-slate-900/80 border border-slate-800/90 space-y-1.5">
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-cyan-400">机制图鉴 (Archetype)</span>
+          <span id="infoTag" class="font-mono-num text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300">HITSCAN</span>
+        </div>
+        <div class="text-[11px] leading-relaxed space-y-1 text-slate-300">
+          <div><span class="text-slate-500">底层范式：</span><span id="infoParadigm" class="text-slate-100 font-medium">--</span></div>
+          <div><span class="text-slate-500">弹道机制：</span><span id="infoBallistics">--</span></div>
+          <div><span class="text-slate-500">右键机制：</span><span id="infoAlt" class="text-amber-300">--</span></div>
+          <div><span class="text-slate-500">核心手感：</span><span id="infoFeel" class="text-emerald-300">--</span></div>
+        </div>
+      </section>
+
+      <hr class="border-slate-800/80" />
+
+      <!-- 3. 手感预设一键对比 -->
+      <section class="space-y-1.5">
+        <div class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">手感预设对比 (Juice Presets)</div>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button id="presetRaw" class="preset-btn py-1.5 px-1 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-300 font-medium transition text-[11px]">
+            纯白盒
+          </button>
+          <button id="presetTactical" class="preset-btn py-1.5 px-1 rounded-lg border border-amber-500 bg-amber-500/15 text-amber-300 font-medium transition text-[11px]">
+            标准手感
+          </button>
+          <button id="presetArcade" class="preset-btn py-1.5 px-1 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-300 font-medium transition text-[11px]">
+            狂暴满配
+          </button>
+        </div>
+      </section>
+
+      <!-- 4. 实时参数调节 -->
+      <section class="space-y-2">
+        <div class="flex items-center justify-between bg-slate-900/70 border border-slate-800/80 rounded-lg p-1.5">
+          <span class="text-slate-300 pl-1">右键模式 (ADS/副手)</span>
+          <div class="flex gap-1">
+            <button id="adsModeHold" class="px-2 py-0.5 rounded text-[11px] font-medium bg-amber-500 text-slate-950">按住</button>
+            <button id="adsModeToggle" class="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-800 text-slate-400 hover:text-slate-200">切换</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="flex justify-between mb-1">
+            <span class="text-slate-300">后坐力与屏幕震动</span>
+            <span id="valShake" class="font-mono-num text-amber-400">100%</span>
+          </div>
+          <input type="range" id="optShakeScale" min="0" max="200" value="100" />
+        </div>
+
+        <div>
+          <div class="flex justify-between mb-1">
+            <span class="text-slate-300">合成器音量</span>
+            <span id="valVolume" class="font-mono-num text-amber-400">70%</span>
+          </div>
+          <input type="range" id="optVolume" min="0" max="100" value="70" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-1.5 pt-1">
+          <label class="flex items-center justify-between p-1.5 px-2 rounded-lg bg-slate-900/60 border border-slate-800/80 cursor-pointer">
+            <span>命中顿帧</span>
+            <input type="checkbox" id="optHitstop" checked class="accent-amber-500 w-3.5 h-3.5" />
+          </label>
+          <label class="flex items-center justify-between p-1.5 px-2 rounded-lg bg-slate-900/60 border border-slate-800/80 cursor-pointer">
+            <span>粒子/抛壳</span>
+            <input type="checkbox" id="optVfx" checked class="accent-amber-500 w-3.5 h-3.5" />
+          </label>
+          <label class="flex items-center justify-between p-1.5 px-2 rounded-lg bg-slate-900/60 border border-slate-800/80 cursor-pointer">
+            <span>枪口光照</span>
+            <input type="checkbox" id="optFlash" checked class="accent-amber-500 w-3.5 h-3.5" />
+          </label>
+          <label class="flex items-center justify-between p-1.5 px-2 rounded-lg bg-slate-900/60 border border-slate-800/80 cursor-pointer">
+            <span>合成音效</span>
+            <input type="checkbox" id="optSfx" checked class="accent-amber-500 w-3.5 h-3.5" />
+          </label>
+        </div>
+      </section>
+
+      <!-- 5. 靶标说明 -->
+      <section class="p-2.5 rounded-lg bg-slate-900/60 border border-slate-800/80 text-[10px] text-slate-400 space-y-1 leading-relaxed">
+        <div><b class="text-slate-200">10m 近距</b>：纸靶(留弹孔/焦痕/结冰) + 3联倒地钢靶</div>
+        <div><b class="text-cyan-300">25m 中距</b>：滑轨移动靶(可冰冻减速) + 重甲靶 + 悬停无人机群</div>
+        <div><b class="text-amber-300">50m 远距</b>：声速延迟钢锣靶 + 精密10环靶</div>
+      </section>
+    </div>
+  </aside>
+
+<script>
+/**
+ * ============================================================================
+ * 1. 全谱系 Web Audio 程序化合成引擎 (零外部资源)
+ * ============================================================================
+ */
+class ArcaneTacticalAudio {
+  constructor() {
+    this.ctx = null;
+    this.master = null;
+    this.noiseBuf = null;
+    this.enabled = true;
+    this.volume = 0.7;
+
+    // 持续循环节点（加特林电机、激光嗡鸣、冰霜风声）
+    this.spinOsc = null;
+    this.spinGain = null;
+    this.beamOsc = null;
+    this.beamGain = null;
+  }
+
+  init() {
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+      return;
+    }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    this.ctx = new AC();
+
+    const comp = this.ctx.createDynamicsCompressor();
+    comp.threshold.setValueAtTime(-14, this.ctx.currentTime);
+    comp.ratio.setValueAtTime(10, this.ctx.currentTime);
+
+    this.master = this.ctx.createGain();
+    this.master.gain.setValueAtTime(this.volume, this.ctx.currentTime);
+    this.master.connect(comp);
+    comp.connect(this.ctx.destination);
+
+    const sr = this.ctx.sampleRate;
+    this.noiseBuf = this.ctx.createBuffer(1, sr * 2, sr);
+    const ch = this.noiseBuf.getChannelData(0);
+    for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
+
+    // 持续电机/充能振荡器
+    this.spinOsc = this.ctx.createOscillator();
+    this.spinOsc.type = 'sawtooth';
+    this.spinOsc.frequency.setValueAtTime(60, this.ctx.currentTime);
+    this.spinGain = this.ctx.createGain();
+    this.spinGain.gain.setValueAtTime(0, this.ctx.currentTime);
+    const spinLp = this.ctx.createBiquadFilter();
+    spinLp.type = 'lowpass';
+    spinLp.frequency.setValueAtTime(420, this.ctx.currentTime);
+    this.spinOsc.connect(spinLp);
+    spinLp.connect(this.spinGain);
+    this.spinGain.connect(this.master);
+    this.spinOsc.start();
+
+    // 持续光束/冰霜嗡鸣
+    this.beamOsc = this.ctx.createOscillator();
+    this.beamOsc.type = 'triangle';
+    this.beamOsc.frequency.setValueAtTime(140, this.ctx.currentTime);
+    this.beamGain = this.ctx.createGain();
+    this.beamGain.gain.setValueAtTime(0, this.ctx.currentTime);
+    this.beamOsc.connect(this.beamGain);
+    this.beamGain.connect(this.master);
+    this.beamOsc.start();
+
+    const p = document.getElementById('audioPrompt');
+    if (p) p.style.opacity = '0';
+  }
+
+  setVolume(v) {
+    this.volume = v;
+    if (this.master && this.ctx) {
+      this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02);
+    }
+  }
+
+  updateContinuousHum(spinLevel, beamType, beamIntensity) {
+    if (!this.ctx || !this.enabled) {
+      if (this.spinGain && this.ctx) this.spinGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+      if (this.beamGain && this.ctx) this.beamGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+      return;
+    }
+    const t = this.ctx.currentTime;
+    // 加特林/轨炮充能电机声
+    this.spinOsc.frequency.setTargetAtTime(55 + spinLevel * 280, t, 0.03);
+    this.spinGain.gain.setTargetAtTime(spinLevel > 0.04 ? Math.min(0.16, spinLevel * 0.16) : 0, t, 0.03);
+
+    // 激光 / 冰霜射线持续嗡鸣
+    if (beamIntensity > 0.05) {
+      this.beamOsc.type = beamType === 'frost' ? 'sine' : 'sawtooth';
+      this.beamOsc.frequency.setTargetAtTime(beamType === 'frost' ? 520 : 165 + beamIntensity * 90, t, 0.03);
+      this.beamGain.gain.setTargetAtTime(0.11 * beamIntensity, t, 0.03);
+    } else {
+      this.beamGain.gain.setTargetAtTime(0, t, 0.04);
+    }
+  }
+
+  playGunshot(profile, timeScale = 1.0) {
+    if (!this.enabled) return;
+    this.init();
+    const t = this.ctx.currentTime;
+    const r = Math.max(0.35, timeScale);
+
+    const presets = {
+      pistol:  { f0: 180, f1: 42, dur: 0.11, subG: 0.75, crackF: 1900, crackDur: 0.13 },
+      smg:     { f0: 210, f1: 58, dur: 0.08, subG: 0.55, crackF: 2600, crackDur: 0.09 },
+      shotgun: { f0: 140, f1: 25, dur: 0.24, subG: 1.25, crackF: 1200, crackDur: 0.28 },
+      sniper:  { f0: 155, f1: 22, dur: 0.30, subG: 1.35, crackF: 1750, crackDur: 0.38 },
+      minigun: { f0: 165, f1: 45, dur: 0.07, subG: 0.60, crackF: 2100, crackDur: 0.08 }
+    };
+    const c = presets[profile] || presets.pistol;
+
+    const sub = this.ctx.createOscillator();
+    const subG = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(c.f0 * r, t);
+    sub.frequency.exponentialRampToValueAtTime(Math.max(15, c.f1 * r), t + c.dur / r);
+    subG.gain.setValueAtTime(c.subG, t);
+    subG.gain.exponentialRampToValueAtTime(0.001, t + c.dur / r);
+    sub.connect(subG); subG.connect(this.master);
+    sub.start(t); sub.stop(t + c.dur / r + 0.02);
+
+    const n = this.ctx.createBufferSource();
+    n.buffer = this.noiseBuf;
+    n.playbackRate.setValueAtTime(r, t);
+    const f = this.ctx.createBiquadFilter();
+    f.type = profile === 'shotgun' || profile === 'sniper' ? 'lowpass' : 'bandpass';
+    f.frequency.setValueAtTime(c.crackF * r, t);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.9, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + c.crackDur / r);
+    n.connect(f); f.connect(g); g.connect(this.master);
+    n.start(t); n.stop(t + c.crackDur / r + 0.03);
+  }
+
+  playThoomp() {
+    if (!this.enabled) return;
+    this.init();
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(220, t);
+    o.frequency.exponentialRampToValueAtTime(52, t + 0.16);
+    g.gain.setValueAtTime(0.95, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + 0.2);
+  }
+
+  playExplosion(big = true) {
+    if (!this.enabled) return;
+    this.init();
+    const t = this.ctx.currentTime;
+    const dur = big ? 0.65 : 0.35;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(big ? 110 : 140, t);
+    o.frequency.exponentialRampToValueAtTime(18, t + dur);
+    g.gain.setValueAtTime(big ? 1.3 : 0.85, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + dur + 0.05);
+
+    const n = this.ctx.createBufferSource();
+    n.buffer = this.noiseBuf;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(big ? 950 : 1200, t);
+    lp.frequency.exponentialRampToValueAtTime(110, t + dur);
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(big ? 1.0 : 0.65, t);
+    ng.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    n.connect(lp); lp.connect(ng); ng.connect(this.master);
+    n.start(t); n.stop(t + dur + 0.05);
+  }
+
+  playRailgunBoom() {
+    if (!this.enabled) return;
+    this.init();
+    const t = this.ctx.currentTime;
+    // 超音速电磁爆裂 + 高频谐波
+    const o1 = this.ctx.createOscillator();
+    const g1 = this.ctx.createGain();
+    o1.type = 'sawtooth';
+    o1.frequency.setValueAtTime(1200, t);
+    o1.frequency.exponentialRampToValueAtTime(35, t + 0.42);
+    g1.gain.setValueAtTime(0.95, t);
+    g1.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+    o1.connect(g1); g1.connect(this.master);
+    o1.start(t); o1.stop(t + 0.48);
+
+    this.playExplosion(true);
+  }
+
+  playLightning(heavy = false) {
+    if (!this.enabled) return;
+    this.init();
+    const t = this.ctx.currentTime;
+    const n = this.ctx.createBufferSource();
+    n.buffer = this.noiseBuf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(heavy ? 1800 : 2800, t);
+    bp.Q.setValueAtTime(1.2, t);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(heavy ? 1.0 : 0.65, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + (heavy ? 0.32 : 0.16));
+    n.connect(bp); bp.connect(g); g.connect(this.master);
+    n.start(t); n.stop(t + 0.35);
+
+    const z = this.ctx.createOscillator();
+    const zg = this.ctx.createGain();
+    z.type = 'sawtooth';
+    z.frequency.setValueAtTime(heavy ? 640 : 980, t);
+    z.frequency.exponentialRampToValueAtTime(120, t + 0.14);
+    zg.gain.setValueAtTime(0.28, t);
+    zg.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+    z.connect(zg); zg.connect(this.master);
+    z.start(t); z.stop(t + 0.16);
+  }
+
+  playLockChime(index) {
+    if (!this.enabled) return;
+    this.init();
+    const t = this.ctx.currentTime;
+    const notes = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+    const f = notes[index % notes.length];
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f, t);
+    g.gain.setValueAtTime(0.22, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + 0.2);
+  }
+
+  playMissileLaunch() {
+    if (!this.enabled) return;
+    this.init();
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(420, t);
+    o.frequency.exponentialRampToValueAtTime(1250, t + 0.14);
+    g.gain.setValueAtTime(0.24, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + 0.18);
+  }
+
+  playShatter() {
+    if (!this.enabled) return;
+    this.init();
+    const t = this.ctx.currentTime;
+    [2200, 3100, 4400, 5600].forEach((f, i) => {
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(f + Math.random() * 400, t + i * 0.015);
+      o.frequency.exponentialRampToValueAtTime(f * 0.5, t + 0.18 + i * 0.02);
+      g.gain.setValueAtTime(0.22, t + i * 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22 + i * 0.02);
+      o.connect(g); g.connect(this.master);
+      o.start(t + i * 0.015); o.stop(t + 0.25 + i * 0.02);
+    });
+  }
+
+  playFireWhoosh() {
+    if (!this.enabled) return;
+    this.init();
+    const t = this.ctx.currentTime;
+    const n = this.ctx.createBufferSource();
+    n.buffer = this.noiseBuf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(420, t);
+    bp.frequency.exponentialRampToValueAtTime(1100, t + 0.12);
+    bp.frequency.exponentialRampToValueAtTime(280, t + 0.28);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.45, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    n.connect(bp); bp.connect(g); g.connect(this.master);
+    n.start(t); n.stop(t + 0.32);
+  }
+
+  playSteamVent() {
+    if (!this.enabled) return;
+    this.init();
+    const t = this.ctx.currentTime;
+    const n = this.ctx.createBufferSource();
+    n.buffer = this.noiseBuf;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(2200, t);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.32, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+    n.connect(hp); hp.connect(g); g.connect(this.master);
+    n.start(t); n.stop(t + 0.48);
+  }
+
+  playPumpRack() {
+    if (!this.enabled) return;
+    this.init();
+    const t = this.ctx.currentTime;
+    [0, 0.13].forEach((off, i) => {
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(i === 0 ? 1050 : 1550, t + off);
+      bp.Q.setValueAtTime(2.5, t + off);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.28, t + off);
+      g.gain.exponentialRampToValueAtTime(0.001, t + off + 0.08);
+      n.connect(bp); bp.connect(g); g.connect(this.master);
+      n.start(t + off); n.stop(t + off + 0.09);
+    });
+  }
+
+  playHeartbeat() {
+    if (!this.enabled) return;
+    this.init();
+    const t = this.ctx.currentTime;
+    [0, 0.18].forEach((off, idx) => {
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(idx === 0 ? 66 : 52, t + off);
+      o.frequency.exponentialRampToValueAtTime(30, t + off + 0.12);
+      g.gain.setValueAtTime(idx === 0 ? 0.25 : 0.16, t + off);
+      g.gain.exponentialRampToValueAtTime(0.001, t + off + 0.14);
+      o.connect(g); g.connect(this.master);
+      o.start(t + off); o.stop(t + off + 0.15);
+    });
+  }
+
+  playReloadClick(pitch = 620) {
+    if (!this.enabled) return;
+    this.init();
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(pitch, t);
+    o.frequency.exponentialRampToValueAtTime(pitch * 0.45, t + 0.07);
+    g.gain.setValueAtTime(0.22, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + 0.09);
+  }
+
+  playImpact(type, isCrit = false, delaySec = 0) {
+    if (!this.enabled) return;
+    this.init();
+    const t = this.ctx.currentTime + delaySec;
+
+    if (type === 'steel' || type === 'gong') {
+      const freqs = type === 'gong' ? [920, 1480, 2260] : [1260, 1920];
+      const dur = type === 'gong' ? 0.72 : 0.35;
+      freqs.forEach((f, i) => {
+        const o = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(f + (Math.random() - 0.5) * 20, t);
+        g.gain.setValueAtTime((type === 'gong' ? 0.26 : 0.18) / (i + 1), t);
+        g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+        o.connect(g); g.connect(this.master);
+        o.start(t); o.stop(t + dur + 0.04);
+      });
+    } else if (type === 'ricochet') {
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(2400 + Math.random() * 400, t);
+      o.frequency.exponentialRampToValueAtTime(600, t + 0.16);
+      g.gain.setValueAtTime(0.16, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
+      o.connect(g); g.connect(this.master);
+      o.start(t); o.stop(t + 0.18);
+    } else {
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuf;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1400, t);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.2, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+      n.connect(lp); lp.connect(g); g.connect(this.master);
+      n.start(t); n.stop(t + 0.06);
+    }
+
+    if (isCrit) {
+      const ding = this.ctx.createOscillator();
+      const dg = this.ctx.createGain();
+      ding.type = 'sine';
+      ding.frequency.setValueAtTime(2800, t);
+      ding.frequency.exponentialRampToValueAtTime(2150, t + 0.1);
+      dg.gain.setValueAtTime(0.2, t);
+      dg.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+      ding.connect(dg); dg.connect(this.master);
+      ding.start(t); ding.stop(t + 0.13);
+    }
+  }
+}
+
+const audio = new ArcaneTacticalAudio();
+
+/**
+ * ============================================================================
+ * 2. 12 种全谱系远程武器/法术配置 (3 大分类 x 4)
+ * ============================================================================
+ */
+const WEAPONS = [
+  // ================= Tab 0: 现代枪械 =================
+  {
+    id: 0, tab: 0, key: '1', name: 'G19 战术手枪', short: 'G19 手枪', badge: 'Hitscan 半自动',
+    resType: 'ammo', magSize: 15, reloadTime: 1.1, rpm: 480, auto: false,
+    damage: 32, pellets: 1, hipSpread: 16, adsSpread: 2, adsZoom: 1.28, adsSpeed: 9.5,
+    recoilPitch: 13, recoilYaw: 4, shake: 5, ap: false, shell: 'brass',
+    info: {
+      tag: 'HITSCAN',
+      paradigm: '即时射线 (Semi-Auto Hitscan)',
+      ballistics: '零飞行延迟，单发精准点射',
+      alt: '右键举起夜光三点机瞄，收束散布',
+      feel: '清脆扳机回弹、套筒后座、黄铜抛壳'
+    }
+  },
+  {
+    id: 1, tab: 0, key: '2', name: 'Vector .45 冲锋枪', short: 'Vector 冲锋', badge: '超高射速全自动',
+    resType: 'ammo', magSize: 33, reloadTime: 1.45, rpm: 1100, auto: true,
+    damage: 18, pellets: 1, hipSpread: 26, adsSpread: 6, adsZoom: 1.42, adsSpeed: 8.8,
+    recoilPitch: 7.5, recoilYaw: 6.5, shake: 4.5, ap: false, shell: 'brass',
+    info: {
+      tag: 'BULLET HOSE',
+      paradigm: '全自动高射速泼水 (1100 RPM)',
+      ballistics: '高频持续射线 + 累积散布爬升',
+      alt: '右键全息红点瞄准，压枪控散布',
+      feel: '极速枪口焰闪烁、密集抛壳瀑布'
+    }
+  },
+  {
+    id: 2, tab: 0, key: '3', name: 'M870 霰弹枪', short: 'M870 霰弹', badge: '多弹丸散射',
+    resType: 'ammo', magSize: 6, reloadTime: 1.75, rpm: 76, auto: false,
+    damage: 20, pellets: 8, hipSpread: 56, adsSpread: 24, adsZoom: 1.24, adsSpeed: 7.2,
+    recoilPitch: 34, recoilYaw: 10, shake: 14, ap: false, shell: '12g',
+    info: {
+      tag: 'MULTI-PELLET',
+      paradigm: '多弹丸锥形散射 (8 颗鹿弹)',
+      ballistics: '单次触发 8 条随机散布射线',
+      alt: '右键幽灵环瞄具，显著收束弹丸散布',
+      feel: '重型后坐上跳、自动拉泵音效、红壳抛飞'
+    }
+  },
+  {
+    id: 3, tab: 0, key: '4', name: 'M24 栓动狙击枪', short: 'M24 狙击', badge: '高倍光学穿甲',
+    resType: 'ammo', magSize: 5, reloadTime: 2.0, rpm: 55, auto: false,
+    damage: 140, pellets: 1, hipSpread: 62, adsSpread: 0.5, adsZoom: 2.65, adsSpeed: 5.8,
+    recoilPitch: 42, recoilYaw: 6, shake: 16, ap: true, shell: '338',
+    info: {
+      tag: 'SNIPER AP',
+      paradigm: '高倍光学镜 + 穿甲狙击',
+      ballistics: '可击穿重甲，带呼吸晃动',
+      alt: '右键 2.65x 密位镜，按住 Shift 屏息稳枪',
+      feel: '心跳屏息、拉栓节奏、远距一击必杀'
+    }
+  },
+
+  // ================= Tab 1: 重火与科幻 =================
+  {
+    id: 4, tab: 1, key: '5', name: 'M134 加特林机枪', short: 'M134 加特林', badge: '预热旋转机枪',
+    resType: 'ammo', magSize: 150, reloadTime: 2.4, rpm: 1500, auto: true,
+    damage: 16, pellets: 1, hipSpread: 34, adsSpread: 22, adsZoom: 1.15, adsSpeed: 5.0,
+    recoilPitch: 4.5, recoilYaw: 5.5, shake: 5.5, ap: false, shell: 'brass',
+    info: {
+      tag: 'SPIN-UP',
+      paradigm: '预热旋转多管压制 (Spin-up)',
+      ballistics: '枪管转速达标后倾泻弹幕',
+      alt: '右键空转预热保持转速，随时瞬间开火',
+      feel: '电机升调轰鸣、6管高速旋转、弹壳雨'
+    }
+  },
+  {
+    id: 5, tab: 1, key: '6', name: 'M79 榴弹发射器', short: 'M79 榴弹', badge: '重力抛物线 AOE',
+    resType: 'ammo', magSize: 1, reloadTime: 1.15, rpm: 60, auto: false,
+    damage: 130, pellets: 1, hipSpread: 6, adsSpread: 2, adsZoom: 1.22, adsSpeed: 7.0,
+    recoilPitch: 28, recoilYaw: 5, shake: 15, ap: true, shell: null,
+    info: {
+      tag: 'PROJECTILE AOE',
+      paradigm: '重力抛射物 + 范围爆炸',
+      ballistics: '可见实体榴弹按抛物线飞行并范围杀伤',
+      alt: '右键立起梯形表尺，显示抛物线落点预测',
+      feel: '经典空心 THOOMP 发射声 + 延迟冲击波'
+    }
+  },
+  {
+    id: 6, tab: 1, key: '7', name: 'X-09 电磁轨炮', short: 'X-09 轨炮', badge: '蓄力全穿透',
+    resType: 'ammo', magSize: 4, reloadTime: 1.9, rpm: 45, auto: false,
+    damage: 185, pellets: 1, hipSpread: 4, adsSpread: 0.5, adsZoom: 1.55, adsSpeed: 6.5,
+    recoilPitch: 46, recoilYaw: 4, shake: 20, ap: true, shell: null,
+    info: {
+      tag: 'CHARGE PIERCE',
+      paradigm: '电磁蓄力 + 全层穿透射线',
+      ballistics: '无视装甲并同时贯穿 10m/25m/50m 所有目标',
+      alt: '按住左键或右键蓄力，满能释放等离子光环',
+      feel: '谐波升频蓄力、强烈顿帧与音爆震动'
+    }
+  },
+  {
+    id: 7, tab: 1, key: '8', name: 'Helios 脉冲激光', short: 'Helios 激光', badge: '持续光束过热',
+    resType: 'heat', magSize: 100, reloadTime: 1.6, rpm: 900, auto: true,
+    damage: 11, pellets: 1, hipSpread: 2, adsSpread: 0.5, adsZoom: 1.35, adsSpeed: 7.5,
+    recoilPitch: 1.2, recoilYaw: 1.2, shake: 2.2, ap: false, shell: null,
+    info: {
+      tag: 'BEAM / HEAT',
+      paradigm: '持续灼烧光束 + 过热散热机制',
+      ballistics: '零延迟高频跳伤，在靶面留下发光焦痕',
+      alt: '右键聚焦为高能过载光矛（伤害+60%，升温更快）',
+      feel: '高频滋滋电弧、热量表控制、R键喷汽散热'
+    }
+  },
+
+  // ================= Tab 2: 元素与奥术魔法 =================
+  {
+    id: 8, tab: 2, key: '9', name: '炽炎法典 - 火球术', short: '炽炎火球', badge: '蓄力陨石 + 燃烧',
+    resType: 'mana', magSize: 100, reloadTime: 1.0, rpm: 150, auto: false,
+    damage: 55, pellets: 1, hipSpread: 4, adsSpread: 1, adsZoom: 1.18, adsSpeed: 6.5,
+    recoilPitch: 16, recoilYaw: 3, shake: 12, ap: true, shell: null,
+    info: {
+      tag: 'CHARGE + DOT',
+      paradigm: '元素抛射物 + 持续燃烧 (DoT)',
+      ballistics: '左键速射火弹；命中后附加持续燃烧火焰',
+      alt: '按住右键蓄力巨型陨石火球，松开引爆大范围AOE',
+      feel: '掌心漩涡聚能、呼啸破空、目标持续掉血'
+    }
+  },
+  {
+    id: 9, tab: 2, key: '0', name: '风暴法杖 - 连锁闪电', short: '连锁闪电', badge: '即时弹射链伤',
+    resType: 'mana', magSize: 100, reloadTime: 1.0, rpm: 220, auto: false,
+    damage: 46, pellets: 1, hipSpread: 4, adsSpread: 1, adsZoom: 1.15, adsSpeed: 7.5,
+    recoilPitch: 10, recoilYaw: 4, shake: 8, ap: false, shell: null,
+    info: {
+      tag: 'CHAIN / BOUNCE',
+      paradigm: '即时折线电弧 + 自动连锁弹射',
+      ballistics: '命中后自动向周围最多 3 个靶标弹射闪电',
+      alt: '右键释放过载雷霆震荡，大范围清场',
+      feel: '程序化锯齿电弧、高频劈啪爆裂声'
+    }
+  },
+  {
+    id: 10, tab: 2, key: '-', name: '星界魔杖 - 追踪飞弹', short: '星界飞弹', badge: '多目标锁定追踪',
+    resType: 'mana', magSize: 100, reloadTime: 1.0, rpm: 260, auto: false,
+    damage: 38, pellets: 1, hipSpread: 4, adsSpread: 1, adsZoom: 1.2, adsSpeed: 7.0,
+    recoilPitch: 8, recoilYaw: 2, shake: 5, ap: true, shell: null,
+    info: {
+      tag: 'MULTI-LOCK',
+      paradigm: '多目标扫瞄锁定 + 贝塞尔曲线追踪',
+      ballistics: '飞弹沿优美弧线自动拐弯并精准打击锁定目标',
+      alt: '按住右键扫过靶标锁定最多6发，松开齐射！',
+      feel: '升调竖琴锁定音效、星光拖尾齐射狂潮'
+    }
+  },
+  {
+    id: 11, tab: 2, key: '=', name: '凛冬魔导器 - 冰霜射线', short: '凛冬冰霜', badge: '冰冻控场 + 碎冰',
+    resType: 'mana', magSize: 100, reloadTime: 1.0, rpm: 600, auto: true,
+    damage: 9, pellets: 1, hipSpread: 8, adsSpread: 2, adsZoom: 1.25, adsSpeed: 7.0,
+    recoilPitch: 1, recoilYaw: 1, shake: 2, ap: false, shell: null,
+    info: {
+      tag: 'CC + SHATTER',
+      paradigm: '减速控场光束 + 冻结碎冰暴击',
+      ballistics: '持续冰霜喷流可让移动靶彻底冻结成冰块',
+      alt: '右键发射破冰长矛，命中冻结目标触发高额碎冰！',
+      feel: '寒风粒子、移动靶急停、清脆玻璃碎裂声'
+    }
+  }
+];
+
+/**
+ * ============================================================================
+ * 3. 全局状态与参数
+ * ============================================================================
+ */
+const WORLD_W = 1280;
+const WORLD_H = 720;
+
+const juice = {
+  shakeScale: 1.0,
+  hitstop: true,
+  vfx: true,
+  flash: true,
+  sfx: true,
+  adsMode: 'hold'
+};
+
+const state = {
+  activeTab: 0,
+  weaponIdx: 0,
+  ammo: WEAPONS.map(w => w.magSize),
+  heat: 0,
+  overheated: false,
+  mana: 100,
+
+  reloading: false,
+  reloadTimer: 0,
+  fireCooldown: 0,
+
+  // 输入与 ADS/特殊机制
+  mouseDown: false,
+  rmbDown: false,
+  adsTarget: false,
+  adsProgress: 0,
+  mouseX: 500,
+  mouseY: 320,
+  shiftDown: false,
+  breathStamina: 1.0,
+  holdingBreath: false,
+  heartbeatTimer: 0,
+  slowMo: false,
+
+  // 武器专属状态
+  minigunSpin: 0,
+  minigunAngle: 0,
+  railCharge: 0,
+  fireCharge: 0,
+  lockedTargets: [], // 星界魔杖锁定列表
+  lockScanCooldown: 0,
+  beamActive: false,
+  beamTickTimer: 0,
+
+  // 相机与后坐力
+  camX: WORLD_W / 2,
+  camY: WORLD_H / 2,
+  recoilPitch: 0,
+  recoilYaw: 0,
+  bloom: 0,
+  shakePower: 0,
+  shakeX: 0,
+  shakeY: 0,
+  hitstopTimer: 0,
+  swayTime: 0,
+  swayX: 0,
+  swayY: 0,
+
+  // 第一人称动画
+  vmKick: 0,
+  vmSlide: 0,
+  vmPump: 0,
+  flashTimer: 0,
+  flashColor: '#fb923c',
+
+  // 命中反馈与 DPS 统计
+  hitmarkerTimer: 0,
+  hitmarkerType: 'hit',
+  score: 0,
+  combo: 0,
+  comboTimer: 0,
+  damageLog: [] // { time, dmg } for live DPS
+};
+
+let targets = [];
+let projectiles = []; // 榴弹、火球、追踪飞弹、冰矛
+let beams = [];       // 轨炮光束、闪电链瞬时视觉
+let shells = [];
+let particles = [];
+let floatingTexts = [];
+let dustMotes = [];
+
+const canvas = document.getElementById('rangeCanvas');
+const ctx = canvas.getContext('2d');
+const container = document.getElementById('canvasContainer');
+let canvasW = 1000, canvasH = 600, baseScale = 1;
+
+function resizeCanvas() {
+  const rect = container.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  canvasW = rect.width;
+  canvasH = rect.height;
+  canvas.width = Math.floor(canvasW * dpr);
+  canvas.height = Math.floor(canvasH * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  baseScale = Math.max(canvasW / WORLD_W, canvasH / WORLD_H);
+}
+
+/**
+ * ============================================================================
+ * 4. 精确相机与逆变换
+ * ============================================================================
+ */
+function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+
+function getCurrentZoom() {
+  const w = WEAPONS[state.weaponIdx];
+  // 魔法/加特林右键不强制大幅缩放，手枪/步枪/狙击缩放
+  return 1 + (w.adsZoom - 1) * easeOutCubic(state.adsProgress);
+}
+
+function getAimScreenPos() {
+  return { x: state.mouseX + state.swayX, y: state.mouseY + state.swayY };
+}
+
+function worldToScreen(wx, wy) {
+  const scale = baseScale * getCurrentZoom();
+  return {
+    x: canvasW / 2 + (wx - state.camX) * scale + state.shakeX,
+    y: canvasH / 2 + (wy - state.camY) * scale + state.shakeY
+  };
+}
+
+function screenToWorld(sx, sy) {
+  const scale = baseScale * getCurrentZoom();
+  return {
+    x: state.camX + (sx - state.shakeX - canvasW / 2) / scale,
+    y: state.camY + (sy - state.shakeY - canvasH / 2) / scale
+  };
+}
+
+/**
+ * ============================================================================
+ * 5. 多层交互靶标初始化 (支持燃烧/冰冻/弹孔/焦痕)
+ * ============================================================================
+ */
+function makeStatus() {
+  return { burnTimer: 0, burnTick: 0, chill: 0, frozenTimer: 0, hitFlash: 0, scorches: [], holes: [] };
+}
+
+function initTargets() {
+  targets = [
+    // --- 50m 远距层 ---
+    { id: 'gong50', type: 'gong', depth: 50, x: 500, y: 340, radius: 22, swingAngle: 0, swingVel: 0, ...makeStatus() },
+    { id: 'bullseye50', type: 'bullseye', depth: 50, x: 770, y: 340, radius: 30, ...makeStatus() },
+
+    // --- 25m 中距层 ---
+    { id: 'moving25', type: 'moving', depth: 25, x: 640, y: 372, minX: 430, maxX: 850, dir: 1, speed: 120, scale: 0.72, swayAngle: 0, swayVel: 0, ...makeStatus() },
+    { id: 'armor25', type: 'armor', depth: 25, x: 935, y: 448, scale: 0.74, swayAngle: 0, swayVel: 0, ...makeStatus() },
+    { id: 'drone1', type: 'drone', depth: 25, x: 350, y: 300, baseY: 300, phase: 0, radius: 22, hp: 100, respawn: 0, ...makeStatus() },
+    { id: 'drone2', type: 'drone', depth: 25, x: 920, y: 290, baseY: 290, phase: 2.1, radius: 22, hp: 100, respawn: 0, ...makeStatus() },
+
+    // --- 10m 近距层 ---
+    { id: 'paper10', type: 'paper', depth: 10, x: 335, y: 528, scale: 1.0, swayAngle: 0, swayVel: 0, ...makeStatus() },
+    { id: 'popper1', type: 'popper', depth: 10, x: 560, y: 538, down: false, tilt: 0, ...makeStatus() },
+    { id: 'popper2', type: 'popper', depth: 10, x: 640, y: 538, down: false, tilt: 0, ...makeStatus() },
+    { id: 'popper3', type: 'popper', depth: 10, x: 720, y: 538, down: false, tilt: 0, ...makeStatus() }
+  ];
+}
+
+function getTargetCenter(t) {
+  if (t.type === 'paper' || t.type === 'moving' || t.type === 'armor') {
+    return { x: t.x, y: t.y - 88 * (t.scale || 1) };
+  }
+  if (t.type === 'popper') return { x: t.x, y: t.y - 52 };
+  return { x: t.x, y: t.y };
+}
+
+function isTargetAlive(t) {
+  if (t.type === 'popper' && t.down) return false;
+  if (t.type === 'drone' && t.respawn > 0) return false;
+  return true;
+}
+
+/**
+ * ============================================================================
+ * 6. 统一命中判定、AOE、连锁与状态结算
+ * ============================================================================
+ */
+function recordDamage(dmg) {
+  state.damageLog.push({ time: performance.now(), dmg });
+}
+
+function applyDamageToTarget(t, wx, wy, dmg, opts = {}) {
+  const { ap = false, isHead = false, burn = false, chillAdd = 0, shatter = false, isLaser = false, labelPrefix = '', color = null } = opts;
+
+  t.hitFlash = 1;
+
+  // 装甲减伤判定
+  if (t.type === 'armor' && !isHead && !ap && !shatter) {
+    const reduced = Math.max(2, Math.round(dmg * 0.2));
+    recordDamage(reduced);
+    state.score += 5;
+    triggerHitFx(wx, wy, `🛡️ 跳弹 ${reduced}`, '#94a3b8', 'armor', 'ricochet', false, 0, t.depth);
+    spawnWorldSparks(wx, wy, 8, '#7dd3fc');
+    return;
+  }
+
+  // 碎冰暴击判定 (SHATTER!)
+  let finalDmg = Math.round(dmg);
+  let isCrit = isHead;
+  let text = labelPrefix ? `${labelPrefix} ${finalDmg}` : `${finalDmg}`;
+  let col = color || '#f8fafc';
+
+  if (shatter && t.frozenTimer > 0) {
+    finalDmg = Math.round(dmg * 2.8);
+    t.frozenTimer = 0;
+    t.chill = 0;
+    isCrit = true;
+    text = `💥 碎冰 ${finalDmg}!`;
+    col = '#38bdf8';
+    if (juice.sfx) audio.playShatter();
+    spawnWorldSparks(wx, wy, 24, '#7dd3fc');
+    if (juice.hitstop) state.hitstopTimer = 0.035;
+  } else if (isHead) {
+    finalDmg = Math.round(dmg * 2.5);
+    text = `爆头 ${finalDmg}!`;
+    col = '#f43f5e';
+    if (juice.hitstop) state.hitstopTimer = 0.025;
+  }
+
+  recordDamage(finalDmg);
+  state.score += Math.round(finalDmg * 1.5);
+  state.combo++;
+  state.comboTimer = 3.0;
+
+  // 状态异常施加
+  if (burn) {
+    t.burnTimer = 3.5;
+    t.burnTick = 0.35;
+  }
+  if (chillAdd > 0) {
+    t.chill = Math.min(100, t.chill + chillAdd);
+    if (t.chill >= 100 && t.frozenTimer <= 0) {
+      t.frozenTimer = 4.2;
+      triggerHitFx(wx, wy - 16, '❄️ 已冻结!', '#7dd3fc', 'crit', 'steel', false, 0, t.depth);
+    }
+  }
+
+  // 物理受击与贴图留痕
+  if (t.swayVel !== undefined) t.swayVel += isCrit ? 5.0 : 2.6;
+  if (t.type === 'gong') t.swingVel += 8.5;
+  if (t.type === 'popper' && !t.down) {
+    t.down = true;
+    checkPoppersReset();
+  }
+  if (t.type === 'drone') {
+    t.hp -= finalDmg;
+    if (t.hp <= 0) {
+      t.respawn = 3.2;
+      spawnWorldSparks(t.x, t.y, 20, '#f59e0b');
+      if (juice.sfx) audio.playExplosion(false);
+    }
+  }
+
+  if (t.type === 'paper' || t.type === 'moving' || t.type === 'armor' || t.type === 'bullseye') {
+    const s = t.scale || 1;
+    const dx = (wx - t.x) / s;
+    const dy = (wy - t.y) / s;
+    if (isLaser || burn) {
+      t.scorches.push({ dx, dy });
+      if (t.scorches.length > 35) t.scorches.shift();
+    } else {
+      t.holes.push({ dx, dy });
+      if (t.holes.length > 45) t.holes.shift();
+    }
+  }
+
+  const sType = (t.type === 'gong') ? 'gong' : (t.type === 'popper' || t.type === 'drone' || t.type === 'armor') ? 'steel' : 'paper';
+  const delay = t.type === 'gong' ? 0.12 : 0;
+  triggerHitFx(wx, wy, text, col, isCrit ? 'crit' : 'hit', sType, isCrit, delay, t.depth);
+  spawnWorldSparks(wx, wy, isCrit ? 12 : 5, col);
+}
+
+function triggerHitFx(wx, wy, text, color, markerType, soundType, isCrit, soundDelay, depth) {
+  state.hitmarkerTimer = 0.15;
+  state.hitmarkerType = markerType;
+  if (juice.vfx) {
+    floatingTexts.push({ wx, wy: wy - 12, vy: -38, text, color, big: isCrit, life: 0.85, maxLife: 0.85 });
+  }
+  if (juice.sfx && soundType) audio.playImpact(soundType, isCrit, soundDelay);
+  const el = document.getElementById('hudLastShot');
+  if (el) el.textContent = `最近着弹: ${depth}m · ${text}`;
+}
+
+function checkPoppersReset() {
+  const poppers = targets.filter(t => t.type === 'popper');
+  if (poppers.every(p => p.down)) {
+    setTimeout(() => poppers.forEach(p => { p.down = false; p.tilt = 0; }), 1600);
+  }
+}
+
+// 点检测：返回命中的靶标列表（penetrate=true 则返回所有贯穿目标）
+function queryTargetsAtWorld(wx, wy, penetrate = false) {
+  const ordered = [...targets].sort((a, b) => a.depth - b.depth);
+  const hits = [];
+  for (const t of ordered) {
+    if (!isTargetAlive(t)) continue;
+    if (t.type === 'paper' || t.type === 'moving' || t.type === 'armor') {
+      const s = t.scale || 1;
+      const dx = (wx - t.x) / s;
+      const dy = (wy - t.y) / s;
+      if (Math.hypot(dx, dy + 142) <= 18) {
+        hits.push({ target: t, isHead: true });
+        if (!penetrate) break;
+      } else if (dx >= -26 && dx <= 26 && dy >= -118 && dy <= -4) {
+        hits.push({ target: t, isHead: false });
+        if (!penetrate) break;
+      }
+    } else if (t.type === 'popper') {
+      if (wx >= t.x - 19 && wx <= t.x + 19 && wy >= t.y - 98 && wy <= t.y) {
+        hits.push({ target: t, isHead: false });
+        if (!penetrate) break;
+      }
+    } else if (t.type === 'gong' || t.type === 'bullseye' || t.type === 'drone') {
+      if (Math.hypot(wx - t.x, wy - t.y) <= t.radius + 4) {
+        hits.push({ target: t, isHead: t.type === 'bullseye' && Math.hypot(wx - t.x, wy - t.y) < 7 });
+        if (!penetrate) break;
+      }
+    }
+  }
+  return hits;
+}
+
+function triggerAoeExplosion(wx, wy, radius, baseDmg, burn = false, color = '#f97316') {
+  if (juice.sfx) audio.playExplosion(radius > 110);
+  if (juice.shakeScale > 0) state.shakePower = Math.max(state.shakePower, 15 * juice.shakeScale);
+  beams.push({ type: 'shockwave', wx, wy, r: 10, maxR: radius, color, life: 0.32, maxLife: 0.32 });
+  spawnWorldSparks(wx, wy, 28, color);
+
+  for (const t of targets) {
+    if (!isTargetAlive(t)) continue;
+    const c = getTargetCenter(t);
+    const d = Math.hypot(c.x - wx, c.y - wy);
+    if (d <= radius) {
+      const falloff = 1 - (d / radius) * 0.45;
+      applyDamageToTarget(t, c.x, c.y, baseDmg * falloff, {
+        ap: true, burn, labelPrefix: burn ? '🔥' : '💥', color: burn ? '#fb923c' : '#fde047'
+      });
+    }
+  }
+}
+
+/**
+ * ============================================================================
+ * 7. 12 种武器核心发射与副手逻辑
+ * ============================================================================
+ */
+function firePrimary() {
+  const w = WEAPONS[state.weaponIdx];
+  if (state.reloading || state.fireCooldown > 0) return;
+
+  // 特殊武器独立处理
+  if (w.id === 4) {
+    // M134 加特林：需转速 >= 0.72
+    if (state.minigunSpin < 0.72) return;
+  }
+  if (w.id === 6 || w.id === 7 || w.id === 11) return; // 轨炮(蓄力松开)、激光/冰霜(持续光束)在 update 中处理
+
+  // 资源检查
+  if (w.resType === 'ammo') {
+    if (state.ammo[w.id] <= 0) {
+      audio.playReloadClick(1400);
+      state.fireCooldown = 0.2;
+      startReload();
+      return;
+    }
+    state.ammo[w.id]--;
+  } else if (w.resType === 'mana') {
+    const cost = w.id === 8 ? 14 : w.id === 9 ? 16 : 12;
+    if (state.mana < cost) return;
+    state.mana -= cost;
+  }
+
+  state.fireCooldown = 60 / w.rpm;
+  const aim = getAimScreenPos();
+  const worldAim = screenToWorld(aim.x, aim.y);
+
+  // 后坐力与特效
+  const rScale = juice.shakeScale * (1 - state.adsProgress * 0.25);
+  state.recoilPitch -= w.recoilPitch * rScale;
+  state.recoilYaw += (Math.random() - 0.5) * 2 * w.recoilYaw * rScale;
+  state.shakePower = Math.max(state.shakePower, w.shake * juice.shakeScale);
+  state.vmKick = Math.min(48, w.recoilPitch * 1.4);
+  state.vmSlide = 1.0;
+
+  if (juice.flash) {
+    state.flashTimer = 0.05;
+    state.flashColor = w.tab === 2 ? (w.id === 8 ? '#fb923c' : w.id === 9 ? '#38bdf8' : '#c084fc') : '#fde047';
+  }
+
+  // --- 按武器 ID 分发 ---
+  if (w.id <= 4) {
+    // 现代枪械 + 加特林 (Hitscan)
+    const profiles = ['pistol', 'smg', 'shotgun', 'sniper', 'minigun'];
+    if (juice.sfx) audio.playGunshot(profiles[w.id], state.slowMo ? 0.35 : 1.0);
+    if (w.id === 2) {
+      state.vmPump = 1.0;
+      setTimeout(() => { if (juice.sfx) audio.playPumpRack(); if (juice.vfx) spawnShell('12g'); }, 200);
+    } else if (w.shell && juice.vfx) {
+      spawnShell(w.shell);
+    }
+
+    const baseSpread = w.hipSpread * (1 - state.adsProgress) + w.adsSpread * state.adsProgress;
+    const totalSpread = baseSpread + state.bloom;
+    state.bloom = Math.min(40, state.bloom + 4.5);
+
+    for (let p = 0; p < w.pellets; p++) {
+      const ang = Math.random() * Math.PI * 2;
+      const rad = Math.sqrt(Math.random()) * totalSpread;
+      const wp = screenToWorld(aim.x + Math.cos(ang) * rad, aim.y + Math.sin(ang) * rad);
+      const hits = queryTargetsAtWorld(wp.x, wp.y, false);
+      if (hits.length > 0) {
+        applyDamageToTarget(hits[0].target, wp.x, wp.y, w.damage, { ap: w.ap, isHead: hits[0].isHead });
+      } else {
+        spawnWorldSparks(wp.x, wp.y, 3, '#94a3b8');
+      }
+    }
+  } else if (w.id === 5) {
+    // M79 榴弹发射器：重力抛射物
+    if (juice.sfx) audio.playThoomp();
+    const startW = screenToWorld(canvasW * 0.56, canvasH * 0.85);
+    const flightTime = 0.52;
+    const g = 780;
+    const vx = (worldAim.x - startW.x) / flightTime;
+    const vy = (worldAim.y - startW.y - 0.5 * g * flightTime * flightTime) / flightTime;
+    projectiles.push({
+      type: 'grenade', x: startW.x, y: startW.y, vx, vy, g,
+      life: flightTime, maxLife: flightTime, damage: w.damage
+    });
+  } else if (w.id === 8) {
+    // 炽炎法典：速射火球
+    launchFireball(worldAim.x, worldAim.y, 0);
+  } else if (w.id === 9) {
+    // 风暴法杖：连锁闪电
+    castChainLightning(worldAim.x, worldAim.y, false);
+  } else if (w.id === 10) {
+    // 星界魔杖：若已有锁定则齐射，否则单发微追踪飞弹
+    if (state.lockedTargets.length > 0) {
+      fireLockedMissiles();
+    } else {
+      spawnHomingMissile(worldAim.x, worldAim.y, null, 0);
+    }
+  }
+
+  updateHud();
+}
+
+function fireRailgun(charge) {
+  const w = WEAPONS[6];
+  if (state.ammo[6] <= 0 || charge < 0.25) return;
+  state.ammo[6]--;
+  state.fireCooldown = 0.65;
+
+  const aim = getAimScreenPos();
+  const wp = screenToWorld(aim.x, aim.y);
+  const startW = screenToWorld(canvasW * 0.54, canvasH * 0.78);
+
+  if (juice.sfx) audio.playRailgunBoom();
+  if (juice.shakeScale > 0) state.shakePower = Math.max(state.shakePower, 22 * juice.shakeScale);
+  state.recoilPitch -= 42 * juice.shakeScale;
+  state.vmKick = 45;
+  if (juice.hitstop) state.hitstopTimer = 0.04;
+
+  // 等离子穿透光束 + 光环
+  beams.push({ type: 'rail', x1: startW.x, y1: startW.y, x2: wp.x, y2: wp.y, life: 0.45, maxLife: 0.45 });
+
+  // 贯穿 10m/25m/50m 所有重叠靶标！
+  const hits = queryTargetsAtWorld(wp.x, wp.y, true);
+  const dmg = w.damage * (0.5 + charge * 0.7);
+  if (hits.length > 0) {
+    hits.forEach(h => {
+      applyDamageToTarget(h.target, wp.x, wp.y, dmg, { ap: true, isHead: h.isHead, labelPrefix: '⚡贯穿', color: '#22d3ee' });
+    });
+  } else {
+    spawnWorldSparks(wp.x, wp.y, 18, '#22d3ee');
+  }
+  updateHud();
+}
+
+function launchFireball(tx, ty, charge) {
+  if (juice.sfx) audio.playFireWhoosh();
+  const startW = screenToWorld(canvasW * 0.55, canvasH * 0.8);
+  const flightTime = 0.36 + charge * 0.14;
+  projectiles.push({
+    type: 'fireball',
+    x: startW.x, y: startW.y,
+    vx: (tx - startW.x) / flightTime,
+    vy: (ty - startW.y) / flightTime,
+    g: 0,
+    charge,
+    radius: 12 + charge * 22,
+    aoeRadius: 65 + charge * 115,
+    damage: 55 + charge * 110,
+    life: flightTime, maxLife: flightTime
+  });
+}
+
+function castChainLightning(wx, wy, overcharged) {
+  if (juice.sfx) audio.playLightning(overcharged);
+  const startW = screenToWorld(canvasW * 0.56, canvasH * 0.72);
+  const hits = queryTargetsAtWorld(wx, wy, false);
+
+  let firstTarget = hits.length > 0 ? hits[0].target : null;
+  // 若未直接点中，吸附最近 85px 内的靶标
+  if (!firstTarget) {
+    let bestD = overcharged ? 170 : 85;
+    for (const t of targets) {
+      if (!isTargetAlive(t)) continue;
+      const c = getTargetCenter(t);
+      const d = Math.hypot(c.x - wx, c.y - wy);
+      if (d < bestD) { bestD = d; firstTarget = t; }
+    }
+  }
+
+  const endPt = firstTarget ? getTargetCenter(firstTarget) : { x: wx, y: wy };
+  beams.push({ type: 'lightning', x1: startW.x, y1: startW.y, x2: endPt.x, y2: endPt.y, color: overcharged ? '#c084fc' : '#38bdf8', width: overcharged ? 4.5 : 2.8, life: 0.22, maxLife: 0.22 });
+
+  if (!firstTarget) return;
+
+  const baseDmg = overcharged ? 75 : 46;
+  applyDamageToTarget(firstTarget, endPt.x, endPt.y, baseDmg, { ap: overcharged, labelPrefix: '⚡', color: '#38bdf8' });
+
+  // 自动向周围最多 3 个靶标弹射
+  const visited = new Set([firstTarget.id]);
+  let currPt = endPt;
+  const maxChains = overcharged ? 4 : 3;
+
+  for (let i = 0; i < maxChains; i++) {
+    let nextT = null, bestD = 320;
+    for (const t of targets) {
+      if (!isTargetAlive(t) || visited.has(t.id)) continue;
+      const c = getTargetCenter(t);
+      const d = Math.hypot(c.x - currPt.x, c.y - currPt.y);
+      if (d < bestD) { bestD = d; nextT = t; }
+    }
+    if (!nextT) break;
+    visited.add(nextT.id);
+    const nextPt = getTargetCenter(nextT);
+    beams.push({ type: 'lightning', x1: currPt.x, y1: currPt.y, x2: nextPt.x, y2: nextPt.y, color: '#a855f7', width: 2.2, life: 0.24, maxLife: 0.24 });
+    applyDamageToTarget(nextT, nextPt.x, nextPt.y, baseDmg * Math.pow(0.82, i + 1), { ap: overcharged, labelPrefix: '⚡连锁', color: '#c084fc' });
+    currPt = nextPt;
+  }
+}
+
+function spawnHomingMissile(tx, ty, targetObj, idx) {
+  if (juice.sfx) audio.playMissileLaunch();
+  const startW = screenToWorld(canvasW * 0.52 + (idx % 2 === 0 ? -40 : 40), canvasH * 0.78);
+  const spreadDir = (idx % 2 === 0 ? -1 : 1) * (140 + (idx % 3) * 75);
+  const ctrlX = (startW.x + tx) / 2 + spreadDir;
+  const ctrlY = Math.min(startW.y, ty) - 120 - Math.random() * 90;
+  projectiles.push({
+    type: 'missile',
+    p0x: startW.x, p0y: startW.y,
+    cx: ctrlX, cy: ctrlY,
+    tx, ty,
+    targetObj,
+    x: startW.x, y: startW.y,
+    t: 0,
+    speed: 2.1 + Math.random() * 0.4,
+    trail: [],
+    damage: 42
+  });
+}
+
+function fireLockedMissiles() {
+  const list = [...state.lockedTargets];
+  state.lockedTargets = [];
+  list.forEach((t, i) => {
+    setTimeout(() => {
+      if (state.mana >= 8) state.mana -= 8;
+      const c = getTargetCenter(t);
+      spawnHomingMissile(c.x, c.y, t, i);
+    }, i * 65);
+  });
+}
+
+function fireIceLance() {
+  if (state.mana < 15) return;
+  state.mana -= 15;
+  const aim = getAimScreenPos();
+  const wp = screenToWorld(aim.x, aim.y);
+  const startW = screenToWorld(canvasW * 0.54, canvasH * 0.78);
+  if (juice.sfx) audio.playMissileLaunch();
+  const flightTime = 0.2;
+  projectiles.push({
+    type: 'icelance',
+    x: startW.x, y: startW.y,
+    vx: (wp.x - startW.x) / flightTime,
+    vy: (wp.y - startW.y) / flightTime,
+    g: 0,
+    life: flightTime, maxLife: flightTime,
+    damage: 55
+  });
+}
+
+function startReload() {
+  const w = WEAPONS[state.weaponIdx];
+  if (w.resType === 'heat') {
+    if (state.heat > 5) {
+      state.heat = 0;
+      state.overheated = false;
+      if (juice.sfx) audio.playSteamVent();
+    }
+    return;
+  }
+  if (w.resType === 'mana') {
+    state.mana = 100;
+    return;
+  }
+  if (state.reloading || state.ammo[w.id] === w.magSize) return;
+  state.reloading = true;
+  state.reloadTimer = w.reloadTime;
+  if (juice.sfx) audio.playReloadClick(520);
+}
+
+function spawnShell(type) {
+  const aim = getAimScreenPos();
+  const bx = canvasW * 0.62 * (1 - state.adsProgress) + (aim.x + 60) * state.adsProgress;
+  const by = canvasH * 0.74 * (1 - state.adsProgress) + (aim.y + 50) * state.adsProgress;
+  shells.push({
+    type, x: bx, y: by,
+    vx: 190 + Math.random() * 150,
+    vy: -220 - Math.random() * 140,
+    angle: Math.random() * Math.PI * 2,
+    vAngle: 12 + Math.random() * 14,
+    life: 1.2
+  });
+}
+
+function spawnWorldSparks(wx, wy, count, color) {
+  if (!juice.vfx) return;
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const spd = 60 + Math.random() * 210;
+    particles.push({
+      space: 'world', x: wx, y: wy,
+      vx: Math.cos(a) * spd, vy: Math.sin(a) * spd - 40,
+      color, life: 0.25 + Math.random() * 0.28, maxLife: 0.53
+    });
+  }
+}
+
+/**
+ * ============================================================================
+ * 8. 主更新循环 (物理、持续光束、充能、锁定、状态异常)
+ * ============================================================================
+ */
+function update(rawDt) {
+  if (state.hitstopTimer > 0) {
+    state.hitstopTimer -= rawDt;
+    updateShake(rawDt);
+    return;
+  }
+
+  const dt = rawDt * (state.slowMo ? 0.3 : 1.0);
+  const w = WEAPONS[state.weaponIdx];
+
+  // 法力自然恢复 & 激光自然散热
+  state.mana = Math.min(100, state.mana + dt * 24);
+  if (!(w.id === 7 && state.mouseDown && !state.overheated)) {
+    state.heat = Math.max(0, state.heat - dt * 32);
+    if (state.heat <= 15) state.overheated = false;
+  }
+
+  // ADS / 右键状态
+  const rmbActive = !state.reloading && (juice.adsMode === 'hold' ? state.rmbDown : state.adsTarget);
+  const wantAds = rmbActive && (w.tab === 0 || w.id === 5 || w.id === 7);
+  state.adsProgress += ((wantAds ? 1 : 0) - state.adsProgress) * Math.min(1, rawDt * w.adsSpeed);
+
+  // 狙击屏息
+  state.holdingBreath = w.id === 3 && state.adsProgress > 0.65 && state.shiftDown && state.breathStamina > 0.05;
+  if (state.holdingBreath) {
+    state.breathStamina = Math.max(0, state.breathStamina - rawDt * 0.28);
+    state.heartbeatTimer -= rawDt;
+    if (state.heartbeatTimer <= 0) {
+      state.heartbeatTimer = 0.85;
+      if (juice.sfx) audio.playHeartbeat();
+    }
+  } else {
+    state.breathStamina = Math.min(1, state.breathStamina + rawDt * 0.22);
+  }
+
+  // 瞄准呼吸晃动
+  state.swayTime += dt;
+  const swayAmp = (w.id === 3 && !state.holdingBreath) ? 11 * (0.3 + state.adsProgress) : 2.2;
+  state.swayX = Math.sin(state.swayTime * 1.4) * swayAmp;
+  state.swayY = Math.cos(state.swayTime * 2.0) * swayAmp * 0.7;
+
+  // --- 特殊武器持续机制更新 ---
+  let spinAudioLevel = 0;
+  let beamAudioType = null;
+  let beamAudioInt = 0;
+  state.beamActive = false;
+
+  // [5] M134 加特林预热旋转
+  if (w.id === 4) {
+    const spinning = state.mouseDown || rmbActive;
+    state.minigunSpin = Math.max(0, Math.min(1, state.minigunSpin + (spinning ? dt * 1.65 : -dt * 1.1)));
+    state.minigunAngle += state.minigunSpin * dt * 28;
+    spinAudioLevel = state.minigunSpin;
+  } else {
+    state.minigunSpin = 0;
+  }
+
+  // [7] X-09 电磁轨炮蓄力
+  if (w.id === 6) {
+    const charging = (state.mouseDown || rmbActive) && state.ammo[6] > 0 && state.fireCooldown <= 0 && !state.reloading;
+    if (charging) {
+      state.railCharge = Math.min(1, state.railCharge + dt * 1.35);
+      spinAudioLevel = state.railCharge;
+    } else if (state.railCharge > 0) {
+      if (state.railCharge >= 0.25) fireRailgun(state.railCharge);
+      state.railCharge = 0;
+    }
+  } else {
+    state.railCharge = 0;
+  }
+
+  // [8] Helios 脉冲激光持续光束
+  if (w.id === 7 && state.mouseDown && !state.overheated) {
+    state.beamActive = true;
+    const overdrive = rmbActive;
+    beamAudioType = 'laser';
+    beamAudioInt = overdrive ? 1.0 : 0.65;
+    state.heat += dt * (overdrive ? 44 : 26);
+    if (state.heat >= 100) {
+      state.heat = 100;
+      state.overheated = true;
+      if (juice.sfx) audio.playSteamVent();
+    }
+    state.beamTickTimer -= dt;
+    if (state.beamTickTimer <= 0) {
+      state.beamTickTimer = 0.065;
+      const aim = getAimScreenPos();
+      const wp = screenToWorld(aim.x, aim.y);
+      const hits = queryTargetsAtWorld(wp.x, wp.y, false);
+      if (hits.length > 0) {
+        applyDamageToTarget(hits[0].target, wp.x, wp.y, overdrive ? 18 : 11, {
+          ap: overdrive, isHead: hits[0].isHead, isLaser: true, color: overdrive ? '#f43f5e' : '#fb923c'
+        });
+      } else {
+        spawnWorldSparks(wp.x, wp.y, 3, '#fb923c');
+      }
+    }
+  }
+
+  // [9] 炽炎法典：右键蓄力巨型陨石火球
+  if (w.id === 8) {
+    if (rmbActive && state.mana >= 25) {
+      state.fireCharge = Math.min(1, state.fireCharge + dt * 1.1);
+      spinAudioLevel = state.fireCharge * 0.6;
+    } else if (state.fireCharge > 0.15) {
+      const aim = getAimScreenPos();
+      const wp = screenToWorld(aim.x, aim.y);
+      state.mana = Math.max(0, state.mana - 28);
+      launchFireball(wp.x, wp.y, state.fireCharge);
+      state.fireCharge = 0;
+    } else {
+      state.fireCharge = 0;
+    }
+  }
+
+  // [11] 星界魔杖：右键扫瞄多目标锁定
+  if (w.id === 10) {
+    if (rmbActive && state.lockedTargets.length < 6) {
+      state.lockScanCooldown -= rawDt;
+      if (state.lockScanCooldown <= 0) {
+        const aim = getAimScreenPos();
+        const wp = screenToWorld(aim.x, aim.y);
+        for (const t of targets) {
+          if (!isTargetAlive(t)) continue;
+          const c = getTargetCenter(t);
+          if (Math.hypot(c.x - wp.x, c.y - wp.y) < 75) {
+            state.lockedTargets.push(t);
+            state.lockScanCooldown = 0.14;
+            if (juice.sfx) audio.playLockChime(state.lockedTargets.length - 1);
+            break;
+          }
+        }
+      }
+    } else if (!rmbActive && state.lockedTargets.length > 0) {
+      fireLockedMissiles();
+    }
+  } else {
+    state.lockedTargets = [];
+  }
+
+  // [12] 凛冬魔导器：冰霜持续喷流
+  if (w.id === 11 && state.mouseDown && state.mana > 3) {
+    state.beamActive = true;
+    beamAudioType = 'frost';
+    beamAudioInt = 0.7;
+    state.mana = Math.max(0, state.mana - dt * 14);
+    state.beamTickTimer -= dt;
+    if (state.beamTickTimer <= 0) {
+      state.beamTickTimer = 0.085;
+      const aim = getAimScreenPos();
+      const wp = screenToWorld(aim.x, aim.y);
+      spawnWorldSparks(wp.x, wp.y, 4, '#bae6fd');
+      const hits = queryTargetsAtWorld(wp.x, wp.y, false);
+      if (hits.length > 0) {
+        applyDamageToTarget(hits[0].target, wp.x, wp.y, 9, { chillAdd: 24, color: '#7dd3fc' });
+      }
+    }
+  }
+
+  audio.updateContinuousHum(spinAudioLevel, beamAudioType, beamAudioInt);
+
+  // 相机平滑跟随
+  const nx = (state.mouseX - canvasW / 2) / (canvasW / 2);
+  const ny = (state.mouseY - canvasH / 2) / (canvasH / 2);
+  const panX = WORLD_W * (0.06 + 0.28 * easeOutCubic(state.adsProgress));
+  const panY = WORLD_H * (0.05 + 0.26 * easeOutCubic(state.adsProgress));
+  state.camX += (WORLD_W / 2 + nx * panX + state.recoilYaw - state.camX) * Math.min(1, rawDt * 18);
+  state.camY += (WORLD_H / 2 + ny * panY + state.recoilPitch - state.camY) * Math.min(1, rawDt * 18);
+
+  state.recoilPitch *= Math.pow(0.0015, dt);
+  state.recoilYaw *= Math.pow(0.0015, dt);
+  state.bloom = Math.max(0, state.bloom - dt * 48);
+  state.vmKick *= Math.pow(0.0005, dt);
+  state.vmSlide *= Math.pow(0.0001, dt);
+  state.vmPump = Math.max(0, state.vmPump - dt * 2.5);
+  if (state.flashTimer > 0) state.flashTimer -= rawDt;
+  if (state.hitmarkerTimer > 0) state.hitmarkerTimer -= rawDt;
+
+  // 冷却与全自动连射
+  if (state.fireCooldown > 0) state.fireCooldown -= dt;
+  if (state.mouseDown && w.auto && state.fireCooldown <= 0 && !state.reloading) {
+    firePrimary();
+  }
+
+  // 换弹
+  if (state.reloading) {
+    state.reloadTimer -= dt;
+    if (state.reloadTimer <= 0) {
+      state.reloading = false;
+      state.ammo[w.id] = w.magSize;
+      if (juice.sfx) audio.playReloadClick(880);
+      updateHud();
+    }
+  }
+
+  // 更新抛射物 (榴弹、火球、追踪飞弹、冰矛)
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const p = projectiles[i];
+    if (p.type === 'missile') {
+      p.t += dt * p.speed;
+      if (p.targetObj && isTargetAlive(p.targetObj)) {
+        const c = getTargetCenter(p.targetObj);
+        p.tx = c.x; p.ty = c.y;
+      }
+      const u = 1 - p.t;
+      p.x = u * u * p.p0x + 2 * u * p.t * p.cx + p.t * p.t * p.tx;
+      p.y = u * u * p.p0y + 2 * u * p.t * p.cy + p.t * p.t * p.ty;
+      p.trail.push({ x: p.x, y: p.y });
+      if (p.trail.length > 14) p.trail.shift();
+      if (p.t >= 1) {
+        if (p.targetObj && isTargetAlive(p.targetObj)) {
+          applyDamageToTarget(p.targetObj, p.tx, p.ty, p.damage, { ap: true, labelPrefix: '✨', color: '#e879f9' });
+        } else {
+          const hits = queryTargetsAtWorld(p.tx, p.ty, false);
+          if (hits.length > 0) applyDamageToTarget(hits[0].target, p.tx, p.ty, p.damage, { ap: true, labelPrefix: '✨', color: '#e879f9' });
+        }
+        spawnWorldSparks(p.tx, p.ty, 10, '#e879f9');
+        projectiles.splice(i, 1);
+      }
+      continue;
+    }
+
+    p.vy += p.g * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.life -= dt;
+    if (p.type === 'fireball' && juice.vfx) spawnWorldSparks(p.x, p.y, 1, '#fb923c');
+
+    if (p.life <= 0) {
+      if (p.type === 'grenade') {
+        triggerAoeExplosion(p.x, p.y, 155, p.damage, false, '#fbbf24');
+      } else if (p.type === 'fireball') {
+        triggerAoeExplosion(p.x, p.y, p.aoeRadius, p.damage, true, '#f97316');
+      } else if (p.type === 'icelance') {
+        const hits = queryTargetsAtWorld(p.x, p.y, false);
+        if (hits.length > 0) {
+          applyDamageToTarget(hits[0].target, p.x, p.y, p.damage, { ap: true, shatter: true, chillAdd: 35, color: '#38bdf8' });
+        } else {
+          spawnWorldSparks(p.x, p.y, 10, '#7dd3fc');
+        }
+      }
+      projectiles.splice(i, 1);
+    }
+  }
+
+  // 更新光束/闪电/冲击波特效
+  for (let i = beams.length - 1; i >= 0; i--) {
+    beams[i].life -= rawDt;
+    if (beams[i].type === 'shockwave') {
+      beams[i].r = beams[i].maxR * (1 - beams[i].life / beams[i].maxLife);
+    }
+    if (beams[i].life <= 0) beams.splice(i, 1);
+  }
+
+  // 更新靶标状态 (燃烧 DoT、冰冻减速、复活)
+  for (const t of targets) {
+    if (t.hitFlash > 0) t.hitFlash = Math.max(0, t.hitFlash - rawDt * 7);
+
+    // 燃烧持续伤害
+    if (t.burnTimer > 0) {
+      t.burnTimer -= dt;
+      t.burnTick -= dt;
+      if (t.burnTick <= 0 && isTargetAlive(t)) {
+        t.burnTick = 0.45;
+        const c = getTargetCenter(t);
+        recordDamage(12);
+        state.score += 15;
+        if (juice.vfx) {
+          floatingTexts.push({ wx: c.x + (Math.random() - 0.5) * 16, wy: c.y - 18, vy: -28, text: '🔥12', color: '#fb923c', big: false, life: 0.6, maxLife: 0.6 });
+          spawnWorldSparks(c.x, c.y, 3, '#f97316');
+        }
+      }
+    }
+
+    // 冰冻与寒冷衰减
+    if (t.frozenTimer > 0) {
+      t.frozenTimer -= dt;
+      if (t.frozenTimer <= 0) t.chill = 0;
+    } else if (t.chill > 0) {
+      t.chill = Math.max(0, t.chill - dt * 16);
+    }
+
+    const slowMult = t.frozenTimer > 0 ? 0 : (1 - (t.chill / 100) * 0.78);
+
+    if (t.type === 'moving') {
+      t.x += t.dir * t.speed * slowMult * dt;
+      if (t.x > t.maxX) { t.x = t.maxX; t.dir = -1; }
+      if (t.x < t.minX) { t.x = t.minX; t.dir = 1; }
+    }
+    if (t.type === 'drone') {
+      if (t.respawn > 0) {
+        t.respawn -= dt;
+        if (t.respawn <= 0) { t.hp = 100; t.chill = 0; t.frozenTimer = 0; t.burnTimer = 0; }
+      } else {
+        t.phase += dt * 2.4 * slowMult;
+        t.y = t.baseY + Math.sin(t.phase) * 18;
+      }
+    }
+    if (t.swayVel !== undefined) {
+      t.swayVel += -t.swayAngle * 46 * dt;
+      t.swayVel *= Math.pow(0.06, dt);
+      t.swayAngle += t.swayVel * dt;
+    }
+    if (t.type === 'gong') {
+      t.swingVel += -t.swingAngle * 34 * dt;
+      t.swingVel *= Math.pow(0.18, dt);
+      t.swingAngle += t.swingVel * dt;
+    }
+    if (t.type === 'popper' && t.down) t.tilt = Math.min(1, t.tilt + dt * 6.5);
+  }
+
+  // 更新弹壳、粒子、飘字
+  for (let i = shells.length - 1; i >= 0; i--) {
+    const s = shells[i];
+    s.vy += 1200 * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.angle += s.vAngle * dt; s.life -= dt;
+    if (s.life <= 0) shells.splice(i, 1);
+  }
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life -= dt; p.vy += 380 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+  for (let i = floatingTexts.length - 1; i >= 0; i--) {
+    const f = floatingTexts[i];
+    f.wy += f.vy * dt; f.life -= rawDt;
+    if (f.life <= 0) floatingTexts.splice(i, 1);
+  }
+
+  if (state.comboTimer > 0) {
+    state.comboTimer -= rawDt;
+    if (state.comboTimer <= 0) state.combo = 0;
+  }
+
+  updateShake(rawDt);
+  updateLiveHud();
+}
+
+function updateShake(dt) {
+  if (state.shakePower > 0.1) {
+    state.shakeX = (Math.random() - 0.5) * 2 * state.shakePower;
+    state.shakeY = (Math.random() - 0.5) * 2 * state.shakePower;
+    state.shakePower *= Math.pow(0.0008, dt);
+  } else {
+    state.shakeX = 0; state.shakeY = 0; state.shakePower = 0;
+  }
+}
+
+/**
+ * ============================================================================
+ * 9. 渲染管线
+ * ============================================================================
+ */
+function render() {
+  ctx.clearRect(0, 0, canvasW, canvasH);
+
+  // --- 1. 世界空间 ---
+  ctx.save();
+  const scale = baseScale * getCurrentZoom();
+  ctx.translate(canvasW / 2 + state.shakeX, canvasH / 2 + state.shakeY);
+  ctx.scale(scale, scale);
+  ctx.translate(-state.camX, -state.camY);
+
+  drawIndoorRangeWorld();
+  drawTargetsWorld();
+  drawProjectilesAndBeamsWorld();
+  drawWorldParticlesAndTexts();
+
+  ctx.restore();
+
+  // --- 2. 屏幕空间 ---
+  drawScreenShells();
+  const w = WEAPONS[state.weaponIdx];
+  const inScope = w.id === 3 && state.adsProgress > 0.58;
+
+  if (!inScope) {
+    drawFirstPersonViewmodel();
+  } else {
+    drawSniperScopeOverlay();
+  }
+
+  // 星界魔杖多目标锁定框
+  if (w.id === 10 && state.lockedTargets.length > 0) {
+    drawLockOnReticles();
+  }
+
+  // 榴弹右键抛物线预测
+  if (w.id === 5 && state.adsProgress > 0.35) {
+    drawGrenadeArcPreview();
+  }
+
+  drawReticleAndHitmarker(inScope);
+}
+
+function drawIndoorRangeWorld() {
+  ctx.fillStyle = '#0a0e15';
+  ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+
+  const bL = 360, bR = 920, bT = 225, bB = 415;
+
+  // 天花板、地板、左右吸音墙
+  const ceilG = ctx.createLinearGradient(0, 0, 0, bT);
+  ceilG.addColorStop(0, '#0a0e15'); ceilG.addColorStop(1, '#141c28');
+  ctx.fillStyle = ceilG;
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(WORLD_W, 0); ctx.lineTo(bR, bT); ctx.lineTo(bL, bT); ctx.closePath(); ctx.fill();
+
+  const floorG = ctx.createLinearGradient(0, bB, 0, WORLD_H);
+  floorG.addColorStop(0, '#121822'); floorG.addColorStop(1, '#1d2534');
+  ctx.fillStyle = floorG;
+  ctx.beginPath(); ctx.moveTo(bL, bB); ctx.lineTo(bR, bB); ctx.lineTo(WORLD_W, WORLD_H); ctx.lineTo(0, WORLD_H); ctx.closePath(); ctx.fill();
+
+  ctx.fillStyle = '#0f141e';
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(bL, bT); ctx.lineTo(bL, bB); ctx.lineTo(0, WORLD_H); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(WORLD_W, 0); ctx.lineTo(bR, bT); ctx.lineTo(bR, bB); ctx.lineTo(WORLD_W, WORLD_H); ctx.closePath(); ctx.fill();
+
+  // 背板
+  ctx.fillStyle = '#151c27';
+  ctx.fillRect(bL, bT, bR - bL, bB - bT);
+  ctx.strokeStyle = '#253145';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(bL, bT, bR - bL, bB - bT);
+
+  // 地板距离线 (50m / 25m / 10m)
+  [
+    { y: 418, label: '50m', lx: 350, rx: 930 },
+    { y: 465, label: '25m', lx: 255, rx: 1025 },
+    { y: 550, label: '10m', lx: 115, rx: 1165 }
+  ].forEach(l => {
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.25)';
+    ctx.beginPath(); ctx.moveTo(l.lx, l.y); ctx.lineTo(l.rx, l.y); ctx.stroke();
+    ctx.font = 'bold 12px "JetBrains Mono", monospace';
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.65)';
+    ctx.textAlign = 'left'; ctx.fillText(l.label, l.lx + 6, l.y - 5);
+    ctx.textAlign = 'right'; ctx.fillText(l.label, l.rx - 6, l.y - 5);
+  });
+
+  // 顶部灯带与 25m 吊轨
+  [{ y: 75, w: 320, h: 10 }, { y: 155, w: 220, h: 7 }, { y: 205, w: 145, h: 5 }].forEach(lt => {
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.8)';
+    ctx.fillRect(WORLD_W / 2 - lt.w / 2, lt.y, lt.w, lt.h);
+  });
+  ctx.fillStyle = '#263244';
+  ctx.fillRect(410, 236, 460, 8);
+
+  // 枪口/法术动态光照
+  if ((state.flashTimer > 0 || state.beamActive) && juice.flash) {
+    const fg = ctx.createRadialGradient(WORLD_W / 2, WORLD_H * 0.85, 40, WORLD_W / 2, WORLD_H * 0.5, 760);
+    fg.addColorStop(0, state.beamActive ? (state.weaponIdx === 11 ? 'rgba(56,189,248,0.22)' : 'rgba(249,115,22,0.22)') : 'rgba(251,146,60,0.24)');
+    fg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = fg;
+    ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+  }
+}
+
+function drawTargetsWorld() {
+  const ordered = [...targets].sort((a, b) => b.depth - a.depth);
+  for (const t of ordered) {
+    if (t.type === 'drone' && t.respawn > 0) continue;
+    ctx.save();
+
+    const isFrozen = t.frozenTimer > 0;
+    const isChilled = t.chill > 15;
+
+    if (t.type === 'gong') {
+      ctx.strokeStyle = '#64748b'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(t.x - 14, t.y - 44); ctx.lineTo(t.x - 9, t.y - 16);
+      ctx.moveTo(t.x + 14, t.y - 44); ctx.lineTo(t.x + 9, t.y - 16); ctx.stroke();
+      ctx.translate(t.x, t.y);
+      ctx.scale(1, Math.cos(t.swingAngle * 0.35));
+      ctx.fillStyle = t.hitFlash > 0.2 ? '#fef08a' : (isFrozen ? '#38bdf8' : '#d97706');
+      ctx.beginPath(); ctx.arc(0, 0, t.radius, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.arc(0, 0, 5, 0, Math.PI * 2); ctx.fill();
+    } else if (t.type === 'bullseye') {
+      ctx.translate(t.x, t.y);
+      ctx.fillStyle = '#1e293b'; ctx.fillRect(-34, -34, 68, 68);
+      const cols = ['#e2e8f0', '#0f172a', '#38bdf8', '#ef4444', '#facc15'];
+      for (let i = 0; i < 5; i++) {
+        ctx.fillStyle = t.hitFlash > 0.25 ? '#ffffff' : cols[i];
+        ctx.beginPath(); ctx.arc(0, 0, t.radius * (1 - i * 0.2), 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = '#020617';
+      t.holes.forEach(h => { ctx.beginPath(); ctx.arc(h.dx, h.dy, 1.8, 0, Math.PI * 2); ctx.fill(); });
+    } else if (t.type === 'drone') {
+      ctx.translate(t.x, t.y);
+      ctx.fillStyle = t.hitFlash > 0.2 ? '#ffffff' : (isFrozen ? '#38bdf8' : '#334155');
+      ctx.strokeStyle = isFrozen ? '#bae6fd' : '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, t.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#f43f5e';
+      ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI * 2); ctx.fill();
+      // 血条
+      ctx.fillStyle = '#0f172a'; ctx.fillRect(-18, -32, 36, 4);
+      ctx.fillStyle = '#10b981'; ctx.fillRect(-18, -32, 36 * Math.max(0, t.hp / 100), 4);
+    } else if (t.type === 'paper' || t.type === 'moving' || t.type === 'armor') {
+      const s = t.scale || 1;
+      if (t.type === 'moving') {
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(t.x - 12, 236, 24, 10);
+        ctx.fillRect(t.x - 2, 246, 4, (t.y - 160 * s) - 246);
+      } else {
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(t.x - 24 * s, t.y - 6 * s, 48 * s, 8 * s);
+      }
+      ctx.translate(t.x, t.y);
+      ctx.scale(s, s);
+      ctx.rotate(t.swayAngle * 0.08);
+
+      ctx.fillStyle = t.hitFlash > 0.2 ? '#ffffff' : (isFrozen ? '#7dd3fc' : isChilled ? '#bae6fd' : (t.type === 'armor' ? '#475569' : '#d6d3d1'));
+      ctx.strokeStyle = isFrozen ? '#0284c7' : '#1e293b';
+      ctx.lineWidth = 2;
+      ctx.fillRect(-22, -55, 44, 51);
+      ctx.fillRect(-26, -118, 52, 65);
+      ctx.beginPath(); ctx.arc(0, -142, 18, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+      if (t.type === 'armor') {
+        ctx.fillStyle = '#1e293b'; ctx.strokeStyle = '#a855f7'; ctx.lineWidth = 2.5;
+        ctx.fillRect(-24, -114, 48, 56); ctx.strokeRect(-24, -114, 48, 56);
+        ctx.fillStyle = '#c084fc'; ctx.font = 'bold 10px "JetBrains Mono", monospace'; ctx.textAlign = 'center';
+        ctx.fillText('ARMOR', 0, -84);
+      } else {
+        ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.arc(0, -142, 7, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, -88, 15, 0, Math.PI * 2); ctx.stroke();
+      }
+
+      // 弹孔与激光焦痕
+      ctx.fillStyle = '#090d14';
+      t.holes.forEach(h => { ctx.beginPath(); ctx.arc(h.dx, h.dy, 2.5, 0, Math.PI * 2); ctx.fill(); });
+      ctx.fillStyle = '#f97316';
+      t.scorches.forEach(h => { ctx.beginPath(); ctx.arc(h.dx, h.dy, 3, 0, Math.PI * 2); ctx.fill(); });
+
+      if (isFrozen) {
+        ctx.fillStyle = 'rgba(125, 211, 252, 0.35)';
+        ctx.fillRect(-30, -162, 60, 162);
+      }
+    } else if (t.type === 'popper') {
+      ctx.translate(t.x, t.y);
+      ctx.fillStyle = '#334155'; ctx.fillRect(-18, -6, 36, 6);
+      ctx.scale(1, 1 - t.tilt * 0.86);
+      ctx.fillStyle = t.hitFlash > 0.2 ? '#fef08a' : (isFrozen ? '#38bdf8' : '#f59e0b');
+      ctx.beginPath(); ctx.roundRect(-16, -96, 32, 90, 10); ctx.fill();
+      ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.arc(0, -74, 8, 0, Math.PI * 2); ctx.fill();
+    }
+
+    ctx.restore();
+
+    // 燃烧火焰视觉图标
+    if (t.burnTimer > 0 && isTargetAlive(t)) {
+      const c = getTargetCenter(t);
+      ctx.font = '16px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🔥', c.x, c.y - 26 + Math.sin(performance.now() * 0.02) * 3);
+    }
+  }
+}
+
+function drawProjectilesAndBeamsWorld() {
+  // 持续光束 (激光 / 冰霜射线)
+  if (state.beamActive) {
+    const aim = getAimScreenPos();
+    const wp = screenToWorld(aim.x, aim.y);
+    const startW = screenToWorld(canvasW * 0.55, canvasH * 0.78);
+    const isFrost = state.weaponIdx === 11;
+    ctx.save();
+    ctx.strokeStyle = isFrost ? 'rgba(56, 189, 248, 0.55)' : 'rgba(249, 115, 22, 0.55)';
+    ctx.lineWidth = isFrost ? 18 : (state.adsProgress > 0.5 ? 6 : 11);
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(startW.x, startW.y); ctx.lineTo(wp.x, wp.y); ctx.stroke();
+    ctx.strokeStyle = isFrost ? '#e0f2fe' : '#fef08a';
+    ctx.lineWidth = isFrost ? 5 : 3;
+    ctx.beginPath(); ctx.moveTo(startW.x, startW.y); ctx.lineTo(wp.x, wp.y); ctx.stroke();
+    ctx.restore();
+  }
+
+  // 瞬时光束、闪电链、冲击波
+  for (const b of beams) {
+    const alpha = Math.max(0, b.life / b.maxLife);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    if (b.type === 'rail') {
+      ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 14 * alpha;
+      ctx.beginPath(); ctx.moveTo(b.x1, b.y1); ctx.lineTo(b.x2, b.y2); ctx.stroke();
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4 * alpha;
+      ctx.beginPath(); ctx.moveTo(b.x1, b.y1); ctx.lineTo(b.x2, b.y2); ctx.stroke();
+      // 扩散等离子环
+      for (let k = 1; k <= 3; k++) {
+        const px = b.x1 + (b.x2 - b.x1) * (k * 0.25);
+        const py = b.y1 + (b.y2 - b.y1) * (k * 0.25);
+        ctx.strokeStyle = '#67e8f9'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(px, py, (1 - alpha) * 45 + 8, 0, Math.PI * 2); ctx.stroke();
+      }
+    } else if (b.type === 'lightning') {
+      ctx.strokeStyle = b.color; ctx.lineWidth = b.width;
+      ctx.beginPath(); ctx.moveTo(b.x1, b.y1);
+      const segs = 6;
+      for (let s = 1; s < segs; s++) {
+        const t = s / segs;
+        const jx = b.x1 + (b.x2 - b.x1) * t + (Math.random() - 0.5) * 32;
+        const jy = b.y1 + (b.y2 - b.y1) * t + (Math.random() - 0.5) * 32;
+        ctx.lineTo(jx, jy);
+      }
+      ctx.lineTo(b.x2, b.y2); ctx.stroke();
+    } else if (b.type === 'shockwave') {
+      ctx.strokeStyle = b.color; ctx.lineWidth = 6 * alpha;
+      ctx.beginPath(); ctx.arc(b.wx, b.wy, b.r, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = b.color; ctx.globalAlpha = alpha * 0.22;
+      ctx.beginPath(); ctx.arc(b.wx, b.wy, b.r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 实体抛射物
+  for (const p of projectiles) {
+    ctx.save();
+    if (p.type === 'grenade') {
+      const sc = 0.5 + 0.7 * (p.life / p.maxLife);
+      ctx.fillStyle = '#eab308'; ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 9 * sc, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else if (p.type === 'fireball') {
+      const g = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, p.radius);
+      g.addColorStop(0, '#ffffff'); g.addColorStop(0.4, '#fde047'); g.addColorStop(1, 'rgba(249,115,22,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2); ctx.fill();
+    } else if (p.type === 'missile') {
+      if (p.trail.length > 1) {
+        ctx.strokeStyle = 'rgba(232, 121, 249, 0.7)'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(p.trail[0].x, p.trail[0].y);
+        p.trail.forEach(pt => ctx.lineTo(pt.x, pt.y)); ctx.stroke();
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(p.x, p.y, 5, 0, Math.PI * 2); ctx.fill();
+    } else if (p.type === 'icelance') {
+      ctx.strokeStyle = '#bae6fd'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.03, p.y - p.vy * 0.03); ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+function drawWorldParticlesAndTexts() {
+  for (const p of particles) {
+    ctx.fillStyle = p.color;
+    ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+    ctx.fillRect(p.x - 1.8, p.y - 1.8, 3.6, 3.6);
+  }
+  ctx.globalAlpha = 1;
+
+  ctx.textAlign = 'center';
+  for (const f of floatingTexts) {
+    ctx.globalAlpha = Math.min(1, (f.life / f.maxLife) * 1.5);
+    ctx.font = f.big ? 'bold 16px "JetBrains Mono", monospace' : '600 13px "JetBrains Mono", monospace';
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, f.wx, f.wy);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/**
+ * ============================================================================
+ * 10. 第一人称武器/法器渲染 (12 种专属造型)
+ * ============================================================================
+ */
+function drawFirstPersonViewmodel() {
+  const w = WEAPONS[state.weaponIdx];
+  const aim = getAimScreenPos();
+  const ads = easeOutCubic(state.adsProgress);
+
+  const hipX = canvasW * 0.64 + (aim.x - canvasW / 2) * 0.22;
+  const hipY = canvasH * 0.84 + (aim.y - canvasH / 2) * 0.16;
+  const reloadDip = state.reloading ? Math.sin((1 - state.reloadTimer / w.reloadTime) * Math.PI) * 120 : 0;
+  const pumpDip = Math.sin(state.vmPump * Math.PI) * 50;
+
+  const gx = hipX * (1 - ads) + aim.x * ads;
+  const gy = hipY * (1 - ads) + aim.y * ads + state.vmKick * 0.8 + reloadDip + pumpDip;
+
+  // 枪口焰
+  if (state.flashTimer > 0 && juice.flash) {
+    const fr = w.id === 2 ? 85 : 50;
+    const fg = ctx.createRadialGradient(gx, gy - 20, 4, gx, gy - 20, fr);
+    fg.addColorStop(0, '#ffffff'); fg.addColorStop(0.4, state.flashColor); fg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = fg;
+    ctx.beginPath(); ctx.arc(gx, gy - 20, fr, 0, Math.PI * 2); ctx.fill();
+  }
+
+  ctx.save();
+  ctx.translate(gx, gy);
+  ctx.rotate((1 - ads) * -0.12);
+
+  if (w.id === 0) {
+    // G19 夜光三点机瞄
+    ctx.fillStyle = '#1e293b'; ctx.fillRect(-20, 36, 40, 120);
+    ctx.fillStyle = '#334155'; ctx.beginPath(); ctx.roundRect(-24, 2, 48, 44, 5); ctx.fill();
+    ctx.fillStyle = '#0f172a'; ctx.fillRect(-22, -8, 14, 14); ctx.fillRect(8, -8, 14, 14); ctx.fillRect(-3.5, -6, 7, 12);
+    ctx.fillStyle = '#4ade80'; ctx.shadowColor = '#4ade80'; ctx.shadowBlur = 8;
+    [[-15, -1], [15, -1], [0, 0]].forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x, y, 2.4, 0, Math.PI * 2); ctx.fill(); });
+    ctx.shadowBlur = 0;
+  } else if (w.id === 1) {
+    // Vector .45 全息红点
+    ctx.fillStyle = '#1e293b'; ctx.fillRect(-24, 32, 48, 150);
+    ctx.fillStyle = 'rgba(14, 165, 233, 0.08)'; ctx.fillRect(-28, -22, 56, 44);
+    ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 6; ctx.beginPath(); ctx.roundRect(-30, -24, 60, 48, 6); ctx.stroke();
+    ctx.strokeStyle = '#f43f5e'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#fb7185'; ctx.beginPath(); ctx.arc(0, 0, 2, 0, Math.PI * 2); ctx.fill();
+  } else if (w.id === 2) {
+    // M870 幽灵环
+    ctx.fillStyle = '#1e293b'; ctx.fillRect(-24, 22, 48, 150);
+    ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(0, 0, 22, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#f43f5e'; ctx.beginPath(); ctx.arc(0, 0, 3.2, 0, Math.PI * 2); ctx.fill();
+  } else if (w.id === 3) {
+    // M24 腰射态
+    ctx.fillStyle = '#1e293b'; ctx.fillRect(-22, 26, 44, 160);
+    ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.arc(0, 0, 26, 0, Math.PI * 2); ctx.fill();
+  } else if (w.id === 4) {
+    // M134 加特林 6 管旋转枪身
+    ctx.fillStyle = '#1e293b'; ctx.beginPath(); ctx.arc(0, 20, 46, 0, Math.PI * 2); ctx.fill();
+    for (let b = 0; b < 6; b++) {
+      const a = state.minigunAngle + (b * Math.PI) / 3;
+      const bx = Math.cos(a) * 26, by = 20 + Math.sin(a) * 26;
+      ctx.fillStyle = '#475569'; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(bx, by, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#020617'; ctx.beginPath(); ctx.arc(bx, by, 4, 0, Math.PI * 2); ctx.fill();
+    }
+  } else if (w.id === 5) {
+    // M79 榴弹发射器 + 梯形表尺
+    ctx.fillStyle = '#451a03'; ctx.fillRect(-28, 36, 56, 130);
+    ctx.fillStyle = '#334155'; ctx.beginPath(); ctx.arc(0, 18, 28, 0, Math.PI * 2); ctx.fill();
+    if (ads > 0.2) {
+      ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2;
+      ctx.strokeRect(-14, -48 * ads, 28, 48 * ads);
+      for (let r = 1; r <= 3; r++) {
+        ctx.beginPath(); ctx.moveTo(-10, -r * 12 * ads); ctx.lineTo(10, -r * 12 * ads); ctx.stroke();
+      }
+    }
+  } else if (w.id === 6) {
+    // X-09 电磁轨炮 (双轨充能发光)
+    ctx.fillStyle = '#1e293b'; ctx.fillRect(-30, 10, 16, 160); ctx.fillRect(14, 10, 16, 160);
+    const glow = 0.2 + state.railCharge * 0.8;
+    ctx.fillStyle = `rgba(34, 211, 238, ${glow})`;
+    ctx.fillRect(-10, -10, 20, 120);
+    if (state.railCharge > 0.05) {
+      ctx.strokeStyle = '#67e8f9'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, 12 + state.railCharge * 20, 0, Math.PI * 2); ctx.stroke();
+    }
+  } else if (w.id === 7) {
+    // Helios 脉冲激光发射器
+    ctx.fillStyle = '#1e293b'; ctx.beginPath(); ctx.roundRect(-28, 12, 56, 150, 10); ctx.fill();
+    const heatCol = state.overheated ? '#ef4444' : '#f97316';
+    ctx.fillStyle = heatCol;
+    ctx.beginPath(); ctx.arc(0, 12, 16, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath(); ctx.arc(0, 12, 7, 0, Math.PI * 2); ctx.fill();
+  } else if (w.id === 8) {
+    // 炽炎法典 - 悬浮火焰魔导书 + 蓄力火球
+    const bob = Math.sin(performance.now() * 0.005) * 6;
+    ctx.fillStyle = '#7c2d12'; ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(-45, 25 + bob, 90, 58, 6); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fef3c7'; ctx.fillRect(-38, 32 + bob, 34, 44); ctx.fillRect(4, 32 + bob, 34, 44);
+    const r = 14 + state.fireCharge * 34;
+    const fg = ctx.createRadialGradient(0, -10 + bob, 2, 0, -10 + bob, r);
+    fg.addColorStop(0, '#ffffff'); fg.addColorStop(0.45, '#fb923c'); fg.addColorStop(1, 'rgba(234,88,12,0)');
+    ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(0, -10 + bob, r, 0, Math.PI * 2); ctx.fill();
+  } else if (w.id === 9) {
+    // 风暴法杖
+    ctx.fillStyle = '#334155'; ctx.fillRect(-7, 15, 14, 165);
+    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(0, -5, 22, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#e0f2fe'; ctx.beginPath(); ctx.arc(0, -5, 8 + Math.random() * 3, 0, Math.PI * 2); ctx.fill();
+  } else if (w.id === 10) {
+    // 星界魔杖 + 旋转奥术法阵
+    const rot = performance.now() * 0.002;
+    ctx.save();
+    ctx.rotate(rot);
+    ctx.strokeStyle = 'rgba(232, 121, 249, 0.7)'; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(0, 0, 32, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeRect(-22, -22, 44, 44);
+    ctx.restore();
+    ctx.fillStyle = '#f0abfc'; ctx.beginPath(); ctx.arc(0, 0, 7, 0, Math.PI * 2); ctx.fill();
+  } else if (w.id === 11) {
+    // 凛冬魔导器 (冰晶棱镜)
+    const bob = Math.sin(performance.now() * 0.006) * 5;
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.85)'; ctx.strokeStyle = '#e0f2fe'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, -35 + bob); ctx.lineTo(22, 10 + bob); ctx.lineTo(0, 55 + bob); ctx.lineTo(-22, 10 + bob); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function drawSniperScopeOverlay() {
+  const aim = getAimScreenPos();
+  const radius = Math.min(canvasW, canvasH) * 0.36;
+  ctx.save();
+  ctx.fillStyle = 'rgba(3, 6, 10, 0.94)';
+  ctx.beginPath(); ctx.rect(0, 0, canvasW, canvasH); ctx.arc(aim.x, aim.y, radius, 0, Math.PI * 2, true); ctx.fill('evenodd');
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)'; ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(aim.x - radius, aim.y); ctx.lineTo(aim.x + radius, aim.y);
+  ctx.moveTo(aim.x, aim.y - radius); ctx.lineTo(aim.x, aim.y + radius);
+  ctx.stroke();
+  ctx.fillStyle = '#f43f5e'; ctx.beginPath(); ctx.arc(aim.x, aim.y, 2.2, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(aim.x, aim.y, radius, 0, Math.PI * 2); ctx.stroke();
+
+  // 屏息耐力条
+  const bx = aim.x - 45, by = aim.y + radius - 26;
+  ctx.fillStyle = 'rgba(15,23,42,0.8)'; ctx.fillRect(bx, by, 90, 5);
+  ctx.fillStyle = state.holdingBreath ? '#38bdf8' : '#94a3b8'; ctx.fillRect(bx, by, 90 * state.breathStamina, 5);
+  ctx.font = '600 10px "JetBrains Mono", monospace'; ctx.textAlign = 'center';
+  ctx.fillText(state.holdingBreath ? '屏息稳枪 STEADY' : '按住 Shift 屏息', aim.x, by - 6);
+  ctx.restore();
+}
+
+function drawLockOnReticles() {
+  ctx.save();
+  state.lockedTargets.forEach((t, idx) => {
+    const c = getTargetCenter(t);
+    const sp = worldToScreen(c.x, c.y);
+    ctx.strokeStyle = '#e879f9'; ctx.lineWidth = 2;
+    ctx.save();
+    ctx.translate(sp.x, sp.y);
+    ctx.rotate(Math.PI / 4);
+    ctx.strokeRect(-14, -14, 28, 28);
+    ctx.restore();
+    ctx.fillStyle = '#f0abfc'; ctx.font = 'bold 10px "JetBrains Mono", monospace'; ctx.textAlign = 'center';
+    ctx.fillText(`LOCK ${idx + 1}`, sp.x, sp.y - 22);
+  });
+  ctx.restore();
+}
+
+function drawGrenadeArcPreview() {
+  const aim = getAimScreenPos();
+  ctx.save();
+  ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+  ctx.setLineDash([6, 6]);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(canvasW * 0.56, canvasH * 0.85);
+  ctx.quadraticCurveTo((canvasW * 0.56 + aim.x) / 2, Math.min(canvasH * 0.85, aim.y) - 110, aim.x, aim.y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.strokeStyle = 'rgba(251, 191, 36, 0.7)';
+  ctx.beginPath(); ctx.arc(aim.x, aim.y, 24, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+}
+
+function drawScreenShells() {
+  for (const s of shells) {
+    ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(s.angle);
+    if (s.type === '12g') {
+      ctx.fillStyle = '#dc2626'; ctx.fillRect(-10, -4, 15, 8);
+      ctx.fillStyle = '#fbbf24'; ctx.fillRect(5, -4, 5, 8);
+    } else {
+      ctx.fillStyle = '#f59e0b'; ctx.fillRect(-8, -2.5, 16, 5);
+    }
+    ctx.restore();
+  }
+}
+
+function drawReticleAndHitmarker(inScope) {
+  const aim = getAimScreenPos();
+  const w = WEAPONS[state.weaponIdx];
+
+  if (!inScope) {
+    const gap = 8 + (w.hipSpread * 0.4 + state.bloom * 0.5) * (1 - state.adsProgress);
+    ctx.save();
+    ctx.translate(aim.x, aim.y);
+    ctx.strokeStyle = w.tab === 2 ? '#e879f9' : '#f8fafc';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-gap - 8, 0); ctx.lineTo(-gap, 0);
+    ctx.moveTo(gap, 0); ctx.lineTo(gap + 8, 0);
+    ctx.moveTo(0, -gap - 8); ctx.lineTo(0, -gap);
+    ctx.moveTo(0, gap); ctx.lineTo(0, gap + 8);
+    ctx.stroke();
+
+    // 充能/预热进度环 (加特林、轨炮、火球)
+    const prog = w.id === 4 ? state.minigunSpin : w.id === 6 ? state.railCharge : w.id === 8 ? state.fireCharge : 0;
+    if (prog > 0.02) {
+      ctx.strokeStyle = w.id === 6 ? '#22d3ee' : w.id === 8 ? '#fb923c' : '#fbbf24';
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(0, 0, 22, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  if (state.hitmarkerTimer > 0) {
+    ctx.save(); ctx.translate(aim.x, aim.y);
+    const isCrit = state.hitmarkerType === 'crit';
+    ctx.strokeStyle = isCrit ? '#f43f5e' : (state.hitmarkerType === 'armor' ? '#94a3b8' : '#ffffff');
+    ctx.lineWidth = isCrit ? 2.5 : 1.8;
+    const s = 6, e = isCrit ? 15 : 11;
+    ctx.beginPath();
+    ctx.moveTo(-e, -e); ctx.lineTo(-s, -s); ctx.moveTo(e, -e); ctx.lineTo(s, -s);
+    ctx.moveTo(-e, e); ctx.lineTo(-s, s); ctx.moveTo(e, e); ctx.lineTo(s, s);
+    ctx.stroke(); ctx.restore();
+  }
+}
+
+/**
+ * ============================================================================
+ * 11. UI 渲染与事件绑定
+ * ============================================================================
+ */
+function renderWeaponUI() {
+  // 1. 更新分类 Tab 高亮
+  document.querySelectorAll('.tab-btn').forEach((btn, i) => {
+    btn.className = i === state.activeTab
+      ? 'tab-btn py-1.5 rounded-lg text-[11px] font-bold bg-amber-500 text-slate-950 transition'
+      : 'tab-btn py-1.5 rounded-lg text-[11px] font-bold text-slate-400 hover:text-slate-200 transition';
+  });
+
+  const tabWeapons = WEAPONS.filter(w => w.tab === state.activeTab);
+
+  // 2. 右侧武器卡片
+  const cardList = document.getElementById('weaponCardList');
+  cardList.innerHTML = '';
+  tabWeapons.forEach((w, idx) => {
+    const active = w.id === state.weaponIdx;
+    const btn = document.createElement('button');
+    btn.className = `p-2 rounded-xl text-left border transition ${active ? 'border-amber-500 bg-amber-500/15 text-amber-300' : 'border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700'}`;
+    btn.innerHTML = `<div class="text-[11px] font-bold truncate">${idx + 1}. ${w.short}</div><div class="text-[9px] text-slate-400 truncate mt-0.5">${w.badge}</div>`;
+    btn.onclick = () => selectWeapon(w.id);
+    cardList.appendChild(btn);
+  });
+
+  // 3. 底部快捷栏
+  const bottomBar = document.getElementById('bottomWeaponBar');
+  bottomBar.innerHTML = '';
+  tabWeapons.forEach((w, idx) => {
+    const active = w.id === state.weaponIdx;
+    const btn = document.createElement('button');
+    btn.className = `px-2.5 py-1.5 rounded-lg text-left transition border shrink-0 ${active ? 'border-amber-500 bg-amber-500/15 text-amber-300' : 'border-transparent bg-slate-900/70 text-slate-400 hover:text-slate-200'}`;
+    btn.innerHTML = `<div class="text-[11px] font-bold leading-tight">${idx + 1}. ${w.short}</div><div class="text-[9px] text-slate-400 font-mono-num">${w.info.tag}</div>`;
+    btn.onclick = () => selectWeapon(w.id);
+    bottomBar.appendChild(btn);
+  });
+
+  // 4. 更新机制图鉴卡片
+  const cur = WEAPONS[state.weaponIdx];
+  document.getElementById('hudWeaponName').textContent = cur.name;
+  document.getElementById('hudArchetypeBadge').textContent = cur.badge;
+  document.getElementById('infoTag').textContent = cur.info.tag;
+  document.getElementById('infoParadigm').textContent = cur.info.paradigm;
+  document.getElementById('infoBallistics').textContent = cur.info.ballistics;
+  document.getElementById('infoAlt').textContent = cur.info.alt;
+  document.getElementById('infoFeel').textContent = cur.info.feel;
+}
+
+function selectWeapon(id) {
+  if (id < 0 || id >= WEAPONS.length) return;
+  state.weaponIdx = id;
+  state.activeTab = WEAPONS[id].tab;
+  state.reloading = false;
+  state.railCharge = 0;
+  state.fireCharge = 0;
+  state.lockedTargets = [];
+  if (juice.sfx) audio.playReloadClick(720);
+  renderWeaponUI();
+  updateHud();
+}
+
+function updateHud() {
+  const w = WEAPONS[state.weaponIdx];
+  const label = document.getElementById('hudResLabel');
+  const val = document.getElementById('hudAmmo');
+  const max = document.getElementById('hudMagMax');
+  const bar = document.getElementById('hudResBar');
+
+  if (w.resType === 'ammo') {
+    label.textContent = 'AMMO';
+    val.textContent = state.ammo[w.id];
+    max.textContent = `/ ${w.magSize}`;
+    bar.style.width = `${(state.ammo[w.id] / w.magSize) * 100}%`;
+    bar.className = 'h-full bg-amber-400 transition-all duration-75';
+  } else if (w.resType === 'heat') {
+    label.textContent = state.overheated ? 'OVERHEAT!' : 'HEAT';
+    val.textContent = `${Math.round(state.heat)}%`;
+    max.textContent = '/ 100%';
+    bar.style.width = `${state.heat}%`;
+    bar.className = `h-full transition-all duration-75 ${state.overheated ? 'bg-rose-500 animate-pulse' : 'bg-orange-400'}`;
+  } else {
+    label.textContent = 'MANA';
+    val.textContent = Math.round(state.mana);
+    max.textContent = '/ 100';
+    bar.style.width = `${state.mana}%`;
+    bar.className = 'h-full bg-fuchsia-400 transition-all duration-75';
+  }
+}
+
+function updateLiveHud() {
+  updateHud();
+  const now = performance.now();
+  state.damageLog = state.damageLog.filter(d => now - d.time <= 2000);
+  const dps = Math.round(state.damageLog.reduce((s, d) => s + d.dmg, 0) / 2);
+  document.getElementById('hudDps').textContent = dps;
+  document.getElementById('hudScore').textContent = state.score;
+  document.getElementById('hudCombo').textContent = state.combo;
+
+  const badge = document.getElementById('hudAdsBadge');
+  if (state.holdingBreath) {
+    badge.textContent = '屏息 STEADY';
+    badge.className = 'font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300';
+  } else if (state.adsProgress > 0.35 || state.rmbDown) {
+    badge.textContent = '副手 / ADS';
+    badge.className = 'font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300';
+  } else {
+    badge.textContent = '腰射 HIP';
+    badge.className = 'font-mono-num text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-400';
+  }
+}
+
+// 鼠标与键盘输入
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  state.mouseX = e.clientX - rect.left;
+  state.mouseY = e.clientY - rect.top;
+});
+
+canvas.addEventListener('mousedown', e => {
+  audio.init();
+  const w = WEAPONS[state.weaponIdx];
+  if (e.button === 0) {
+    state.mouseDown = true;
+    firePrimary();
+  } else if (e.button === 2) {
+    if (w.id === 9) {
+      // 风暴法杖右键：过载雷霆震荡
+      if (state.mana >= 28) {
+        state.mana -= 28;
+        const wp = screenToWorld(state.mouseX, state.mouseY);
+        castChainLightning(wp.x, wp.y, true);
+      }
+      return;
+    }
+    if (w.id === 11) {
+      // 凛冬魔导器右键：破冰长矛 (触发碎冰!)
+      fireIceLance();
+      return;
+    }
+    if (juice.adsMode === 'hold') state.rmbDown = true;
+    else state.adsTarget = !state.adsTarget;
+  }
+});
+
+window.addEventListener('mouseup', e => {
+  if (e.button === 0) state.mouseDown = false;
+  if (e.button === 2 && juice.adsMode === 'hold') state.rmbDown = false;
+});
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+window.addEventListener('keydown', e => {
+  if (e.key >= '1' && e.key <= '4') {
+    const tabWeapons = WEAPONS.filter(w => w.tab === state.activeTab);
+    selectWeapon(tabWeapons[Number(e.key) - 1].id);
+  }
+  if (e.key === 'q' || e.key === 'Q') {
+    const nextTab = (state.activeTab + 2) % 3;
+    selectWeapon(nextTab * 4);
+  }
+  if (e.key === 'e' || e.key === 'E') {
+    const nextTab = (state.activeTab + 1) % 3;
+    selectWeapon(nextTab * 4);
+  }
+  if (e.key === 'r' || e.key === 'R') startReload();
+  if (e.key === 't' || e.key === 'T') { initTargets(); state.score = 0; state.combo = 0; }
+  if (e.key === 'f' || e.key === 'F') {
+    if (juice.adsMode === 'hold') state.rmbDown = true;
+    else state.adsTarget = !state.adsTarget;
+  }
+  if (e.key === 'Shift') state.shiftDown = true;
+  if (e.code === 'Space') {
+    e.preventDefault();
+    state.slowMo = !state.slowMo;
+    document.getElementById('btnTopSlowMo').classList.toggle('border-cyan-400', state.slowMo);
+  }
+});
+
+window.addEventListener('keyup', e => {
+  if (e.key === 'Shift') state.shiftDown = false;
+  if ((e.key === 'f' || e.key === 'F') && juice.adsMode === 'hold') state.rmbDown = false;
+});
+
+// 面板按钮
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const t = Number(btn.dataset.tab);
+    selectWeapon(t * 4);
+  });
+});
+
+document.getElementById('btnTopSlowMo').onclick = () => {
+  state.slowMo = !state.slowMo;
+  document.getElementById('btnTopSlowMo').classList.toggle('border-cyan-400', state.slowMo);
+};
+document.getElementById('btnTopReset').onclick = () => { initTargets(); state.score = 0; state.combo = 0; };
+document.getElementById('btnTogglePanel').onclick = () => {
+  document.getElementById('sidePanel').classList.toggle('hidden');
+  setTimeout(resizeCanvas, 50);
+};
+
+function applyPreset(p) {
+  const cfg = {
+    raw:      { shake: 0,   hitstop: false, vfx: false, flash: false, sfx: false },
+    tactical: { shake: 100, hitstop: true,  vfx: true,  flash: true,  sfx: true  },
+    arcade:   { shake: 170, hitstop: true,  vfx: true,  flash: true,  sfx: true  }
+  }[p];
+  document.getElementById('optShakeScale').value = cfg.shake;
+  document.getElementById('optHitstop').checked = cfg.hitstop;
+  document.getElementById('optVfx').checked = cfg.vfx;
+  document.getElementById('optFlash').checked = cfg.flash;
+  document.getElementById('optSfx').checked = cfg.sfx;
+  syncControls();
+
+  document.querySelectorAll('.preset-btn').forEach(b => {
+    b.className = 'preset-btn py-1.5 px-1 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-300 font-medium transition text-[11px]';
+  });
+  const id = p === 'raw' ? 'presetRaw' : p === 'tactical' ? 'presetTactical' : 'presetArcade';
+  document.getElementById(id).className = 'preset-btn py-1.5 px-1 rounded-lg border border-amber-500 bg-amber-500/15 text-amber-300 font-medium transition text-[11px]';
+}
+
+function syncControls() {
+  const s = Number(document.getElementById('optShakeScale').value);
+  const v = Number(document.getElementById('optVolume').value);
+  juice.shakeScale = s / 100;
+  juice.hitstop = document.getElementById('optHitstop').checked;
+  juice.vfx = document.getElementById('optVfx').checked;
+  juice.flash = document.getElementById('optFlash').checked;
+  juice.sfx = document.getElementById('optSfx').checked;
+  audio.enabled = juice.sfx;
+  audio.setVolume(v / 100);
+  document.getElementById('valShake').textContent = `${s}%`;
+  document.getElementById('valVolume').textContent = `${v}%`;
+}
+
+document.getElementById('presetRaw').onclick = () => applyPreset('raw');
+document.getElementById('presetTactical').onclick = () => applyPreset('tactical');
+document.getElementById('presetArcade').onclick = () => applyPreset('arcade');
+document.getElementById('adsModeHold').onclick = () => {
+  juice.adsMode = 'hold'; state.adsTarget = false;
+  document.getElementById('adsModeHold').className = 'px-2 py-0.5 rounded text-[11px] font-medium bg-amber-500 text-slate-950';
+  document.getElementById('adsModeToggle').className = 'px-2 py-0.5 rounded text-[11px] font-medium bg-slate-800 text-slate-400';
+};
+document.getElementById('adsModeToggle').onclick = () => {
+  juice.adsMode = 'toggle'; state.rmbDown = false;
+  document.getElementById('adsModeToggle').className = 'px-2 py-0.5 rounded text-[11px] font-medium bg-amber-500 text-slate-950';
+  document.getElementById('adsModeHold').className = 'px-2 py-0.5 rounded text-[11px] font-medium bg-slate-800 text-slate-400';
+};
+
+['optShakeScale', 'optVolume', 'optHitstop', 'optVfx', 'optFlash', 'optSfx'].forEach(id => {
+  document.getElementById(id).addEventListener('input', syncControls);
+});
+window.addEventListener('resize', resizeCanvas);
+
+let lastTime = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+  update(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+
+window.onload = () => {
+  initTargets();
+  resizeCanvas();
+  renderWeaponUI();
+  syncControls();
+  updateHud();
+  requestAnimationFrame(loop);
+};
+</script>
+</body>
+</html>

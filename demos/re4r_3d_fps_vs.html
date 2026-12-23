@@ -1,0 +1,3139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>RE4R 伪3D 走廊 FPS 战斗切片：手枪 &amp; 小刀 vs 单敌</title>
+<style>
+  :root {
+    --bg: #0f0d0c;
+    --panel: rgba(18, 15, 13, 0.90);
+    --panel-border: rgba(184, 146, 98, 0.34);
+    --amber: #e2a856;
+    --amber-dim: #9e7337;
+    --red: #d94136;
+    --green: #58c472;
+    --yellow: #e5c14f;
+    --text: #ece4d8;
+    --muted: #9e9588;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  }
+
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+  }
+
+  #stage {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: #14100e;
+    cursor: none;
+  }
+
+  #stage.ui-open {
+    cursor: default;
+  }
+
+  canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  #worldCanvas {
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+
+  #hudCanvas {
+    pointer-events: none;
+  }
+
+  /* 顶部快捷工具栏 */
+  .top-bar {
+    position: absolute;
+    top: 12px;
+    left: 14px;
+    right: 14px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    pointer-events: none;
+    z-index: 20;
+    gap: 10px;
+  }
+
+  .title-badge {
+    pointer-events: auto;
+    background: rgba(16, 13, 11, 0.72);
+    border: 1px solid var(--panel-border);
+    border-left: 3px solid var(--amber);
+    padding: 6px 12px;
+    border-radius: 6px;
+    backdrop-filter: blur(4px);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  }
+
+  .title-badge .t-main {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: #f3eadc;
+  }
+
+  .title-badge .t-sub {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+
+  .top-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    pointer-events: auto;
+  }
+
+  .btn {
+    appearance: none;
+    background: rgba(22, 18, 15, 0.82);
+    color: var(--text);
+    border: 1px solid var(--panel-border);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-family: var(--sans);
+    cursor: pointer;
+    transition: background 0.14s, border-color 0.14s, transform 0.08s;
+    backdrop-filter: blur(4px);
+  }
+
+  .btn:hover {
+    background: rgba(48, 38, 28, 0.92);
+    border-color: var(--amber);
+  }
+
+  .btn:active {
+    transform: translateY(1px);
+  }
+
+  .btn.active {
+    background: rgba(158, 115, 55, 0.28);
+    border-color: var(--amber);
+    color: #ffdfa8;
+  }
+
+  /* 调试与参数面板 */
+  #debugDrawer {
+    position: absolute;
+    top: 56px;
+    right: 14px;
+    width: 300px;
+    max-height: calc(100vh - 110px);
+    overflow-y: auto;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 8px;
+    padding: 12px;
+    z-index: 30;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+    backdrop-filter: blur(8px);
+    display: none;
+    pointer-events: auto;
+  }
+
+  #debugDrawer.open {
+    display: block;
+  }
+
+  #debugDrawer h3 {
+    margin: 0 0 8px 0;
+    font-size: 13px;
+    color: var(--amber);
+    border-bottom: 1px solid rgba(184, 146, 98, 0.22);
+    padding-bottom: 6px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .dbg-section {
+    margin-bottom: 12px;
+  }
+
+  .dbg-section-title {
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 6px;
+    letter-spacing: 0.05em;
+  }
+
+  .dbg-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    margin-bottom: 6px;
+    cursor: pointer;
+  }
+
+  .dbg-check input {
+    accent-color: var(--amber);
+    cursor: pointer;
+  }
+
+  .slider-row {
+    margin-bottom: 8px;
+  }
+
+  .slider-row .sr-head {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    margin-bottom: 2px;
+    color: #e4dacb;
+  }
+
+  .slider-row .sr-val {
+    font-family: var(--mono);
+    color: var(--amber);
+  }
+
+  .slider-row input[type="range"] {
+    width: 100%;
+    accent-color: var(--amber);
+    cursor: pointer;
+    height: 4px;
+  }
+
+  .dbg-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px;
+  }
+
+  .dbg-grid .btn {
+    padding: 5px 6px;
+    font-size: 11px;
+    text-align: center;
+  }
+
+  .stat-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 10px;
+    font-size: 11px;
+    font-family: var(--mono);
+    background: rgba(0, 0, 0, 0.28);
+    padding: 8px;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  .stat-grid div {
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .stat-grid span.k {
+    color: var(--muted);
+    font-family: var(--sans);
+  }
+
+  /* 底部按键条 */
+  .key-bar {
+    position: absolute;
+    bottom: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 10px;
+    padding: 5px 12px;
+    background: rgba(12, 10, 9, 0.62);
+    border: 1px solid rgba(184, 146, 98, 0.18);
+    border-radius: 999px;
+    font-size: 11px;
+    color: #cfc5b6;
+    z-index: 15;
+    pointer-events: none;
+    white-space: nowrap;
+    max-width: 96vw;
+  }
+
+  .key-bar kbd {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(226, 168, 86, 0.35);
+    color: #ffdfa8;
+    margin-right: 3px;
+  }
+
+  /* 开始 / 结束遮罩 */
+  .overlay-modal {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(circle at center, rgba(24, 18, 14, 0.68) 0%, rgba(8, 6, 5, 0.90) 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 50;
+    padding: 20px;
+    cursor: default;
+  }
+
+  .overlay-modal.hidden {
+    display: none;
+  }
+
+  .modal-card {
+    width: min(560px, 100%);
+    background: rgba(20, 16, 14, 0.94);
+    border: 1px solid var(--panel-border);
+    border-top: 3px solid var(--amber);
+    border-radius: 10px;
+    padding: 24px 26px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.78);
+    text-align: center;
+  }
+
+  .modal-kicker {
+    font-size: 11px;
+    letter-spacing: 0.2em;
+    color: var(--amber);
+    margin-bottom: 6px;
+    text-transform: uppercase;
+  }
+
+  .modal-card h1 {
+    margin: 0 0 10px 0;
+    font-size: 24px;
+    letter-spacing: 0.03em;
+    color: #f6efe4;
+  }
+
+  .modal-card p {
+    margin: 0 0 16px 0;
+    font-size: 13px;
+    line-height: 1.65;
+    color: #bfb5a7;
+  }
+
+  .modal-controls {
+    text-align: left;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px 14px;
+    background: rgba(0, 0, 0, 0.34);
+    border: 1px solid rgba(184, 146, 98, 0.18);
+    border-radius: 8px;
+    padding: 12px 14px;
+    font-size: 12px;
+    margin-bottom: 18px;
+  }
+
+  .modal-controls kbd {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: #ffdfa8;
+    background: rgba(226, 168, 86, 0.14);
+    border: 1px solid rgba(226, 168, 86, 0.4);
+    border-radius: 4px;
+    padding: 1px 5px;
+    margin-right: 4px;
+  }
+
+  .cta-btn {
+    appearance: none;
+    background: linear-gradient(180deg, #d79c49 0%, #9b6a27 100%);
+    color: #14100d;
+    font-weight: 800;
+    font-size: 15px;
+    letter-spacing: 0.06em;
+    border: 1px solid #ffd28b;
+    border-radius: 8px;
+    padding: 11px 28px;
+    cursor: pointer;
+    box-shadow: 0 6px 20px rgba(215, 156, 73, 0.32);
+    transition: transform 0.1s, filter 0.15s;
+  }
+
+  .cta-btn:hover {
+    filter: brightness(1.08);
+  }
+
+  .cta-btn:active {
+    transform: scale(0.98);
+  }
+
+  .end-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin: 14px 0 18px;
+  }
+
+  .end-stat {
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid rgba(184, 146, 98, 0.2);
+    border-radius: 6px;
+    padding: 8px 6px;
+  }
+
+  .end-stat .val {
+    font-family: var(--mono);
+    font-size: 18px;
+    color: var(--amber);
+    font-weight: 700;
+  }
+
+  .end-stat .lbl {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+
+  @media (max-width: 720px) {
+    .key-bar { display: none; }
+    .modal-controls { grid-template-columns: 1fr; }
+    #debugDrawer { width: calc(100vw - 28px); max-height: 55vh; }
+    .title-badge .t-sub { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="stage" class="ui-open">
+  <canvas id="worldCanvas"></canvas>
+  <canvas id="hudCanvas"></canvas>
+
+  <!-- 顶部栏 -->
+  <div class="top-bar">
+    <div class="title-badge">
+      <div class="t-main">RE4R 伪3D 走廊 FPS 战斗切片</div>
+      <div class="t-sub">SG-09 R 手枪 &amp; 战斗小刀 vs 走廊正前方的单体村民 (Ganado)</div>
+    </div>
+    <div class="top-actions">
+      <button id="btnLockMode" class="btn" title="在沙盒允许时切换指针锁定 FPS 模式">视角: 自由准星</button>
+      <button id="btnDebug" class="btn">调试/调参 (H)</button>
+      <button id="btnRespawnTop" class="btn">重置敌人</button>
+      <button id="btnMute" class="btn">音效: 开 (M)</button>
+    </div>
+  </div>
+
+  <!-- 可折叠调试与调参面板 -->
+  <aside id="debugDrawer">
+    <h3>
+      <span>调试与战斗参数</span>
+      <button id="btnCloseDebug" class="btn" style="padding:2px 7px;font-size:11px;">收起</button>
+    </h3>
+
+    <div class="dbg-section">
+      <div class="dbg-section-title">叠加视图与开关</div>
+      <label class="dbg-check"><input type="checkbox" id="chkHitbox" /> 显示 4 部位动态热区 &amp; 状态机 (H)</label>
+      <label class="dbg-check"><input type="checkbox" id="chkInfAmmo" /> 无限备用弹药</label>
+      <label class="dbg-check"><input type="checkbox" id="chkEnemyPassive" /> 敌人静止待机 (测试热区用)</label>
+    </div>
+
+    <div class="dbg-section">
+      <div class="dbg-section-title">核心手感调参</div>
+      <div class="slider-row">
+        <div class="sr-head"><span>聚焦收拢时间</span><span class="sr-val" id="valFocusTime">0.65s</span></div>
+        <input type="range" id="slFocusTime" min="0.35" max="1.20" step="0.05" value="0.65" />
+      </div>
+      <div class="slider-row">
+        <div class="sr-head"><span>完美弹反窗口</span><span class="sr-val" id="valParryWin">0.28s</span></div>
+        <input type="range" id="slParryWin" min="0.15" max="0.45" step="0.01" value="0.28" />
+      </div>
+      <div class="slider-row">
+        <div class="sr-head"><span>聚焦暴击率</span><span class="sr-val" id="valCritRate">30%</span></div>
+        <input type="range" id="slCritRate" min="0.10" max="0.60" step="0.02" value="0.30" />
+      </div>
+      <div class="slider-row">
+        <div class="sr-head"><span>瞄准移速倍率</span><span class="sr-val" id="valAdsSpeed">0.52×</span></div>
+        <input type="range" id="slAdsSpeed" min="0.30" max="0.85" step="0.02" value="0.52" />
+      </div>
+      <div class="slider-row">
+        <div class="sr-head"><span>大硬直阈值</span><span class="sr-val" id="valStaggerMax">90</span></div>
+        <input type="range" id="slStaggerMax" min="50" max="140" step="5" value="90" />
+      </div>
+      <div class="slider-row">
+        <div class="sr-head"><span>耐久消耗倍率</span><span class="sr-val" id="valDurMult">1.0×</span></div>
+        <input type="range" id="slDurMult" min="0.0" max="2.0" step="0.1" value="1.0" />
+      </div>
+    </div>
+
+    <div class="dbg-section">
+      <div class="dbg-section-title">快捷测试</div>
+      <div class="dbg-grid">
+        <button class="btn" id="btnDbgRespawn">重生村民</button>
+        <button class="btn" id="btnDbgRepair">修复小刀</button>
+        <button class="btn" id="btnDbgAmmo">补满弹药</button>
+        <button class="btn" id="btnDbgHeal">回满生命</button>
+        <button class="btn" id="btnDbgStagger">触发大硬直</button>
+        <button class="btn" id="btnDbgKnockdown">触发倒地</button>
+      </div>
+    </div>
+
+    <div class="dbg-section" style="margin-bottom:0;">
+      <div class="dbg-section-title">本局实时统计</div>
+      <div class="stat-grid" id="dbgStats">
+        <div><span class="k">开枪数</span><span id="stShots">0</span></div>
+        <div><span class="k">命中率</span><span id="stAcc">0%</span></div>
+        <div><span class="k">爆头率</span><span id="stHead">0%</span></div>
+        <div><span class="k">暴击数</span><span id="stCrit">0</span></div>
+        <div><span class="k">完美弹反</span><span id="stParry">0</span></div>
+        <div><span class="k">体术踹飞</span><span id="stKick">0</span></div>
+        <div><span class="k">刀处决</span><span id="stExec">0</span></div>
+        <div><span class="k">打断换弹</span><span id="stCancel">0</span></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 底部紧凑按键提示 -->
+  <div class="key-bar">
+    <span><kbd>WASD</kbd>移动</span>
+    <span><kbd>←/→</kbd>微调视角</span>
+    <span><kbd>左键</kbd>开枪</span>
+    <span><kbd>右键按住</kbd>聚焦瞄准</span>
+    <span><kbd>Space</kbd>架刀/弹反</span>
+    <span><kbd>E</kbd>轻挥 / <kbd>右键+E</kbd>刺击</span>
+    <span><kbd>F</kbd>体术 / 处决 / 脱困</span>
+    <span><kbd>R</kbd>换弹</span>
+    <span><kbd>H</kbd>热区</span>
+  </div>
+
+  <!-- 开始引导层 -->
+  <div id="startOverlay" class="overlay-modal">
+    <div class="modal-card">
+      <div class="modal-kicker">PS1 / PS2 RETRO RAYCAST SLICE</div>
+      <h1>RE4R 伪3D 走廊 FPS 战斗切片</h1>
+      <p>
+        在黄昏村庄的狭窄走廊中，仅凭 <b>SG-09 R 手枪</b> 与 <b>战斗小刀</b> 面对一名持斧村民。<br/>
+        <b>敌人只会从走廊正前方迎面逼近，不会绕后</b>；体验 <b>站定聚焦暴击、四部位动态热区、高优先级弹反打断、体术踹飞与倒地处决</b> 的完整闭环。
+      </p>
+      <div class="modal-controls">
+        <div><kbd>WASD</kbd> 进退 &amp; 横移（<kbd>←/→</kbd> 微调视角，无法回头）</div>
+        <div><kbd>鼠标</kbd> 自由准星瞄准（可切FPS锁定）</div>
+        <div><kbd>左键</kbd> 射击 / <kbd>右键按住</kbd> 聚焦瞄准</div>
+        <div><kbd>Space</kbd> 高优先级弹反/架刀（可取消换弹）</div>
+        <div><kbd>E</kbd> 小刀轻挥 / <kbd>右键+E</kbd> 精准刺击</div>
+        <div><kbd>F</kbd> 体术踹飞 / 倒地处决 / 抓投脱困</div>
+        <div><kbd>R</kbd> 换弹 / <kbd>H</kbd> 显示热区与参数面板</div>
+        <div><kbd>M</kbd> 开关程序化 Web Audio 音效</div>
+      </div>
+      <button id="btnStart" class="cta-btn">开始体验</button>
+    </div>
+  </div>
+
+  <!-- 胜利 / 死亡结算层 -->
+  <div id="endOverlay" class="overlay-modal hidden">
+    <div class="modal-card">
+      <div class="modal-kicker" id="endKicker">COMBAT COMPLETE</div>
+      <h1 id="endTitle">村民已倒下</h1>
+      <p id="endDesc">干脆利落的 1v1 处决。你可以随时调整右侧参数面板，再次挑战不同手感。</p>
+      <div class="end-stats">
+        <div class="end-stat"><div class="val" id="endAcc">0%</div><div class="lbl">手枪命中率</div></div>
+        <div class="end-stat"><div class="val" id="endHead">0%</div><div class="lbl">爆头占比</div></div>
+        <div class="end-stat"><div class="val" id="endParry">0</div><div class="lbl">完美弹反</div></div>
+        <div class="end-stat"><div class="val" id="endCrit">0</div><div class="lbl">聚焦/暴击</div></div>
+        <div class="end-stat"><div class="val" id="endKick">0</div><div class="lbl">体术踹飞</div></div>
+        <div class="end-stat"><div class="val" id="endKnife">100%</div><div class="lbl">剩余刀耐久</div></div>
+      </div>
+      <button id="btnPlayAgain" class="cta-btn">再战 / 重生村民 (Enter)</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. 常量与地图定义 (12x12 黄昏村庄纵深走廊，敌人仅存在于玩家正前方)
+  // =========================================================================
+  const MAP_SIZE = 12;
+  // 0: 空地, 1: 石灰墙, 2: 木梁石墙, 3: 嵌入墙面的木箱, 4: 嵌入墙面的石柱
+  const WORLD_MAP = [
+    [2,1,1,2,1,1,1,2,1,1,2,2],
+    [2,1,1,1,0,0,0,0,1,1,1,2],
+    [1,1,1,1,0,0,0,0,3,1,1,1],
+    [2,1,1,1,0,0,0,0,1,1,1,2],
+    [1,1,1,1,0,0,0,0,1,1,1,1],
+    [1,1,1,1,4,0,0,0,1,1,1,1],
+    [2,1,1,1,0,0,0,0,1,1,1,2],
+    [1,1,1,1,0,0,0,0,3,1,1,1],
+    [1,1,1,1,0,0,0,0,1,1,1,1],
+    [2,1,1,1,0,0,0,0,4,1,1,2],
+    [1,1,1,1,0,0,0,0,1,1,1,1],
+    [2,1,1,2,1,1,1,2,1,1,2,2],
+  ];
+
+  // 走廊可行走范围与「敌人只能在玩家面前」不变量
+  const CORRIDOR_MIN_X = 4.32;
+  const CORRIDOR_MAX_X = 7.68;
+  const CORRIDOR_MIN_Y = 1.32;
+  const CORRIDOR_MAX_Y = 10.68;
+  const FRONT_GAP = 0.85;          // 敌人与玩家沿走廊的最小前后间距
+  const LOOK_CENTER = -Math.PI / 2; // 走廊正前方 (-Y)
+  const LOOK_LIMIT = 0.24;         // 视角仅允许 ±13.8° 微调，禁止回头
+
+  // 低分辨率内部光线投射缓冲 (保留复古 PS1/PS2 锐利颗粒感)
+  const INTERNAL_W = 480;
+  const INTERNAL_H = 270;
+
+  // 默认可调参数
+  const params = {
+    focusTime: 0.65,      // 聚焦收拢时间 (s)
+    parryWindow: 0.28,    // 完美弹反窗口 (s)
+    focusCritRate: 0.30,  // 聚焦暴击率
+    hipCritRate: 0.08,    // 腰射暴击率
+    adsSpeedMult: 0.52,   // 瞄准移速倍率
+    staggerThreshold: 90, // 大硬直阈值
+    durabilityMult: 1.0,  // 耐久消耗倍率
+    showHitboxes: false,  // 热区叠加
+    infiniteAmmo: false,  // 无限备弹
+    enemyPassive: false,  // 敌人静止测试
+  };
+
+  // =========================================================================
+  // 2. Web Audio API 程序化音效引擎 (零外部音频依赖)
+  // =========================================================================
+  class SoundEngine {
+    constructor() {
+      this.ctx = null;
+      this.muted = false;
+      this.noiseBuf = null;
+    }
+
+    init() {
+      if (this.ctx) {
+        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        return;
+      }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+      // 预生成 1 秒白噪缓冲
+      const sr = this.ctx.sampleRate;
+      const buf = this.ctx.createBuffer(1, sr, sr);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < sr; i++) data[i] = Math.random() * 2 - 1;
+      this.noiseBuf = buf;
+    }
+
+    _ok() {
+      return !this.muted && this.ctx && this.ctx.state === 'running';
+    }
+
+    playPistol() {
+      if (!this._ok()) return;
+      const t = this.ctx.currentTime;
+      // 噪声爆裂
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1400, t);
+      bp.frequency.exponentialRampToValueAtTime(280, t + 0.14);
+      bp.Q.value = 0.7;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.45, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      n.connect(bp); bp.connect(g); g.connect(this.ctx.destination);
+      n.start(t); n.stop(t + 0.19);
+      // 低频胸腔冲击
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(190, t);
+      osc.frequency.exponentialRampToValueAtTime(42, t + 0.11);
+      const og = this.ctx.createGain();
+      og.gain.setValueAtTime(0.42, t);
+      og.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+      osc.connect(og); og.connect(this.ctx.destination);
+      osc.start(t); osc.stop(t + 0.13);
+    }
+
+    playEmptyClick() {
+      if (!this._ok()) return;
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(2100, t);
+      osc.frequency.exponentialRampToValueAtTime(600, t + 0.03);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.11, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
+      osc.connect(g); g.connect(this.ctx.destination);
+      osc.start(t); osc.stop(t + 0.045);
+    }
+
+    playFocusLock() {
+      if (!this._ok()) return;
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(1180, t);
+      osc.frequency.exponentialRampToValueAtTime(1560, t + 0.035);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.06, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+      osc.connect(g); g.connect(this.ctx.destination);
+      osc.start(t); osc.stop(t + 0.06);
+    }
+
+    playFleshHit(isCrit) {
+      if (!this._ok()) return;
+      const t = this.ctx.currentTime;
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuf;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(isCrit ? 1900 : 850, t);
+      lp.frequency.exponentialRampToValueAtTime(180, t + (isCrit ? 0.16 : 0.09));
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(isCrit ? 0.36 : 0.18, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + (isCrit ? 0.18 : 0.10));
+      n.connect(lp); lp.connect(g); g.connect(this.ctx.destination);
+      n.start(t); n.stop(t + 0.2);
+
+      if (isCrit) {
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(360, t);
+        osc.frequency.exponentialRampToValueAtTime(75, t + 0.14);
+        const og = this.ctx.createGain();
+        og.gain.setValueAtTime(0.18, t);
+        og.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+        osc.connect(og); og.connect(this.ctx.destination);
+        osc.start(t); osc.stop(t + 0.16);
+      }
+    }
+
+    playParryClang() {
+      if (!this._ok()) return;
+      const t = this.ctx.currentTime;
+      const freqs = [1420, 2190, 3180];
+      freqs.forEach((f, idx) => {
+        const osc = this.ctx.createOscillator();
+        osc.type = idx === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(f, t);
+        osc.frequency.exponentialRampToValueAtTime(f * 0.96, t + 0.36);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(idx === 0 ? 0.24 : 0.12, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.38 - idx * 0.06);
+        osc.connect(g); g.connect(this.ctx.destination);
+        osc.start(t); osc.stop(t + 0.4);
+      });
+      // 清脆火星撞击
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuf;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(2600, t);
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.25, t);
+      ng.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+      n.connect(hp); hp.connect(ng); ng.connect(this.ctx.destination);
+      n.start(t); n.stop(t + 0.1);
+    }
+
+    playGuardScrape() {
+      if (!this._ok()) return;
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(520, t);
+      osc.frequency.exponentialRampToValueAtTime(210, t + 0.14);
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(900, t);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.18, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(bp); bp.connect(g); g.connect(this.ctx.destination);
+      osc.start(t); osc.stop(t + 0.17);
+    }
+
+    playKnifeSlash(isStab) {
+      if (!this._ok()) return;
+      const t = this.ctx.currentTime;
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(isStab ? 2600 : 1800, t);
+      bp.frequency.exponentialRampToValueAtTime(420, t + 0.11);
+      bp.Q.value = 1.4;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.22, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+      n.connect(bp); bp.connect(g); g.connect(this.ctx.destination);
+      n.start(t); n.stop(t + 0.13);
+    }
+
+    playKickThud() {
+      if (!this._ok()) return;
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(145, t);
+      osc.frequency.exponentialRampToValueAtTime(34, t + 0.22);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.55, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      osc.connect(g); g.connect(this.ctx.destination);
+      osc.start(t); osc.stop(t + 0.25);
+
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuf;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(620, t);
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.32, t);
+      ng.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      n.connect(lp); lp.connect(ng); ng.connect(this.ctx.destination);
+      n.start(t); n.stop(t + 0.17);
+    }
+
+    playReloadRack() {
+      if (!this._ok()) return;
+      const t = this.ctx.currentTime;
+      [0, 0.11].forEach((delay, i) => {
+        const osc = this.ctx.createOscillator();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(i === 0 ? 780 : 1220, t + delay);
+        osc.frequency.exponentialRampToValueAtTime(i === 0 ? 320 : 480, t + delay + 0.05);
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(1400, t + delay);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.11, t + delay);
+        g.gain.exponentialRampToValueAtTime(0.001, t + delay + 0.06);
+        osc.connect(bp); bp.connect(g); g.connect(this.ctx.destination);
+        osc.start(t + delay); osc.stop(t + delay + 0.07);
+      });
+    }
+
+    playTelegraphGrunt(heavy) {
+      if (!this._ok()) return;
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(heavy ? 112 : 138, t);
+      osc.frequency.exponentialRampToValueAtTime(heavy ? 76 : 98, t + (heavy ? 0.32 : 0.2));
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(420, t);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.16, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + (heavy ? 0.36 : 0.22));
+      osc.connect(lp); lp.connect(g); g.connect(this.ctx.destination);
+      osc.start(t); osc.stop(t + 0.38);
+    }
+
+    playParryPing() {
+      if (!this._ok()) return;
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(760, t);
+      osc.frequency.exponentialRampToValueAtTime(1920, t + 0.14);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.09, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(g); g.connect(this.ctx.destination);
+      osc.start(t); osc.stop(t + 0.17);
+    }
+
+    playPlayerHurt() {
+      if (!this._ok()) return;
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(130, t);
+      osc.frequency.exponentialRampToValueAtTime(48, t + 0.22);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.28, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+      osc.connect(g); g.connect(this.ctx.destination);
+      osc.start(t); osc.stop(t + 0.26);
+    }
+
+    playKnifeBreak() {
+      if (!this._ok()) return;
+      const t = this.ctx.currentTime;
+      [1800, 920, 480].forEach((f, i) => {
+        const osc = this.ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, t + i * 0.03);
+        osc.frequency.exponentialRampToValueAtTime(f * 0.4, t + 0.25);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.2, t + i * 0.03);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+        osc.connect(g); g.connect(this.ctx.destination);
+        osc.start(t + i * 0.03); osc.stop(t + 0.3);
+      });
+    }
+  }
+
+  const sfx = new SoundEngine();
+
+  // =========================================================================
+  // 3. 程序化墙面纹理 (离线 Canvas 生成 64x64 灰泥石墙/木梁/木箱/石柱)
+  // =========================================================================
+  function createTexture(drawFn) {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const ctx = c.getContext('2d');
+    drawFn(ctx, 64, 64);
+    return ctx.getImageData(0, 0, 64, 64).data;
+  }
+
+  const wallTextures = {
+    1: createTexture((ctx, w, h) => {
+      // 风化灰泥与石砖
+      ctx.fillStyle = '#4b4139';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 650; i++) {
+        const x = Math.random() * w;
+        const y = Math.random() * h;
+        const v = Math.random() > 0.5 ? 'rgba(255,235,205,0.06)' : 'rgba(10,6,4,0.14)';
+        ctx.fillStyle = v;
+        ctx.fillRect(x, y, 2, 2);
+      }
+      // 底部石砖线
+      ctx.strokeStyle = 'rgba(20,15,12,0.55)';
+      ctx.lineWidth = 1;
+      for (let y = 36; y < h; y += 9) {
+        ctx.fillStyle = 'rgba(65,58,52,0.45)';
+        ctx.fillRect(0, y, w, 8);
+        ctx.beginPath();
+        ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+        const off = ((y / 9) | 0) % 2 === 0 ? 0 : 8;
+        for (let x = off; x < w; x += 16) {
+          ctx.beginPath();
+          ctx.moveTo(x, y); ctx.lineTo(x, y + 9); ctx.stroke();
+        }
+      }
+      // 底部青苔暗边
+      const grd = ctx.createLinearGradient(0, h - 18, 0, h);
+      grd.addColorStop(0, 'rgba(15,14,10,0)');
+      grd.addColorStop(1, 'rgba(10,12,8,0.55)');
+      ctx.fillStyle = grd;
+      ctx.fillRect(0, h - 18, w, 18);
+    }),
+    2: createTexture((ctx, w, h) => {
+      // 深色木梁村庄墙面
+      ctx.fillStyle = '#53473b';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 480; i++) {
+        ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,235,200,0.05)' : 'rgba(0,0,0,0.12)';
+        ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+      }
+      // 木梁十字框架
+      ctx.fillStyle = '#2d2017';
+      ctx.fillRect(0, 0, w, 6);
+      ctx.fillRect(0, 30, w, 5);
+      ctx.fillRect(0, h - 8, w, 8);
+      ctx.fillRect(0, 0, 7, h);
+      ctx.fillRect(w - 7, 0, 7, h);
+      // 斜撑
+      ctx.strokeStyle = '#2a1d14';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(5, 32); ctx.lineTo(32, 4);
+      ctx.moveTo(w - 5, 32); ctx.lineTo(32, 4);
+      ctx.stroke();
+    }),
+    3: createTexture((ctx, w, h) => {
+      // 庭院木箱
+      ctx.fillStyle = '#5b3f27';
+      ctx.fillRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 10) {
+        ctx.fillStyle = y % 20 === 0 ? 'rgba(255,210,150,0.08)' : 'rgba(0,0,0,0.1)';
+        ctx.fillRect(0, y, w, 9);
+        ctx.fillStyle = '#291a0e';
+        ctx.fillRect(0, y + 9, w, 1);
+      }
+      ctx.strokeStyle = '#2d1c10';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(2.5, 2.5, w - 5, h - 5);
+      ctx.beginPath();
+      ctx.moveTo(4, 4); ctx.lineTo(w - 4, h - 4);
+      ctx.stroke();
+    }),
+    4: createTexture((ctx, w, h) => {
+      // 风化石柱
+      ctx.fillStyle = '#57524c';
+      ctx.fillRect(0, 0, w, h);
+      for (let x = 0; x < w; x += 8) {
+        const shade = Math.sin((x / w) * Math.PI) * 32;
+        ctx.fillStyle = `rgba(${200 + shade | 0},${190 + shade | 0},${175 + shade | 0},0.10)`;
+        ctx.fillRect(x, 0, 4, h);
+      }
+      for (let y = 0; y < h; y += 16) {
+        ctx.fillStyle = 'rgba(18,15,12,0.45)';
+        ctx.fillRect(0, y, w, 2);
+      }
+      ctx.fillStyle = '#332f2b';
+      ctx.fillRect(0, 0, w, 6);
+      ctx.fillRect(0, h - 7, w, 7);
+    }),
+  };
+
+  // =========================================================================
+  // 4. 画布与核心状态
+  // =========================================================================
+  const stageEl = document.getElementById('stage');
+  const worldCanvas = document.getElementById('worldCanvas');
+  const worldCtx = worldCanvas.getContext('2d', { alpha: false });
+  worldCanvas.width = INTERNAL_W;
+  worldCanvas.height = INTERNAL_H;
+  const frameImg = worldCtx.createImageData(INTERNAL_W, INTERNAL_H);
+  const frameBuf = frameImg.data;
+  const zBuffer = new Float32Array(INTERNAL_W);
+
+  const hudCanvas = document.getElementById('hudCanvas');
+  const hudCtx = hudCanvas.getContext('2d');
+
+  let viewW = window.innerWidth;
+  let viewH = window.innerHeight;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resize() {
+    viewW = window.innerWidth;
+    viewH = window.innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    hudCanvas.width = Math.floor(viewW * dpr);
+    hudCanvas.height = Math.floor(viewH * dpr);
+    hudCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // 全局游戏流程
+  let gameStarted = false;
+  let gameEnded = false;
+  let pointerLocked = false;
+  let hitstopTimer = 0;
+  let elapsedTime = 0;
+
+  // 屏幕氛围与反馈
+  let screenShake = 0;
+  let fovKick = 0;
+  let dutchAngle = 0;
+  let muzzleLight = 0;
+  let hurtVignette = 0;
+  let parryFlash = 0;
+  let hitmarkerTimer = 0;
+  let hitmarkerCrit = false;
+  let focusFlashTimer = 0;
+
+  // 自由准星位置 (归一化 0..1)
+  let aimX = 0.5;
+  let aimY = 0.5;
+  let prevAimX = 0.5;
+  let prevAimY = 0.5;
+
+  // 统计
+  const stats = {
+    shots: 0,
+    hits: 0,
+    headshots: 0,
+    crits: 0,
+    parries: 0,
+    kicks: 0,
+    executions: 0,
+    reloadCancels: 0,
+  };
+
+  // 战斗事件提示队列
+  const toasts = [];
+  function pushToast(text, color = '#ece4d8') {
+    toasts.unshift({ text, color, life: 2.2, maxLife: 2.2 });
+    if (toasts.length > 5) toasts.pop();
+  }
+
+  // 漂浮尘埃余烬
+  const dustMotes = Array.from({ length: 42 }, () => ({
+    x: Math.random() * INTERNAL_W,
+    y: Math.random() * INTERNAL_H,
+    vx: (Math.random() - 0.5) * 14,
+    vy: -4 - Math.random() * 10,
+    size: Math.random() > 0.7 ? 2 : 1,
+    alpha: 0.25 + Math.random() * 0.45,
+  }));
+
+  // 地面血迹与弹壳
+  let bloodDecals = [];
+  let shellCasings = [];
+  let particles = [];
+
+  // 玩家状态
+  const player = {
+    x: 6.0,
+    y: 9.4,
+    angle: LOOK_CENTER,
+    hp: 100,
+    maxHp: 100,
+    ammo: 10,
+    magSize: 10,
+    reserveAmmo: 40,
+    fireCooldown: 0,
+    reloading: false,
+    reloadTimer: 0,
+    reloadDuration: 1.5,
+    ads: false,
+    focusProgress: 0, // 0..1
+    wasFocused: false,
+    bloom: 0.35,      // 动态准星扩散 0..1.5
+    pistolRecoil: 0,
+    knifeDurability: 100,
+    knifeBroken: false,
+    knifeState: 'IDLE', // IDLE, SLASH, STAB, GUARD, PARRY_OK, EXEC
+    knifeTimer: 0,
+    kickTimer: 0,
+    kickDuration: 0.44,
+    kickHitDone: false,
+    dashVelX: 0,
+    dashVelY: 0,
+    invulnTimer: 0,
+    bobPhase: 0,
+  };
+
+  // 单个基础村民 (Ganado) 状态机
+  function createEnemy() {
+    return {
+      x: 6.0,
+      y: 2.4,
+      hp: 260,
+      maxHp: 260,
+      stagger: 0,
+      winceResist: 0,
+      state: 'APPROACH',
+      stateTimer: 0,
+      stateDuration: 2.0,
+      hitFlash: 0,
+      attackCooldown: 1.1,
+      parryPingPlayed: false,
+      attackDidHit: false,
+      knockVelX: 0,
+      knockVelY: 0,
+      grabEscapeProgress: 0,
+      lastHitPart: '',
+      animPhase: 0,
+    };
+  }
+  let enemy = createEnemy();
+
+  // 当前帧敌人投影与 4 部位动态屏幕热区 (供命中检测与 H 叠加绘制)
+  let projectedEnemy = {
+    visible: false,
+    cx: 0,
+    cy: 0,
+    w: 0,
+    h: 0,
+    dist: 99,
+    boxes: {}, // { HEAD, TORSO, ARM, LEGS } -> {x,y,w,h} in CSS viewport coords
+  };
+
+  // 输入状态
+  const keys = new Set();
+
+  // =========================================================================
+  // 5. 地图碰撞与辅助函数
+  // =========================================================================
+  function isWallAt(x, y) {
+    const gx = Math.floor(x);
+    const gy = Math.floor(y);
+    if (gx < 0 || gx >= MAP_SIZE || gy < 0 || gy >= MAP_SIZE) return true;
+    return WORLD_MAP[gy][gx] !== 0;
+  }
+
+  function moveWithSlide(entity, dx, dy, radius = 0.28) {
+    const nx = entity.x + dx;
+    if (!isWallAt(nx + radius, entity.y + radius) &&
+        !isWallAt(nx - radius, entity.y + radius) &&
+        !isWallAt(nx + radius, entity.y - radius) &&
+        !isWallAt(nx - radius, entity.y - radius)) {
+      entity.x = nx;
+    }
+    const ny = entity.y + dy;
+    if (!isWallAt(entity.x + radius, ny + radius) &&
+        !isWallAt(entity.x - radius, ny + radius) &&
+        !isWallAt(entity.x + radius, ny - radius) &&
+        !isWallAt(entity.x - radius, ny - radius)) {
+      entity.y = ny;
+    }
+  }
+
+  function clamp(v, min, max) {
+    return v < min ? min : (v > max ? max : v);
+  }
+
+  // 保证玩家视线锁定走廊前方，且敌人永远位于玩家正前方视野锥内
+  function enforceCorridorInvariant() {
+    player.angle = clamp(player.angle, LOOK_CENTER - LOOK_LIMIT, LOOK_CENTER + LOOK_LIMIT);
+    player.x = clamp(player.x, CORRIDOR_MIN_X, CORRIDOR_MAX_X);
+    player.y = clamp(player.y, Math.max(CORRIDOR_MIN_Y, enemy.y + FRONT_GAP), CORRIDOR_MAX_Y);
+    enemy.y = clamp(enemy.y, CORRIDOR_MIN_Y, player.y - FRONT_GAP);
+    const forward = player.y - enemy.y;
+    const maxLat = Math.max(0.18, forward * 0.36);
+    enemy.x = clamp(enemy.x,
+      Math.max(CORRIDOR_MIN_X, player.x - maxLat),
+      Math.min(CORRIDOR_MAX_X, player.x + maxLat));
+  }
+
+  function distToEnemy() {
+    return Math.hypot(enemy.x - player.x, enemy.y - player.y);
+  }
+
+  function damageKnife(baseCost) {
+    if (player.knifeBroken) return;
+    const cost = baseCost * params.durabilityMult;
+    player.knifeDurability = Math.max(0, player.knifeDurability - cost);
+    if (player.knifeDurability <= 0.01) {
+      player.knifeDurability = 0;
+      player.knifeBroken = true;
+      sfx.playKnifeBreak();
+      pushToast('战斗小刀已损坏！需在面板修复', '#d94136');
+    }
+  }
+
+  function spawnBloodParticles(sx, sy, count, spread, color = '#a81c18') {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = (0.35 + Math.random() * 1.1) * spread;
+      particles.push({
+        x: sx,
+        y: sy,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 60,
+        size: 2 + Math.random() * 4,
+        life: 0.25 + Math.random() * 0.35,
+        maxLife: 0.6,
+        color,
+        gravity: 340,
+      });
+    }
+  }
+
+  function spawnSparks(sx, sy, count = 20) {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 120 + Math.random() * 280;
+      particles.push({
+        x: sx,
+        y: sy,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 40,
+        size: 2 + Math.random() * 3,
+        life: 0.16 + Math.random() * 0.22,
+        maxLife: 0.38,
+        color: i % 2 === 0 ? '#ffd773' : '#ff8c24',
+        gravity: 260,
+      });
+    }
+  }
+
+  function addFloorBlood(wx, wy, count = 4) {
+    for (let i = 0; i < count; i++) {
+      bloodDecals.push({
+        x: wx + (Math.random() - 0.5) * 0.7,
+        y: wy + (Math.random() - 0.5) * 0.7,
+        r: 0.08 + Math.random() * 0.14,
+      });
+    }
+    if (bloodDecals.length > 70) bloodDecals.splice(0, bloodDecals.length - 70);
+  }
+
+  function setEnemyState(newState, duration = 0.5) {
+    enemy.state = newState;
+    enemy.stateTimer = 0;
+    enemy.stateDuration = duration;
+    enemy.parryPingPlayed = false;
+    enemy.attackDidHit = false;
+  }
+
+  function resetCombat() {
+    enemy = createEnemy();
+    player.x = 6.0;
+    player.y = 9.4;
+    player.angle = LOOK_CENTER;
+    hitstopTimer = 0;
+    prevAimX = 0.5;
+    prevAimY = 0.5;
+    player.hp = player.maxHp;
+    player.ammo = player.magSize;
+    player.reserveAmmo = 40;
+    player.fireCooldown = 0;
+    player.reloading = false;
+    player.reloadTimer = 0;
+    player.ads = false;
+    player.focusProgress = 0;
+    player.wasFocused = false;
+    player.knifeDurability = 100;
+    player.knifeBroken = false;
+    player.knifeState = 'IDLE';
+    player.knifeTimer = 0;
+    player.kickTimer = 0;
+    player.invulnTimer = 0;
+    player.dashVelX = 0;
+    player.dashVelY = 0;
+    aimX = 0.5;
+    aimY = 0.5;
+    enforceCorridorInvariant();
+    bloodDecals = [];
+    shellCasings = [];
+    particles = [];
+    toasts.length = 0;
+    Object.keys(stats).forEach(k => stats[k] = 0);
+    gameEnded = false;
+    document.getElementById('endOverlay').classList.add('hidden');
+    pushToast('村民已逼近，准备迎战！', '#e2a856');
+  }
+
+  function endGame(victory) {
+    if (gameEnded) return;
+    gameEnded = true;
+    if (document.pointerLockElement === worldCanvas && typeof document.exitPointerLock === 'function') {
+      try {
+        const res = document.exitPointerLock();
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      } catch (_) {}
+    }
+    stageEl.classList.add('ui-open');
+    document.getElementById('endKicker').textContent = victory ? 'TARGET NEUTRALIZED' : 'YOU ARE DEAD';
+    document.getElementById('endTitle').textContent = victory ? '村民已被击倒' : '战斗失败';
+    document.getElementById('endTitle').style.color = victory ? '#f6efe4' : '#e05347';
+    document.getElementById('endDesc').textContent = victory
+      ? '干脆利落的 1v1 闭环。可以打开右上角调参面板微调聚焦时间、弹反窗口与硬直阈值再战！'
+      : '抓准前摇闪光时按 Space 弹反，或瞄准膝盖/头部打硬直衔接 F 体术踹飞拉扯。';
+
+    const acc = stats.shots > 0 ? Math.round((stats.hits / stats.shots) * 100) : 0;
+    const headPct = stats.hits > 0 ? Math.round((stats.headshots / stats.hits) * 100) : 0;
+    document.getElementById('endAcc').textContent = acc + '%';
+    document.getElementById('endHead').textContent = headPct + '%';
+    document.getElementById('endParry').textContent = stats.parries;
+    document.getElementById('endCrit').textContent = stats.crits;
+    document.getElementById('endKick').textContent = stats.kicks;
+    document.getElementById('endKnife').textContent = Math.round(player.knifeDurability) + '%';
+    document.getElementById('endOverlay').classList.remove('hidden');
+  }
+
+  // =========================================================================
+  // 6. 玩家核心动作 (弹反窗口 / 射击 / 换弹 / 架刀 / 轻重刀 / 体术 / 处决)
+  // =========================================================================
+  function isParryWindowActive() {
+    if (enemy.state !== 'WINDUP_FAST' && enemy.state !== 'WINDUP_HEAVY') return false;
+    const remaining = enemy.stateDuration - enemy.stateTimer;
+    return remaining >= 0 && remaining <= params.parryWindow;
+  }
+
+  function tryShoot() {
+    if (!gameStarted || gameEnded) return;
+    if (enemy.state === 'GRAB_HOLD' || player.kickTimer > 0) return;
+    if (player.knifeState === 'GUARD' || player.knifeState === 'EXEC') return;
+    if (player.fireCooldown > 0) return;
+    if (player.reloading) {
+      pushToast('换弹中... (按 Space 可打断换弹架刀)', '#cfc5b6');
+      return;
+    }
+
+    if (player.ammo <= 0) {
+      player.fireCooldown = 0.24;
+      sfx.playEmptyClick();
+      pushToast('空仓！按 R 换弹', '#e5c14f');
+      return;
+    }
+
+    player.ammo -= 1;
+    player.fireCooldown = 0.34;
+    player.pistolRecoil = 1.0;
+    muzzleLight = 1.0;
+    screenShake = Math.max(screenShake, 3.8);
+    stats.shots += 1;
+    sfx.playPistol();
+
+    // 抛壳粒子
+    shellCasings.push({
+      x: viewW * (player.ads ? 0.62 : 0.70),
+      y: viewH * (player.ads ? 0.64 : 0.68),
+      vx: 140 + Math.random() * 140,
+      vy: -260 - Math.random() * 140,
+      rot: Math.random() * Math.PI,
+      vrot: 10 + Math.random() * 14,
+      life: 0.65,
+    });
+
+    const focused = player.ads && player.focusProgress >= 0.99;
+    const critChance = focused ? params.focusCritRate : params.hipCritRate;
+    const isCrit = Math.random() < critChance;
+
+    // 计算当前准星 + 扩散偏移
+    const spreadPx = player.bloom * (focused ? 6 : 26);
+    const shotX = aimX * viewW + (Math.random() - 0.5) * spreadPx;
+    const shotY = aimY * viewH + (Math.random() - 0.5) * spreadPx;
+
+    // 后坐扩散
+    player.bloom = Math.min(1.45, player.bloom + (focused ? 0.36 : 0.62));
+    if (player.ads) player.focusProgress = Math.max(0, player.focusProgress - 0.55);
+
+    // 部位命中检测
+    if (projectedEnemy.visible && enemy.state !== 'DEAD') {
+      const order = ['HEAD', 'ARM', 'LEGS', 'TORSO'];
+      let hitPart = null;
+      for (const part of order) {
+        const b = projectedEnemy.boxes[part];
+        if (!b) continue;
+        if (shotX >= b.x && shotX <= b.x + b.w && shotY >= b.y && shotY <= b.y + b.h) {
+          hitPart = part;
+          break;
+        }
+      }
+
+      if (hitPart) {
+        applyGunHit(hitPart, isCrit, focused, shotX, shotY);
+      }
+    }
+
+    if (player.ammo === 0) {
+      pushToast('空仓挂机 · 按 R 换弹', '#e5c14f');
+    }
+  }
+
+  function applyGunHit(part, isCrit, focused, sx, sy) {
+    stats.hits += 1;
+    enemy.hitFlash = 0.09;
+    enemy.lastHitPart = part;
+
+    let baseDmg = 24;
+    let dmgMult = 1.0;
+    let stagAdd = 22;
+
+    if (part === 'HEAD') {
+      stats.headshots += 1;
+      dmgMult = isCrit ? 2.8 : 1.65;
+      stagAdd = isCrit ? 92 : 48;
+      spawnBloodParticles(sx, sy, isCrit ? 26 : 14, isCrit ? 260 : 180, isCrit ? '#d92620' : '#a81c18');
+    } else if (part === 'ARM') {
+      dmgMult = isCrit ? 1.4 : 0.85;
+      stagAdd = 32;
+      spawnBloodParticles(sx, sy, 9, 140);
+    } else if (part === 'LEGS') {
+      dmgMult = isCrit ? 1.5 : 0.90;
+      stagAdd = 46;
+      spawnBloodParticles(sx, sy, 10, 140);
+    } else {
+      dmgMult = isCrit ? 1.6 : 1.0;
+      stagAdd = 28;
+      spawnBloodParticles(sx, sy, 10, 150);
+    }
+
+    if (isCrit) {
+      stats.crits += 1;
+      hitstopTimer = 0.05; // 50ms 暴击顿帧
+      screenShake = Math.max(screenShake, 8);
+    } else {
+      hitstopTimer = 0.014;
+    }
+
+    hitmarkerTimer = 0.16;
+    hitmarkerCrit = isCrit || part === 'HEAD';
+    sfx.playFleshHit(isCrit);
+
+    const dmg = Math.round(baseDmg * dmgMult);
+    enemy.hp = Math.max(0, enemy.hp - dmg);
+    addFloorBlood(enemy.x, enemy.y, isCrit ? 5 : 2);
+
+    // 提示文本
+    const partLabel = { HEAD: '头部', TORSO: '躯干', ARM: '持武手', LEGS: '膝盖' }[part];
+    if (isCrit && focused) {
+      pushToast(`聚焦暴击 · ${partLabel} ×${dmgMult.toFixed(1)} (-${dmg})`, '#ff6a4f');
+    } else if (isCrit) {
+      pushToast(`暴击命中 · ${partLabel} (-${dmg})`, '#ff9c4f');
+    } else if (part === 'HEAD') {
+      pushToast(`爆头命中 (-${dmg})`, '#f2cf7c');
+    }
+
+    if (enemy.hp <= 0) {
+      setEnemyState('DEAD', 999);
+      pushToast('击杀村民！', '#58c472');
+      endGame(true);
+      return;
+    }
+
+    // 状态打断与硬直槽累积 (起身与大硬直期间保护)
+    if (enemy.state === 'GETUP' || enemy.state === 'KNOCKDOWN') return;
+    if (enemy.state === 'ATTACK_LUNGE' && !isCrit) return; // 攻击判定段轻度霸体
+
+    enemy.stagger = Math.min(params.staggerThreshold + 20, enemy.stagger + stagAdd);
+
+    // 持武手打断前摇
+    if (part === 'ARM' && (enemy.state === 'WINDUP_FAST' || enemy.state === 'WINDUP_HEAVY')) {
+      setEnemyState('WINCE', 0.44);
+      enemy.winceResist = 0.85;
+      pushToast('打中持武手 · 中断前摇!', '#e2a856');
+      return;
+    }
+
+    // 大硬直判定
+    if (enemy.stagger >= params.staggerThreshold && enemy.state !== 'STAGGER_HEAD' && enemy.state !== 'STAGGER_KNEE') {
+      enemy.stagger = 0;
+      if (part === 'LEGS') {
+        setEnemyState('STAGGER_KNEE', 3.1);
+        pushToast('打膝跪地！靠近按 F 体术踹飞', '#58c472');
+      } else {
+        setEnemyState('STAGGER_HEAD', 3.1);
+        pushToast('大硬直！靠近按 F 体术踹飞', '#58c472');
+      }
+      return;
+    }
+
+    // 微硬直 (防无限连死保护)
+    if (enemy.winceResist <= 0 && enemy.state !== 'STAGGER_HEAD' && enemy.state !== 'STAGGER_KNEE') {
+      setEnemyState('WINCE', 0.38);
+      enemy.winceResist = 0.85;
+    }
+  }
+
+  function tryReload() {
+    if (!gameStarted || gameEnded) return;
+    if (player.reloading || player.ammo >= player.magSize) return;
+    if (!params.infiniteAmmo && player.reserveAmmo <= 0) {
+      pushToast('没有备用弹药了', '#9e9588');
+      return;
+    }
+    player.reloading = true;
+    player.reloadTimer = 0;
+    sfx.playReloadRack();
+    pushToast('换弹中... (按 Space 可紧急架刀打断)', '#cfc5b6');
+  }
+
+  // 高优先级架刀 / 弹反
+  function tryParry() {
+    if (!gameStarted || gameEnded) return;
+
+    // 抓投脱困快捷触发
+    if (enemy.state === 'GRAB_HOLD') {
+      tryContextAction();
+      return;
+    }
+
+    if (player.knifeBroken) {
+      pushToast('小刀已损坏，无法招架！', '#d94136');
+      return;
+    }
+
+    // 允许瞬间取消换弹/瞄准/挥刀
+    if (player.reloading) {
+      player.reloading = false;
+      player.reloadTimer = 0;
+      stats.reloadCancels += 1;
+      pushToast('打断换弹 → 紧急架刀!', '#e2a856');
+    }
+    player.fireCooldown = Math.min(player.fireCooldown, 0.08);
+    player.knifeState = 'GUARD';
+    player.knifeTimer = 0.32;
+
+    const d = distToEnemy();
+    const inRange = d < 3.6;
+
+    // 完美弹反窗口判定
+    if (inRange && (isParryWindowActive() || (enemy.state === 'ATTACK_LUNGE' && enemy.stateTimer < 0.14))) {
+      stats.parries += 1;
+      player.knifeState = 'PARRY_OK';
+      player.knifeTimer = 0.34;
+      damageKnife(4);
+      hitstopTimer = 0.075; // 75ms 弹反顿帧
+      parryFlash = 1.0;
+      screenShake = 11;
+      sfx.playParryClang();
+      spawnSparks(viewW * 0.5, viewH * 0.48, 28);
+      setEnemyState('STAGGER_HEAD', 3.2);
+      pushToast('完美弹反！[F] 体术踹飞', '#ffd773');
+      return;
+    }
+
+    // 普通防御判定 (偏早格挡)
+    if (inRange && (enemy.state === 'WINDUP_FAST' || enemy.state === 'WINDUP_HEAVY')) {
+      damageKnife(14);
+      sfx.playGuardScrape();
+      screenShake = 6;
+      const pushAng = Math.atan2(enemy.y - player.y, enemy.x - player.x);
+      moveWithSlide(enemy, Math.cos(pushAng) * 0.75, Math.sin(pushAng) * 0.75);
+      setEnemyState('RECOVERY', 0.55);
+      pushToast('普通防御 (耐久消耗较高)', '#e5c14f');
+    } else {
+      sfx.playKnifeSlash(false);
+    }
+  }
+
+  function tryKnifeAttack() {
+    if (!gameStarted || gameEnded) return;
+    if (enemy.state === 'GRAB_HOLD' || player.kickTimer > 0) return;
+    if (player.knifeBroken) {
+      pushToast('小刀已损坏！', '#d94136');
+      return;
+    }
+    if (player.knifeState !== 'IDLE') return;
+
+    const isStab = player.ads || keys.has('ShiftLeft') || keys.has('ShiftRight');
+    player.knifeState = isStab ? 'STAB' : 'SLASH';
+    player.knifeTimer = isStab ? 0.30 : 0.24;
+    if (player.reloading) {
+      player.reloading = false;
+      stats.reloadCancels += 1;
+    }
+    damageKnife(isStab ? 5 : 3);
+    sfx.playKnifeSlash(isStab);
+
+    const d = distToEnemy();
+    const reach = isStab ? 2.8 : 2.5;
+    if (d <= reach && enemy.state !== 'DEAD') {
+      const dmg = isStab ? 38 : 20;
+      enemy.hp = Math.max(0, enemy.hp - dmg);
+      enemy.hitFlash = 0.08;
+      enemy.stagger += isStab ? 34 : 18;
+      hitmarkerTimer = 0.14;
+      hitmarkerCrit = isStab;
+      hitstopTimer = isStab ? 0.032 : 0.015;
+      sfx.playFleshHit(isStab);
+      spawnBloodParticles(viewW * 0.5, viewH * 0.5, isStab ? 14 : 8, 170);
+      addFloorBlood(enemy.x, enemy.y, 2);
+      pushToast(isStab ? `精准刺击 (-${dmg})` : `轻挥斩击 (-${dmg})`, '#ece4d8');
+
+      if (enemy.hp <= 0) {
+        setEnemyState('DEAD', 999);
+        endGame(true);
+      } else if (enemy.state === 'RECOVERY' || (enemy.winceResist <= 0 && enemy.state !== 'STAGGER_HEAD' && enemy.state !== 'STAGGER_KNEE')) {
+        setEnemyState('WINCE', 0.35);
+        enemy.winceResist = 0.7;
+      }
+    }
+  }
+
+  // 上下文动作 [F]: 抓投脱困 / 体术踹飞 / 倒地处决
+  function tryContextAction() {
+    if (!gameStarted || gameEnded) return;
+    const d = distToEnemy();
+
+    // 1. 被抓脱困刀
+    if (enemy.state === 'GRAB_HOLD') {
+      if (player.knifeBroken) {
+        pushToast('小刀已碎，无法脱困！', '#d94136');
+        return;
+      }
+      damageKnife(26);
+      sfx.playKnifeSlash(true);
+      hitstopTimer = 0.055;
+      screenShake = 9;
+      const pushAng = Math.atan2(enemy.y - player.y, enemy.x - player.x);
+      enemy.knockVelX = Math.cos(pushAng) * 5.2;
+      enemy.knockVelY = Math.sin(pushAng) * 5.2;
+      setEnemyState('RECOVERY', 0.8);
+      pushToast('小刀脱困！消耗 26% 耐久', '#ffd773');
+      return;
+    }
+
+    // 2. 体术踹飞
+    if ((enemy.state === 'STAGGER_HEAD' || enemy.state === 'STAGGER_KNEE') && d <= 4.3 && player.kickTimer <= 0) {
+      stats.kicks += 1;
+      player.kickTimer = player.kickDuration;
+      player.kickHitDone = false;
+      player.invulnTimer = 0.55;
+      const ang = Math.atan2(enemy.y - player.y, enemy.x - player.x);
+      player.dashVelX = Math.cos(ang) * 4.5;
+      player.dashVelY = Math.sin(ang) * 4.5;
+      fovKick = 10;
+      dutchAngle = 0.08;
+      return;
+    }
+
+    // 3. 倒地处决
+    if (enemy.state === 'KNOCKDOWN' && d <= 3.6 && player.knifeState === 'IDLE') {
+      if (player.knifeBroken) {
+        pushToast('小刀已损坏，无法处决！', '#d94136');
+        return;
+      }
+      stats.executions += 1;
+      player.knifeState = 'EXEC';
+      player.knifeTimer = 0.52;
+      player.invulnTimer = 0.6;
+      damageKnife(22);
+      hitstopTimer = 0.08;
+      screenShake = 11;
+      fovKick = -6;
+      sfx.playFleshHit(true);
+      sfx.playKnifeSlash(true);
+      spawnBloodParticles(viewW * 0.5, viewH * 0.68, 30, 260, '#b51814');
+      addFloorBlood(enemy.x, enemy.y, 9);
+
+      const dmg = 140;
+      enemy.hp = Math.max(0, enemy.hp - dmg);
+      enemy.hitFlash = 0.14;
+      pushToast(`倒地处决！(-${dmg})`, '#ff6a4f');
+
+      if (enemy.hp <= 0) {
+        setEnemyState('DEAD', 999);
+        endGame(true);
+      } else {
+        setEnemyState('GETUP', 0.65);
+      }
+    }
+  }
+
+  // =========================================================================
+  // 7. 敌人 AI 状态机更新
+  // =========================================================================
+  function updateEnemy(dt) {
+    if (enemy.state === 'DEAD') return;
+    enemy.animPhase += dt;
+    enemy.stateTimer += dt;
+    enemy.hitFlash = Math.max(0, enemy.hitFlash - dt);
+    enemy.winceResist = Math.max(0, enemy.winceResist - dt);
+    enemy.attackCooldown = Math.max(0, enemy.attackCooldown - dt);
+
+    // 失衡值慢衰减 (非硬直时)
+    if (enemy.state !== 'STAGGER_HEAD' && enemy.state !== 'STAGGER_KNEE') {
+      enemy.stagger = Math.max(0, enemy.stagger - 7.5 * dt);
+    }
+
+    // 击退物理
+    if (Math.abs(enemy.knockVelX) > 0.05 || Math.abs(enemy.knockVelY) > 0.05) {
+      moveWithSlide(enemy, enemy.knockVelX * dt, enemy.knockVelY * dt, 0.3);
+      enemy.knockVelX *= Math.pow(0.06, dt);
+      enemy.knockVelY *= Math.pow(0.06, dt);
+    }
+
+    const dx = player.x - enemy.x;
+    const dy = player.y - enemy.y;
+    const d = Math.hypot(dx, dy) || 0.001;
+    const dirX = dx / d;
+    const dirY = dy / d;
+
+    // 触发完美弹反提示音
+    if (isParryWindowActive() && !enemy.parryPingPlayed) {
+      enemy.parryPingPlayed = true;
+      sfx.playParryPing();
+    }
+
+    switch (enemy.state) {
+      case 'APPROACH': {
+        if (params.enemyPassive) break;
+        // 沿走廊正面向前压迫，并缓慢对齐玩家横向位置，不绕侧、不后退
+        const moveSpeed = d > 4.2 ? 1.95 : 1.38;
+        const mx = (dirX * moveSpeed + (player.x - enemy.x) * 0.9) * dt;
+        const my = dirY * moveSpeed * dt;
+        moveWithSlide(enemy, mx, my, 0.3);
+
+        if (d < 2.25 && enemy.attackCooldown <= 0) {
+          const roll = Math.random();
+          if (roll < 0.20) {
+            setEnemyState('GRAB_WINDUP', 0.62);
+            sfx.playTelegraphGrunt(false);
+          } else if (roll < 0.58) {
+            setEnemyState('WINDUP_FAST', 0.52);
+            sfx.playTelegraphGrunt(false);
+          } else {
+            setEnemyState('WINDUP_HEAVY', 0.82);
+            sfx.playTelegraphGrunt(true);
+          }
+        }
+        break;
+      }
+
+      case 'WINDUP_FAST':
+      case 'WINDUP_HEAVY': {
+        if (enemy.stateTimer >= enemy.stateDuration) {
+          setEnemyState('ATTACK_LUNGE', 0.24);
+        }
+        break;
+      }
+
+      case 'ATTACK_LUNGE': {
+        moveWithSlide(enemy, dirX * 3.8 * dt, dirY * 3.8 * dt, 0.3);
+        if (!enemy.attackDidHit && d < 2.05) {
+          enemy.attackDidHit = true;
+          if (player.invulnTimer <= 0) {
+            const dmg = 22;
+            player.hp = Math.max(0, player.hp - dmg);
+            hurtVignette = 1.0;
+            screenShake = 10;
+            sfx.playPlayerHurt();
+            pushToast(`受到劈砍 (-${dmg} HP)`, '#d94136');
+            if (player.hp <= 0) endGame(false);
+          }
+        }
+        if (enemy.stateTimer >= enemy.stateDuration) {
+          setEnemyState('RECOVERY', 0.52);
+          enemy.attackCooldown = 1.05;
+        }
+        break;
+      }
+
+      case 'GRAB_WINDUP': {
+        moveWithSlide(enemy, dirX * 1.1 * dt, dirY * 1.1 * dt, 0.3);
+        if (enemy.stateTimer >= enemy.stateDuration) {
+          if (d < 2.1 && player.invulnTimer <= 0) {
+            setEnemyState('GRAB_HOLD', 1.45);
+            hurtVignette = 0.7;
+            pushToast('被抓住了！快按 F/Space 小刀脱困！', '#d94136');
+          } else {
+            setEnemyState('RECOVERY', 0.65);
+            enemy.attackCooldown = 1.2;
+          }
+        }
+        break;
+      }
+
+      case 'GRAB_HOLD': {
+        // 抓投持续拉近
+        enemy.x += (player.x - dirX * 0.9 - enemy.x) * Math.min(1, dt * 8);
+        enemy.y += (player.y - dirY * 0.9 - enemy.y) * Math.min(1, dt * 8);
+        if (enemy.stateTimer >= enemy.stateDuration) {
+          const dmg = 35;
+          player.hp = Math.max(0, player.hp - dmg);
+          hurtVignette = 1.0;
+          screenShake = 14;
+          sfx.playPlayerHurt();
+          enemy.knockVelX = -dirX * 3.5;
+          enemy.knockVelY = -dirY * 3.5;
+          setEnemyState('RECOVERY', 0.7);
+          enemy.attackCooldown = 1.4;
+          pushToast(`未能脱困！重伤 (-${dmg} HP)`, '#d94136');
+          if (player.hp <= 0) endGame(false);
+        }
+        break;
+      }
+
+      case 'RECOVERY':
+      case 'WINCE': {
+        if (enemy.stateTimer >= enemy.stateDuration) {
+          setEnemyState('APPROACH', 2.0);
+        }
+        break;
+      }
+
+      case 'STAGGER_HEAD':
+      case 'STAGGER_KNEE': {
+        if (enemy.stateTimer >= enemy.stateDuration) {
+          setEnemyState('APPROACH', 2.0);
+        }
+        break;
+      }
+
+      case 'KNOCKDOWN': {
+        if (enemy.stateTimer >= enemy.stateDuration) {
+          setEnemyState('GETUP', 0.65);
+        }
+        break;
+      }
+
+      case 'GETUP': {
+        if (enemy.stateTimer >= enemy.stateDuration) {
+          setEnemyState('APPROACH', 2.0);
+          enemy.attackCooldown = 0.7;
+        }
+        break;
+      }
+    }
+    enforceCorridorInvariant();
+  }
+
+  // =========================================================================
+  // 8. 玩家状态与移动更新
+  // =========================================================================
+  function updatePlayer(dt) {
+    player.fireCooldown = Math.max(0, player.fireCooldown - dt);
+    player.invulnTimer = Math.max(0, player.invulnTimer - dt);
+    player.pistolRecoil = Math.max(0, player.pistolRecoil - dt * 6.5);
+
+    // 换弹
+    if (player.reloading) {
+      player.reloadTimer += dt;
+      if (player.reloadTimer >= player.reloadDuration) {
+        player.reloading = false;
+        player.reloadTimer = 0;
+        const need = player.magSize - player.ammo;
+        const take = params.infiniteAmmo ? need : Math.min(need, player.reserveAmmo);
+        player.ammo += take;
+        if (!params.infiniteAmmo) player.reserveAmmo -= take;
+        sfx.playReloadRack();
+      }
+    }
+
+    // 小刀状态计时
+    if (player.knifeTimer > 0) {
+      player.knifeTimer -= dt;
+      if (player.knifeTimer <= 0) {
+        player.knifeState = 'IDLE';
+      }
+    }
+
+    // 体术踢击前冲与命中判定
+    if (player.kickTimer > 0) {
+      player.kickTimer -= dt;
+      moveWithSlide(player, player.dashVelX * dt, player.dashVelY * dt);
+      player.dashVelX *= Math.pow(0.04, dt);
+      player.dashVelY *= Math.pow(0.04, dt);
+
+      if (!player.kickHitDone && player.kickTimer < player.kickDuration * 0.58) {
+        player.kickHitDone = true;
+        const pushAng = Math.atan2(enemy.y - player.y, enemy.x - player.x);
+        enemy.knockVelX = Math.cos(pushAng) * 7.2;
+        enemy.knockVelY = Math.sin(pushAng) * 7.2;
+        enemy.hp = Math.max(0, enemy.hp - 36);
+        enemy.hitFlash = 0.14;
+        hitstopTimer = 0.08;
+        screenShake = 12;
+        fovKick = -5;
+        sfx.playKickThud();
+        spawnBloodParticles(viewW * 0.5, viewH * 0.52, 16, 220, '#d8c2a6');
+        pushToast('体术踹飞！(-36) 可靠近 F 处决', '#58c472');
+
+        if (enemy.hp <= 0) {
+          setEnemyState('DEAD', 999);
+          endGame(true);
+        } else {
+          setEnemyState('KNOCKDOWN', 3.4);
+        }
+      }
+    }
+
+    // 键位微调视角 (受走廊前方角度上限约束，无法回头)
+    const rotSpeed = 0.85;
+    if (keys.has('ArrowLeft') || keys.has('KeyQ')) player.angle -= rotSpeed * dt;
+    if (keys.has('ArrowRight')) player.angle += rotSpeed * dt;
+
+    // 自由准星靠近边缘时柔和微调视角
+    if (!pointerLocked && enemy.state !== 'GRAB_HOLD') {
+      const edge = 0.16;
+      if (aimX < edge) {
+        player.angle -= ((edge - aimX) / edge) * 0.65 * dt;
+      } else if (aimX > 1 - edge) {
+        player.angle += ((aimX - (1 - edge)) / edge) * 0.65 * dt;
+      }
+    }
+
+    // WASD 移动 (抓投时锁定)
+    let f = 0, s = 0;
+    if (enemy.state !== 'GRAB_HOLD' && player.kickTimer <= 0) {
+      if (keys.has('KeyW') || keys.has('ArrowUp')) f += 1;
+      if (keys.has('KeyS') || keys.has('ArrowDown')) f -= 1;
+      if (keys.has('KeyD')) s += 1;
+      if (keys.has('KeyA')) s -= 1;
+    }
+
+    const moving = f !== 0 || s !== 0;
+    if (moving) {
+      const len = Math.hypot(f, s);
+      f /= len; s /= len;
+      const baseSpd = 3.15;
+      const spd = baseSpd * (player.ads ? params.adsSpeedMult : 1.0);
+      const dx = (Math.cos(player.angle) * f - Math.sin(player.angle) * s) * spd * dt;
+      const dy = (Math.sin(player.angle) * f + Math.cos(player.angle) * s) * spd * dt;
+      moveWithSlide(player, dx, dy);
+      player.bobPhase += dt * (player.ads ? 5.8 : 9.2);
+    }
+
+    // 鼠标快速甩动也略微撑开扩散
+    const aimDelta = Math.hypot(aimX - prevAimX, aimY - prevAimY);
+    prevAimX = aimX; prevAimY = aimY;
+    if (aimDelta > 0.002) {
+      player.bloom = Math.min(1.45, player.bloom + aimDelta * 4.5);
+    }
+
+    // 动态准星聚焦逻辑
+    if (player.ads && !player.reloading) {
+      if (moving) {
+        player.focusProgress = Math.max(0, player.focusProgress - dt * 0.45);
+        player.bloom = Math.max(0.28, player.bloom - dt * 0.8);
+      } else {
+        player.focusProgress = Math.min(1, player.focusProgress + dt / params.focusTime);
+        player.bloom = Math.max(0.02, player.bloom - dt * 1.4);
+      }
+      if (player.focusProgress >= 0.99 && !player.wasFocused) {
+        player.wasFocused = true;
+        focusFlashTimer = 0.25;
+        sfx.playFocusLock();
+      } else if (player.focusProgress < 0.85) {
+        player.wasFocused = false;
+      }
+    } else {
+      player.focusProgress = Math.max(0, player.focusProgress - dt * 2.5);
+      player.wasFocused = false;
+      const targetBloom = moving ? 0.85 : 0.48;
+      player.bloom += (targetBloom - player.bloom) * Math.min(1, dt * 4.0);
+    }
+    enforceCorridorInvariant();
+  }
+
+  // =========================================================================
+  // 9. 伪 3D 光线投射渲染器 (含石墙纹理、黄昏雾气、地面血迹、尘埃余烬)
+  // =========================================================================
+  function renderWorld() {
+    const dirX = Math.cos(player.angle);
+    const dirY = Math.sin(player.angle);
+    const fovScale = 0.66 + fovKick * 0.012;
+    const planeX = -dirY * fovScale;
+    const planeY = dirX * fovScale;
+
+    const halfH = INTERNAL_H >> 1;
+    const bobOffset = Math.sin(player.bobPhase) * (player.ads ? 1 : 2);
+    const horizon = halfH + (bobOffset | 0);
+
+    // 1. 填充走廊暗木天花板与石板地面渐变
+    for (let y = 0; y < INTERNAL_H; y++) {
+      let r, g, b;
+      if (y < horizon) {
+        const t = y / Math.max(1, horizon);
+        const plank = ((y * 0.4) | 0) % 6 === 0 ? 7 : 0;
+        r = (14 + t * 20 + plank + muzzleLight * 16) | 0;
+        g = (11 + t * 14 + plank * 0.7 + muzzleLight * 11) | 0;
+        b = (10 + t * 9 + plank * 0.5) | 0;
+      } else {
+        const t = (y - horizon) / Math.max(1, INTERNAL_H - horizon);
+        // 石板条纹微起伏
+        const stripe = ((t * 18) | 0) % 2 === 0 ? 4 : 0;
+        r = (28 + t * 24 + stripe + muzzleLight * 18) | 0;
+        g = (23 + t * 18 + stripe + muzzleLight * 12) | 0;
+        b = (20 + t * 13 + stripe * 0.7) | 0;
+      }
+      const row = y * INTERNAL_W * 4;
+      for (let x = 0; x < INTERNAL_W; x++) {
+        const idx = row + x * 4;
+        frameBuf[idx] = r;
+        frameBuf[idx + 1] = g;
+        frameBuf[idx + 2] = b;
+        frameBuf[idx + 3] = 255;
+      }
+    }
+
+    // 2. 光线投射墙面与障碍
+    for (let x = 0; x < INTERNAL_W; x++) {
+      const camX = (2 * x) / INTERNAL_W - 1;
+      const rayDirX = dirX + planeX * camX;
+      const rayDirY = dirY + planeY * camX;
+
+      let mapX = Math.floor(player.x);
+      let mapY = Math.floor(player.y);
+      const deltaDistX = rayDirX === 0 ? 1e30 : Math.abs(1 / rayDirX);
+      const deltaDistY = rayDirY === 0 ? 1e30 : Math.abs(1 / rayDirY);
+
+      let stepX, stepY, sideDistX, sideDistY;
+      if (rayDirX < 0) {
+        stepX = -1;
+        sideDistX = (player.x - mapX) * deltaDistX;
+      } else {
+        stepX = 1;
+        sideDistX = (mapX + 1.0 - player.x) * deltaDistX;
+      }
+      if (rayDirY < 0) {
+        stepY = -1;
+        sideDistY = (player.y - mapY) * deltaDistY;
+      } else {
+        stepY = 1;
+        sideDistY = (mapY + 1.0 - player.y) * deltaDistY;
+      }
+
+      let hit = 0, side = 0, texId = 1;
+      for (let iter = 0; iter < 32; iter++) {
+        if (sideDistX < sideDistY) {
+          sideDistX += deltaDistX;
+          mapX += stepX;
+          side = 0;
+        } else {
+          sideDistY += deltaDistY;
+          mapY += stepY;
+          side = 1;
+        }
+        if (mapX < 0 || mapX >= MAP_SIZE || mapY < 0 || mapY >= MAP_SIZE) {
+          hit = 1; texId = 2; break;
+        }
+        if (WORLD_MAP[mapY][mapX] > 0) {
+          hit = 1;
+          texId = WORLD_MAP[mapY][mapX];
+          break;
+        }
+      }
+
+      const perpDist = Math.max(0.1, side === 0 ? sideDistX - deltaDistX : sideDistY - deltaDistY);
+      zBuffer[x] = perpDist;
+
+      const lineH = Math.floor(INTERNAL_H / perpDist);
+      let drawStart = Math.max(0, Math.floor(-lineH / 2 + horizon));
+      let drawEnd = Math.min(INTERNAL_H - 1, Math.floor(lineH / 2 + horizon));
+
+      let wallX = side === 0 ? player.y + perpDist * rayDirY : player.x + perpDist * rayDirX;
+      wallX -= Math.floor(wallX);
+      let texX = Math.floor(wallX * 64);
+      if (side === 0 && rayDirX > 0) texX = 63 - texX;
+      if (side === 1 && rayDirY < 0) texX = 63 - texX;
+
+      const tex = wallTextures[texId] || wallTextures[1];
+      const fog = clamp(perpDist / 10.5, 0, 1);
+      const sideShade = side === 1 ? 0.72 : 1.0;
+      const lightBoost = 1.0 + muzzleLight * clamp(1 - perpDist / 7, 0, 1) * 0.65;
+
+      const step = 64 / Math.max(1, lineH);
+      let texPos = (drawStart - horizon + lineH / 2) * step;
+
+      for (let y = drawStart; y <= drawEnd; y++) {
+        const texY = Math.floor(texPos) & 63;
+        texPos += step;
+        const tIdx = (texY * 64 + texX) * 4;
+        const sr = tex[tIdx] * sideShade * lightBoost;
+        const sg = tex[tIdx + 1] * sideShade * lightBoost;
+        const sb = tex[tIdx + 2] * sideShade * lightBoost;
+
+        const pIdx = (y * INTERNAL_W + x) * 4;
+        // 混合黄昏褐雾 #1e1815
+        frameBuf[pIdx] = Math.min(255, sr * (1 - fog) + 30 * fog);
+        frameBuf[pIdx + 1] = Math.min(255, sg * (1 - fog) + 24 * fog);
+        frameBuf[pIdx + 2] = Math.min(255, sb * (1 - fog) + 21 * fog);
+        frameBuf[pIdx + 3] = 255;
+      }
+    }
+
+    worldCtx.putImageData(frameImg, 0, 0);
+
+    // 3. 投影持久地面血迹
+    const invDet = 1.0 / (planeX * dirY - dirX * planeY);
+    for (const d of bloodDecals) {
+      const sx = d.x - player.x;
+      const sy = d.y - player.y;
+      const tx = invDet * (dirY * sx - dirX * sy);
+      const ty = invDet * (-planeY * sx + planeX * sy);
+      if (ty <= 0.25 || ty > 11) continue;
+      const screenX = (INTERNAL_W / 2) * (1 + tx / ty);
+      const groundY = horizon + (INTERNAL_H * 0.49) / ty;
+      const rx = (d.r * INTERNAL_W) / ty;
+      if (screenX < -rx || screenX > INTERNAL_W + rx) continue;
+      worldCtx.fillStyle = `rgba(115, 16, 14, ${clamp(0.85 - ty * 0.06, 0.2, 0.85)})`;
+      worldCtx.beginPath();
+      worldCtx.ellipse(screenX, groundY, rx, rx * 0.3, 0, 0, Math.PI * 2);
+      worldCtx.fill();
+    }
+
+    // 4. 渲染关节化程序 2D Billboard 村民精灵
+    renderGanadoSprite(dirX, dirY, planeX, planeY, invDet, horizon);
+
+    // 5. 飘浮尘埃余烬
+    for (const m of dustMotes) {
+      worldCtx.fillStyle = `rgba(226, 188, 128, ${m.alpha})`;
+      worldCtx.fillRect(m.x | 0, m.y | 0, m.size, m.size);
+    }
+  }
+
+  function renderGanadoSprite(dirX, dirY, planeX, planeY, invDet, horizon) {
+    const sx = enemy.x - player.x;
+    const sy = enemy.y - player.y;
+    const tx = invDet * (dirY * sx - dirX * sy);
+    const ty = invDet * (-planeY * sx + planeX * sy);
+
+    if (ty <= 0.22) {
+      projectedEnemy.visible = false;
+      return;
+    }
+
+    const screenX = (INTERNAL_W / 2) * (1 + tx / ty);
+    const spriteH = Math.abs(Math.floor(INTERNAL_H / ty)) * 0.96;
+    const spriteW = spriteH * 0.56;
+    const centerXi = clamp(Math.floor(screenX), 0, INTERNAL_W - 1);
+    if (zBuffer[centerXi] + 0.15 < ty) {
+      projectedEnemy.visible = false;
+      return;
+    }
+
+    const isLow = enemy.state === 'KNOCKDOWN' || enemy.state === 'DEAD';
+    const isKnee = enemy.state === 'STAGGER_KNEE';
+    const sway = Math.sin(enemy.animPhase * (enemy.state === 'APPROACH' ? 5.2 : 8.5)) * (isLow ? 0 : 2.5);
+    const baseY = horizon + spriteH * 0.51;
+
+    // 计算 CSS 屏幕空间坐标
+    const scaleX = viewW / INTERNAL_W;
+    const scaleY = viewH / INTERNAL_H;
+    const cssCx = screenX * scaleX;
+    const cssBaseY = baseY * scaleY;
+    const cssH = spriteH * scaleY;
+    const cssW = spriteW * scaleX;
+
+    projectedEnemy.visible = true;
+    projectedEnemy.cx = cssCx;
+    projectedEnemy.cy = cssBaseY - cssH * 0.5;
+    projectedEnemy.w = cssW;
+    projectedEnemy.h = cssH;
+    projectedEnemy.dist = ty;
+
+    // 同步计算 4 组归一化动态热区 (根据动作姿态偏移)
+    if (isLow) {
+      projectedEnemy.boxes = {
+        HEAD:  { x: cssCx - cssW * 0.16, y: cssBaseY - cssH * 0.24, w: cssW * 0.32, h: cssH * 0.18 },
+        TORSO: { x: cssCx - cssW * 0.36, y: cssBaseY - cssH * 0.20, w: cssW * 0.72, h: cssH * 0.18 },
+        ARM:   { x: cssCx + cssW * 0.20, y: cssBaseY - cssH * 0.22, w: cssW * 0.26, h: cssH * 0.16 },
+        LEGS:  { x: cssCx - cssW * 0.30, y: cssBaseY - cssH * 0.12, w: cssW * 0.60, h: cssH * 0.14 },
+      };
+    } else if (isKnee) {
+      projectedEnemy.boxes = {
+        HEAD:  { x: cssCx - cssW * 0.19, y: cssBaseY - cssH * 0.72, w: cssW * 0.38, h: cssH * 0.22 },
+        TORSO: { x: cssCx - cssW * 0.28, y: cssBaseY - cssH * 0.50, w: cssW * 0.56, h: cssH * 0.26 },
+        ARM:   { x: cssCx + cssW * 0.22, y: cssBaseY - cssH * 0.48, w: cssW * 0.25, h: cssH * 0.26 },
+        LEGS:  { x: cssCx - cssW * 0.28, y: cssBaseY - cssH * 0.24, w: cssW * 0.56, h: cssH * 0.24 },
+      };
+    } else {
+      const headPad = enemy.state === 'STAGGER_HEAD' ? 0.05 : 0;
+      const armLift = (enemy.state === 'WINDUP_FAST' || enemy.state === 'WINDUP_HEAVY') ? -0.18 : 0;
+      projectedEnemy.boxes = {
+        // 头部热区稍微外扩 ~15% 提升复古像素瞄准宽容度
+        HEAD:  { x: cssCx - cssW * 0.20, y: cssBaseY - cssH * (0.98 - headPad), w: cssW * 0.40, h: cssH * 0.23 },
+        TORSO: { x: cssCx - cssW * 0.26, y: cssBaseY - cssH * 0.74, w: cssW * 0.52, h: cssH * 0.34 },
+        ARM:   { x: cssCx + cssW * 0.22, y: cssBaseY - cssH * (0.76 - armLift), w: cssW * 0.26, h: cssH * 0.32 },
+        LEGS:  { x: cssCx - cssW * 0.26, y: cssBaseY - cssH * 0.40, w: cssW * 0.52, h: cssH * 0.40 },
+      };
+    }
+
+    // 在低分辨率世界画布绘制风格化暗色描边村民
+    const ctx = worldCtx;
+    ctx.save();
+    ctx.translate(screenX + sway, baseY);
+
+    const h = spriteH;
+    const w = spriteW;
+    const fogAlpha = clamp(ty / 11, 0, 0.7);
+    const hitFlash = enemy.hitFlash > 0;
+    const parryGlint = isParryWindowActive();
+
+    // 地面阴影
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, w * 0.52, h * 0.07, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (isLow) {
+      // 倒地 / 死亡轮廓
+      ctx.fillStyle = hitFlash ? '#ffffff' : '#3a2d24';
+      ctx.strokeStyle = '#120d0a';
+      ctx.lineWidth = Math.max(1.5, h * 0.02);
+      ctx.beginPath();
+      ctx.ellipse(0, -h * 0.1, w * 0.62, h * 0.13, 0.08, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+      // 头
+      ctx.fillStyle = hitFlash ? '#fff' : '#b7977e';
+      ctx.beginPath();
+      ctx.arc(-w * 0.08, -h * 0.16, h * 0.09, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+      // 散落的斧头
+      ctx.strokeStyle = '#5a432d';
+      ctx.lineWidth = Math.max(2, h * 0.03);
+      ctx.beginPath();
+      ctx.moveTo(w * 0.25, -h * 0.06);
+      ctx.lineTo(w * 0.55, -h * 0.12);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    const bodyDrop = isKnee ? h * 0.22 : (enemy.state === 'GETUP' ? h * 0.14 : 0);
+    const bodyTilt = enemy.state === 'WINCE' ? -0.14
+      : enemy.state === 'STAGGER_HEAD' ? Math.sin(enemy.animPhase * 6) * 0.08
+      : enemy.state === 'ATTACK_LUNGE' ? 0.12 : 0;
+
+    ctx.rotate(bodyTilt);
+    ctx.translate(0, bodyDrop);
+
+    const outline = '#100b08';
+    const lw = Math.max(1.2, h * 0.018);
+
+    // 腿部 (深灰褐长裤)
+    ctx.fillStyle = hitFlash ? '#fff5eb' : '#2d2825';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = lw;
+    if (isKnee) {
+      ctx.fillRect(-w * 0.28, -h * 0.24, w * 0.24, h * 0.24);
+      ctx.strokeRect(-w * 0.28, -h * 0.24, w * 0.24, h * 0.24);
+      ctx.fillRect(w * 0.04, -h * 0.16, w * 0.26, h * 0.16);
+      ctx.strokeRect(w * 0.04, -h * 0.16, w * 0.26, h * 0.16);
+    } else {
+      const stride = Math.sin(enemy.animPhase * 6.5) * h * 0.03;
+      ctx.fillRect(-w * 0.25, -h * 0.39, w * 0.2, h * 0.39 + stride);
+      ctx.strokeRect(-w * 0.25, -h * 0.39, w * 0.2, h * 0.39 + stride);
+      ctx.fillRect(w * 0.05, -h * 0.39, w * 0.2, h * 0.39 - stride);
+      ctx.strokeRect(w * 0.05, -h * 0.39, w * 0.2, h * 0.39 - stride);
+    }
+
+    // 躯干 (脏麻衬衫 + 深色村民马甲)
+    ctx.fillStyle = hitFlash ? '#ffffff' : '#857867';
+    ctx.fillRect(-w * 0.27, -h * 0.72, w * 0.54, h * 0.35);
+    ctx.strokeRect(-w * 0.27, -h * 0.72, w * 0.54, h * 0.35);
+
+    ctx.fillStyle = hitFlash ? '#ffdad0' : '#35271e';
+    ctx.fillRect(-w * 0.25, -h * 0.72, w * 0.2, h * 0.33);
+    ctx.fillRect(w * 0.05, -h * 0.72, w * 0.2, h * 0.33);
+
+    // 头部 (苍白脸 + 暗眼窝 + 发光微弱瞳孔)
+    const headY = -h * 0.84;
+    ctx.fillStyle = hitFlash ? '#ffffff' : '#b7977c';
+    ctx.beginPath();
+    ctx.ellipse(0, headY, w * 0.18, h * 0.125, 0, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+
+    // 头发/阴影
+    ctx.fillStyle = '#241a13';
+    ctx.beginPath();
+    ctx.ellipse(0, headY - h * 0.055, w * 0.185, h * 0.07, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
+
+    // 眼睛
+    if (enemy.state !== 'STAGGER_HEAD') {
+      ctx.fillStyle = parryGlint ? '#ffbe4d' : '#1b110d';
+      ctx.fillRect(-w * 0.09, headY - h * 0.01, w * 0.06, h * 0.025);
+      ctx.fillRect(w * 0.03, headY - h * 0.01, w * 0.06, h * 0.025);
+    }
+
+    // 手臂与锈迹斧头
+    ctx.lineCap = 'round';
+    if (enemy.state === 'STAGGER_HEAD') {
+      // 双手捂脸
+      ctx.fillStyle = '#b7977c';
+      ctx.fillRect(-w * 0.18, headY - h * 0.04, w * 0.12, h * 0.16);
+      ctx.fillRect(w * 0.06, headY - h * 0.04, w * 0.12, h * 0.16);
+    } else if (enemy.state === 'GRAB_WINDUP' || enemy.state === 'GRAB_HOLD') {
+      // 张开双臂扑抓
+      ctx.strokeStyle = '#857867';
+      ctx.lineWidth = Math.max(3, w * 0.14);
+      ctx.beginPath();
+      ctx.moveTo(-w * 0.25, -h * 0.66); ctx.lineTo(-w * 0.56, -h * 0.72);
+      ctx.moveTo(w * 0.25, -h * 0.66); ctx.lineTo(w * 0.56, -h * 0.72);
+      ctx.stroke();
+    } else {
+      // 持斧右手角度
+      let axeAngle = 0.28;
+      let handX = w * 0.34, handY = -h * 0.52;
+      if (enemy.state === 'WINDUP_FAST') {
+        axeAngle = -0.85; handX = w * 0.42; handY = -h * 0.78;
+      } else if (enemy.state === 'WINDUP_HEAVY') {
+        axeAngle = -1.35; handX = w * 0.18; handY = -h * 0.96;
+      } else if (enemy.state === 'ATTACK_LUNGE') {
+        axeAngle = 1.25; handX = -w * 0.12; handY = -h * 0.48;
+      } else if (enemy.state === 'RECOVERY') {
+        axeAngle = 1.5; handX = w * 0.15; handY = -h * 0.38;
+      }
+
+      // 手臂
+      ctx.strokeStyle = hitFlash ? '#fff' : '#7a6d5d';
+      ctx.lineWidth = Math.max(2.5, w * 0.13);
+      ctx.beginPath();
+      ctx.moveTo(w * 0.24, -h * 0.66);
+      ctx.lineTo(handX, handY);
+      ctx.stroke();
+
+      // 斧头
+      ctx.save();
+      ctx.translate(handX, handY);
+      ctx.rotate(axeAngle);
+      ctx.fillStyle = '#4e3722';
+      ctx.fillRect(-w * 0.03, -h * 0.28, w * 0.06, h * 0.34);
+      // 斧刃 (弹反窗口高亮闪光!)
+      ctx.fillStyle = parryGlint ? '#ffdf6b' : '#736f6c';
+      ctx.strokeStyle = parryGlint ? '#ff4f24' : '#1b1715';
+      ctx.lineWidth = parryGlint ? lw * 1.4 : lw;
+      ctx.beginPath();
+      ctx.moveTo(0, -h * 0.28);
+      ctx.lineTo(w * 0.22, -h * 0.30);
+      ctx.lineTo(w * 0.25, -h * 0.16);
+      ctx.lineTo(0, -h * 0.18);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+
+      // 弹反星芒
+      if (parryGlint) {
+        ctx.strokeStyle = '#fff5b8';
+        ctx.lineWidth = Math.max(1.5, w * 0.03);
+        const s = w * 0.26;
+        ctx.beginPath();
+        ctx.moveTo(w * 0.16 - s, -h * 0.24); ctx.lineTo(w * 0.16 + s, -h * 0.24);
+        ctx.moveTo(w * 0.16, -h * 0.24 - s); ctx.lineTo(w * 0.16, -h * 0.24 + s);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 远距离雾化压暗
+    if (fogAlpha > 0.08 && !hitFlash) {
+      ctx.fillStyle = `rgba(30,24,21,${fogAlpha * 0.45})`;
+      ctx.fillRect(-w * 0.5, -h * 1.0, w, h);
+    }
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 10. 第一人称武器视图 (SG-09 R 手枪 / 战斗小刀 / 体术踢腿) & HUD 绘制
+  // =========================================================================
+  function renderViewmodelsAndHUD() {
+    const ctx = hudCtx;
+    ctx.clearRect(0, 0, viewW, viewH);
+
+    // 屏幕震动与微倾偏移
+    const sx = (Math.random() - 0.5) * screenShake;
+    const sy = (Math.random() - 0.5) * screenShake;
+
+    ctx.save();
+    ctx.translate(viewW / 2 + sx, viewH / 2 + sy);
+    ctx.rotate(dutchAngle);
+    ctx.translate(-viewW / 2, -viewH / 2);
+
+    // 粒子
+    for (const p of particles) {
+      const a = clamp(p.life / p.maxLife, 0, 1);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+    }
+    ctx.globalAlpha = 1;
+
+    // 弹壳
+    for (const c of shellCasings) {
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.rot);
+      ctx.fillStyle = '#e0b858';
+      ctx.fillRect(-5, -2.5, 10, 5);
+      ctx.restore();
+    }
+
+    // 第一人称武器绘制
+    drawKnifeViewmodel(ctx);
+    drawPistolViewmodel(ctx);
+    if (player.kickTimer > 0) drawBootKick(ctx);
+
+    ctx.restore();
+
+    // 屏幕四周暗角 / 受伤红晕 / 弹反闪光
+    if (hurtVignette > 0.01) {
+      const g = ctx.createRadialGradient(viewW / 2, viewH / 2, viewH * 0.22, viewW / 2, viewH / 2, viewW * 0.65);
+      g.addColorStop(0, 'rgba(180,20,16,0)');
+      g.addColorStop(1, `rgba(185,20,16,${hurtVignette * 0.58})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, viewW, viewH);
+    }
+    if (parryFlash > 0.01) {
+      ctx.fillStyle = `rgba(255,214,120,${parryFlash * 0.24})`;
+      ctx.fillRect(0, 0, viewW, viewH);
+    }
+
+    // H 调试叠加：4 部位动态热区 & 状态机时间条
+    if (params.showHitboxes && projectedEnemy.visible) {
+      drawDebugOverlay(ctx);
+    }
+
+    // 准星、小刀弧形耐久条与上下文提示徽章
+    if (gameStarted && !gameEnded) {
+      drawReticleAndPrompts(ctx);
+    }
+
+    // 左下角 HP 心电图与事件提示
+    drawBottomLeftHUD(ctx);
+
+    // 右下角 弹药 & 小刀耐久仪表
+    drawBottomRightHUD(ctx);
+  }
+
+  function drawPistolViewmodel(ctx) {
+    if (player.kickTimer > 0) return;
+    const adsT = player.ads ? 1 : 0;
+    const bobX = Math.cos(player.bobPhase * 0.5) * 6;
+    const bobY = Math.abs(Math.sin(player.bobPhase)) * 7;
+    const reloadDip = player.reloading ? Math.sin((player.reloadTimer / player.reloadDuration) * Math.PI) * 140 : 0;
+    const guardShift = player.knifeState === 'GUARD' || player.knifeState === 'PARRY_OK' ? 75 : 0;
+
+    const baseX = viewW * (0.69 - adsT * 0.09) + bobX + guardShift;
+    const baseY = viewH * (0.76 - adsT * 0.04) + bobY + reloadDip + player.pistolRecoil * 24;
+    const scale = Math.min(viewW, viewH) / 700;
+
+    ctx.save();
+    ctx.translate(baseX, baseY);
+    ctx.scale(scale, scale);
+    ctx.rotate(-0.08 - player.pistolRecoil * 0.16);
+
+    // 枪口火光
+    if (muzzleLight > 0.25) {
+      ctx.fillStyle = `rgba(255, 224, 130, ${muzzleLight})`;
+      ctx.beginPath();
+      ctx.arc(-52, -112, 34 * muzzleLight, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255, 145, 45, ${muzzleLight * 0.8})`;
+      ctx.beginPath();
+      ctx.arc(-52, -112, 56 * muzzleLight, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 握把与右手
+    ctx.fillStyle = '#23201e';
+    ctx.strokeStyle = '#0d0b0a';
+    ctx.lineWidth = 3;
+    ctx.fillRect(-10, -45, 58, 125);
+    ctx.strokeRect(-10, -45, 58, 125);
+
+    ctx.fillStyle = '#a98569';
+    ctx.fillRect(-16, -24, 72, 62);
+    ctx.strokeRect(-16, -24, 72, 62);
+
+    // SG-09 R 银色套筒 (空仓挂机时后退锁定)
+    const slideBack = player.ammo === 0 ? 22 : player.pistolRecoil * 26;
+    ctx.fillStyle = '#b9bcc2';
+    ctx.fillRect(-74 + slideBack * 0.4, -108 + slideBack * 0.8, 126, 46);
+    ctx.strokeRect(-74 + slideBack * 0.4, -108 + slideBack * 0.8, 126, 46);
+    // 高光边
+    ctx.fillStyle = '#e6e8ec';
+    ctx.fillRect(-70 + slideBack * 0.4, -104 + slideBack * 0.8, 118, 9);
+    // 抛壳窗
+    ctx.fillStyle = '#282422';
+    ctx.fillRect(-12 + slideBack * 0.4, -102 + slideBack * 0.8, 30, 14);
+    // 照门
+    ctx.fillStyle = '#58c472';
+    ctx.fillRect(36 + slideBack * 0.4, -115 + slideBack * 0.8, 8, 8);
+
+    ctx.restore();
+  }
+
+  function drawKnifeViewmodel(ctx) {
+    if (player.knifeBroken || player.knifeState === 'IDLE') return;
+    const scale = Math.min(viewW, viewH) / 700;
+    const t = player.knifeTimer;
+
+    ctx.save();
+    if (player.knifeState === 'GUARD' || player.knifeState === 'PARRY_OK') {
+      ctx.translate(viewW * 0.48, viewH * 0.64);
+      ctx.rotate(player.knifeState === 'PARRY_OK' ? -0.92 : -0.72);
+    } else if (player.knifeState === 'SLASH') {
+      const p = 1 - t / 0.24;
+      ctx.translate(viewW * (0.28 + p * 0.44), viewH * (0.58 + Math.sin(p * Math.PI) * 0.08));
+      ctx.rotate(-1.2 + p * 2.2);
+    } else if (player.knifeState === 'STAB') {
+      const p = Math.sin((1 - t / 0.30) * Math.PI);
+      ctx.translate(viewW * 0.42, viewH * (0.72 - p * 0.18));
+      ctx.rotate(-0.25);
+    } else if (player.knifeState === 'EXEC') {
+      const p = 1 - t / 0.52;
+      ctx.translate(viewW * 0.5, viewH * (0.42 + p * 0.28));
+      ctx.rotate(1.57);
+    }
+
+    ctx.scale(scale, scale);
+    // 刀柄
+    ctx.fillStyle = '#25211e';
+    ctx.strokeStyle = '#0c0a09';
+    ctx.lineWidth = 3;
+    ctx.fillRect(-16, 0, 32, 92);
+    ctx.strokeRect(-16, 0, 32, 92);
+    // 护手
+    ctx.fillStyle = '#6f6c68';
+    ctx.fillRect(-34, -12, 68, 14);
+    ctx.strokeRect(-34, -12, 68, 14);
+    // 刀刃
+    ctx.fillStyle = player.knifeState === 'PARRY_OK' ? '#ffea9c' : '#c6ccd4';
+    ctx.beginPath();
+    ctx.moveTo(-14, -12);
+    ctx.lineTo(14, -12);
+    ctx.lineTo(10, -172);
+    ctx.lineTo(0, -196);
+    ctx.lineTo(-14, -162);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawBootKick(ctx) {
+    const p = 1 - player.kickTimer / player.kickDuration;
+    const thrust = Math.sin(p * Math.PI);
+    const x = viewW * 0.48;
+    const y = viewH * (1.06 - thrust * 0.46);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(-0.18 + thrust * 0.14);
+    ctx.fillStyle = '#2b2623';
+    ctx.strokeStyle = '#0d0a09';
+    ctx.lineWidth = 4;
+    ctx.fillRect(-46, 0, 92, 190);
+    ctx.strokeRect(-46, 0, 92, 190);
+    // 战术靴鞋底
+    ctx.fillStyle = '#181412';
+    ctx.fillRect(-52, -32, 104, 48);
+    ctx.strokeRect(-52, -32, 104, 48);
+    ctx.restore();
+  }
+
+  function drawReticleAndPrompts(ctx) {
+    const cx = aimX * viewW;
+    const cy = aimY * viewH;
+    const focused = player.ads && player.focusProgress >= 0.99;
+    const gap = 8 + player.bloom * 24;
+    const len = focused ? 8 : 11;
+
+    ctx.save();
+    // 聚焦闪光外环
+    if (focusFlashTimer > 0) {
+      ctx.strokeStyle = `rgba(255, 224, 130, ${focusFlashTimer * 3.5})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 18 + (0.25 - focusFlashTimer) * 60, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 四向动态准星
+    ctx.strokeStyle = focused ? '#ffe082' : 'rgba(240, 232, 218, 0.88)';
+    ctx.lineWidth = focused ? 2.2 : 1.7;
+    ctx.beginPath();
+    ctx.moveTo(cx - gap - len, cy); ctx.lineTo(cx - gap, cy);
+    ctx.moveTo(cx + gap, cy); ctx.lineTo(cx + gap + len, cy);
+    ctx.moveTo(cx, cy - gap - len); ctx.lineTo(cx, cy - gap);
+    ctx.moveTo(cx, cy + gap); ctx.lineTo(cx, cy + gap + len);
+    ctx.stroke();
+
+    // 中心聚焦点
+    ctx.fillStyle = focused ? '#ffe082' : 'rgba(255,255,255,0.6)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, focused ? 2.8 : 1.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 换弹环形进度条
+    if (player.reloading) {
+      const rp = player.reloadTimer / player.reloadDuration;
+      ctx.strokeStyle = 'rgba(226,168,86,0.9)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 24, -Math.PI / 2, -Math.PI / 2 + rp * Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 命中 X 反馈
+    if (hitmarkerTimer > 0) {
+      const a = clamp(hitmarkerTimer / 0.16, 0, 1);
+      ctx.strokeStyle = hitmarkerCrit ? `rgba(255,70,58,${a})` : `rgba(255,255,255,${a})`;
+      ctx.lineWidth = hitmarkerCrit ? 2.6 : 1.8;
+      const r1 = 6, r2 = 15;
+      ctx.beginPath();
+      ctx.moveTo(cx - r2, cy - r2); ctx.lineTo(cx - r1, cy - r1);
+      ctx.moveTo(cx + r2, cy - r2); ctx.lineTo(cx + r1, cy - r1);
+      ctx.moveTo(cx - r2, cy + r2); ctx.lineTo(cx - r1, cy + r1);
+      ctx.moveTo(cx + r2, cy + r2); ctx.lineTo(cx + r1, cy + r1);
+      ctx.stroke();
+    }
+
+    // 准星旁轻量弧形小刀耐久条
+    const durRatio = player.knifeDurability / 100;
+    const lowDur = durRatio < 0.26 || player.knifeBroken;
+    if (lowDur || player.knifeState !== 'IDLE') {
+      const arcAlpha = lowDur ? 0.85 : 0.45;
+      ctx.strokeStyle = `rgba(20,16,14,${arcAlpha})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 34, Math.PI * 0.2, Math.PI * 0.8);
+      ctx.stroke();
+
+      ctx.strokeStyle = player.knifeBroken ? '#d94136' : (lowDur ? '#e04f44' : '#e2a856');
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 34, Math.PI * 0.8 - durRatio * Math.PI * 0.6, Math.PI * 0.8);
+      ctx.stroke();
+    }
+
+    // 上下文提示徽章 (弹反 / 体术踹飞 / 处决 / 脱困)
+    const d = distToEnemy();
+    let badge = null;
+    if (enemy.state === 'GRAB_HOLD') {
+      badge = { text: '[F / SPACE] 小刀脱困!', bg: '#b8251e', border: '#ffb3ad' };
+    } else if (isParryWindowActive() && d < 3.8) {
+      badge = { text: '[SPACE] 弹反!', bg: '#c97e12', border: '#fff2a6' };
+    } else if ((enemy.state === 'STAGGER_HEAD' || enemy.state === 'STAGGER_KNEE') && d <= 4.3) {
+      badge = { text: '[F] 体术踹飞', bg: '#26733b', border: '#9cf5b2' };
+    } else if (enemy.state === 'KNOCKDOWN' && d <= 3.6) {
+      badge = { text: '[F] 刀处决', bg: '#9c2420', border: '#ff9d96' };
+    } else if (player.ammo === 0 && !player.reloading) {
+      badge = { text: '[R] 换弹', bg: 'rgba(30,24,18,0.9)', border: '#e5c14f' };
+    }
+
+    if (badge) {
+      ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+      const tw = ctx.measureText(badge.text).width;
+      const bw = tw + 22;
+      const bh = 28;
+      const bx = cx - bw / 2;
+      const by = cy + 44;
+      ctx.fillStyle = badge.bg;
+      ctx.strokeStyle = badge.border;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, bh, 6);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badge.text, cx, by + bh / 2 + 0.5);
+    }
+
+    ctx.restore();
+  }
+
+  function drawDebugOverlay(ctx) {
+    const colors = { HEAD: '#ff5247', TORSO: '#e2a856', ARM: '#5aa9ff', LEGS: '#58c472' };
+    const labels = { HEAD: '头 ×1.65', TORSO: '躯 ×1.0', ARM: '手 打断', LEGS: '腿 跪地' };
+
+    ctx.save();
+    ctx.font = 'bold 11px monospace';
+    for (const [part, b] of Object.entries(projectedEnemy.boxes)) {
+      ctx.strokeStyle = colors[part];
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(b.x, b.y, b.w, b.h);
+      ctx.fillStyle = colors[part];
+      ctx.globalAlpha = 0.14;
+      ctx.fillRect(b.x, b.y, b.w, b.h);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#fff';
+      ctx.fillText(labels[part], b.x + 3, b.y - 3);
+    }
+
+    // 敌人头顶实时状态条
+    const pw = 154;
+    const px = projectedEnemy.cx - pw / 2;
+    const py = Math.max(66, projectedEnemy.cy - projectedEnemy.h * 0.55 - 52);
+
+    ctx.fillStyle = 'rgba(12,10,9,0.82)';
+    ctx.strokeStyle = 'rgba(184,146,98,0.5)';
+    ctx.lineWidth = 1;
+    ctx.fillRect(px, py, pw, 44);
+    ctx.strokeRect(px, py, pw, 44);
+
+    ctx.fillStyle = '#ffdfa8';
+    ctx.font = 'bold 10px monospace';
+    ctx.fillText(`${enemy.state} (${projectedEnemy.dist.toFixed(1)}m)`, px + 6, py + 12);
+
+    // HP
+    ctx.fillStyle = '#2d1514';
+    ctx.fillRect(px + 6, py + 17, pw - 12, 6);
+    ctx.fillStyle = '#d94136';
+    ctx.fillRect(px + 6, py + 17, (pw - 12) * (enemy.hp / enemy.maxHp), 6);
+
+    // Stagger
+    ctx.fillStyle = '#2d2414';
+    ctx.fillRect(px + 6, py + 26, pw - 12, 6);
+    ctx.fillStyle = '#e5c14f';
+    ctx.fillRect(px + 6, py + 26, (pw - 12) * clamp(enemy.stagger / params.staggerThreshold, 0, 1), 6);
+
+    // Wince Resist / Parry
+    ctx.fillStyle = '#1d272c';
+    ctx.fillRect(px + 6, py + 35, pw - 12, 4);
+    if (isParryWindowActive()) {
+      ctx.fillStyle = '#ff9824';
+      ctx.fillRect(px + 6, py + 35, pw - 12, 4);
+    } else if (enemy.winceResist > 0) {
+      ctx.fillStyle = '#5aa9ff';
+      ctx.fillRect(px + 6, py + 35, (pw - 12) * (enemy.winceResist / 0.85), 4);
+    }
+
+    ctx.restore();
+  }
+
+  function drawBottomLeftHUD(ctx) {
+    // 战斗事件 Toast
+    ctx.save();
+    ctx.font = 'bold 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'left';
+    for (let i = 0; i < toasts.length; i++) {
+      const t = toasts[i];
+      const a = clamp(t.life / 0.6, 0, 1);
+      ctx.globalAlpha = a;
+      const y = viewH - 108 - i * 21;
+      ctx.fillStyle = 'rgba(0,0,0,0.65)';
+      ctx.fillText(t.text, 19, y + 1);
+      ctx.fillStyle = t.color;
+      ctx.fillText(t.text, 18, y);
+    }
+    ctx.globalAlpha = 1;
+
+    // 简洁 HP ECG 状态栏
+    const hpRatio = player.hp / player.maxHp;
+    const hpColor = hpRatio > 0.55 ? '#58c472' : hpRatio > 0.28 ? '#e5c14f' : '#d94136';
+    const x = 18, y = viewH - 80, w = 176, h = 44;
+
+    ctx.fillStyle = 'rgba(16,13,11,0.74)';
+    ctx.strokeStyle = 'rgba(184,146,98,0.34)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 7);
+    ctx.fill(); ctx.stroke();
+
+    // 心电折线
+    ctx.strokeStyle = hpColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    const base = y + h / 2 + 2;
+    const shift = (elapsedTime * 70) % 60;
+    for (let px = 0; px < 92; px += 2) {
+      const t = (px + shift) % 60;
+      let dy = 0;
+      if (t > 24 && t < 30) dy = -12;
+      else if (t >= 30 && t < 35) dy = 10;
+      else if (t >= 35 && t < 40) dy = -4;
+      if (px === 0) ctx.moveTo(x + 12 + px, base + dy);
+      else ctx.lineTo(x + 12 + px, base + dy);
+    }
+    ctx.stroke();
+
+    ctx.fillStyle = hpColor;
+    ctx.font = 'bold 18px ui-monospace, monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${player.hp}`, x + w - 12, y + 28);
+    ctx.restore();
+  }
+
+  function drawBottomRightHUD(ctx) {
+    const w = 188, h = 62;
+    const x = viewW - w - 18, y = viewH - h - 36;
+    ctx.save();
+    ctx.fillStyle = 'rgba(16,13,11,0.74)';
+    ctx.strokeStyle = 'rgba(184,146,98,0.34)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 7);
+    ctx.fill(); ctx.stroke();
+
+    // 弹药数字
+    ctx.fillStyle = player.ammo === 0 ? '#d94136' : '#f3eadc';
+    ctx.font = 'bold 24px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${player.ammo}`, x + 14, y + 30);
+
+    ctx.fillStyle = '#9e9588';
+    ctx.font = '13px ui-monospace, monospace';
+    ctx.fillText(`/ ${params.infiniteAmmo ? '∞' : player.reserveAmmo}`, x + 48, y + 30);
+
+    // 弹匣子弹小点
+    for (let i = 0; i < player.magSize; i++) {
+      ctx.fillStyle = i < player.ammo ? '#e2a856' : 'rgba(255,255,255,0.14)';
+      ctx.fillRect(x + 14 + i * 8, y + 39, 5, 10);
+    }
+
+    // 小刀耐久条
+    const durR = player.knifeDurability / 100;
+    const dx = x + 106, dy = y + 40, dw = 68, dh = 8;
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillRect(dx, dy, dw, dh);
+    ctx.fillStyle = player.knifeBroken ? '#d94136' : (durR < 0.25 ? '#e04f44' : '#e2a856');
+    ctx.fillRect(dx, dy, dw * durR, dh);
+    ctx.font = '10px "PingFang SC", sans-serif';
+    ctx.fillStyle = '#cfc5b6';
+    ctx.textAlign = 'right';
+    ctx.fillText(player.knifeBroken ? '刀已碎' : `刀 ${Math.round(player.knifeDurability)}%`, dx + dw, y + 30);
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 11. 主循环 (含 Hitstop 顿帧与固定限幅 deltaTime)
+  // =========================================================================
+  let lastTime = performance.now();
+  function loop(now) {
+    requestAnimationFrame(loop);
+    const rawDt = Math.min((now - lastTime) / 1000, 0.05);
+    lastTime = now;
+    elapsedTime += rawDt;
+
+    // 屏幕氛围平滑衰减 (顿帧期间也略微保留反馈)
+    screenShake *= Math.pow(0.002, rawDt);
+    fovKick *= Math.pow(0.01, rawDt);
+    dutchAngle *= Math.pow(0.008, rawDt);
+    muzzleLight = Math.max(0, muzzleLight - rawDt * 8.5);
+    hurtVignette = Math.max(0, hurtVignette - rawDt * 2.2);
+    parryFlash = Math.max(0, parryFlash - rawDt * 3.8);
+    hitmarkerTimer = Math.max(0, hitmarkerTimer - rawDt);
+    focusFlashTimer = Math.max(0, focusFlashTimer - rawDt);
+
+    for (let i = toasts.length - 1; i >= 0; i--) {
+      toasts[i].life -= rawDt;
+      if (toasts[i].life <= 0) toasts.splice(i, 1);
+    }
+
+    for (const m of dustMotes) {
+      m.x = (m.x + m.vx * rawDt + INTERNAL_W) % INTERNAL_W;
+      m.y = (m.y + m.vy * rawDt + INTERNAL_H) % INTERNAL_H;
+    }
+
+    if (hitstopTimer > 0) {
+      hitstopTimer -= rawDt;
+      renderWorld();
+      renderViewmodelsAndHUD();
+      return;
+    }
+
+    if (gameStarted && !gameEnded) {
+      updatePlayer(rawDt);
+      updateEnemy(rawDt);
+    }
+
+    // 粒子与弹壳物理
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life -= rawDt;
+      if (p.life <= 0) { particles.splice(i, 1); continue; }
+      p.x += p.vx * rawDt;
+      p.y += p.vy * rawDt;
+      p.vy += p.gravity * rawDt;
+    }
+    for (let i = shellCasings.length - 1; i >= 0; i--) {
+      const c = shellCasings[i];
+      c.life -= rawDt;
+      if (c.life <= 0) { shellCasings.splice(i, 1); continue; }
+      c.x += c.vx * rawDt;
+      c.y += c.vy * rawDt;
+      c.vy += 880 * rawDt;
+      c.rot += c.vrot * rawDt;
+    }
+
+    renderWorld();
+    renderViewmodelsAndHUD();
+
+    // 刷新调试统计面板
+    if (debugDrawer.classList.contains('open')) {
+      const acc = stats.shots > 0 ? Math.round((stats.hits / stats.shots) * 100) : 0;
+      const hd = stats.hits > 0 ? Math.round((stats.headshots / stats.hits) * 100) : 0;
+      document.getElementById('stShots').textContent = stats.shots;
+      document.getElementById('stAcc').textContent = acc + '%';
+      document.getElementById('stHead').textContent = hd + '%';
+      document.getElementById('stCrit').textContent = stats.crits;
+      document.getElementById('stParry').textContent = stats.parries;
+      document.getElementById('stKick').textContent = stats.kicks;
+      document.getElementById('stExec').textContent = stats.executions;
+      document.getElementById('stCancel').textContent = stats.reloadCancels;
+    }
+  }
+
+  // =========================================================================
+  // 12. 输入与 UI 绑定
+  // =========================================================================
+  const debugDrawer = document.getElementById('debugDrawer');
+  const btnDebug = document.getElementById('btnDebug');
+  const btnLockMode = document.getElementById('btnLockMode');
+  const btnMute = document.getElementById('btnMute');
+
+  function toggleDebug() {
+    debugDrawer.classList.toggle('open');
+    btnDebug.classList.toggle('active', debugDrawer.classList.contains('open'));
+    stageEl.classList.toggle('ui-open', debugDrawer.classList.contains('open') || !gameStarted || gameEnded);
+  }
+
+  let pointerLockErrorNotified = false;
+
+  function fallbackFromPointerLock(msg) {
+    pointerLocked = false;
+    btnLockMode.textContent = '视角: 自由准星';
+    btnLockMode.classList.remove('active');
+    if (!pointerLockErrorNotified) {
+      pointerLockErrorNotified = true;
+      pushToast(msg, '#e5c14f');
+    }
+  }
+
+  function tryTogglePointerLock() {
+    if (!worldCanvas.requestPointerLock) {
+      pushToast('当前浏览器不支持指针锁定，已保持自由准星', '#e5c14f');
+      return;
+    }
+    if (document.pointerLockElement === worldCanvas && typeof document.exitPointerLock === 'function') {
+      try {
+        const res = document.exitPointerLock();
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      } catch (_) {}
+    } else {
+      pointerLockErrorNotified = false;
+      try {
+        const req = worldCanvas.requestPointerLock();
+        if (req && typeof req.catch === 'function') {
+          req.catch(() => {
+            fallbackFromPointerLock('沙盒环境拦截了 FPS 锁定，已自动回退自由准星');
+          });
+        }
+      } catch (_) {
+        fallbackFromPointerLock('沙盒环境拦截了 FPS 锁定，已自动回退自由准星');
+      }
+    }
+  }
+
+  document.addEventListener('pointerlockchange', () => {
+    pointerLocked = document.pointerLockElement === worldCanvas;
+    btnLockMode.textContent = pointerLocked ? '视角: FPS锁定' : '视角: 自由准星';
+    btnLockMode.classList.toggle('active', pointerLocked);
+    if (pointerLocked) {
+      aimX = 0.5;
+      aimY = 0.5;
+      pushToast('已切换 FPS 锁定视角 (ESC 退出)', '#58c472');
+    }
+  });
+
+  document.addEventListener('pointerlockerror', () => {
+    fallbackFromPointerLock('沙盒不允许指针锁定，已自动回退自由准星模式');
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+      e.preventDefault();
+    }
+    keys.add(e.code);
+
+    if (e.code === 'Enter' && gameEnded) {
+      resetCombat();
+      stageEl.classList.remove('ui-open');
+      return;
+    }
+    if (!gameStarted || gameEnded) return;
+    if (e.repeat) return;
+
+    if (e.code === 'Space') tryParry();
+    else if (e.code === 'KeyE') tryKnifeAttack();
+    else if (e.code === 'KeyF') tryContextAction();
+    else if (e.code === 'KeyR') tryReload();
+    else if (e.code === 'KeyH') {
+      params.showHitboxes = !params.showHitboxes;
+      document.getElementById('chkHitbox').checked = params.showHitboxes;
+      pushToast(params.showHitboxes ? '已开启 4 部位动态热区叠加' : '已关闭热区叠加', '#e2a856');
+    } else if (e.code === 'KeyM') {
+      sfx.muted = !sfx.muted;
+      btnMute.textContent = sfx.muted ? '音效: 关 (M)' : '音效: 开 (M)';
+    }
+  });
+
+  window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+  window.addEventListener('mousemove', (e) => {
+    if (!gameStarted || gameEnded) return;
+    if (pointerLocked) {
+      player.angle += e.movementX * 0.0012;
+      aimX = 0.5;
+      aimY = clamp(aimY + e.movementY * 0.0014, 0.25, 0.78);
+    } else {
+      aimX = clamp(e.clientX / viewW, 0.04, 0.96);
+      aimY = clamp(e.clientY / viewH, 0.08, 0.92);
+    }
+  });
+
+  worldCanvas.addEventListener('mousedown', (e) => {
+    if (!gameStarted || gameEnded) return;
+    sfx.init();
+    if (e.button === 0) tryShoot();
+    if (e.button === 2) player.ads = true;
+  });
+
+  window.addEventListener('mouseup', (e) => {
+    if (e.button === 2) player.ads = false;
+  });
+
+  window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // 顶部按钮
+  document.getElementById('btnStart').addEventListener('click', () => {
+    sfx.init();
+    gameStarted = true;
+    document.getElementById('startOverlay').classList.add('hidden');
+    stageEl.classList.remove('ui-open');
+    pushToast('停步按住右键等待准星收拢，暴击率大幅提升!', '#e2a856');
+  });
+
+  document.getElementById('btnPlayAgain').addEventListener('click', () => {
+    sfx.init();
+    resetCombat();
+    stageEl.classList.remove('ui-open');
+  });
+
+  document.getElementById('btnRespawnTop').addEventListener('click', () => {
+    sfx.init();
+    resetCombat();
+    if (gameStarted) stageEl.classList.remove('ui-open');
+  });
+
+  btnDebug.addEventListener('click', toggleDebug);
+  document.getElementById('btnCloseDebug').addEventListener('click', toggleDebug);
+  btnLockMode.addEventListener('click', tryTogglePointerLock);
+  btnMute.addEventListener('click', () => {
+    sfx.muted = !sfx.muted;
+    btnMute.textContent = sfx.muted ? '音效: 关 (M)' : '音效: 开 (M)';
+  });
+
+  // 调试面板控件绑定
+  document.getElementById('chkHitbox').addEventListener('change', (e) => params.showHitboxes = e.target.checked);
+  document.getElementById('chkInfAmmo').addEventListener('change', (e) => params.infiniteAmmo = e.target.checked);
+  document.getElementById('chkEnemyPassive').addEventListener('change', (e) => params.enemyPassive = e.target.checked);
+
+  const bindSlider = (id, valId, fmt, key) => {
+    const el = document.getElementById(id);
+    const out = document.getElementById(valId);
+    el.addEventListener('input', () => {
+      const v = parseFloat(el.value);
+      params[key] = v;
+      out.textContent = fmt(v);
+    });
+  };
+  bindSlider('slFocusTime', 'valFocusTime', v => v.toFixed(2) + 's', 'focusTime');
+  bindSlider('slParryWin', 'valParryWin', v => v.toFixed(2) + 's', 'parryWindow');
+  bindSlider('slCritRate', 'valCritRate', v => Math.round(v * 100) + '%', 'focusCritRate');
+  bindSlider('slAdsSpeed', 'valAdsSpeed', v => v.toFixed(2) + '×', 'adsSpeedMult');
+  bindSlider('slStaggerMax', 'valStaggerMax', v => Math.round(v), 'staggerThreshold');
+  bindSlider('slDurMult', 'valDurMult', v => v.toFixed(1) + '×', 'durabilityMult');
+
+  document.getElementById('btnDbgRespawn').addEventListener('click', () => resetCombat());
+  document.getElementById('btnDbgRepair').addEventListener('click', () => {
+    player.knifeDurability = 100;
+    player.knifeBroken = false;
+    pushToast('小刀已修复至 100%', '#58c472');
+  });
+  document.getElementById('btnDbgAmmo').addEventListener('click', () => {
+    player.ammo = player.magSize;
+    player.reserveAmmo = 40;
+    pushToast('弹药已补满', '#e2a856');
+  });
+  document.getElementById('btnDbgHeal').addEventListener('click', () => {
+    player.hp = player.maxHp;
+    pushToast('生命值已回满', '#58c472');
+  });
+  document.getElementById('btnDbgStagger').addEventListener('click', () => {
+    setEnemyState('STAGGER_HEAD', 3.5);
+    pushToast('测试：已触发大硬直，按 F 体验体术踹飞', '#58c472');
+  });
+  document.getElementById('btnDbgKnockdown').addEventListener('click', () => {
+    setEnemyState('KNOCKDOWN', 3.8);
+    pushToast('测试：已触发倒地，按 F 体验小刀处决', '#e2a856');
+  });
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
