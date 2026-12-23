@@ -565,10 +565,11 @@ try {
   const gWind = gReady.enemies[0].attack?.windupMs ?? 680;
   const grabContact = await advance(gWind - gReady.enemies[0].chargeMs + 40);
   assert.equal(grabContact.interaction?.kind, 'grab');
+  assert.equal(await page.getByTestId('grab-prompt').count(), 0);
   const gAfter = await advance(300);
   assert.equal(gAfter.grabbed, true, 'grab must latch onto player');
-  assert.ok(Math.abs(gAfter.enemies[0].bounds.height - grabContact.enemies[0].bounds.height) < 1,
-    'the same enemy must not zoom in when a grab connects');
+  assert.ok(gAfter.enemies[0].bounds.height > grabContact.enemies[0].bounds.height * 1.45,
+    'pull the attacker into the lens before struggle starts');
   await page.screenshot({ path: path.join(runDir, 'grabbed.png') });
   await page.keyboard.press('Space');
   await page.keyboard.press('KeyV');
@@ -576,8 +577,8 @@ try {
   assert.equal(stuck.grabbed, true);
   assert.equal(stuck.struggle, 0);
   assert.equal(stuck.knife, gStart);
-  assert.equal(stuck.hp, gAfter.hp - 15);
-  const dead = await advance(8500);
+  assert.equal(stuck.hp, gAfter.hp - 12);
+  const dead = await advance(11000);
   assert.equal(dead.hp, 0);
   assert.equal(dead.outcome, 'defeated');
   assert.equal(dead.grabbed, false);
@@ -597,22 +598,31 @@ try {
   const frozen = await advance(1600);
   assert.equal(frozen.hp, attempt.hp);
   assert.equal(frozen.struggle, 1);
+  assert.equal(frozen.struggleProgress, attempt.struggleProgress);
   await page.keyboard.press('Tab');
   await page.keyboard.press('f');
-  const half = await advance(1000);
-  assert.equal(half.struggle, 2);
-  assert.equal(half.hp, held.hp - 10);
+  const slow = await advance(1000);
+  assert.equal(slow.struggleProgress, 0);
+  assert.equal(slow.hp, held.hp - 8);
   const bar = page.getByTestId('grab-prompt').getByRole('progressbar');
-  assert.equal(await bar.getAttribute('aria-valuenow'), '2');
-  assert.equal(await bar.locator('i.filled').count(), 2);
+  await page.keyboard.press('f');
+  for (let i = 1; i < 4; i++) {
+    await advance(200);
+    await page.keyboard.press('f');
+  }
+  assert.ok(Math.abs(Number(await bar.getAttribute('aria-valuenow')) - 50) <= 1);
   await page.screenshot({path:path.join(runDir, 'grab-half.png')});
-  await page.keyboard.press('f');
-  await page.keyboard.press('f');
+  let last;
+  for (let i = 4; i < 9; i++) {
+    last = await advance(200);
+    assert.equal(last.grabbed, true);
+    await page.keyboard.press('f');
+  }
   const escaped = await advance(60);
   assert.equal(escaped.grabbed, false);
-  assert.equal(escaped.hp, half.hp);
-  assert.equal(await bar.locator('i.filled').count(), 4);
-  assert.equal((await advance(300)).hp, half.hp);
+  assert.equal(escaped.hp, last.hp);
+  assert.equal(await bar.getAttribute('aria-valuenow'), '100');
+  assert.equal((await advance(300)).hp, last.hp);
   assert.equal(await bar.count(), 0);
   assert.equal(escaped.knife, held.knife);
   assert.equal(escaped.enemies[0].hp, held.enemies[0].hp);
@@ -631,7 +641,7 @@ try {
   assert.equal(spent.knife, 0);
   await page.keyboard.press('KeyV');
   const weakHit = await advance(40);
-  assert.equal(weakHit.enemies[0].hp, spent.enemies[0].hp - 6);
+  assert.equal(weakHit.enemies[0].hp, spent.enemies[0].hp - 5);
   await page.keyboard.press('KeyV');
   assert.equal((await advance(40)).enemies[0].hp, weakHit.enemies[0].hp);
   await page.keyboard.press('Tab');
@@ -642,7 +652,7 @@ try {
   await advance(450);
   await page.mouse.click(640, 360);
   const weakAgain = await advance(40);
-  assert.equal(weakAgain.enemies[0].hp, weakHit.enemies[0].hp - 6);
+  assert.equal(weakAgain.enemies[0].hp, weakHit.enemies[0].hp - 5);
   assert.equal(weakAgain.knife, 0);
   await page.screenshot({ path: path.join(runDir, 'last-guard.png') });
 
@@ -688,14 +698,15 @@ try {
   const struck = await advance(slash.attack.windupMs - slash.chargeMs + 65);
   assert.equal(struck.impact?.source, 'slash');
   assert.equal(struck.impact?.kind, 'hurt');
-  assert.ok(struck.hp < 100);
+  assert.equal(struck.hp, 88);
+  assert.ok(struck.enemies[0].distance < 1.12);
   await page.screenshot({path:path.join(runDir,'slash-hit.png')});
   await drill(3);
   const thrown = (await waitWindupStart()).enemies[0];
   const axeHit = await advance(thrown.attack.windupMs - thrown.chargeMs + 1000);
   assert.equal(axeHit.impact?.source,'axe');
   assert.equal(axeHit.impact?.kind,'hurt');
-  assert.ok(axeHit.hp < 100);
+  assert.equal(axeHit.hp, 81);
   await page.screenshot({path:path.join(runDir,'axe-hit.png')});
   const headUnderReticle = () => page.evaluate(() => {
     const c=window.__fpsRunDebug().combat;
@@ -798,7 +809,7 @@ try {
   await page.mouse.down({ button: 'right' });
   await advance(1000);
   let direct;
-  for (let i = 0; i < 6; i++) direct = await shootPart('body', i === 5 ? 100 : 700);
+  for (let i = 0; i < 8; i++) direct = await shootPart('body', i === 7 ? 100 : 700);
   assert.equal(direct.falling, 1);
   assert.equal(direct.enemies.length, 0);
   await advance(220);
@@ -806,7 +817,7 @@ try {
   assert.equal((await advance(380)).falling, 0);
   await page.mouse.up({ button: 'right' });
   assert.equal(direct.outcome, 'victory');
-  assert.match(await page.getByTestId('part-drill').innerText(), /本轮 击杀 · 6 发/);
+  assert.match(await page.getByTestId('part-drill').innerText(), /本轮 击杀 · 8 发/);
   await page.getByTestId('parts-retry').click({ force: true });
   assert.deepEqual((await advance(0)).enemies[0].limbHits, { hand: 0, legs: 0 });
   assert.equal(await page.getByTestId('part-drill').count(), 0);
@@ -856,8 +867,21 @@ try {
 
   // Three-enemy crowd check
   await drill(4);
-  await advance(1700);
+  const crowd = await waitWindupStart();
+  const first = crowd.enemies[0];
+  await advance(first.attack.windupMs - first.chargeMs - 140);
+  await page.keyboard.press('Space');
+  const stagger = await advance(240);
+  assert.equal(stagger.enemies[0].executable, true);
+  assert.ok(stagger.enemies.every(e => !e.ranged && e.distance < 3 && !e.proneMs));
   await page.screenshot({ path: path.join(runDir, 'squad.png') });
+  await page.keyboard.press('f');
+  const swept = await advance(570);
+  assert.equal(swept.knife, stagger.knife);
+  assert.ok(swept.enemies[0].proneMs > 0);
+  assert.ok(swept.enemies.slice(1).every((e,i) => e.stunMs > 0 &&
+    e.distance > stagger.enemies[i+1].distance + 1 && e.hp < stagger.enemies[i+1].hp));
+  await page.screenshot({ path: path.join(runDir, 'squad-kick.png') });
   await page.keyboard.press('Tab');
   await page.getByRole('button', { name: '退出', exact: true }).click({ force: true });
   await page.getByTestId('spectrum-title').waitFor();

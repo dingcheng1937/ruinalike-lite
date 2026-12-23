@@ -188,7 +188,7 @@ function tacticalLayout(
   const { sheet } = resolveEnemyVisual(hud, false);
   const motion = enemyMotion(e, age);
   const p = projectTacticalEnemy(
-    (e.lanePosition ?? 0) - player.position, e.visualDistance, worldW, worldH, player.crouchProgress,
+    (e.lanePosition ?? 0) - player.position, e.visualDistance, worldW, worldH, player.crouchProgress, engine.corridor ? .85 : 1.2,
   );
   let crouchDrop = 0;
   if (engine.corridor) {
@@ -206,6 +206,22 @@ function tacticalLayout(
       crouchDrop = (e.duck ?? 0) * Math.min(.5, Math.max(0, 1 - (box.height - .16) / standing));
     }
     const a = engine.interaction;
+    if (e.stunMs > 0 && !e.proneMs && !e.getupMs) {
+      motion.pose = 2;
+      motion.swayAngle += .45 * Math.sin(e.stunMs * .008);
+    }
+    // Only a confirmed grapple pulls the face up to the lens. Release along the same path.
+    if (a?.foe === e && (a.kind === 'grab' || a.kind === 'escape')) {
+      const t = Math.min(1, a.ms / a.duration);
+      const smooth = t * t * (3 - 2 * t);
+      const pull = a.kind === 'grab' ? smooth : 1 - smooth;
+      const closeH = worldH * 3.15;
+      p.x += (worldW * .5 - closeH * .055 - p.x) * pull;
+      p.y += (worldH * .36 + closeH * .735 - p.y) * pull;
+      p.height += (closeH - p.height) * pull;
+      p.width += (closeH * 160 / 300 - p.width) * pull;
+      motion.swayAngle *= 1 - pull;
+    }
     if (a?.foe === e && a.kind === 'finish') motion.pose = 4;
     if (a?.foe === e && a.kind === 'kick' && a.ms >= 220 && a.ms < 365) {
       motion.pose = 2;
@@ -783,21 +799,29 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
 
   if (engine.corridor && axeImg) {
     for (const l of layouts) {
-      const e = l.enemy, attack = e.tacticalAttack;
-      if (!attack || attack.isGrab || e.spec.ranged || !e.chargeMs || e.smashBay !== undefined) continue;
-      const t=1-((attack.windupMs ?? e.spec.windupMs)-e.chargeMs)/145;
-      if (t<=0) continue;
-      const k=t*t;
-      const heavy=attack.windupKind==='heavy';
-      const target = projectTacticalGround(attack.center-engine.corridor.x,1.2,worldW,worldH);
-      const end = rotateAnchor(engine.corridor,target.x,worldH*.53);
-      const span = l.height*(.19+.34*k);
+      const e = l.enemy;
+      const attack = e.chargeMs ? e.tacticalAttack : e.contactSwing;
+      if (!attack || attack.isGrab || e.spec.ranged || e.smashBay !== undefined) continue;
+      // Keep the locked weapon trajectory through the impact frame. A parry deflects it upward.
+      const elapsed = e.chargeMs ? e.chargeMs - (attack.windupMs ?? e.spec.windupMs)
+        : 180 - (e.contactMs ?? 0);
+      if (elapsed <= -145 || elapsed >= 110) continue;
+      const t = Math.min(1, 1 + elapsed / 145);
+      const k = t * t;
+      const follow = Math.max(0, elapsed / 110);
+      const heavy = attack.windupKind === 'heavy';
+      const target = projectTacticalGround(attack.center - engine.corridor.x, 1.2, worldW, worldH);
+      const end = rotateAnchor(engine.corridor, target.x, worldH * .53);
+      const span = Math.min(l.height, worldH * 1.3) * (.19 + .34 * k);
       spriteCtx.save();
-      ctx.drillView?.clip(spriteCtx,e.distance);
-      spriteCtx.translate(l.x+(end.x-l.x)*k+(heavy?-.07:-.24)*(1-k)*l.height,
-        (l.y-l.height*.94)*(1-k)+end.y*k);
-      spriteCtx.rotate((heavy?-.3:-1.28)+k*1.25);
-      spriteCtx.globalAlpha=Math.min(1,t*3);
+      ctx.drillView?.clip(spriteCtx, e.distance);
+      spriteCtx.translate(
+        l.x + (end.x - l.x) * k + (heavy ? -.07 : -.24) * (1 - k) * l.height
+          + follow * (e.parriedMs ? -.42 : heavy ? .1 : .35) * worldW,
+        (l.y - l.height * .94) * (1 - k) + end.y * k + follow * (e.parriedMs ? -.56 : .48) * worldH,
+      );
+      spriteCtx.rotate((heavy ? -.3 : -1.28) + k * 1.25 + follow * (e.parriedMs ? -2 : .9));
+      spriteCtx.globalAlpha = Math.min(1, t * 3, (1 - follow) * 1.65);
       spriteCtx.drawImage(axeImg,-span/2,-span/2,span,span);
       spriteCtx.restore();
     }
@@ -940,6 +964,32 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     overlayCtx.translate(-cam.camX, -cam.camY);
     for (const l of layouts) {
       const e = l.enemy;
+      if (engine.corridor && l.hud.executable && !engine.outcome) {
+        const head = spriteBank.getPartLocalCenter(l.sheet, l.pose, l.parts, 'head');
+        const rise = l.height * (1 - head.ly / 300);
+        const angle = l.swayAngle * .08;
+        const x = l.x + (head.lx / 160 - .5) * l.width * Math.cos(angle) + rise * Math.sin(angle);
+        const y = Math.max(cam.camY - height / (2 * scale) + 36, l.y - rise * Math.cos(angle) - l.height * .09 - 27);
+        overlayCtx.save();
+        overlayCtx.translate(x, y);
+        overlayCtx.fillStyle = '#19160ff2';
+        overlayCtx.strokeStyle = '#ffda7a';
+        overlayCtx.lineWidth = 2;
+        overlayCtx.beginPath();
+        overlayCtx.roundRect(-20, -20, 40, 40, 6);
+        overlayCtx.fill();
+        overlayCtx.stroke();
+        overlayCtx.fillStyle = '#ffda7a';
+        overlayCtx.font = 'bold 26px sans-serif';
+        overlayCtx.textAlign = 'center';
+        overlayCtx.fillText('F', 0, 9);
+        overlayCtx.beginPath();
+        overlayCtx.moveTo(-7, 25);
+        overlayCtx.lineTo(7, 25);
+        overlayCtx.lineTo(0, 33);
+        overlayCtx.fill();
+        overlayCtx.restore();
+      }
       const yellow = engine.isEnemyInYellowWindow(e);
       if (e.chargeMs > 0 && !e.defended) {
         const effWindup = Math.max(1, e.tacticalAttack?.windupMs ?? e.spec.windupMs * (e.enraged ? 0.72 : 1));

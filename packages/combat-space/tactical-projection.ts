@@ -43,8 +43,9 @@ export function projectTacticalEnemy(
   width: number,
   height: number,
   crouch = 0,
+  near = 1.2,
 ) {
-  const ground = projectTacticalGround(x, distance, width, height, crouch);
+  const ground = projectTacticalGround(x, distance, width, height, crouch, near);
   const spriteHeight = ground.scale * CORRIDOR_CAMERA_SPEC.humanH;
   return { ...ground, width: spriteHeight * (160 / 300), height: spriteHeight };
 }

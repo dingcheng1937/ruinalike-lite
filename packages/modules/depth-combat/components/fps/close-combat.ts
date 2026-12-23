@@ -130,7 +130,7 @@ export function drawInteraction(
     );
   } else {
     const pull = a.kind === 'grab' ? ease(t) : 1 - ease(t);
-    const fight = a.kind === 'grab' ? Math.sin(a.ms * 0.043) * 5 + engine.struggleCount * 12 : 0;
+    const fight = a.kind === 'grab' ? Math.sin(a.ms * 0.043) * 5 + engine.struggleProgress * .48 : 0;
     // Brace the player's hands against the projected chest as the grab closes.
     const chest = Math.max(340, Math.min(510, (shoulder?.y ?? h * .62) * 720 / h + 65));
     const handX = 300 - 224 * pull + fight;

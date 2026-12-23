@@ -62,7 +62,7 @@ import {
 } from '../../engine/fps-run';
 import {
   CORRIDOR_MUTATORS,
-  GRAB,
+  DRILL_GRAB, GRAB,
   ENEMY_SPECS,
   PART_DRILL_THROWER,
   type ArenaEvent,
@@ -539,7 +539,8 @@ function startDrill(mode: number) {
     key: 'drill',
     label: mode === 0 ? '1v1 核心博弈' : '攻防练习',
     desc: '',
-    enemies: mode === 4 || mode === FIREARMS_DRILL ? [
+    enemies: mode === 4 ? [4, 4.2, 4.4].map(distance => ({ spec: ENEMY_SPECS.infected, distance }))
+      : mode === FIREARMS_DRILL ? [
       {spec: ENEMY_SPECS.infected, distance: 4},
       {spec: ENEMY_SPECS.thrower, distance: 8.5},
       {spec: ENEMY_SPECS.infected, distance: 5.5},
@@ -1400,7 +1401,10 @@ const grabHud = computed(() => {
   const c = currentCombat();
   const escaped = c?.interaction?.kind === 'escape';
   if (!c || c.outcome || (!c.canStruggle && !escaped)) return null;
-  return { count: escaped ? GRAB.presses : c.struggleCount, hp: c.hp, escaped };
+  const goal = c.corridor ? DRILL_GRAB.goal : GRAB.presses;
+  const value = c.corridor ? c.struggleProgress : c.struggleCount;
+  return { count: escaped ? goal : value, goal, hp: c.hp, escaped,
+    damage: c.corridor ? DRILL_GRAB.damage : GRAB.damage };
 });
 const partDrill = computed(() => {
   void uiTick.value;
@@ -1730,7 +1734,8 @@ onMounted(() => {
               kickTimer,
               knifeSlashTimer,
               grabbed: Boolean(c.grabbedByUid),
-              struggle: c.struggleCount, struggleGoal: GRAB.presses,
+              struggle: c.struggleCount, struggleProgress: c.struggleProgress,
+              struggleGoal: c.corridor ? DRILL_GRAB.goal : GRAB.presses,
               sfxEnabled: sfxEnabled.value,
               reloading: aim.reloading,
               backstepCooldown: c.tactical?.backstepCooldown ?? 0,
@@ -1770,7 +1775,7 @@ onMounted(() => {
                 visualDistance: e.visualDistance,
                 duck: e.duck, coverBay: e.coverBay,
                 bounds: screenBounds(e.uid),
-                downMs: e.downMs,
+                downMs: e.downMs, stunMs: e.stunMs,
                 proneMs: e.proneMs ?? 0,
                 winceMs: e.winceMs ?? 0,
                 getupMs: e.getupMs ?? 0,
@@ -2089,13 +2094,17 @@ onUnmounted(() => {
         <div class="fr-grab-label">
           <strong v-if="grabHud.escaped">已挣脱</strong>
           <strong v-else>连按 <kbd>F</kbd> 挣脱</strong>
-          <span>{{ grabHud.count }} / {{ GRAB.presses }}</span>
+          <span v-if="drill">{{ Math.floor(grabHud.count) }}%</span>
+          <span v-else>{{ grabHud.count }} / {{ GRAB.presses }}</span>
         </div>
         <div class="fr-grab-bar" role="progressbar" aria-label="挣脱进度"
-          :aria-valuenow="grabHud.count" :aria-valuemax="GRAB.presses" aria-valuemin="0">
-          <i v-for="n in GRAB.presses" :key="n" :class="{ filled: n <= grabHud.count }" />
+          :aria-valuenow="Math.floor(grabHud.count)" :aria-valuemax="grabHud.goal" aria-valuemin="0">
+          <div v-if="drill" class="fr-grab-track"><i class="filled" :style="{ transform: 'scaleX(' + grabHud.count / grabHud.goal + ')' }" /></div>
+          <template v-else>
+            <i v-for="n in GRAB.presses" :key="n" :class="{ filled: n <= grabHud.count }" />
+          </template>
         </div>
-        <div class="fr-grab-health">生命 {{ grabHud.hp }}<span v-if="!grabHud.escaped">　每 {{ GRAB.tickMs / 1000 }} 秒 −{{ GRAB.damage }}</span></div>
+        <div class="fr-grab-health">生命 {{ grabHud.hp }}<span v-if="!grabHud.escaped">　每 {{ GRAB.tickMs / 1000 }} 秒 −{{ grabHud.damage }}</span></div>
       </aside>
       <footer v-if="!pauseCaseOpen && !runActiveCombat.outcome" class="fr-bottom">
         <span>生命 {{ runActiveCombat.hp }}　刀 {{ runActiveCombat.knife }}</span>
@@ -2113,7 +2122,8 @@ onUnmounted(() => {
           <p class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
           <p v-if="drill" class="fr-desc">鼠标观察，WASD 四向行走，Shift + WASD 闪避。撞箱后按住方向半速绕行。E 蹲伏，空格格挡或弹反，V 挥刀，F 踢击或处决。</p>
           <p v-else class="fr-desc">鼠标移向上下边缘可抬头或低头。A / D 走位，S 后撤，E 蹲伏，空格格挡或弹反，V 挥刀，F 踢击或处决。</p>
-          <p class="fr-desc">贴身横移容易引来扑抓。蹲下或后撤可躲开。被抓后连续敲击 F {{ GRAB.presses }} 次挣脱。停手保留进度，生命会持续减少直至死亡。</p>
+          <p v-if="drill" class="fr-desc">精防后按敌人头顶的 F 踢开前方人群。被抓时快速连按 F 挣脱，停手进度回落，生命会持续减少。练习中双方伤害降低约 20%。</p>
+          <p v-else class="fr-desc">贴身横移容易引来扑抓。蹲下或后撤可躲开。被抓后连续敲击 F {{ GRAB.presses }} 次挣脱。停手保留进度，生命会持续减少直至死亡。</p>
           <p v-if="!drill" class="fr-desc">举枪后按住左键给轨炮蓄力，松开左键发射。Shift + 左键使用冰矛、蓄力陨石或强化激光。星杖举起扫过敌人后按左键齐射。</p>
           <span v-if="hasShieldActive">护盾就绪</span>
           <span v-if="runActiveCombat.mutator">{{ runActiveCombat.mutator.name }}</span>
@@ -2554,6 +2564,8 @@ onUnmounted(() => {
 .fr-grab-label { display: flex; justify-content: space-between; align-items: center; font-size: 16px; }
 .fr-grab-bar { display: flex; gap: 4px; }
 .fr-grab-bar i { flex: 1; height: 9px; background: #ffffff30; }
+.fr-grab-track { flex: 1; background: #ffffff30; height: 12px; }
+.fr-grab-track i { display: block; height: 100%; transform-origin: left; }
 .fr-grab-bar .filled { background: #ffbd72; box-shadow: 0 0 8px #ff8a4244; }
 .fr-grab-health { color: #ffa497; font-weight: 600; }
 .fr-bottom {
