@@ -1,5 +1,5 @@
 name: Game checks
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
@@ -32,6 +32,28 @@ jobs:
         run: |
           pnpm build
           pnpm test:e2e -- --production
+      - name: Spectrum Breach production build and e2e
+        run: |
+          pnpm build:spectrum
+          pnpm test:e2e:spectrum -- --production
+
+  full-matrix:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.17.1
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install browser
+        run: pnpm exec playwright install --with-deps chromium
       - name: Last Roll production build and e2e
         run: |
           GAME=rpd-last-roll pnpm exec vite build
