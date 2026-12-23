@@ -1,0 +1,188 @@
+import { CORRIDOR_CAMERA_SPEC } from '../combat-space/tactical-projection.ts';
+
+export const BAY = 6;
+export const HALF = CORRIDOR_CAMERA_SPEC.halfWidth;
+export const RADIUS = 0.22;
+export const WALK_SPEED = 2.25;
+export const SLIDE_SPEED = WALK_SPEED / 2;
+export const DODGE = { distance: 1.05, duration: 0.2, cooldown: 0.51 } as const;
+const LIMIT = HALF - RADIUS;
+const EPS = 1e-9;
+
+const directions = {
+  KeyW: [0, 1],
+  KeyS: [0, -1],
+  KeyA: [-1, 0],
+  KeyD: [1, 0],
+} as const;
+type Direction = keyof typeof directions;
+const clamp = (x: number, limit: number) => Math.max(-limit, Math.min(limit, x));
+
+/** World metres. One box strictly inside each bay leaves both ends clear for crossing. */
+export function crateAt(seed: number, bay: number) {
+  let state = (seed ^ Math.imul(bay + 1, 0x9e3779b9)) >>> 0;
+  function random() {
+    state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+    return state / 4294967296;
+  }
+  const half = bay === 0 ? 0.51 : 0.48 + random() * 0.29;
+  return {
+    bay,
+    half,
+    x: (random() * 2 - 1) * (bay === 0 ? 0.09 : HALF - half - 0.08),
+    z: bay * BAY + (bay === 0 ? 4 : 2.4) + random() * 1.1,
+    height: bay === 0 ? 1.15 : 0.87 + random() * 0.56,
+  };
+}
+export type Crate = ReturnType<typeof crateAt>;
+
+/** Non-solid targets stand in the clear strip beyond each crate, before the next one. */
+export function targetAt(box: Crate) {
+  const side = box.x < 0 ? -1 : 1;
+  return {
+    bay: box.bay,
+    x: box.bay === 0 ? side * 1.28 : clamp(box.x * 1.25, HALF - 0.6),
+    z: box.z + box.half + 0.85,
+  };
+}
+
+export function nearbyBoxes(seed: number, z: number) {
+  const bay = Math.floor(z / BAY);
+  // Include the extra rear bay when a target stands beyond its bay boundary.
+  return Array.from({ length: 9 }, (_, i) => crateAt(seed, bay + 6 - i));
+}
+
+export class CorridorMovement {
+  readonly seed: number;
+  x = 0;
+  z = 0;
+  yaw = 0;
+  pitch = -7;
+  cooldown = 0;
+  blocked = false;
+  sliding: Direction | null = null;
+  lastDodge: Direction | null = null;
+  private held = new Set<string>();
+  private dash: Direction | null = null;
+  private remaining = 0;
+
+  constructor(seed: number) {
+    this.seed = seed;
+  }
+
+  get direction(): Direction | undefined {
+    let last: Direction | undefined;
+    for (const code of this.held) if (Object.hasOwn(directions, code)) last = code as Direction;
+    return last;
+  }
+
+  get dodging() {
+    return this.dash;
+  }
+
+  private get combo() {
+    return !!this.direction && (this.held.has('ShiftLeft') || this.held.has('ShiftRight'));
+  }
+
+  key(code: string, down: boolean) {
+    if (!Object.hasOwn(directions, code) && code !== 'ShiftLeft' && code !== 'ShiftRight') return false;
+    const before = this.combo;
+    if (down) this.held.add(code);
+    else this.held.delete(code);
+    if (!before && this.combo && this.cooldown <= 0) {
+      this.dash = this.direction!;
+      this.lastDodge = this.dash;
+      this.remaining = DODGE.duration;
+      this.cooldown = DODGE.cooldown;
+    }
+    return true;
+  }
+
+  release() {
+    this.held.clear();
+    this.dash = null;
+    this.remaining = 0;
+    this.blocked = false;
+    this.sliding = null;
+    this.lastDodge = null;
+  }
+
+  look(horizontal: number, vertical: number) {
+    this.yaw = clamp(horizontal, 1) * 42;
+    this.pitch = -7 - clamp(vertical, 1) * 35;
+  }
+
+  step(seconds: number) {
+    if (!Number.isFinite(seconds) || seconds <= 0) return;
+    this.cooldown = this.cooldown - seconds < EPS ? 0 : this.cooldown - seconds;
+    this.blocked = false;
+    this.sliding = null;
+    if (this.dash) {
+      const dt = Math.min(seconds, this.remaining);
+      const hit = this.sweep(this.dash, dt, DODGE.distance / DODGE.duration);
+      this.remaining -= hit.elapsed;
+      if (this.remaining < EPS || this.blocked) this.dash = null;
+      seconds -= hit.elapsed;
+    }
+    const walk = this.direction;
+    if (!walk || this.dash) return;
+
+    // A frame can include approach, contact, half-speed slide and normal walking.
+    while (seconds > EPS) {
+      const { elapsed, box } = this.sweep(walk, seconds, WALK_SPEED);
+      if (!box) break;
+      seconds -= elapsed;
+      const cross = directions[walk][0] ? 'z' : 'x';
+      const extent = box.half + RADIUS;
+      const low = box[cross] - extent,
+        high = box[cross] + extent;
+      let positive = this[cross] >= box[cross];
+      if (cross === 'x') {
+        if (low < -LIMIT) positive = true;
+        if (high > LIMIT) positive = false;
+      }
+      // Each expanded crate fits inside its bay, so the tangent path is clear.
+      const corner = positive ? high : low;
+      const time = Math.abs(corner - this[cross]) / SLIDE_SPEED;
+      if (seconds + EPS < time) {
+        this[cross] += (positive ? 1 : -1) * seconds * SLIDE_SPEED;
+        this.sliding = cross === 'x' ? (positive ? 'KeyD' : 'KeyA') : positive ? 'KeyW' : 'KeyS';
+        this.blocked = false;
+        break;
+      }
+      this[cross] = corner;
+      this.blocked = false;
+      seconds -= time;
+    }
+  }
+
+  // Sweep one axis against expanded boxes. At contact the other axis stays free.
+  private sweep(dir: Direction, seconds: number, speed: number) {
+    const [dx, dz] = directions[dir];
+    const axis = dx ? 'x' : 'z';
+    const cross = dx ? 'z' : 'x';
+    const sign = dx || dz;
+    const start = this[axis];
+    const goal = start + sign * seconds * speed;
+    let end = dx ? clamp(goal, LIMIT) : goal;
+    let contact: Crate | undefined;
+    const first = Math.floor(this.z / BAY);
+    const last = dx ? first : Math.floor(end / BAY);
+    for (let i = first; ; i += sign) {
+      const box = crateAt(this.seed, i);
+      const extent = box.half + RADIUS;
+      if (Math.abs(this[cross] - box[cross]) < extent - EPS) {
+        const face = box[axis] - sign * extent;
+        if ((face - start) * sign >= -EPS && (end - face) * sign >= -EPS) {
+          end = face;
+          contact = box;
+          break;
+        }
+      }
+      if (i === last) break;
+    }
+    this[axis] = end;
+    this.blocked = !!contact || end !== goal;
+    return { elapsed: this.blocked ? Math.abs(end - start) / speed : seconds, box: contact };
+  }
+}

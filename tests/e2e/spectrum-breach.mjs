@@ -267,9 +267,11 @@ try {
   assert.equal((await readCombat()).reticle, null);
   await stepCombat(500);
   assert.equal((await readCombat()).activeWeaponId, 'helios_laser');
+  await page.keyboard.down('Shift');
   await page.mouse.down();
   await stepCombat(100);
   assert.equal((await readCombat()).beamActive, true);
+  await page.keyboard.up('Shift');
   await page.mouse.up({ button: 'right' });
   await stepCombat(100);
   assert.equal((await readCombat()).beamActive, false);
@@ -654,6 +656,90 @@ try {
   await page.keyboard.press('Tab');
   await page.getByRole('button', { name: '退出', exact: true }).click({ force: true });
   await page.getByTestId('spectrum-title').waitFor();
+
+  // Keep the combat controls separate from the four-axis walking drill.
+  await page.goto(url + '?drill=movement&seed=52', { waitUntil: 'networkidle' });
+  const movement = (ms = 0) => page.evaluate(t => {
+    window.advanceTime(t);
+    return JSON.parse(window.render_game_to_text());
+  }, ms);
+  const spawn = await movement();
+  assert.equal(spawn.mode, 'movement');
+  assert.equal(await page.getByTestId('run-combat').count(), 0);
+  const radar = page.getByRole('img', { name: /走廊小地图/ });
+  await radar.waitFor();
+  const markers = () => radar.locator('.enemy circle:first-child').evaluateAll(nodes =>
+    nodes.map(n => ['cx','cy'].map(key => Number(n.getAttribute(key)))));
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} differs from ${b}`);
+  assert.deepEqual(await markers(), spawn.enemies.map(e => [e.x, -e.z]));
+  assert.ok(spawn.enemies.some(e => e.z < 0) && spawn.enemies.some(e => e.z > 0));
+  assert.equal(await radar.locator('.crate').count(), 3);
+  await page.screenshot({ path: path.join(runDir, 'movement.png') });
+  await page.mouse.move(925, 565);
+  const observed = await movement();
+  assert.ok(observed.yaw > 0 && observed.pitch < -7);
+  assert.deepEqual(await markers(), spawn.enemies.map(e => [e.x, -e.z]));
+
+  // Hit the crate 0.3 m into a dodge. The pulse survives the collision.
+  const firstBox = spawn.boxes[1];
+  const face = firstBox.z - firstBox.half - 0.22;
+  const corner = firstBox.x + firstBox.half + 0.22;
+  await page.keyboard.down('KeyW');
+  await movement((face - 0.3) / 2.25 * 1000);
+  await page.keyboard.down('Shift');
+  const contact = await movement(100);
+  assert.equal(contact.dodge, null);
+  assert.equal(contact.effect, 'KeyW');
+  assert.equal(contact.sliding, 'KeyD');
+  near(contact.z, face);
+  near(contact.x, (0.1 - 0.3 / 5.25) * 1.125);
+  await page.screenshot({ path: path.join(runDir, 'movement-contact.png') });
+  await page.keyboard.up('Shift');
+  await page.keyboard.down('Shift');
+  const sliding = await movement(200);
+  near(sliding.x, contact.x + 0.225);
+  assert.equal(sliding.effect, null);
+  assert.equal(await page.locator('.speed').count(), 0);
+  await page.keyboard.up('Shift');
+  await page.keyboard.up('KeyW');
+  const paused = await movement(300);
+  near(paused.x, sliding.x);
+  assert.equal(paused.sliding, null);
+  await page.keyboard.down('KeyW');
+  const passed = await movement(1300);
+  near(passed.x, corner);
+  assert.ok(passed.z > 6 && !passed.sliding);
+  await page.keyboard.up('KeyW');
+  await page.mouse.move(480, 420);
+  await movement();
+  await page.screenshot({ path: path.join(runDir, 'movement-passed.png') });
+  await page.keyboard.down('KeyS');
+  const returned = await movement((passed.z - face) / 2.25 * 1000);
+  assert.deepEqual(returned.boxes, spawn.boxes);
+  assert.deepEqual(returned.enemies.find(e => e.bay === 0), spawn.enemies.find(e => e.bay === 0));
+  near(returned.z, face);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  near((await movement(500)).z, returned.z);
+  await page.keyboard.up('KeyS');
+
+  await page.mouse.move(640,360);
+  await page.keyboard.down('KeyD');
+  await page.keyboard.down('Shift');
+  const dash = await movement(80);
+  assert.equal(dash.dodge, 'KeyD');
+  assert.equal(dash.effect, 'KeyD');
+  await page.screenshot({ path: path.join(runDir, 'movement-dash.png') });
+  const side = await movement(120);
+  near(side.x, corner + 1.05);
+  near(side.z, face);
+  const afterHold = await movement(420);
+  near(afterHold.x, 2.3 - 0.22);
+  assert.ok(afterHold.blocked && afterHold.dodge === null && afterHold.cooldown === 0);
+  await page.keyboard.up('Shift');
+  await page.keyboard.up('KeyD');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('spectrum-title').waitFor();
+  assert.equal(await page.evaluate(() => typeof window.advanceTime), 'undefined');
   assert.equal(errors.length, 0, `Unexpected runtime errors:\n${errors.join('\n')}`);
   console.log(
     `PASS spectrum-breach (${isProduction ? 'prod' : 'dev'}): RE4R loop verified, artifacts -> ${runDir}`,

@@ -98,3 +98,21 @@ Original prompt: 用 TODO / DONE / GOAL 清单管理任务。继续开发，使�
 - 复查图见 artifacts/spectrum-breach/e2e/2026-12-23T12-40-16-633Z 的 contact-chest、contact-head、contact-legs、grabbed 和 loading-hit。靶场回归见 artifacts/combat-lab/2026-12-23T12-40-52-794Z。
 ## TODO
 - 真人试玩 ?drill=loading、?drill=melee、?drill=grab 和 ?drill=firearms，判断俯仰幅度、近战压迫、原有五姿素材的拖步与扑抓辨识度，以及挣脱代价和时限。
+
+## GOAL Spectrum 无限走廊四向行走与镜头
+- 第一人称有限观察，沿走廊固定四向行走，Shift 组合单次闪避。隔离原战斗控制。
+## DONE
+- apps/spectrum-breach/App.vue 按 ?drill=movement 延迟加载 MovementDrill.vue。packages/combat-core/corridor-movement.ts 管理按键、闪避、按区段生成和碰撞。packages/combat-view/movement-corridor.ts、movement-surfaces.ts 用 Canvas 2D 绘制同一组坐标。
+- tests/corridor-movement.test.ts 五项通过，覆盖四向换键、闪避锁向与冷却、撞箱绕行、正负区段布局和连续 100 段往返。
+- 三游戏严格校验、Schema、图检查、类型、lint、226 项单测和全部通关脚本通过。Spectrum 开发版、生产构建及生产 E2E 通过，禁用 WebGL 验证了贴箱、侧闪、跨段回退、失焦、退出、战斗后撤和 Shift 激光。截图在 artifacts/spectrum-breach/e2e/2026-12-23T13-56-18-407Z/movement*.png。
+## TODO
+- 真人试玩 http://127.0.0.1:5176/?drill=movement 检查快速横移时的空间感、贴箱视野和冷却节奏。可附加 &seed=52 复现截图布局。
+
+## GOAL Spectrum 走廊小地图、单次闪避反馈与半速绕行
+- 在独立移动训练中显示附近箱子和静止敌人。撞箱结束闪避，持续按方向时贴箱绕行。
+## DONE
+- corridor-movement.ts 按实际接触时间分段结算 1.05 米闪避和 1.125 米/秒的半速贴箱移动，排除过窄通道。MovementDrill.vue、MovementRadar.vue 与 movement-corridor.ts 共用箱子和目标坐标，显示前 12 米、后 4 米的标记，配方向速度线、视野及冷却条反馈。
+- 9 项移动单测通过。额外模拟 200 个种子、每个 100 次输入，大小步长落点一致，无穿箱穿墙。三游戏严格校验、Schema、图检查、类型、lint、230 项单测、全部通关脚本、Spectrum 生产构建和生产 E2E 通过。
+- 实机复核见 artifacts/spectrum-breach/e2e/2026-12-23T14-25-00-210Z/movement*.png。静止敌人使用现有站姿，只作观察目标，不攻击、不挡路。
+## TODO
+- 真人试玩 http://127.0.0.1:5176/?drill=movement&seed=52 ，检查贴箱选边、闪避反馈强度、地图范围和视野舒适度。

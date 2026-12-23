@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, defineAsyncComponent, ref } from 'vue';
 import SpectrumRunView, {
   type SavedRunRecord,
 } from '../../packages/modules/depth-combat/components/fps/SpectrumRunView.vue';
@@ -36,6 +36,8 @@ function loadLocalRecord(): SavedRunRecord {
 }
 
 const savedStyle = loadSavedCorridorStyle();
+const MovementDrill = defineAsyncComponent(() => import('./MovementDrill.vue'));
+const movement = ref(new URLSearchParams(location.search).get('drill') === 'movement');
 const drill = ref(new URLSearchParams(location.search).has('drill'));
 const mode = ref<'title' | 'run'>(drill.value ? 'run' : 'title');
 const runInstanceKey = ref(0);
@@ -80,6 +82,7 @@ function startDrillRun(): void {
 }
 
 function exitToTitle(): void {
+  movement.value = false;
   if (drill.value) {
     drill.value = false;
     const url = new URL(location.href);
@@ -284,6 +287,7 @@ function exitToTitle(): void {
       </div>
     </section>
 
+    <MovementDrill v-else-if="movement" @exit="exitToTitle" />
     <SpectrumRunView
       v-else
       :key="runInstanceKey"
