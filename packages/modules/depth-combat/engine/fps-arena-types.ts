@@ -103,6 +103,7 @@ export interface ArenaEnemySpec {
   elite: boolean;
   hidden: boolean;
   parts: Part[];
+  limbBreakHits?: number;
   regenPerSec?: number;
   maxShield?: number;
   shieldRegenDelayMs?: number;
@@ -131,6 +132,7 @@ export interface ArenaIncomingAxe {
 export interface ArenaEnemy extends TargetStatusState {
   uid: string;
   spec: ArenaEnemySpec;
+  limbHits?: { hand: number; legs: number };
   hp: number;
   stance: number;
   distance: number;
@@ -145,6 +147,8 @@ export interface ArenaEnemy extends TargetStatusState {
   legStagger: number;
   decals: ArenaEnemyDecal[];
   recentHitPart?: Part;
+  hitDirection?: number;
+  hitPower?: number;
   defended: 'perfect' | 'normal' | null;
   revealed: boolean;
   recentHitMs: number;
@@ -163,13 +167,15 @@ export interface ArenaEnemy extends TargetStatusState {
   waiting?: boolean;
   counterWindowMs?: number;
   aiState?: 'approach' | 'windup' | 'lunge' | 'recovery' | 'wince' | 'stagger' | 'prone' | 'getup' | 'grabbing';
-  staggerKind?: 'face' | 'knee';
+  staggerKind?: 'face' | 'knee' | 'knockdown';
   winceMs?: number;
   winceGuardMs?: number;
   proneMs?: number;
   getupMs?: number;
   recoveryMs?: number;
   strafePhase?: number;
+  walkPhase?: number;
+  walkWeight?: number;
   burstTimerMs?: number;
   glintFired?: boolean;
 }
@@ -256,6 +262,7 @@ export interface ArenaSlotEntry {
 }
 
 export interface ArenaWaveDef {
+  room?: import('../../../combat-space/tactical-projection.ts').TacticalRoom;
   key: string;
   label: string;
   desc: string;
@@ -439,6 +446,14 @@ export const ENEMY_SPECS: Record<
     maxShield: 110,
     shieldRegenDelayMs: 4200,
   },
+};
+
+export const PART_DRILL_THROWER: ArenaEnemySpec = {
+  ...ENEMY_SPECS.thrower,
+  range: 4.2,
+  speed: 1.1,
+  maxStance: 110,
+  limbBreakHits: 2,
 };
 
 export const ARENA_WAVES: readonly ArenaWaveDef[] = [

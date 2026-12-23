@@ -133,6 +133,7 @@ try {
   assert.equal(st0.renderStyle, 'realistic');
   assert.deepEqual(st0.resolution, [1280, 720]);
   assert.equal(st0.combat?.view, 'first_person');
+  assert.equal(st0.combat.room, 'loading');
   assert.equal(st0.combat?.tactical?.position, 0);
   await page.screenshot({ path: path.join(runDir, 'combat-720.png') });
 
@@ -204,8 +205,22 @@ try {
   await page.getByTestId('run-report').waitFor({ state: 'visible', timeout: 8000 });
   await page.screenshot({ path: path.join(runDir, 'report.png') });
 
+  // Carry the actual case into the next fight. A fresh fight must not inherit a held trigger.
+  await page.getByTestId('run-to-draft').click();
+  await page.getByTestId('run-draft-skip').click();
+  await page.getByTestId('run-route-0').click();
+  await page.getByTestId('run-start-combat').click();
+  await page.getByTestId('run-combat').waitFor();
+  const nextFight = await page.evaluate(() => window.__fpsRunDebug());
+  assert.equal(nextFight.stageIndex, 1);
+  assert.equal(nextFight.combat.room, 'corridor');
+  assert.equal(nextFight.combat.stats.shotsFired, 0);
+  assert.equal(nextFight.combat.reticle, null);
+  assert.equal(nextFight.combat.firearm.fatigue, 0);
+  await page.keyboard.press('Tab');
+  await page.getByTestId('spectrum-pause-exit').click();
+
   // 6. Return to title cleanly & defeat/restart loop
-  await page.getByTestId('spectrum-exit-title').click();
   await page.getByTestId('spectrum-title').waitFor({ state: 'visible', timeout: 5000 });
   await page.getByTestId('spectrum-start-run').click();
   await page.getByTestId('run-start-combat').click();
@@ -222,6 +237,48 @@ try {
   await page.waitForTimeout(100);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
+  // The sci-fi preset has separate charge/release and continuous beam paths.
+  await page.getByTestId('title-preset-scifi_breaker').click();
+  await page.getByTestId('spectrum-start-run').click();
+  await page.getByTestId('run-start-combat').click();
+  await page.getByTestId('run-combat').waitFor();
+  const readCombat = () => page.evaluate(() => window.__fpsRunDebug().combat);
+  const stepCombat = (ms) => page.evaluate(t => window.advanceTime(t), ms);
+  await page.mouse.move(300, 300);
+  assert.equal((await readCombat()).activeWeaponId, 'x09_railgun');
+  await page.mouse.down({ button: 'right' });
+  await stepCombat(600);
+  assert.equal((await readCombat()).railCharge, 0);
+  await page.mouse.down();
+  await stepCombat(350);
+  assert.ok((await readCombat()).railCharge > 0.25);
+  await page.mouse.up({ button: 'right' });
+  await page.mouse.up();
+  await stepCombat(350);
+  assert.equal((await readCombat()).stats.shotsFired, 0);
+  await page.mouse.down({ button: 'right' });
+  await stepCombat(600);
+  await page.mouse.down();
+  await stepCombat(350);
+  await page.mouse.up();
+  await stepCombat(30);
+  assert.equal((await readCombat()).stats.shotsFired, 1);
+  await page.keyboard.press('Digit2');
+  assert.equal((await readCombat()).reticle, null);
+  await stepCombat(500);
+  assert.equal((await readCombat()).activeWeaponId, 'helios_laser');
+  await page.mouse.down();
+  await stepCombat(100);
+  assert.equal((await readCombat()).beamActive, true);
+  await page.mouse.up({ button: 'right' });
+  await stepCombat(100);
+  assert.equal((await readCombat()).beamActive, false);
+  await page.mouse.down({ button: 'right' });
+  await stepCombat(450);
+  assert.equal((await readCombat()).beamActive, false);
+  await page.mouse.up();
+  await page.mouse.up({ button: 'right' });
+
   // 7. RE4R 1v1 pistol + knife drill verification with deterministic clock
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.clock.install();
@@ -234,12 +291,15 @@ try {
       return window.__fpsRunDebug().combat;
     }, ms);
   const drill = async (i) => {
+    await page.keyboard.press('Tab');
     await page.getByTestId('drill-' + i).click({ force: true });
     await page.mouse.move(640, 360);
     const start = await advance(0);
     assert.equal(start.drill, true);
-    assert.deepEqual(start.slots, ['sls_pistol', 'combat_knife']);
-    assert.equal(start.enemies.length, i === 4 ? 3 : 1);
+    assert.deepEqual(start.slots, i === 7 || i === 8
+      ? ['sls_pistol', 'vector_smg', 'm870_shotgun', 'm24_sniper', 'combat_knife']
+      : ['sls_pistol', 'combat_knife']);
+    assert.equal(start.enemies.length, i === 8 ? 2 : i === 4 || i === 7 ? 3 : 1);
   };
   const waitWindupStart = async (maxMs = 4500) => {
     let waited = 0;
@@ -251,12 +311,92 @@ try {
     throw new Error(`Enemy did not enter windup within ${maxMs}ms`);
   };
 
+  // Never latch an early trigger, even when held across the raise threshold.
+  await drill(6);
+  const initial = await advance(0);
+  assert.equal(initial.reticle, null);
+  assert.equal(await page.getByTestId('part-drill').count(), 0);
+  await page.mouse.down();
+  await advance(100);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.up();
+  await page.mouse.click(640, 360);
+  assert.equal((await advance(50)).reticle, null);
+  const raised = await advance(300);
+  assert.deepEqual(raised.ammo, initial.ammo);
+  assert.ok(initial.firearm.pose.y - raised.firearm.pose.y < 90);
+  assert.equal(raised.stats.shotsFired, 0);
+  assert.ok(raised.reticle);
+  const steady = await advance(600);
+  assert.ok(Math.hypot(steady.reticle.x - raised.reticle.x, steady.reticle.y - raised.reticle.y) > 1);
+  // Verify both horizontal arms around the open center using actual canvas pixels.
+  const hasArms = () => page.evaluate(() => {
+    const { reticle } = window.__fpsRunDebug().combat;
+    const cv = document.querySelector('.fr-fps-canvas');
+    const sx = cv.width / cv.clientWidth, sy = cv.height / cv.clientHeight;
+    const white = (x,y) => cv.getContext('2d').getImageData(Math.floor(x*sx), Math.floor(y*sy), 1, 1)
+      .data.slice(0,3).every(v => v > 180);
+    return [-1,1].every(sign => Array.from({length:28},(_,i)=>i+7)
+      .some(dx=>[-0.5,0,0.5].some(dy=>white(reticle.x+sign*dx,reticle.y+dy))));
+  });
+  assert.ok(await hasArms());
+  await page.mouse.down();
+  const shot = await advance(0);
+  assert.deepEqual(shot.lastShot, steady.reticle);
+  assert.equal(shot.ammo.mag, initial.ammo.mag - 1);
+  assert.ok((await advance(50)).camera.camY < steady.camera.camY);
+  await page.mouse.up({ button: 'right' });
+  await advance(300);
+  await page.mouse.up();
+  await page.mouse.click(640, 360);
+  const lowered = await advance(20);
+  assert.equal(lowered.reticle, null);
+  assert.deepEqual(lowered.ammo, shot.ammo);
+  await page.mouse.down({ button: 'right' });
+  await advance(400);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.mouse.click(640, 360);
+  assert.deepEqual((await advance(250)).ammo, shot.ammo);
+  await page.mouse.up({ button: 'right' });
+
+  // Panning only changes the view. Walking displaces the gun and the player.
+  await drill(6);
+  await page.mouse.move(1250, 680);
+  await page.mouse.down({button:'right'});
+  const panned = await advance(550);
+  assert.equal(panned.tactical.position, 0);
+  assert.ok(panned.camera.camX > 640 && (panned.camera.camX-640)*panned.camera.zoom <= 64.01);
+  const pitch = (panned.camera.camY - 360) * panned.camera.zoom;
+  assert.ok(pitch > 100 && pitch <= 260);
+  await page.mouse.move(640,360);
+  await page.keyboard.down('d');
+  const moving = await advance(540);
+  await page.keyboard.up('d');
+  assert.ok(moving.tactical.position > 0.58 && moving.tactical.position < 0.67);
+  assert.ok(moving.firearm.pose.angle < 0);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.keyboard.press('r');
+  const loading = await advance(140);
+  assert.ok(loading.reloading);
+  await page.keyboard.down('Space');
+  const guarding = await advance(120);
+  assert.equal(guarding.reloading, false);
+  assert.deepEqual(guarding.ammo, loading.ammo);
+  assert.equal(guarding.reticle,null);
+  await page.keyboard.up('Space');
+  await page.mouse.up({button:'right'});
+
   // Placeholder SFX starts muted and toggles cleanly
   await drill(1);
+  await page.keyboard.press('Tab');
   assert.equal((await advance(0)).sfxEnabled, false);
   await page.getByTestId('run-sfx-toggle').click({ force: true });
   assert.equal((await advance(0)).sfxEnabled, true);
   await page.getByTestId('run-sfx-toggle').click({ force: true });
+
+  await page.keyboard.press('Tab');
 
   // Fast slash: passive guard (-10 knife, 0 HP damage, gloved knife visual)
   await drill(1);
@@ -311,11 +451,207 @@ try {
   const gEsc = await advance(80);
   assert.equal(gEsc.grabbed, false);
   assert.equal(gEsc.knife, gStart - 20, 'grab escape costs 20 durability');
+  assert.equal(gEsc.enemies[0].hp, gAfter.enemies[0].hp - 25);
+  assert.ok(gEsc.enemies[0].distance > gAfter.enemies[0].distance);
+
+  await drill(2);
+  const grapple = (await waitWindupStart()).enemies[0];
+  const held = await advance(grapple.attack.windupMs - grapple.chargeMs + 50);
+  assert.equal(held.grabbed, true);
+  await page.keyboard.down('f');
+  await page.keyboard.down('f');
+  await page.keyboard.up('f');
+  const attempt = await advance(100);
+  assert.equal(attempt.struggle, 1, 'auto-repeat must not count as another press');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('f');
+  const frozen = await advance(1600);
+  assert.equal(frozen.grabRemainingMs, attempt.grabRemainingMs);
+  assert.equal(frozen.struggle, 1);
+  await page.keyboard.press('Tab');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('f');
+  const escaped = await advance(60);
+  assert.equal(escaped.grabbed, false);
+  assert.equal(escaped.hp, held.hp - 8);
+  assert.equal(escaped.knife, held.knife);
+  assert.equal(escaped.enemies[0].hp, held.enemies[0].hp);
+  assert.ok(escaped.enemies[0].distance > held.enemies[0].distance);
+
+  // Empty magazine and exactly one parry. The depleted blade must still work.
+  await drill(5);
+  const lastGuard = await waitWindupStart();
+  assert.equal(lastGuard.knife, 2);
+  assert.equal(lastGuard.activeWeaponId, 'combat_knife');
+  const lead = lastGuard.enemies[0];
+  await advance(lead.attack.windupMs - lead.chargeMs - 120);
+  await page.keyboard.press('Space');
+  const spent = await advance(210);
+  assert.equal(spent.stats.parries, 1);
+  assert.equal(spent.knife, 0);
+  await page.keyboard.press('KeyV');
+  const weakHit = await advance(40);
+  assert.equal(weakHit.enemies[0].hp, spent.enemies[0].hp - 6);
+  await page.keyboard.press('KeyV');
+  assert.equal((await advance(40)).enemies[0].hp, weakHit.enemies[0].hp);
+  await page.keyboard.press('Tab');
+  await advance(750);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('KeyV');
+  assert.equal((await advance(30)).enemies[0].hp, weakHit.enemies[0].hp);
+  await advance(450);
+  await page.mouse.click(640, 360);
+  const weakAgain = await advance(40);
+  assert.equal(weakAgain.enemies[0].hp, weakHit.enemies[0].hp - 6);
+  assert.equal(weakAgain.knife, 0);
+  await page.screenshot({ path: path.join(runDir, 'last-guard.png') });
+
+  // Aim with the actual free reticle, through the same mask used for damage.
+  await drill(1);
+  await page.mouse.down({ button: 'right' });
+  const incoming = await waitWindupStart();
+  const aimAt = async (y, ms, part) => {
+    await page.mouse.move(640, y);
+    const state = await advance(ms);
+    const targeted = await page.evaluate(() => {
+      const c = window.__fpsRunDebug().combat;
+      return c.partAt(c.reticle.x, c.reticle.y);
+    });
+    assert.equal(targeted, part);
+    assert.equal(state.tactical.position, 0);
+    return state;
+  };
+  const chest = await aimAt(360, 40, 'body');
+  assert.equal(chest.enemies[0].distance, incoming.enemies[0].distance);
+  await page.screenshot({ path: path.join(runDir, 'contact-chest.png') });
+  const high = await aimAt(100, 180, 'head');
+  assert.ok(high.camera.camY < chest.camera.camY);
+  await page.screenshot({ path: path.join(runDir, 'contact-head.png') });
+  const low = await aimAt(680, 220, 'legs');
+  assert.ok(low.camera.camY > chest.camera.camY);
+  assert.ok(low.firearm.pose.x - low.reticle.x > 80);
+  await page.screenshot({ path: path.join(runDir, 'contact-legs.png') });
+  await page.mouse.up({ button: 'right' });
+
+  // A4: use the live sprite mask and normal input, including the recovery between shots.
+  await drill(6);
+  await page.mouse.down({ button: 'right' });
+  const ready = await advance(1700);
+  assert.equal(ready.enemies[0].attack?.windupKind, 'axe');
+  assert.ok(ready.focusProgress >= 0.85);
+  const shootPart = async (part, recoverMs = 700) => {
+    const point = await page.evaluate((part) => {
+      const c = window.__fpsRunDebug().combat;
+      const p = c.partPoint(c.enemies[0].uid, part);
+      return p && c.partAt(p.x, p.y) === part ? p : null;
+    }, part);
+    assert.ok(point, 'missing visible mask for ' + part);
+    await page.mouse.move(point.x, point.y);
+    // A large flick from the axe hand to the legs must actually settle before the focused shot.
+    // Track the moving target again once the camera has followed the flick.
+    if (part === 'legs') {
+      await advance(220);
+      const tracked = await page.evaluate(() => {
+        const c = window.__fpsRunDebug().combat;
+        return c.partPoint(c.enemies[0].uid, 'legs');
+      });
+      await page.mouse.move(tracked.x, tracked.y);
+    }
+    const before = await advance(0);
+    if (part === 'legs') assert.ok(before.focusProgress >= 0.85);
+    assert.ok(await hasArms());
+    const targeted = await page.evaluate(() => {
+      const c = window.__fpsRunDebug().combat;
+      const rect = document.querySelector('.fr-fps-canvas').getBoundingClientRect();
+      return c.partAt(c.reticle.x + rect.left, c.reticle.y + rect.top);
+    });
+    assert.equal(targeted, part);
+    await page.mouse.down();
+    await page.mouse.up();
+    assert.deepEqual(await page.evaluate(() => window.__fpsRunDebug().combat.lastShot), before.reticle);
+    return advance(recoverMs);
+  };
+  const hitHand = await shootPart('hand', 45);
+  assert.equal(hitHand.enemies[0].attack, undefined);
+  assert.equal(hitHand.marker, 'hit');
+  await page.screenshot({ path: path.join(runDir, 'interrupt.png') });
+  const interrupted = await advance(655);
+  assert.equal(interrupted.stats.interrupts, 1);
+  assert.equal(interrupted.enemies[0].ranged, true);
+  const disarmed = await shootPart('hand');
+  assert.equal(disarmed.enemies[0].ranged, false);
+  const firstLeg = await shootPart('legs', 0);
+  assert.ok(disarmed.enemies[0].stance - firstLeg.enemies[0].stance >= 28,
+    'focused leg damage uses focus before recoil');
+  await advance(700);
+  const injured = await shootPart('legs');
+  assert.deepEqual(injured.enemies[0].limbHits, { hand: 2, legs: 2 });
+  await page.mouse.up({ button: 'right' });
+  await page.screenshot({ path: path.join(runDir, 'parts.png') });
+  await drill(6);
+  await page.mouse.down({ button: 'right' });
+  await advance(1000);
+  let direct;
+  for (let i = 0; i < 6; i++) direct = await shootPart('body', i === 5 ? 100 : 700);
+  assert.equal(direct.falling, 1);
+  assert.equal(direct.enemies.length, 0);
+  await advance(220);
+  await page.screenshot({ path: path.join(runDir, 'fallen.png') });
+  assert.equal((await advance(380)).falling, 0);
+  await page.mouse.up({ button: 'right' });
+  assert.equal(direct.outcome, 'victory');
+  assert.match(await page.getByTestId('part-drill').innerText(), /本轮 击杀 · 6 发/);
+  await page.getByTestId('parts-retry').click({ force: true });
+  assert.deepEqual((await advance(0)).enemies[0].limbHits, { hand: 0, legs: 0 });
+  assert.equal(await page.getByTestId('part-drill').count(), 0);
+
+  await drill(8);
+  const hall = await advance(0);
+  assert.equal(hall.room, 'loading');
+  assert.deepEqual(hall.enemies.map(e => e.distance), [8,10]);
+  await page.mouse.down({ button: 'right' });
+  await advance(850);
+  await page.mouse.click(640, 120);
+  const miss = await advance(40);
+  assert.equal(miss.marker, null);
+  assert.equal(miss.shells, 1);
+  assert.ok(miss.particles > 0);
+  await advance(720);
+  const hitBody = await shootPart('body', 50);
+  assert.equal(hitBody.marker, 'hit');
+  assert.equal(hitBody.shells, 2);
+  assert.ok(hitBody.particles > 0);
+  assert.ok(hitBody.enemies[0].hp < 120);
+  await page.screenshot({ path: path.join(runDir, 'loading-hit.png') });
+  await page.mouse.up({ button: 'right' });
+
+  await drill(7);
+  assert.equal((await advance(0)).room, 'junction');
+  await page.screenshot({ path: path.join(runDir, 'junction.png') });
+  for (const [i, model] of ['g19','vector','m870','m24'].entries()) {
+    await page.keyboard.press(String(i+1));
+    await page.mouse.down({button:'right'});
+    const raisedGun = await advance(460);
+    assert.equal(raisedGun.firearm.model,model);
+    assert.ok(raisedGun.reticle);
+    assert.equal(raisedGun.ammo.magMax,[10,33,6,5][i]);
+    if(i===3) assert.ok(raisedGun.camera.zoom > 2);
+    if(i===2) await page.screenshot({path:path.join(runDir,'firearms.png')});
+    await page.mouse.down();
+    await page.mouse.up();
+    const fired = await advance(0);
+    assert.equal(fired.ammo.mag,raisedGun.ammo.mag-1);
+    assert.equal(fired.shells, raisedGun.shells + 1);
+    assert.ok(fired.particles > 0);
+    assert.deepEqual(fired.lastShot,raisedGun.reticle);
+    await page.mouse.up({button:'right'});
+    await advance(900);
+  }
 
   // Three-enemy crowd check
   await drill(4);
   await advance(1700);
   await page.screenshot({ path: path.join(runDir, 'squad.png') });
+  await page.keyboard.press('Tab');
   await page.getByRole('button', { name: '退出', exact: true }).click({ force: true });
   await page.getByTestId('spectrum-title').waitFor();
   assert.equal(errors.length, 0, `Unexpected runtime errors:\n${errors.join('\n')}`);

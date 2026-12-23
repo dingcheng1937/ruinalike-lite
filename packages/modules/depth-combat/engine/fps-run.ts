@@ -15,6 +15,20 @@ import {
 } from './fps-run-catalog.ts';
 
 export type FpsRunPhase = 'prep' | 'combat' | 'report' | 'draft' | 'route' | 'ended';
+
+export function loadingBayWave(front = 8, rear = 10): ArenaWaveDef {
+  return {
+    key: 'run_s1',
+    room: 'loading',
+    label: '装卸大厅 · 双线逼近',
+    desc: '两名感染者从两翼逼近。趁远点射，等敌人靠近侧翼油桶时引爆，或打腿后近身处决。',
+    props: [{ kind: 'barrel', distance: 7.9, lane: 1 }],
+    enemies: [
+      { spec: ENEMY_SPECS.infected, distance: front },
+      { spec: ENEMY_SPECS.infected, distance: rear },
+    ],
+  };
+}
 export type RunRouteSceneKey = 'armory' | 'arcane' | 'safehouse';
 
 export const BENCHMARK_SEEDS = [17, 8, 42, 9, 91, 106] as const;
@@ -231,15 +245,8 @@ export class FpsRunController {
 
   private buildStageOneWave(): ArenaWaveDef {
     return {
-      key: 'run_s1',
-      label: '封锁前廊 · 双近敌',
-      desc: '两名近战感染者配合侧翼燃爆油桶：引爆油桶挂火、控腿处决省弹，或开镜红点爆头速杀。',
       mutator: this.pickMutator(),
-      props: [{ kind: 'barrel', distance: 5.8, lane: -1 }],
-      enemies: [
-        { spec: ENEMY_SPECS.infected, distance: this.jitterDist(4.8) },
-        { spec: ENEMY_SPECS.infected, distance: this.jitterDist(7.2) },
-      ],
+      ...loadingBayWave(this.jitterDist(8), this.jitterDist(10)),
     };
   }
 
@@ -338,6 +345,7 @@ export class FpsRunController {
   private buildFinalWave(mutator: CorridorMutatorId): ArenaWaveDef {
     return {
       key: 'run_s3_final',
+      room: 'junction',
       label: '核心封锁线 · 交叉终战',
       desc: '感染者 + 投掷手 + 未知重甲电锯精英（半血二阶段狂暴）：利用油桶与电箱连锁清场！',
       mutator,

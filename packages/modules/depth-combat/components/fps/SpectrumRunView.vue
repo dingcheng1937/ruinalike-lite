@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { SPECTRUM_RUN_WEAPONS } from '../../engine/fps-weapons';
+import { FirearmMotion, firearmModel } from '../../engine/firearm-motion';
+import { MOVE_LIMIT } from '../../../../combat-core/tactical';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import art from '@combat-art';
 import type { CaseInstance } from '../../../../shared/case/engine/case-board';
 import CaseCanvas from '../../../../shared/case/components/CaseCanvas.vue';
@@ -13,6 +16,7 @@ import {
 import { FOAM_BG } from '../hud/combat-art/items';
 import { CORRIDOR_TEXTURES } from '../hud/combat-art/corridor';
 import { type TacticalCorridorTextures } from '../../../../combat-view/tactical-corridor';
+import { roomSurface } from '../../../../combat-space/tactical-projection';
 import {
   SPECTRUM_ENEMY_ART,
   SPECTRUM_HANDS_ART,
@@ -20,7 +24,7 @@ import {
   SPECTRUM_ROUTE_ART,
   resolveSpectrumItemArt,
 } from '../hud/combat-art/spectrum';
-import { SpriteAssetBank } from '../hud/fps-sprite-collider';
+import { legY, SpriteAssetBank } from '../hud/fps-sprite-collider';
 import { FPS_JUICE_PRESETS, type FpsJuiceConfig, type FpsWeaponSpec } from '../../engine/fps-weapons';
 import {
   applyRecoilImpulse,
@@ -28,7 +32,8 @@ import {
   computeZoom,
   createFpsAimState,
   getAimScreenPos,
-  samplePelletPoints,
+  spectrumShotPoints,
+  WEAPON_RAISED,
   screenToWorld,
   stepFpsAim,
   stepProjectiles,
@@ -37,7 +42,8 @@ import {
   type FpsViewport,
 } from '../../engine/fps-ballistics';
 import { PlaceholderSfx } from './fps-placeholder-sfx';
-import { FpsVfxPool } from '../hud/fps-vfx';
+import { FpsVfxPool, type ImpactMaterial } from '../hud/fps-vfx';
+import { FALL_SECONDS } from './enemy-motion';
 import type { Part } from '../../engine/track';
 import {
   FPS_RUN_PRESETS,
@@ -48,13 +54,15 @@ import {
 import {
   BENCHMARK_SEEDS,
   FpsRunController,
+  loadingBayWave,
   type RunRouteChoice,
 } from '../../engine/fps-run';
 import {
   CORRIDOR_MUTATORS,
+  GRAB,
   ENEMY_SPECS,
+  PART_DRILL_THROWER,
   type ArenaEvent,
-  type ArenaIncomingAxe,
   type FpsArenaEngine,
 } from '../../engine/fps-arena-engine';
 import {
@@ -150,7 +158,7 @@ const spriteBank = new SpriteAssetBank();
 const corridorTextures: TacticalCorridorTextures = {};
 const sfx = new PlaceholderSfx();
 const sfxEnabled = ref(false);
-const juice = reactive<FpsJuiceConfig>({ ...FPS_JUICE_PRESETS.tactical });
+const juice: FpsJuiceConfig = { ...FPS_JUICE_PRESETS.tactical, flash: false, vfx: false, hitstop: false };
 
 const stageEl = ref<HTMLElement | null>(null);
 const fpsCanvasEl = ref<HTMLCanvasElement | null>(null);
@@ -162,24 +170,24 @@ const selectedUid = ref<string | null>(null);
 const pick = ref<{ mode: 'board' | 'tray'; uid: string; itemId: string; rotation: number } | null>(null);
 const stageSize = ref({ width: 960, height: 640 });
 const baseScale = ref(1);
-const animTimeMs = ref(0);
 const record = ref<SavedRunRecord>(loadRecord());
 let impact: {kind: string; side: string; height: string; timer: number} | undefined;
 let kickTimer = 0;
 let knifeSlashTimer = 0;
 let knifeHeldSinceMs = 0;
 let knifeThrustProgress = 0;
-const drillModes = ['1v1 博弈','快劈重劈','扑抓脱困','后排飞斧','三敌控场'];
+const drillModes = ['1v1 博弈','快劈重劈','扑抓脱困','后排飞斧','三敌控场','最后一挡','部位拆解','四枪实战','装卸大厅'];
+const LOADING_DRILL = 8;
+const LAST_GUARD_DRILL = 5;
+const PARTS_DRILL = 6;
+const FIREARMS_DRILL = 7;
 const drillMode = ref(0);
+const partsResult = ref('');
+const previousPartsResult = ref('');
 
 function togglePlaceholderSfx(): void {
   sfxEnabled.value = sfx.toggle();
 }
-const damageArc = ref<{ side: 'left' | 'center' | 'right'; timer: number }>({
-  side: 'center',
-  timer: 0,
-});
-
 const savedStyle = loadSavedCorridorStyle();
 const renderStyle = ref<CorridorStylePresetId>(props.renderStyle ?? 'realistic');
 const ps1Tier = ref<Ps1ResolutionTier>(props.ps1Tier ?? savedStyle.ps1Tier);
@@ -212,6 +220,8 @@ let resizeObserver: ResizeObserver | null = null;
 let rafId = 0;
 let lastFrameTs = 0;
 let mouseDown = false;
+let alternateDown = false;
+let lastShot: { x: number; y: number } | null = null;
 let rmbDown = false;
 let breathDown = false;
 const held = new Set<string>();
@@ -278,14 +288,44 @@ function currentWeapon(): FpsWeaponSpec {
   };
 }
 
-function getCam(): FpsCamera {
+function isFirearm(c: FpsArenaEngine) {
+  return Boolean(c.tactical && c.activeSlot.kind === 'weapon' && firearmModel(c.activeWeapon.id));
+}
 
+const gun = new class extends FirearmMotion {
+  feedback = true;
+  shoulderAim = true;
+  aim = aim;
+  get weapon() { return currentWeapon(); }
+  get viewport() { return getViewport(); }
+  get pointer() { return { x: mouseX, y: mouseY }; }
+  get position() { return (currentCombat()?.tactical?.position ?? 0) / MOVE_LIMIT; }
+  get cam() { return getCam(); }
+  get ready() { const c = currentCombat(); return !!c && weaponRaised(c); }
+  get aiming() { const c = currentCombat(); return !!c && canRaise(c); }
+  get reserve() { return currentCombat()?.activeAmmo?.reserve ?? 0; }
+  get count() { return currentCombat()?.activeAmmo?.mag ?? 0; }
+  get spreadMultiplier() { return this.weapon.id === 'm870_shotgun' ? this.weapon.adsSpread / SPECTRUM_RUN_WEAPONS.m870_shotgun.adsSpread : 1; }
+}();
+let cycleRemaining = 0;
+function sightFor(c: FpsArenaEngine) {
+  return isFirearm(c) ? gun.sight : getAimScreenPos({ mouseX, mouseY }, aim);
+}
+
+function getCam(): FpsCamera {
+  const weapon = currentWeapon();
+  const zoom = computeZoom(weapon, aim.adsProgress);
+  const normal = Math.min(1.16, zoom);
+  const scope = weapon.id === 'm24_sniper' && !aim.reloading && aim.adsProgress > 0.58;
+  // Optical magnification around the pointer keeps off-axis targets in the scope.
+  const vp = getViewport();
+  const offset = scope && vp.baseScale > 0 ? (1 / normal - 1 / zoom) / vp.baseScale : 0;
   return {
-    camX: aim.camX,
-    camY: aim.camY,
-    zoom: Math.min(1.16, computeZoom(currentWeapon(), aim.adsProgress)),
-    shakeX: aim.shakeX,
-    shakeY: aim.shakeY,
+    camX: aim.camX + (mouseX - vp.width / 2) * offset,
+    camY: aim.camY + (mouseY - vp.height / 2) * offset,
+    zoom: scope ? zoom : normal,
+    shakeX: 0,
+    shakeY: 0,
   };
 }
 
@@ -295,7 +335,6 @@ function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: numb
     if (ev.focusBoost) {
       aim.focusProgress = 1;
       aim.bloom = 0;
-      vfx.spawnShockwave(FPS_WORLD_W * 0.5, FPS_WORLD_H * 0.5, 110, '#7dd3fc', 0.24);
     }
     if (ev.strikeHeight && ['hurt','block','parry','dodge','crouch_evade','safe'].includes(ev.kind)) {
       impact = {kind:ev.kind, side:ev.laneSide ?? 'center', height:ev.strikeHeight, timer:.32};
@@ -306,9 +345,7 @@ function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: numb
     vfx,
     juice,
     applyResourceRefunds: true,
-    onDamageArc: (side) => {
-      damageArc.value = { side, timer: 0.45 };
-    },
+    respectJuiceToggles: true,
   });
 }
 
@@ -449,6 +486,8 @@ function startDrill(mode: number) {
   if (pendingCompleteTimer) window.clearTimeout(pendingCompleteTimer);
   pendingCompleteTimer = 0;
   drillMode.value = mode;
+  if (partsResult.value) previousPartsResult.value = partsResult.value;
+  partsResult.value = '';
   run.restart(42);
   run.board.placed = [];
   run.board.tray = [];
@@ -459,52 +498,55 @@ function startDrill(mode: number) {
     if (inst) run.board.placeFromTray(inst.uid, x, y, 0);
   };
   put('sls_pistol', 0, 0);
-  put('combat_knife', 6, 0);
-  put('pistol_round', 3, 0, 10);
-  put('pistol_round', 4, 0, 10);
-  put('pistol_round', 5, 0, 10);
+  if (mode === FIREARMS_DRILL || mode === LOADING_DRILL) {
+    put('vector_smg', 2, 0);
+    put('m870_shotgun', 0, 2);
+    put('m24_sniper', 3, 2);
+    put('combat_knife', 6, 0);
+    for (const x of [4, 5]) for (const y of [0, 1]) put('pistol_round', x, y, 10);
+    put('shell_round', 6, 2, 4);
+    put('heavy_round', 6, 3, 8);
+  } else {
+    put('combat_knife', 6, 0);
+    if (mode === LAST_GUARD_DRILL) run.knife = 2;
+    else for (const x of [3, 4, 5]) put('pistol_round', x, 0, 10);
+  }
   run.board.rebuildOccupancy();
-  Object.assign(aim, createFpsAimState(FPS_WORLD_W, FPS_WORLD_H));
-  run.nextWave = {
+  run.nextWave = mode === LOADING_DRILL ? loadingBayWave() : {
+    room: mode === FIREARMS_DRILL ? 'junction' : 'corridor',
     key: 'drill',
     label: mode === 0 ? '1v1 核心博弈' : '攻防练习',
     desc: '',
-    enemies: mode === 4 ? [
+    enemies: mode === 4 || mode === FIREARMS_DRILL ? [
       {spec: ENEMY_SPECS.infected, distance: 4},
       {spec: ENEMY_SPECS.thrower, distance: 8.5},
       {spec: ENEMY_SPECS.infected, distance: 5.5},
-    ] : mode === 3 ? [{spec: ENEMY_SPECS.thrower, distance: 7.5}] : [{spec: ENEMY_SPECS.infected, distance: mode === 0 ? 5.2 : 4}],
+    ] : mode === 3 ? [{spec: ENEMY_SPECS.thrower, distance: 7.5}]
+      : mode === PARTS_DRILL ? [{spec: PART_DRILL_THROWER, distance: 5.2}]
+      : [{spec: ENEMY_SPECS.infected, distance: mode === 0 ? 5.2 : 4}],
   };
   startRunCombat();
 }
 
 function startRunCombat(): void {
   impact = undefined;
+  fallAge.clear();
   kickTimer = 0;
   knifeSlashTimer = 0;
+  knifeHeldSinceMs = 0;
+  knifeThrustProgress = 0;
   pick.value = null;
   pauseCaseOpen.value = false;
   vfx.clear();
   lockedEnemyUids = [];
-  aim.reloading = false;
-  aim.adsProgress = 0;
-  aim.focusProgress = 0;
-  aim.focusSuspended = false;
-  aim.railCharge = 0;
-  aim.fireCharge = 0;
-  mouseDown = false;
-  rmbDown = false;
-  held.clear();
-  breathDown = false;
-  aim.heat = 0;
-  aim.overheated = false;
-  aim.mana = 100;
-  aim.camX = FPS_WORLD_W / 2;
-  aim.camY = FPS_WORLD_H / 2;
-  aim.recoilPitch = 0;
-  aim.recoilYaw = 0;
-  damageArc.value = { side: 'center', timer: 0 };
-  run.startCombat();
+  gun.clock = gun.fatigue = cycleRemaining = 0;
+  Object.assign(aim, createFpsAimState(FPS_WORLD_W, FPS_WORLD_H));
+  releaseCombatInputs();
+  lastShot = null;
+  const combat = run.startCombat();
+  if (props.drill && drillMode.value === LAST_GUARD_DRILL) {
+    combat.selectSlot(combat.slots.findIndex((slot) => slot.key === 'combat_knife'));
+  }
   uiTick.value++;
   caseRev.value++;
   window.setTimeout(() => {
@@ -590,7 +632,6 @@ function startReload(): void {
     if (aim.heat > 5) {
       aim.heat = 0;
       aim.overheated = false;
-      vfx.spawnSmoke(lastMuzzle.x, lastMuzzle.y, 12, 'steam');
     }
     return;
   }
@@ -598,7 +639,8 @@ function startReload(): void {
     aim.mana = 100;
     return;
   }
-  if (aim.reloading || !c.canReload()) return;
+  if (aim.reloading || c.tactical?.guardHeld || c.grabbedByUid || !c.canReload()) return;
+  cancelTrigger();
   aim.reloading = true;
   aim.reloadDuration = w.reloadTime;
   aim.reloadTimer = w.reloadTime;
@@ -632,9 +674,67 @@ function fireLockedMissiles(c: FpsArenaEngine): void {
   uiTick.value++;
 }
 
+function performKnifeAttack(c: FpsArenaEngine, mode: 'light' | 'thrust'): void {
+  const events = c.triggerQuickKnife(mode);
+  if (!events.length) return;
+  knifeSlashTimer = mode === 'thrust' ? 0.26 : 0.2;
+  aim.vmKick = Math.max(aim.vmKick, mode === 'thrust' ? 24 : 15);
+  emitFeedback(c, events, FPS_WORLD_W / 2, FPS_WORLD_H / 2);
+  uiTick.value++;
+  checkCombatEnd(c);
+}
+
+function canRaise(c: FpsArenaEngine): boolean {
+  return rmbDown && !c.paused && !c.outcome && !aim.reloading && !c.grabbedByUid &&
+    !c.tactical?.dashRemaining && !c.tactical?.guardHeld && !knifeHeldSinceMs &&
+    knifeSlashTimer <= 0 && kickTimer <= 0 && c.activeSlot.kind !== 'heal' &&
+    c.activeWeapon.paradigm !== 'melee';
+}
+
+function weaponRaised(c: FpsArenaEngine): boolean {
+  return canRaise(c) && aim.adsProgress >= WEAPON_RAISED;
+}
+
+function cancelTrigger(): void {
+  mouseDown = alternateDown = false;
+  aim.railCharge = aim.fireCharge = 0;
+  aim.beamActive = false;
+  lockedEnemyUids.length = 0;
+  lockScanCooldown = 0;
+}
+
+function selectCombatSlot(index: number): void {
+  const c = currentCombat();
+  if (!c || c.outcome || !c.slots[index] || index === c.activeSlotIndex) return;
+  cancelTrigger();
+  cancelReload(aim);
+  aim.adsProgress = aim.focusProgress = 0;
+  gun.resetStability();
+  cycleRemaining = aim.vmPump = aim.vmBolt = aim.vmKick = 0;
+  aim.camX = FPS_WORLD_W / 2;
+  aim.camY = FPS_WORLD_H / 2;
+  aim.recoilPitch = aim.recoilYaw = 0;
+  c.selectSlot(index);
+  uiTick.value++;
+}
+
+function impactMaterials(
+  c: FpsArenaEngine, wp: { x: number; y: number }, q: ReturnType<typeof hitTestWorldAll>,
+): ImpactMaterial[] {
+  if (q.axe || q.prop) return ['metal'];
+  if (!q.hits.length) return [roomSurface(wp.x, wp.y, FPS_WORLD_W, FPS_WORLD_H,
+    c.room, c.tactical?.position ?? 0, c.tactical?.crouchProgress ?? 0)];
+  return q.hits.map(h => {
+    const foe = h.layout.enemy;
+    if ((foe.shieldHp > 0 && c.blindMs <= 0) || h.part === 'shell' ||
+      (!c.activeWeapon.ap && foe.spec.elite && h.part === 'body')) return 'metal';
+    return h.part === 'head' ? 'head' : 'body';
+  });
+}
+
 function firePrimary(): void {
   const c = currentCombat();
-  if (!c || c.paused || c.outcome || pauseCaseOpen.value) return;
+  if (!c || c.paused || c.outcome || c.grabbedByUid || pauseCaseOpen.value) return;
   const slot = c.activeSlot;
   if (slot.kind === 'heal') {
     const ev = c.useHeal();
@@ -646,7 +746,11 @@ function firePrimary(): void {
 
   const w = c.activeWeapon;
   if (aim.reloading || aim.fireCooldown > 0) return;
-  if (w.paradigm === 'charge_pierce' || w.paradigm === 'beam') return;
+  if (w.paradigm === 'melee') {
+    performKnifeAttack(c, 'light');
+    return;
+  }
+  if (!weaponRaised(c) || w.paradigm === 'charge_pierce' || w.paradigm === 'beam') return;
 
   if (w.resType === 'ammo') {
     const pool = c.activeAmmo;
@@ -668,7 +772,7 @@ function firePrimary(): void {
   aim.fireCooldown = 60 / w.rpm;
   const vp = getViewport();
   const cam = getCam();
-  const screenAim = getAimScreenPos({ mouseX, mouseY }, aim);
+  const screenAim = sightFor(c);
   const worldAim = screenToWorld(screenAim.x, screenAim.y, vp, cam);
   const noSway = !juice.sway;
 
@@ -736,6 +840,10 @@ function firePrimary(): void {
   }
 
   if (w.id === 'astral_wand') {
+    if (lockedEnemyUids.length) {
+      fireLockedMissiles(c);
+      return;
+    }
     const q = hitTestWorldAll(c, spriteBank, worldAim.x, worldAim.y, false, noSway);
     const tid = q.hits[0]?.layout.enemy.uid ?? c.livingEnemies[0]?.uid;
     if (tid) {
@@ -750,9 +858,8 @@ function firePrimary(): void {
     const q = hitTestWorldAll(c, spriteBank, worldAim.x, worldAim.y, false, noSway);
     const tid = q.hits[0]?.layout.enemy.uid ?? c.livingEnemies[0]?.uid;
     if (tid) {
-      const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
       const endC = getWorldEnemyCenter(c, tid, noSway) ?? worldAim;
-      vfx.spawnLightning(startW.x, startW.y, endC.x, endC.y, '#38bdf8', 3.4);
+      vfx.spawnSparks(endC.x, endC.y, 9, '#c4b5fd');
       emitFeedback(c, c.resolveChainLightning(tid, w.damage, 3), endC.x, endC.y);
       checkCombatEnd(c);
     }
@@ -760,62 +867,52 @@ function firePrimary(): void {
     return;
   }
 
+  // The reticle at trigger time governs this shot. Recoil changes the next one.
+  const focused = Boolean(c.tactical && aim.adsProgress > 0.55 && aim.focusProgress >= 0.85);
+  const shared = isFirearm(c);
+  const pellets = shared ? gun.sampleShot(screenAim, () => c.shotRandom()) : spectrumShotPoints(screenAim, w, aim, juice);
+  lastShot = { ...screenAim };
   applyRecoilImpulse(aim, w, juice);
-  if (w.shell) vfx.spawnShell(w.shell, lastMuzzle.x + 22, lastMuzzle.y + 10);
-  vfx.spawnSmoke(lastMuzzle.x, lastMuzzle.y, w.optic === 'ghost_ring' ? 5 : 2);
-  if (w.optic === 'ghost_ring') window.setTimeout(() => { aim.vmPump = 1; }, 190);
-  if (w.optic === 'scope') window.setTimeout(() => { aim.vmBolt = 1; }, 220);
+  if (shared) {
+    gun.shotFired();
+    aim.vmKick = Math.min(48, w.recoilPitch * 1.4);
+    cycleRemaining = gun.model === 'm870' ? 0.2 : gun.model === 'm24' ? 0.26 : 0;
+  }
 
-  const pellets = samplePelletPoints(screenAim, w, aim, juice);
   const pelletInputs: Array<{ enemyUid: string; part: Part; lx?: number; ly?: number; wx?: number; wy?: number }> = [];
-  let hitAxe: ArenaIncomingAxe | undefined;
-  let hitProp: WorldPropLayout | undefined;
-  let hitWx = worldAim.x;
-  let hitWy = worldAim.y;
+  const axes = new Map<string, { x: number; y: number }>();
+  const propsHit = new Map<string, WorldPropLayout>();
+  const contacts: { x: number; y: number; material: ImpactMaterial }[] = [];
 
   for (const pt of pellets) {
     const wp = screenToWorld(pt.sx, pt.sy, vp, cam);
     const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, !!w.pierce, noSway);
-    if (q.axe && !hitAxe) {
-      hitAxe = q.axe;
-      hitWx = wp.x;
-      hitWy = wp.y;
-      break;
-    }
-    if (q.prop && !hitProp) {
-      hitProp = q.prop;
-      hitWx = q.prop.x;
-      hitWy = q.prop.y - q.prop.size * 0.5;
-      break;
-    }
+    for (const material of impactMaterials(c, wp, q)) contacts.push({ ...wp, material });
+    if (q.axe) axes.set(q.axe.id, wp);
+    if (q.prop) propsHit.set(q.prop.prop.id, q.prop);
     for (const h of q.hits) {
       pelletInputs.push({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y });
     }
   }
 
-  if (hitAxe) {
-    const intercepted = c.interceptAxe(hitAxe.id, hitWx, hitWy);
-    if (intercepted) emitFeedback(c, [intercepted], hitWx, hitWy);
-    c.fireWeapon(w, [], { consumeResource: true });
-    caseRev.value++;
-    uiTick.value++;
-    return;
-  }
-
-  if (hitProp) {
-    c.fireWeapon(w, [], { consumeResource: true });
-    const propEvents = c.triggerProp(hitProp.prop.id, hitWx, hitWy);
-    emitFeedback(c, propEvents, hitWx, hitWy);
-    caseRev.value++;
-    uiTick.value++;
-    checkCombatEnd(c);
-    return;
-  }
-
+  const shotsBefore = c.stats.shotsFired;
   const events = c.fireWeapon(w, pelletInputs, {
-    consumeResource: true,
-    focused: Boolean(c.tactical && aim.adsProgress > 0.55 && aim.focusProgress >= 0.85),
+    consumeResource: true, focused, hitObject: Boolean(axes.size || propsHit.size),
   });
+  if (c.stats.shotsFired === shotsBefore) return;
+  if (shared) {
+    aim.flashTimer = .055;
+    vfx.ejectShell(w.shell, gun.gunPose);
+  }
+  for (const { x, y, material } of contacts) vfx.impact(x, y, material);
+  for (const [id, p] of axes) {
+    const intercepted = c.interceptAxe(id, p.x, p.y, false);
+    if (intercepted) emitFeedback(c, [intercepted], p.x, p.y);
+  }
+  for (const [id, prop] of propsHit) {
+    const y = prop.y - prop.size * 0.5;
+    emitFeedback(c, c.triggerProp(id, prop.x, y), prop.x, y);
+  }
   if (w.resType === 'ammo') sfx.play('shot');
   emitFeedback(c, events, worldAim.x, worldAim.y);
   caseRev.value++;
@@ -834,12 +931,10 @@ function fireRailgun(c: FpsArenaEngine, charge: number): void {
   const cam = getCam();
   const sa = getAimScreenPos({ mouseX, mouseY }, aim);
   const wp = screenToWorld(sa.x, sa.y, vp, cam);
-  const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
-  vfx.spawnRailBeam(startW.x, startW.y, wp.x, wp.y, 0.45);
-  vfx.spawnShockwave(wp.x, wp.y, 120, '#22d3ee', 0.34);
   applyRecoilImpulse(aim, w, juice);
 
   const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, true, !juice.sway);
+  for (const material of impactMaterials(c, wp, q)) vfx.impact(wp.x, wp.y, material);
   if (q.prop) {
     emitFeedback(c, c.triggerProp(q.prop.prop.id, q.prop.x, q.prop.y - q.prop.size * 0.5), wp.x, wp.y);
   }
@@ -855,6 +950,11 @@ function fireRailgun(c: FpsArenaEngine, charge: number): void {
 
 function checkCombatEnd(c: FpsArenaEngine): void {
   if (c.outcome && !pendingCompleteTimer) {
+    if (props.drill && drillMode.value === PARTS_DRILL) {
+      const result = c.outcome === 'victory' ? '击杀' : '倒下';
+      partsResult.value = `${result} · ${c.stats.shotsFired} 发 · 失血 ${c.stats.damageTaken} · ${(c.elapsedMs / 1000).toFixed(1)} 秒`;
+      return;
+    }
     pendingCompleteTimer = window.setTimeout(() => {
       pendingCompleteTimer = 0;
       if (props.drill) startDrill(drillMode.value);
@@ -872,8 +972,10 @@ function updateSizes(): void {
   const cv = fpsCanvasEl.value;
   if (cv) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    cv.width = Math.floor(rect.width * dpr);
-    cv.height = Math.floor(rect.height * dpr);
+    const width = Math.floor(rect.width * dpr);
+    const height = Math.floor(rect.height * dpr);
+    if (cv.width !== width) cv.width = width;
+    if (cv.height !== height) cv.height = height;
     const ctx = cv.getContext('2d');
     if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
@@ -883,58 +985,77 @@ function updateSizes(): void {
   worldSpriteCanvas.height = Math.max(120, Math.floor(rect.height));
 }
 
+// A fallen enemy is visual only, even during the delay before the combat report.
+const fallAge = new Map<string, number>();
 function tickFrame(now: number): void {
   const rawDt = lastFrameTs > 0 ? Math.min(0.05, (now - lastFrameTs) / 1000) : 0.016;
   lastFrameTs = now;
-  animTimeMs.value = now;
   if (impact && !pauseCaseOpen.value) impact.timer = Math.max(0, impact.timer - rawDt);
   if (kickTimer > 0 && !pauseCaseOpen.value) kickTimer = Math.max(0, kickTimer - rawDt);
   if (knifeSlashTimer > 0 && !pauseCaseOpen.value) knifeSlashTimer = Math.max(0, knifeSlashTimer - rawDt);
-  if (knifeHeldSinceMs > 0 && !pauseCaseOpen.value) {
+  if (knifeHeldSinceMs > 0 && !pauseCaseOpen.value && (currentCombat()?.knife ?? 0) >= 4) {
     knifeThrustProgress = Math.min(1, (now - knifeHeldSinceMs) / 220);
   } else {
     knifeThrustProgress = Math.max(0, knifeThrustProgress - rawDt * 6);
   }
-  if (damageArc.value.timer > 0) {
-    damageArc.value.timer = Math.max(0, damageArc.value.timer - rawDt);
-  }
-
   const c = currentCombat();
   if (run.phase === 'combat' && c) {
     const w = c.activeWeapon;
+    const priorHeat = Math.round(aim.heat);
+    const priorMana = Math.round(aim.mana);
     const noSway = !juice.sway;
+    const rmbActive = canRaise(c);
+    if (!weaponRaised(c)) cancelTrigger();
     if (c.tactical) {
       c.tactical.direction = direction();
-      c.tactical.aiming = rmbDown;
+      c.tactical.aiming = rmbActive;
     }
     const shifting = Boolean(c.tactical?.dashRemaining);
     aim.strafing = !shifting && Boolean(c.tactical?.moving);
-    const rmbActive = !pauseCaseOpen.value && !aim.reloading && !shifting && rmbDown;
+
+    const cooldown = aim.fireCooldown;
     const aimStep = pauseCaseOpen.value || c.outcome ? { dt: 0, frozenByHitstop: true, firedRailCharge: 0, firedMeteorCharge: 0, reloadCompleted: false, overheatedNow: false } : stepFpsAim(
       aim,
       w,
       juice,
-      { mouseX, mouseY, mouseDown: mouseDown && !pauseCaseOpen.value, rmbActive, shiftDown: breathDown && rmbDown },
+      {
+        mouseX, mouseY, mouseDown, rmbActive, shiftDown: breathDown && rmbActive,
+        trigger: alternateDown ? 'alternate' : mouseDown ? 'primary' : 'released',
+      },
       rawDt,
       getViewport(),
       {
         allowAds: true,
-        aimActive: rmbDown,
+        aimActive: rmbActive,
         suspendFocus: shifting,
         allowPan: false,
-        panScale: 0.2,
+
         canHoldBreath: w.optic === 'scope' || aim.adsProgress > 0.6,
         crouchProgress: c.tactical?.crouchProgress ?? 0,
         pauseReload: Boolean(c.tactical?.guardHeld || knifeSlashTimer > 0 || kickTimer > 0),
       },
     );
 
+    if (!aimStep.frozenByHitstop && aimStep.dt > 0) {
+      const dt = aimStep.dt;
+      gun.clock += dt;
+      gun.followLimited(dt);
+      if (isFirearm(c)) {
+        gun.stepMotion(dt, aim.strafing || shifting);
+        if (cycleRemaining > 0 && (cycleRemaining -= dt) <= 0) {
+          if (gun.model === 'm870') aim.vmPump = 1;
+          if (gun.model === 'm24') aim.vmBolt = 1;
+        }
+      } else {
+        gun.fatigue = Math.max(0, gun.fatigue - dt / 1.5);
+      }
+    }
     if (aimStep.reloadCompleted) {
       c.completeReload();
       uiTick.value++;
     }
-    if (aimStep.firedRailCharge >= 0.25) fireRailgun(c, aimStep.firedRailCharge);
-    if (aimStep.firedMeteorCharge > 0.15) {
+    if (weaponRaised(c) && aimStep.firedRailCharge >= 0.25) fireRailgun(c, aimStep.firedRailCharge);
+    if (weaponRaised(c) && aimStep.firedMeteorCharge > 0.15) {
       const vp = getViewport();
       const cam = getCam();
       const sa = getAimScreenPos({ mouseX, mouseY }, aim);
@@ -960,13 +1081,12 @@ function tickFrame(now: number): void {
       const dt = aimStep.dt;
       aim.beamActive = false;
 
-      if (w.id === 'helios_laser' && mouseDown && !aim.overheated) {
+      if (w.id === 'helios_laser' && weaponRaised(c) && mouseDown && !aim.overheated) {
         aim.beamActive = true;
-        aim.heat += dt * (rmbActive ? 42 : w.heatPerShot ?? 25);
+        aim.heat += dt * (alternateDown ? 42 : w.heatPerShot ?? 25);
         if (aim.heat >= 100) {
           aim.heat = 100;
           aim.overheated = true;
-          vfx.spawnSmoke(lastMuzzle.x, lastMuzzle.y, 10, 'steam');
         }
         aim.beamTickTimer -= dt;
         if (aim.beamTickTimer <= 0) {
@@ -974,12 +1094,13 @@ function tickFrame(now: number): void {
           const sa = getAimScreenPos({ mouseX, mouseY }, aim);
           const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
           const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, false, noSway);
+          vfx.spawnSparks(wp.x, wp.y, 4, '#ffbc73');
           emitFeedback(
             c,
             c.fireWeapon(
               w,
               q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y })),
-              { consumeResource: false, damageMult: rmbActive ? 1.6 : 1, apOverride: rmbActive },
+              { consumeResource: false, damageMult: alternateDown ? 1.6 : 1, apOverride: alternateDown },
             ),
             wp.x,
             wp.y,
@@ -989,7 +1110,7 @@ function tickFrame(now: number): void {
         }
       }
 
-      if (w.id === 'frost_prism' && mouseDown && aim.mana > 3) {
+      if (w.id === 'frost_prism' && weaponRaised(c) && mouseDown && aim.mana > 3) {
         aim.beamActive = true;
         aim.mana = Math.max(0, aim.mana - dt * 14);
         aim.beamTickTimer -= dt;
@@ -998,6 +1119,7 @@ function tickFrame(now: number): void {
           const sa = getAimScreenPos({ mouseX, mouseY }, aim);
           const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
           const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, false, noSway);
+          vfx.spawnSparks(wp.x, wp.y, 4, '#98eaff');
           emitFeedback(
             c,
             c.fireWeapon(
@@ -1013,8 +1135,8 @@ function tickFrame(now: number): void {
         }
       }
 
-      if (w.id === 'astral_wand') {
-        if (rmbActive && lockedEnemyUids.length < 6) {
+      if (w.id === 'astral_wand' && weaponRaised(c)) {
+        if (lockedEnemyUids.length < 6) {
           lockScanCooldown -= rawDt;
           if (lockScanCooldown <= 0) {
             const sa = getAimScreenPos({ mouseX, mouseY }, aim);
@@ -1025,27 +1147,25 @@ function tickFrame(now: number): void {
               lockScanCooldown = 0.16;
             }
           }
-        } else if (!rmbActive && lockedEnemyUids.length > 0 && !shifting) {
-          fireLockedMissiles(c);
         }
-      } else {
-        lockedEnemyUids = [];
       }
 
       if (mouseDown && w.auto && aim.fireCooldown <= 0 && !aim.reloading) {
         firePrimary();
+        if (isFirearm(c) && cooldown > 0 && aim.fireCooldown > 0)
+          aim.fireCooldown = Math.max(0, aim.fireCooldown - (dt - cooldown));
       }
 
       const impacts = stepProjectiles(vfx.projectiles, dt, (id) => getWorldEnemyCenter(c, id, noSway));
       for (const ev of impacts) {
         const p = ev.projectile;
+        vfx.spawnSparks(ev.x, ev.y, 12, p.type === 'icelance' ? '#98eaff' :
+          p.type === 'missile' ? '#c4b5fd' : p.type === 'flashbang' ? '#fffad5' : '#ffbc73');
         if (p.type === 'flashbang') {
           emitFeedback(c, [c.triggerFlashbang()], ev.x, ev.y);
         } else if (p.type === 'grenade') {
-          vfx.spawnShockwave(ev.x, ev.y, p.aoeRadius || 165, '#fbbf24');
           emitFeedback(c, c.triggerAoeDamage(p.damage, { labelPrefix: '高爆', color: '#fbbf24' }), ev.x, ev.y);
         } else if (p.type === 'fireball') {
-          vfx.spawnShockwave(ev.x, ev.y, p.aoeRadius || 120, '#f97316');
           emitFeedback(c, c.triggerAoeDamage(p.damage, { burn: true, labelPrefix: '烈焰', color: '#fb923c' }), ev.x, ev.y);
         } else if (p.type === 'icelance') {
           const q = hitTestWorldAll(c, spriteBank, ev.x, ev.y, false, noSway);
@@ -1066,25 +1186,39 @@ function tickFrame(now: number): void {
         uiTick.value++;
       }
 
-      if (props.drill && (drillMode.value === 1 || drillMode.value === 2) && c.enemies[0]) {
+      if (props.drill && [1, 2, LAST_GUARD_DRILL].includes(drillMode.value) && c.enemies[0]) {
         c.enemies[0].attackIndex = drillMode.value === 2 ? 3 : (c.enemies[0].attackIndex ?? 0) % 2;
       }
+      const heldBy = c.grabbedByUid;
       const simEvents = c.step(dt);
+      if (heldBy !== c.grabbedByUid) {
+        releaseCombatInputs();
+        cancelReload(aim);
+      }
+      if (heldBy || c.grabbedByUid) uiTick.value++;
       if (simEvents.length > 0) {
         emitFeedback(c, simEvents, FPS_WORLD_W / 2, FPS_WORLD_H / 2);
         uiTick.value++;
         checkCombatEnd(c);
       }
+      if (priorHeat !== Math.round(aim.heat) || priorMana !== Math.round(aim.mana)) uiTick.value++;
       vfx.step(dt, rawDt);
+    } else if (c.outcome && !pauseCaseOpen.value) {
+      vfx.step(rawDt, rawDt);
     }
 
+    if (!pauseCaseOpen.value) {
+      for (const e of c.enemies) {
+        if (e.hp <= 0) fallAge.set(e.uid, (fallAge.get(e.uid) ?? 0) + rawDt);
+      }
+    }
     const usePostFx = renderStyle.value !== 'realistic';
 
     const cv = fpsCanvasEl.value;
     if (cv) {
       const vp = getViewport();
       const cam = getCam();
-      const screenAim = getAimScreenPos({ mouseX, mouseY }, aim);
+      const screenAim = sightFor(c);
       const worldAim = screenToWorld(screenAim.x, screenAim.y, vp, cam);
       lastMuzzle = renderFpsCombatCanvas({
         canvas: cv,
@@ -1107,11 +1241,14 @@ function tickFrame(now: number): void {
         renderStyle: renderStyle.value,
         ps1Tier: ps1Tier.value,
         screenAim,
+        showReticle: weaponRaised(c),
+        firearm: isFirearm(c) && !c.tactical?.guardHeld && !c.grabbedByUid &&
+          !knifeHeldSinceMs && knifeSlashTimer <= 0 && kickTimer <= 0 ? gun : undefined,
         worldAim,
         lastMuzzle,
         lockedEnemyUids,
-        damageArc: damageArc.value,
         impact,
+        fallAge,
         kickTimer,
         knifeSlashTimer,
         knifeThrustProgress,
@@ -1132,6 +1269,9 @@ const activeAmmoReadout = computed(() => {
   const c = currentCombat();
   if (!c) return { main: '--', sub: '', empty: false };
   const w = c.activeWeapon;
+  if (c.activeSlot.kind === 'heal') {
+    return { main: String(c.activeSlot.count ?? 0), sub: '份', empty: !c.activeSlot.count };
+  }
   if (w.resType === 'ammo') {
     const pool = c.activeAmmo;
     return {
@@ -1150,29 +1290,6 @@ const activeAmmoReadout = computed(() => {
     return { main: String(c.flashCount), sub: '枚', empty: c.flashCount <= 0 };
   }
   return { main: String(c.knife), sub: '耐久', empty: c.knife < 2 };
-});
-
-const ecgTone = computed(() => {
-  void uiTick.value;
-  const hp = currentCombat()?.hp ?? run.hp;
-  return hp <= 35 ? 'danger' : hp <= 60 ? 'caution' : 'fine';
-});
-
-const ecgPolyline = computed(() => {
-  const speed = ecgTone.value === 'danger' ? 0.0022 : ecgTone.value === 'caution' ? 0.0015 : 0.001;
-  const shift = ((animTimeMs.value * speed) % 1) * 64;
-  const pts = [
-    [0, 15], [12, 15], [16, 11], [20, 15], [26, 15], [29, 21],
-    [33, 3], [37, 25], [41, 14], [47, 14], [52, 9], [56, 15], [64, 15],
-  ];
-  const all: string[] = [];
-  for (let rep = -1; rep <= 1; rep++) {
-    for (const [x, y] of pts) {
-      const px = x + rep * 64 + shift;
-      if (px >= -4 && px <= 124) all.push(`${px.toFixed(1)},${y}`);
-    }
-  }
-  return all.join(' ');
 });
 
 const runPhase = computed(() => {
@@ -1215,6 +1332,23 @@ const runActiveCombat = computed(() => {
   void uiTick.value;
   return run.activeCombat;
 });
+const grabHud = computed(() => {
+  void uiTick.value;
+  const c = currentCombat();
+  if (!c?.grabbedByUid || c.outcome) return null;
+  return {
+    time: c.grabRemainingMs / GRAB.durationMs,
+    count: c.struggleCount,
+    blade: c.knife >= GRAB.knifeCost,
+    stamina: c.hp > GRAB.struggleCost,
+  };
+});
+const partDrill = computed(() => {
+  void uiTick.value;
+  const foe = run.activeCombat?.enemies[0];
+  if (!foe?.limbHits || !foe.spec.limbBreakHits) return null;
+  return { ...foe.limbHits, limit: foe.spec.limbBreakHits };
+});
 const latestRep = computed(() => {
   void uiTick.value;
   return run.latestReport;
@@ -1243,38 +1377,57 @@ function onMouseMove(e: MouseEvent): void {
 
 function onMouseDown(e: MouseEvent): void {
   if (run.phase !== 'combat' || pauseCaseOpen.value) return;
-  if (e.button === 0) {
-    mouseDown = true;
-    firePrimary();
-  } else if (e.button === 2) {
-    const c = currentCombat();
+  const c = currentCombat();
+  if (!c || c.paused || c.outcome || c.grabbedByUid) return;
+  onMouseMove(e);
+  if (e.button === 2) {
     rmbDown = true;
-    if (c && c.activeWeapon.id === 'frost_prism' && !c.tactical?.dashRemaining) {
-      const vp = getViewport();
-      const cam = getCam();
-      const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
-      const wp = screenToWorld(mouseX, mouseY, vp, cam);
-      vfx.projectiles.push({
-        type: 'icelance',
-        x: startW.x,
-        y: startW.y,
-        vx: (wp.x - startW.x) / 0.2,
-        vy: (wp.y - startW.y) / 0.2,
-        g: 0,
-        life: 0.2,
-        maxLife: 0.2,
-        damage: 55,
-        radius: 6,
-        aoeRadius: 0,
-      });
-      return;
-    }
+    return;
   }
+  if (e.button !== 0) return;
+  if (c.activeSlot.kind === 'heal' || c.activeWeapon.paradigm === 'melee') {
+    firePrimary();
+    return;
+  }
+  // A premature click must never turn into a queued burst when the gun rises.
+  if (!weaponRaised(c)) return;
+  if (e.shiftKey && c.activeWeapon.id === 'fire_tome') {
+    alternateDown = true;
+    return;
+  }
+  if (e.shiftKey && c.activeWeapon.id === 'frost_prism') {
+    const vp = getViewport();
+    const cam = getCam();
+    const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
+    const dot = getAimScreenPos({ mouseX, mouseY }, aim);
+    const wp = screenToWorld(dot.x, dot.y, vp, cam);
+    vfx.projectiles.push({
+      type: 'icelance',
+      x: startW.x,
+      y: startW.y,
+      vx: (wp.x - startW.x) / 0.2,
+      vy: (wp.y - startW.y) / 0.2,
+      g: 0,
+      life: 0.2,
+      maxLife: 0.2,
+      damage: 55,
+      radius: 6,
+      aoeRadius: 0,
+    });
+    return;
+  }
+  alternateDown = e.shiftKey && c.activeWeapon.id === 'helios_laser';
+  mouseDown = true;
+  firePrimary();
 }
 
 function onMouseUp(e: MouseEvent): void {
-  if (e.button === 0) mouseDown = false;
-  if (e.button === 2) rmbDown = false;
+  if (e.button === 0) mouseDown = alternateDown = false;
+  if (e.button === 2) {
+    rmbDown = false;
+    gun.resetStability();
+    cancelTrigger();
+  }
 }
 
 function onKeyDown(e: KeyboardEvent): void {
@@ -1284,14 +1437,28 @@ function onKeyDown(e: KeyboardEvent): void {
   }
   if (run.phase !== 'combat') return;
   const c = currentCombat();
-  if (!c || c.outcome) return;
+  if (!c || (c.outcome && !props.drill)) return;
   if (e.repeat) return;
   if (e.code === 'Tab' || e.code === 'Escape') {
     e.preventDefault();
     toggleTacticalPause();
     return;
   }
-  if (pauseCaseOpen.value) return;
+  if (pauseCaseOpen.value || c.outcome) return;
+  if (c.grabbedByUid) {
+    e.preventDefault();
+    const ev = e.code === 'KeyF' ? c.struggle()
+      : e.code === 'Space' || e.code === 'KeyV' ? c.triggerGrabEscape() : null;
+    if (ev) emitFeedback(c, [ev], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
+    if (!c.grabbedByUid) {
+      releaseCombatInputs();
+      if (e.code === 'KeyF') kickTimer = .22;
+      else knifeSlashTimer = .24;
+      checkCombatEnd(c);
+    }
+    uiTick.value++;
+    return;
+  }
   if (e.code === 'KeyA' || e.code === 'KeyD' || e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
     e.preventDefault();
     held.add(e.code);
@@ -1299,37 +1466,30 @@ function onKeyDown(e: KeyboardEvent): void {
     e.preventDefault();
     const ev = c.triggerBackstep();
     if (ev) {
-      aim.shakePower = Math.max(aim.shakePower, 5);
+      cancelTrigger();
       emitFeedback(c, [ev], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
       uiTick.value++;
     }
   } else if (e.code === 'KeyV') {
     e.preventDefault();
     cancelReload(aim);
-    if (c.grabbedByUid) {
-      const esc = c.triggerGrabEscape();
-      if (esc) emitFeedback(c, [esc], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
-      uiTick.value++;
-      checkCombatEnd(c);
-      return;
-    }
+    cancelTrigger();
     knifeHeldSinceMs = performance.now();
   } else if (e.code === 'KeyE') {
     if (c.toggleCrouch()) {
       uiTick.value++;
     }
   } else if (e.key >= '1' && e.key <= '8') {
-    c.selectSlot(Number(e.key) - 1);
-    cancelReload(aim);
-    uiTick.value++;
+    selectCombatSlot(Number(e.key) - 1);
   } else if (e.code === 'KeyR') {
     sfx.play('reload');
     startReload();
   } else if (e.code === 'Space') {
     e.preventDefault();
-    // High-priority cancel: parry/guard immediately interrupts reload & firing recovery
+    cancelTrigger();
+    // Interrupt immediately without resetting the weapon's mechanical fire interval.
     cancelReload(aim);
-    aim.fireCooldown = 0;
+    gun.resetStability();
     const ev = c.triggerGuard();
     if (ev) emitFeedback(c, [ev], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
     uiTick.value++;
@@ -1337,14 +1497,13 @@ function onKeyDown(e: KeyboardEvent): void {
     breathDown = true;
   } else if (e.code === 'KeyF') {
     const ev = c.triggerExecute();
-    if (ev) {
+    if (ev && ev.kind !== 'block') {
+      cancelTrigger();
+      cancelReload(aim);
       if (ev.isProneFinish) {
         knifeSlashTimer = 0.22;
-        aim.hitstopTimer = Math.max(aim.hitstopTimer, 0.048);
       } else {
         kickTimer = 0.28;
-        aim.hitstopTimer = Math.max(aim.hitstopTimer, 0.065);
-        aim.shakePower = Math.max(aim.shakePower, 18);
       }
       emitFeedback(c, [ev], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
     }
@@ -1362,19 +1521,15 @@ function onKeyUp(e: KeyboardEvent): void {
     knifeHeldSinceMs = 0;
     const c = currentCombat();
     if (c && run.phase === 'combat' && !pauseCaseOpen.value && !c.outcome) {
-      const mode = heldMs >= 220 ? 'thrust' : 'light';
-      knifeSlashTimer = mode === 'thrust' ? 0.26 : 0.2;
-      aim.vmKick = Math.max(aim.vmKick, mode === 'thrust' ? 24 : 15);
-      const evs = c.triggerQuickKnife(mode);
-      if (evs.length > 0) emitFeedback(c, evs, FPS_WORLD_W / 2, FPS_WORLD_H / 2);
-      uiTick.value++;
-      checkCombatEnd(c);
+      performKnifeAttack(c, heldMs >= 220 && c.knife >= 4 ? 'thrust' : 'light');
     }
   }
 }
 
 function releaseCombatInputs(): void {
-  mouseDown = false;
+  gun.resetStability();
+  cancelTrigger();
+  aim.adsProgress = aim.focusProgress = 0;
   rmbDown = false;
   held.clear();
   breathDown = false;
@@ -1384,7 +1539,15 @@ function releaseCombatInputs(): void {
 
 function toggleTacticalPause(): void {
   const c = currentCombat();
-  if (!c || c.outcome) return;
+  if (!c || (c.outcome && !props.drill)) return;
+  if (c.outcome && pendingCompleteTimer) {
+    window.clearTimeout(pendingCompleteTimer);
+    pendingCompleteTimer = 0;
+  }
+  if (c.outcome && pauseCaseOpen.value && !partsResult.value) {
+    startDrill(drillMode.value);
+    return;
+  }
   pauseCaseOpen.value = !pauseCaseOpen.value;
   c.paused = pauseCaseOpen.value;
   if (c.paused) releaseCombatInputs();
@@ -1467,12 +1630,16 @@ onMounted(() => {
         combat: c
           ? {
               outcome: c.outcome,
-              impact, drill: props.drill,
+              impact, drill: props.drill, room: c.room,
+              falling: [...fallAge.values()].filter(age => age < FALL_SECONDS).length,
+              particles: vfx.particles.length, shells: vfx.shells.length,
+              marker: aim.hitmarkerTimer > 0 && aim.hitmarkerType !== 'miss' ? aim.hitmarkerType : null,
               hp: c.hp,
               knife: c.knife,
               kickTimer,
               knifeSlashTimer,
               grabbed: Boolean(c.grabbedByUid),
+              grabRemainingMs: c.grabRemainingMs, struggle: c.struggleCount,
               sfxEnabled: sfxEnabled.value,
               reloading: aim.reloading,
               backstepCooldown: c.tactical?.backstepCooldown ?? 0,
@@ -1481,6 +1648,13 @@ onMounted(() => {
               activeWeaponId: c.activeWeapon.id,
               hasLaser: Boolean(c.activeWeapon.hasLaser),
               view: 'first_person',
+              reticle: weaponRaised(c) ? sightFor(c) : null,
+              camera: cam,
+              firearm: isFirearm(c) ? { model: gun.model, pose: gun.gunPose, fatigue: gun.fatigue, amplitude: gun.amplitude, spread: gun.spread } : null,
+              lastShot,
+              railCharge: aim.railCharge,
+              beamActive: aim.beamActive,
+              projectiles: vfx.projectiles.length,
               adsProgress: aim.adsProgress,
               focusProgress: aim.focusProgress,
               focusSuspended: aim.focusSuspended,
@@ -1497,6 +1671,8 @@ onMounted(() => {
               }),
               enemies: c.livingEnemies.map((e) => ({
                 uid: e.uid,
+                limbHits: e.limbHits,
+                ranged: e.spec.ranged,
                 hp: e.hp,
                 stance: e.stance,
                 distance: e.distance,
@@ -1516,13 +1692,18 @@ onMounted(() => {
                 counterWindowMs: e.counterWindowMs ?? 0,
                 decals: e.decals.length,
               })),
+              partAt: (x: number, y: number) => {
+                if (!rect) return null;
+                const point = screenToWorld(x - rect.left, y - rect.top, vp, cam);
+                return hitTestWorldAll(c, spriteBank, point.x, point.y, false, noSway).hits[0]?.part ?? null;
+              },
               partPoint: (uid: string, part: Part) => {
                 const l = computeWorldEnemies(c, noSway).find((item) => item.enemy.uid === uid);
                 if (!l || !rect) return null;
                 const local = spriteBank.getPartLocalCenter(l.sheet, l.pose, l.parts, part);
                 const rx = (local.lx / 160 - 0.5) * l.width;
-                const ry = (local.ly / 300 - 1) * l.height;
-                const rad = l.enemy.swayAngle * 0.08;
+                const ry = (legY(local.lx / 160, local.ly / 300, l.stride) - 1) * l.height;
+                const rad = l.swayAngle * 0.08;
                 const wx = l.x + rx * Math.cos(rad) - ry * Math.sin(rad);
                 const wy = l.y + rx * Math.sin(rad) + ry * Math.cos(rad);
                 const sp = worldToScreen(wx, wy, vp, cam);
@@ -1539,7 +1720,14 @@ onMounted(() => {
       for (let i = 0; i < steps; i++) tickFrame(lastFrameTs + 1000 / 60);
     };
   }
-  if (props.drill) startDrill(0);
+  if (props.drill) {
+    const drill = new URLSearchParams(location.search).get('drill');
+    const modes = new Map([
+      ['melee', 1], ['grab', 2], ['loading', LOADING_DRILL], ['firearms', FIREARMS_DRILL],
+      ['parts', PARTS_DRILL], ['last-guard', LAST_GUARD_DRILL],
+    ]);
+    startDrill(modes.get(drill ?? '') ?? 0);
+  }
   lastFrameTs = performance.now();
   rafId = requestAnimationFrame(tick);
 });
@@ -1787,110 +1975,97 @@ onUnmounted(() => {
       @mousedown="onMouseDown"
       @contextmenu.prevent
     >
-      <header class="fr-top">
-        <div class="fr-chip">
-          <span class="fr-dot" />
-          <strong v-if="drill">练习</strong>
-          <strong v-else>第 {{ runStageIndex + 1 }}/{{ run.totalStages }} 战</strong>
-          <span v-if="!drill" class="fr-dim">{{ runNextWave.label }} · {{ currentWeapon().name }}</span>
-          <span v-if="runActiveCombat.mutator" class="fr-mutator-mini">{{ runActiveCombat.mutator.name }}</span>
-          <span v-if="hasShieldActive" class="fr-shield-mini">护盾就绪</span>
-        </div>
-        <div v-if="runActiveCombat.incomingAxes.length > 0" class="fr-alert is-yellow">
-          <b>飞斧来袭!</b>
-          <span>左键射落 / [SPACE] 弹反 / [E] 蹲伏</span>
-        </div>
-        <div class="fr-top-actions" @mousedown.stop>
-          <div v-if="drill" class="fr-style-pills">
-            <button v-for="(name,i) in drillModes" :key="name" type="button" class="fr-style-chip"
-              :data-testid="'drill-'+i" :class="{ 'is-active':drillMode===i }" @click="startDrill(i)">{{ name }}</button>
-            <button class="fr-style-chip" @click="exitToTitle">退出</button>
-          </div>
-          <div v-else class="fr-style-pills">
-            <button
-              v-for="st in STYLE_OPTIONS"
-              :key="st"
-              type="button"
-              class="fr-style-chip"
-              :class="{ 'is-active': renderStyle === st }"
-              :data-testid="`run-hud-style-${st}`"
-              @click="setRenderStyle(st)"
-            >
-              {{ CORRIDOR_STYLE_LABELS[st] }}
-            </button>
-            <small>720P</small>
-          </div>
-          <button
-            type="button"
-            class="fr-btn"
-            data-testid="run-sfx-toggle"
-            @mousedown.stop
-            @click="togglePlaceholderSfx"
-          >
-            占位音：{{ sfxEnabled ? '开' : '关' }}
-          </button>
-          <button
-            type="button"
-            class="fr-btn"
-            @mousedown.stop
-            @click="toggleTacticalPause"
-          >
-            <kbd>TAB</kbd> 战术暂停
-          </button>
-        </div>
-      </header>
-
       <canvas ref="fpsCanvasEl" class="fr-fps-canvas" />
-      <div v-if="runActiveCombat.blindMs > 0" class="fr-flash-veil" />
-
-      <footer class="fr-bottom" @mousedown.stop>
-        <div class="fr-ecg" :class="`tone-${ecgTone}`">
-          <svg viewBox="0 0 120 28" preserveAspectRatio="none">
-            <polyline :points="ecgPolyline" />
-          </svg>
-          <div class="fr-vitals">
-            <span>HP <b>{{ runActiveCombat.hp }}</b></span>
-            <span :class="{ 'is-low': runActiveCombat.knife < 15, 'is-broken': runActiveCombat.knife <= 0 }">
-              刀 <b>{{ runActiveCombat.knife <= 0 ? '损毁' : runActiveCombat.knife }}</b>
-            </span>
-          </div>
-          <div class="fr-sta-track" :class="{ 'is-broken': runActiveCombat.knife <= 0 }">
-            <div
-              class="fr-sta-fill is-knife"
-              :class="{ 'is-low': runActiveCombat.knife < 15 }"
-              :style="{ width: `${Math.max(0, Math.min(100, (runActiveCombat.knife / runActiveCombat.maxKnife) * 100))}%` }"
-            />
-          </div>
+      <aside v-if="partDrill && partsResult" class="fr-parts" data-testid="part-drill">
+        <strong>投掷手 · 部位拆解</strong>
+        <div :class="{ broken: partDrill.hand === partDrill.limit }">
+          <b>手 {{ partDrill.hand }}/{{ partDrill.limit }}</b>
+          {{ partDrill.hand === partDrill.limit ? '无法投掷 · 仅近战' : '打断蓄力，重伤后无法投掷' }}
         </div>
-
-        <div class="fr-belt">
-          <button
-            v-for="(s, idx) in runActiveCombat.slots"
-            :key="s.key"
-            type="button"
-            class="fr-slot"
-            :class="{ 'is-active': idx === runActiveCombat.activeSlotIndex }"
-            @click="run.activeCombat?.selectSlot(idx); uiTick++"
-          >
-            <img class="fr-slot-art" :src="slotArt(s.weaponId ?? s.key, s.label)" alt="" />
-            <kbd>{{ idx + 1 }}</kbd>
-            <span class="fr-slot-label">{{ s.label.slice(0, 4) }}</span>
-            <em v-if="s.count !== undefined">{{ s.count }}</em>
-          </button>
+        <div :class="{ broken: partDrill.legs === partDrill.limit }">
+          <b>腿 {{ partDrill.legs }}/{{ partDrill.limit }}</b>
+          {{ partDrill.legs === partDrill.limit ? '已跛行 · 移速减半' : '短暂减速，重伤跛行' }}
         </div>
-
-        <div class="fr-ammo-panel">
-          <div class="fr-ammo-num" :class="{ 'is-empty': activeAmmoReadout.empty }">
-            <strong>{{ activeAmmoReadout.main }}</strong>
-            <span>{{ activeAmmoReadout.sub }}</span>
-          </div>
-          <small>[A/D] 走位 · [S] 后撤 · 右键 聚焦 · [V] 短轻挥/长刺击 · [Space] 弹反 · [E] 蹲伏 · [F] 踹飞/处决</small>
+        <small v-if="previousPartsResult">上轮 {{ previousPartsResult }}</small>
+        <strong>本轮 {{ partsResult }}</strong>
+        <button class="fr-btn" data-testid="parts-retry" @mousedown.stop @click="startDrill(PARTS_DRILL)">再练一次</button>
+      </aside>
+      <aside v-if="!pauseCaseOpen && grabHud" class="fr-grab" data-testid="grab-prompt">
+        <strong>被抓住了</strong>
+        <div class="fr-grab-time"><i :style="{transform: 'scaleX(' + grabHud.time + ')'}" /></div>
+        <div :class="{ unavailable: !grabHud.blade }">
+          <kbd>V</kbd> / <kbd>空格</kbd>
+          {{ grabHud.blade ? '刺击推开　刀 −' + GRAB.knifeCost : '刀耐久不足' }}
         </div>
+        <div :class="{ unavailable: !grabHud.stamina }">
+          连按 <kbd>F</kbd> {{ grabHud.count }}/{{ GRAB.presses }}
+          {{ grabHud.stamina ? '挣脱　生命 −' + GRAB.struggleCost : '生命不足' }}
+        </div>
+      </aside>
+      <footer v-if="!pauseCaseOpen && !runActiveCombat.outcome" class="fr-bottom">
+        <span>生命 {{ runActiveCombat.hp }}　刀 {{ runActiveCombat.knife }}</span>
+        <span v-if="!isFirearm(runActiveCombat)" class="fr-ammo-num" :class="{ 'is-empty': activeAmmoReadout.empty }">
+          {{ runActiveCombat.activeSlot.label }}
+          <strong>{{ activeAmmoReadout.main }}</strong><span>{{ activeAmmoReadout.sub }}</span>
+        </span>
       </footer>
+      <button v-if="!pauseCaseOpen && (!runActiveCombat.outcome || drill)" class="fr-pause"
+        @mousedown.stop @click="toggleTacticalPause">Tab 暂停</button>
 
       <div v-if="pauseCaseOpen" class="fr-modal-backdrop" @mousedown.stop>
         <div class="fr-modal">
-          <h3>战术暂停 · 当前星标连线</h3>
+          <h3>战术暂停 · {{ drill ? drillModes[drillMode] : runNextWave.label }}</h3>
+          <p class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
+          <p class="fr-desc">鼠标移向上下边缘可抬头或低头。A / D 走位，S 后撤，E 蹲伏，空格格挡或弹反，V 挥刀，F 踢击或处决。</p>
+          <p class="fr-desc">贴身横移容易引来扑抓。蹲下或后撤可躲开。被抓时按 V 或空格耗刀刺退，或连按 F 四次消耗 8 点生命挣脱。</p>
+          <p v-if="!drill" class="fr-desc">举枪后按住左键给轨炮蓄力，松开左键发射。Shift + 左键使用冰矛、蓄力陨石或强化激光。星杖举起扫过敌人后按左键齐射。</p>
+          <span v-if="hasShieldActive">护盾就绪</span>
+          <span v-if="runActiveCombat.mutator">{{ runActiveCombat.mutator.name }}</span>
+          <div class="fr-top-actions" @mousedown.stop>
+            <div v-if="drill" class="fr-style-pills">
+              <button v-for="(name,i) in drillModes" :key="name" type="button" class="fr-style-chip"
+                :data-testid="'drill-'+i" :class="{ 'is-active':drillMode===i }" @click="startDrill(i)">{{ name }}</button>
+              <button class="fr-style-chip" @click="exitToTitle">退出</button>
+            </div>
+            <div v-else class="fr-style-pills">
+              <button
+                v-for="st in STYLE_OPTIONS"
+                :key="st"
+                type="button"
+                class="fr-style-chip"
+                :class="{ 'is-active': renderStyle === st }"
+                :data-testid="`run-hud-style-${st}`"
+                @click="setRenderStyle(st)"
+              >
+                {{ CORRIDOR_STYLE_LABELS[st] }}
+              </button>
+              <small>720P</small>
+            </div>
+            <button
+              type="button"
+              class="fr-btn"
+              data-testid="run-sfx-toggle"
+              @mousedown.stop
+              @click="togglePlaceholderSfx"
+            >
+              占位音：{{ sfxEnabled ? '开' : '关' }}
+            </button>
+          </div>
+          <div class="fr-belt">
+            <button
+              v-for="(s, idx) in runActiveCombat.slots"
+              :key="s.key"
+              type="button"
+              class="fr-slot"
+              :class="{ 'is-active': idx === runActiveCombat.activeSlotIndex }"
+              @click="selectCombatSlot(idx)"
+            >
+              <img class="fr-slot-art" :src="slotArt(s.weaponId ?? s.key, s.label)" alt="" />
+              <kbd>{{ idx + 1 }}</kbd>
+              <span class="fr-slot-label">{{ s.label.slice(0, 4) }}</span>
+              <em v-if="s.count !== undefined">{{ s.count }}</em>
+            </button>
+          </div>
           <p class="fr-desc">暂停期间冻结战斗推进，不可排队攻击。</p>
           <div class="fr-pill-list">
             <span v-for="(lk, i) in runActiveCombat.activeModLinks" :key="i" class="fr-pill">{{ lk }}</span>
@@ -1899,7 +2074,7 @@ onUnmounted(() => {
           <button
             type="button"
             class="fr-primary-btn"
-            @click="pauseCaseOpen = false; if (run.activeCombat) run.activeCombat.paused = false;"
+            @click="toggleTacticalPause"
           >
             继续交战 (TAB)
           </button>
@@ -2168,7 +2343,7 @@ onUnmounted(() => {
 }
 .fr-style-chip.is-active { border-color: #fbbf24; color: #fde68a; background: rgba(251, 191, 36, 0.16); }
 .fr-style-chip.is-tier { border-color: rgba(56, 189, 248, 0.45); color: #7dd3fc; }
-.fr-top-actions { display: flex; align-items: center; gap: 6px; }
+.fr-dim { color: #94a3b8; }
 .fr-mutator-mini, .fr-shield-mini {
   font-size: 10px; padding: 1px 6px; border-radius: 4px;
   background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.35); color: #7dd3fc;
@@ -2250,47 +2425,46 @@ onUnmounted(() => {
 }
 .fr-stage { position: relative; width: 100%; height: 100%; overflow: hidden; cursor: none; background: #04060a; }
 .fr-stage.is-paused { cursor: default; }
-.fr-fps-canvas, .fr-flash-veil {
-  position: absolute; inset: 0; width: 100%; height: 100%;
+.fr-fps-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.fr-pause {
+  position: absolute; right: 18px; top: 12px; padding: 4px; background: none; border: 0;
+  color: #cbd5e1; font-size: 12px; cursor: pointer; text-shadow: 0 1px 3px #000;
 }
-.fr-flash-veil { pointer-events: none; background: rgba(248, 250, 252, 0.72); }
-.fr-tactical-status { color: #9ad4b2; font-size: 11px; white-space: nowrap; }
-.fr-top {
-  position: absolute; top: 10px; left: 12px; right: 12px; z-index: 6;
-  display: flex; justify-content: space-between; align-items: center; gap: 10px; pointer-events: none;
+.fr-top-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.fr-top-actions .fr-style-pills { flex-wrap: wrap; }
+.fr-parts {
+  position: absolute; z-index: 5; top: 58px; left: 12px; display: grid; gap: 8px;
+  padding: 12px 14px; background: rgba(8, 10, 13, .85); border-left: 2px solid #c7a466;
+  color: #dddcd6; font-size: 13px; pointer-events: none; font-variant-numeric: tabular-nums;
 }
-.fr-top > * { pointer-events: auto; }
-.fr-chip, .fr-btn, .fr-alert {
+.fr-parts strong, .fr-parts .broken { color: #f0c781; }
+.fr-parts b { display: inline-block; width: 52px; }
+.fr-parts small { color: #b6bdc5; font-size: 12px; }
+.fr-parts button { justify-content: center; pointer-events: auto; }
+.fr-btn {
   background: rgba(5, 8, 14, 0.78); border: 1px solid rgba(255,255,255,0.14);
   border-radius: 6px; padding: 5px 10px; font-size: 12px; color: #e2e8f0;
   display: flex; align-items: center; gap: 6px; cursor: pointer;
 }
-.fr-dot { width: 7px; height: 7px; border-radius: 50%; background: #fbbf24; }
-.fr-dim { color: #94a3b8; }
-.fr-alert.is-yellow { border-color: #fef08a; color: #fef08a; }
+.fr-grab {
+  position: absolute; left: 50%; bottom: 11%; transform: translateX(-50%);
+  width: min(294px, 85%); padding: 12px 18px; pointer-events: none;
+  color: #fff1db; background: linear-gradient(100deg, #25130eea, #090e14ee);
+  border-top: 2px solid #f48856; box-shadow: 0 6px 26px #0007;
+  display: grid; gap: 8px; font-size: 14px; font-variant-numeric: tabular-nums;
+}
+.fr-grab strong { color: #ffb57f; letter-spacing: .15em; }
+.fr-grab kbd { color: #fff; font-weight: 700; padding: 1px 5px; border: 1px solid #a19b90; border-radius: 3px; }
+.fr-grab .unavailable { opacity: .55; }
+.fr-grab-time { height: 4px; background: #ffffff26; }
+.fr-grab-time i { display: block; height: 100%; transform-origin: left; background: #ff8751; }
 .fr-bottom {
-  position: absolute; bottom: 10px; left: 12px; right: 12px; z-index: 6;
-  display: flex; justify-content: space-between; align-items: flex-end; gap: 10px;
+  position: absolute; bottom: 18px; left: 22px; right: 22px; pointer-events: none;
+  display: flex; justify-content: space-between; align-items: baseline;
+  font-variant-numeric: tabular-nums; font-size: 14px; color: #e2e8f0;
+  text-shadow: 0 1px 3px #000, 0 0 6px #000;
 }
-.fr-ecg {
-  width: 148px; background: rgba(4,7,12,0.84); border: 1px solid rgba(74,222,128,0.4); border-radius: 6px; padding: 6px 8px;
-}
-.fr-ecg.tone-caution { border-color: rgba(250,204,21,0.6); }
-.fr-ecg.tone-danger { border-color: rgba(248,113,113,0.75); }
-.fr-ecg svg { width: 100%; height: 24px; fill: none; stroke: #4ade80; stroke-width: 2; }
-.fr-vitals { display: flex; justify-content: space-between; font-size: 11px; }
-.fr-vitals .is-low b { color: #fb923c; }
-.fr-vitals .is-broken b { color: #f87171; }
-.fr-sta-track {
-  margin-top: 4px; height: 4px; width: 100%; border-radius: 2px;
-  background: rgba(15, 23, 42, 0.9); overflow: hidden;
-  border: 1px solid rgba(148, 163, 184, 0.25);
-}
-.fr-sta-track.is-broken { border-color: #ef4444; box-shadow: 0 0 6px rgba(239, 68, 68, 0.65); }
-.fr-sta-fill { height: 100%; background: #38bdf8; transition: width 0.06s linear; }
-.fr-sta-fill.is-knife { background: #cbd5e1; }
-.fr-sta-fill.is-low { background: #fb923c; }
-.fr-belt { display: flex; gap: 6px; }
+.fr-belt { display: flex; gap: 6px; flex-wrap: wrap; }
 .fr-slot {
   position: relative; width: 68px; height: 50px; overflow: hidden;
   display: flex; align-items: flex-end; justify-content: center; padding-bottom: 3px;
@@ -2305,18 +2479,11 @@ onUnmounted(() => {
 .fr-slot.is-active { border-color: #fbbf24; background: rgba(251,191,36,0.16); }
 .fr-slot kbd { position: absolute; top: 2px; left: 4px; font-size: 9px; color: #94a3b8; z-index: 2; }
 .fr-slot em { position: absolute; top: 2px; right: 4px; font-style: normal; font-size: 9px; color: #7dd3fc; z-index: 2; }
-.fr-ammo-panel {
-  background: rgba(4,7,12,0.84); border: 1px solid rgba(255,255,255,0.12); border-radius: 6px; padding: 6px 10px; text-align: right;
-}
 .fr-ammo-num strong { font-size: 22px; color: #f8fafc; font-family: Consolas, monospace; }
 .fr-ammo-num.is-empty strong { color: #f87171; }
 .fr-ammo-num span { font-size: 11px; color: #94a3b8; margin-left: 4px; }
-.fr-ammo-panel small { display: block; font-size: 10px; color: #a8b6c0; line-height: 1.3; max-width: 290px; }
-.fr-threats { position: absolute; top: 38px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; width: min(94%, 600px); pointer-events: none; }
-.fr-threats .fr-alert { color: #ffc48c; background: rgba(26, 13, 9, .85); }
-.fr-threats .fr-alert.is-yellow { color: #fff2ac; border-color: #fef08a; }
 .fr-modal-backdrop { position: absolute; inset: 0; background: rgba(2,6,23,0.72); z-index: 20; display: grid; place-items: center; }
-.fr-modal { width: 360px; background: #0f172a; border: 1px solid rgba(251,191,36,0.5); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.fr-modal { width: min(600px, 90%); max-height: 90%; overflow: auto; box-sizing: border-box; background: #0f172a; border: 1px solid rgba(251,191,36,0.5); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
 .fr-center-panel { width: 100%; height: 100%; display: grid; place-items: center; padding: 16px; box-sizing: border-box; overflow: auto; }
 .fr-report-wrap { width: min(920px, 100%); display: flex; flex-direction: column; gap: 12px; }
 .fr-report-wrap h2 { margin: 0; color: #fbbf24; font-size: 20px; }

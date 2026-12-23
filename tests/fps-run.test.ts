@@ -189,6 +189,7 @@ test('FpsRunController progresses cleanly through 3 stages (report -> draft -> r
     }
     const c = run.startCombat();
     assert.equal(run.phase, 'combat');
+    assert.equal(c.room, ['loading', 'corridor', 'junction'][stage]);
     for (const e of c.livingEnemies) {
       e.hp = 0;
     }

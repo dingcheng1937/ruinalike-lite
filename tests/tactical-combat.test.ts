@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { TacticalPlayer, createEnemyAttack } from '../packages/combat-core/tactical.ts';
-import { projectTacticalEnemy, strikeDepth } from '../packages/combat-space/tactical-projection.ts';
+import { enemyMotion } from '../packages/modules/depth-combat/components/fps/enemy-motion.ts';
+import { loadingBayWave } from '../packages/modules/depth-combat/engine/fps-run.ts';
+import { projectTacticalEnemy, roomSurface, strikeDepth } from '../packages/combat-space/tactical-projection.ts';
+import { FpsVfxPool } from '../packages/modules/depth-combat/components/hud/fps-vfx.ts';
 import {
   ENEMY_SPECS,
+  PART_DRILL_THROWER,
+  enemyViewDepth,
   FpsArenaEngine,
 } from '../packages/modules/depth-combat/engine/fps-arena-engine.ts';
 import { createFpsRunCatalog } from '../packages/modules/depth-combat/engine/fps-run-catalog.ts';
@@ -20,7 +25,79 @@ import {
   resolveRe4WeaponSpec,
 } from '../packages/modules/depth-combat/engine/fps-weapons.ts';
 
-function createEncounter(attackIndex = 0, rng: () => number = () => 0.99) {
+function partsEncounter(spec = PART_DRILL_THROWER) {
+  const c = new FpsArenaEngine(createFpsRunCatalog(), {
+    tacticalMovement: true,
+    rng: () => 0.99,
+    customWave: { key: 'drill', label: 'parts', desc: '', enemies: [{ spec, distance: spec.range }] },
+  });
+  const hit = (part: 'hand' | 'legs', pellets = 1) => c.fireWeapon(
+    { ...c.activeSpecs.sls_pistol, pellets },
+    Array.from({ length: pellets }, () => ({ enemyUid: c.enemies[0].uid, part })),
+    { consumeResource: false },
+  );
+  return { c, foe: c.enemies[0], hit };
+}
+
+test('A4: one shot interrupts once, a second disarms only this thrower until reset', () => {
+  const { c, foe, hit } = partsEncounter();
+  for (let i = 0; i < 150 && !foe.chargeMs; i++) c.step(0.01);
+  assert.equal(foe.tacticalAttack?.windupKind, 'axe');
+  assert.equal(enemyMotion(foe).pose, 1);
+  hit('hand', 3);
+  assert.equal(c.stats.interrupts, 1);
+  assert.equal(foe.chargeMs, 0);
+  assert.equal(foe.tacticalAttack, undefined);
+  assert.equal(foe.spec.ranged, true);
+  assert.equal(foe.limbHits?.hand, 1);
+  assert.equal(enemyMotion(foe).pose, 2);
+  hit('hand');
+  assert.equal(foe.spec.ranged, false);
+  assert.ok(!foe.spec.parts.includes('hand'));
+  for (let i = 0; i < 900 && !foe.chargeMs; i++) c.step(0.01);
+  assert.equal(c.enemies[0].tacticalAttack?.windupKind, 'fast');
+  assert.equal(c.incomingAxes.length, 0);
+  c.resetWave();
+  assert.deepEqual(c.enemies[0].limbHits, { hand: 0, legs: 0 });
+  assert.ok(c.enemies[0].spec.ranged && c.enemies[0].spec.parts.includes('hand'));
+  const normal = partsEncounter(ENEMY_SPECS.thrower);
+  normal.hit('hand');
+  normal.hit('hand');
+  assert.equal(normal.foe.limbHits, undefined);
+  assert.equal(normal.foe.spec.ranged, true);
+});
+
+test('A4: disarming does not cancel an axe in flight', () => {
+  const { c, hit } = partsEncounter();
+  for (let i = 0; i < 350 && !c.incomingAxes.length; i++) c.step(0.01);
+  assert.equal(c.incomingAxes.length, 1);
+  const hp = c.hp;
+  hit('hand');
+  hit('hand');
+  assert.equal(c.stats.interrupts, 0);
+  assert.equal(c.incomingAxes.length, 1);
+  for (let i = 0; i < 100; i++) c.step(0.01);
+  assert.ok(c.hp < hp);
+});
+
+test('A4: the second leg hit halves approach speed beyond the temporary slow', () => {
+  const travel = (shots: number) => {
+    const { c, foe, hit } = partsEncounter();
+    for (let i = 0; i < shots; i++) hit('legs');
+    assert.ok(foe.slowMs > 0);
+    foe.distance = 10;
+    for (let i = 0; i < 250; i++) c.step(0.01);
+    assert.equal(foe.slowMs, 0);
+    const start = foe.distance;
+    for (let i = 0; i < 100; i++) c.step(0.01);
+    return start - foe.distance;
+  };
+  const normal = travel(1);
+  assert.ok(normal > 0);
+  assert.ok(Math.abs(travel(2) - normal / 2) < 0.001);
+});
+
+function createEncounter(attackIndex = 0, rng: () => number = () => 0.99, direction = 0, start = 0) {
   const enemy = ENEMY_SPECS.infected;
   const combat = new FpsArenaEngine(createFpsRunCatalog(), {
     tacticalMovement: true,
@@ -34,6 +111,8 @@ function createEncounter(attackIndex = 0, rng: () => number = () => 0.99) {
   });
   combat.enemies[0].restMs = 0;
   combat.enemies[0].attackIndex = attackIndex;
+  combat.tactical!.position = start;
+  combat.tactical!.direction = direction;
   combat.step(0.41);
   return combat;
 }
@@ -187,11 +266,14 @@ test('knife parry (-2, instant stagger) vs passive guard (-10, 0 HP damage, reco
   grab.step(0.85);
   assert.equal(grab.grabbedByUid, grab.enemies[0].uid);
   const knifeBeforeEsc = grab.knife;
+  const hpBeforeEsc = grab.enemies[0].hp;
   const escEv = grab.triggerGrabEscape();
   assert.ok(escEv && escEv.label.includes('脱困'));
   assert.equal(grab.grabbedByUid, null);
   assert.equal(grab.knife, knifeBeforeEsc - 20);
   assert.equal(grab.hp, 100);
+  assert.equal(grab.enemies[0].hp, hpBeforeEsc - 25);
+  assert.ok(grab.enemies[0].distance >= 2.8);
 
   // Without durability, player takes full grab damage when timer expires
   const noKnifeGrab = createEncounter(3);
@@ -202,6 +284,105 @@ test('knife parry (-2, instant stagger) vs passive guard (-10, 0 HP damage, reco
   noKnifeGrab.step(1.5);
   assert.equal(noKnifeGrab.grabbedByUid, null);
   assert.equal(noKnifeGrab.hp, 74);
+  assert.ok(noKnifeGrab.enemies[0].distance <= noKnifeGrab.enemies[0].spec.range);
+});
+
+test('lateral grab rolls once on real movement and can be dodged or ducked', () => {
+  for (const avoid of ['crouch', 'backstep', 'none']) {
+    const c = createEncounter(0, () => .69, 1);
+    const e = c.enemies[0];
+    assert.equal(e.tacticalAttack?.isGrab, true);
+    c.tactical!.direction = 0;
+    if (avoid === 'crouch') assert.ok(c.toggleCrouch());
+    if (avoid === 'backstep') assert.ok(c.triggerBackstep());
+    for (let i = 0; i < 70; i++) c.step(.01);
+    assert.equal(Boolean(c.grabbedByUid), avoid === 'none', avoid);
+    assert.equal(c.hp, 100);
+  }
+  assert.equal(createEncounter(0, () => .7, -1).enemies[0].tacticalAttack?.windupKind, 'fast');
+  assert.equal(createEncounter(0, () => 0, 1, 1.2).enemies[0].tacticalAttack?.windupKind, 'fast');
+  const locked = createEncounter(0, () => 0);
+  locked.tactical!.direction = 1;
+  locked.step(.1);
+  assert.equal(locked.enemies[0].tacticalAttack?.windupKind, 'fast');
+});
+
+test('struggle charges only the fourth input, cannot self-kill and resets on timeout', () => {
+  const c = createEncounter(3);
+  c.step(.7);
+  assert.ok(c.grabbedByUid);
+  const hp = c.enemies[0].hp;
+  const knife = c.knife;
+  assert.equal(c.triggerBackstep(), null);
+  assert.equal(c.toggleCrouch(), false);
+  for (let i = 0; i < 3; i++) assert.equal(c.struggle(), null);
+  assert.equal(c.hp, 100);
+  c.paused = true;
+  c.step(2);
+  assert.equal(c.struggle(), null);
+  assert.equal(c.struggleCount, 3);
+  c.paused = false;
+  assert.equal(c.struggle()?.kind, 'safe');
+  assert.equal(c.hp, 92);
+  assert.equal(c.knife, knife);
+  assert.equal(c.grabbedByUid, null);
+  assert.equal(c.struggleCount, 0);
+  assert.equal(c.enemies[0].hp, hp);
+  assert.ok(c.enemies[0].distance >= 2.8);
+  const low = createEncounter(3);
+  low.step(.7);
+  low.hp = 8;
+  for (let i = 0; i < 4; i++) low.struggle();
+  assert.equal(low.hp, 8);
+  assert.ok(low.grabbedByUid);
+  low.step(1.41);
+  assert.equal(low.grabbedByUid, null);
+  assert.equal(low.outcome, 'defeated');
+});
+
+test('a close enemy holds ground through recovery and chains another attack', () => {
+  const c = createEncounter();
+  const e = c.enemies[0];
+  for (let i = 0; i < 400 && e.attackIndex === 1; i++) {
+    const z = e.distance;
+    c.step(.01);
+    assert.ok(e.distance <= z);
+  }
+  assert.equal(e.attackIndex, 2);
+});
+
+test('walking transfers weight unevenly and stops on attack', () => {
+  const e = createEncounter().enemies[0];
+  e.chargeMs = 0;
+  e.aiState = 'approach';
+  e.walkWeight = 1;
+  e.walkPhase = Math.PI / 2;
+  const step = enemyMotion(e).stride;
+  e.walkPhase += Math.PI;
+  const drag = enemyMotion(e).stride;
+  assert.ok(step > .8 && drag < 0 && Math.abs(drag) < step / 2);
+  e.chargeMs = 50;
+  assert.equal(enemyMotion(e).stride, 0);
+});
+
+test('surface rays respect walls and all range impacts emit world particles', () => {
+  assert.equal(roomSurface(640, 240, 1280, 720, 'loading', 0, 0), 'wall');
+  assert.equal(roomSurface(640, 480, 1280, 720, 'corridor', 0, 0), 'floor');
+  assert.equal(roomSurface(840, 480, 1280, 720, 'corridor', 1.2, 0), 'wall');
+  const pool = new FpsVfxPool();
+  for (const material of ['body', 'head', 'metal', 'target', 'wall', 'floor'] as const) {
+    pool.clear();
+    pool.impact(300, 200, material);
+    assert.ok(pool.particles.length > 0 && pool.particles.every(p => p.space === 'world'));
+  }
+  for (const type of ['brass', '12g', '556', '338', null] as const) {
+    pool.ejectShell(type, { x: 410, y: 355, angle: 0 });
+  }
+  assert.equal(pool.shells.length, 4);
+  assert.equal(pool.shells[0].x, 440);
+  assert.equal(pool.shells[0].y, 415);
+  pool.step(2, 2);
+  assert.equal(pool.shells.length, 0);
 });
 
 test('free kick grants invuln + prone state (pose=4) -> knife-stab finisher (-18) -> getup armor', () => {
@@ -259,6 +440,80 @@ test('light slash vs hold thrust bonus in recovery window', () => {
   assert.ok(f.hp < hp0 - 50);
 });
 
+test('depleted blade keeps a weak light attack without free control or finishers', () => {
+  for (const durability of [0, 1]) {
+    const c = createEncounter();
+    c.knife = durability;
+    const foe = c.enemies[0];
+    const { hp, chargeMs, stance, distance } = foe;
+    assert.deepEqual(c.triggerQuickKnife('thrust'), []);
+    assert.equal(c.triggerQuickKnife('light')[0].dmg, 6);
+    assert.equal(foe.hp, hp - 6);
+    assert.deepEqual([foe.chargeMs, foe.stance, foe.distance], [chargeMs, stance, distance]);
+    assert.equal(foe.winceMs ?? 0, 0);
+    assert.equal(c.stats.interrupts, 0);
+    c.paused = true;
+    c.step(1);
+    c.paused = false;
+    c.step(0.49);
+    assert.deepEqual(c.triggerQuickKnife('light'), []);
+    c.step(0.01);
+    assert.equal(c.triggerQuickKnife('light')[0].dmg, 6);
+    c.step(0.1);
+    assert.ok(c.hp < 100, 'weak attacks must not cancel the strike');
+    c.step(0.5);
+    foe.downMs = 500;
+    foe.hp = 7;
+    assert.equal(c.triggerQuickKnife('light')[0].dmg, 6);
+    c.step(0.5);
+    assert.equal(c.triggerQuickKnife('light')[0].dmg, 1);
+    assert.equal(c.outcome, 'victory');
+    assert.equal(c.knife, durability);
+  }
+});
+
+test('repeated guard taps spend once per incoming strike, durable grip never makes parry free', () => {
+  for (const [durability, cost] of [[12, 2], [2, 2], [1, 1]]) {
+    const c = createEncounter();
+    c.knife = durability;
+    if (cost === 1) {
+      const knife = c.board.placed.find((i) => i.id === 'combat_knife')!;
+      const [grip] = c.board.addItemToTray('durable_grip');
+      assert.ok(c.board.placeFromTray(grip.uid, knife.x - 1, knife.y, 0).ok);
+      assert.ok(c.hasCore('combat_knife', 'durable_grip'));
+    }
+    c.step(0.36);
+    for (let i = 0; i < 6; i++) {
+      c.triggerGuard();
+      c.releaseGuard();
+    }
+    c.step(0.28);
+    assert.equal(c.stats.parries, 1);
+    assert.equal(c.knife, durability - cost);
+    if (c.knife > 0) continue;
+    for (let i = 0; i < 800 && c.hp === 100; i++) {
+      c.triggerGuard();
+      c.step(0.01);
+    }
+    assert.ok(c.hp < 100, 'the next strike must connect after the blade breaks');
+    assert.equal(c.stats.parries, 1);
+    assert.equal(c.stats.blocks, 0);
+    assert.equal(c.knife, 0);
+  }
+});
+
+test('zero durability hides the parry prompt but preserves sidestepping', () => {
+  const c = createEncounter();
+  c.knife = 0;
+  c.step(0.36);
+  assert.equal(c.isEnemyInYellowWindow(c.enemies[0]), false);
+  c.triggerGuard();
+  assert.ok(c.tactical!.shift(1));
+  c.step(0.22);
+  assert.equal(c.stats.dodges, 1);
+  assert.equal(c.hp, 100);
+});
+
 test('three enemies rotate cleanly around the player and airborne axes keep their target', () => {
   for (const edge of [-1.2, 0, 1.2]) {
     const c = new FpsArenaEngine(createFpsRunCatalog(), {
@@ -306,6 +561,37 @@ test('close-range perspective keeps growing and strike depth peaks on contact', 
   assert.equal(strikeDepth(1.6, 0, 1), strikeDepth(1.6, 1));
 });
 
+test('melee frames the chest, with legs reachable by looking down through both strike timings', () => {
+  for (const height of [360, 720, 1080]) {
+    let previousHeight = 0;
+    for (const z of [4, 2.51, 2.5, 2.49, 2, 1.6, 1.55, 1.31, 1.2]) {
+      const p = projectTacticalEnemy(0, z, height * 16 / 9, height);
+      assert.ok(p.height > previousHeight);
+      previousHeight = p.height;
+      const chest = (p.y - p.height * .54) / height;
+      assert.ok(chest >= .48 && chest <= .68, 'the chest must not jump above the reticle during approach');
+      const low = projectTacticalEnemy(0, z, height * 16 / 9, height, 1);
+      assert.ok(low.y < p.y, 'lowering the camera moves the enemy up');
+      if (z <= 1.6) {
+        const upperLeg = p.y - p.height * (1 - 189 / 300);
+        assert.ok(upperLeg > height * .9 && upperLeg < height * 1.25);
+        assert.ok(p.y - p.height * .54 < height * .51);
+      }
+    }
+  }
+  for (const index of [0, 1]) {
+    const c = createEncounter(index);
+    const e = c.enemies[0];
+    const duration = e.tacticalAttack!.windupMs!;
+    for (let t = e.chargeMs; t < duration - 10; t += 10) c.step(0.01);
+    assert.equal(e.aiState, 'lunge');
+    const before = enemyViewDepth(e);
+    assert.ok(before < e.visualDistance - 0.18);
+    c.step(0.01);
+    assert.ok(Math.abs(before - enemyViewDepth(e)) < 0.04);
+  }
+});
+
 test('crouch improves spread stability', () => {
   const weapon = resolveRe4WeaponSpec('sls_pistol');
   const standAim = createFpsAimState();
@@ -315,4 +601,131 @@ test('crouch improves spread stability', () => {
     computeEffectiveSpread(weapon, crouchAim, FPS_JUICE_PRESETS.tactical) <
       computeEffectiveSpread(weapon, standAim, FPS_JUICE_PRESETS.tactical),
   );
+});
+
+test('loading bay holds flanks at range then keeps both attackers viable at either edge', () => {
+  for (const x of [-1.2, 0, 1.2]) {
+    const c = new FpsArenaEngine(createFpsRunCatalog(), {
+      tacticalMovement: true, customWave: loadingBayWave(), rng: () => .99,
+    });
+    c.tactical!.position = x;
+    assert.deepEqual(c.enemies.map(e => e.distance), [8, 10]);
+    const attackers = new Set<string>();
+    for (let frame = 0; frame < 1200; frame++) {
+      c.step(1/60);
+      if (frame === 240) {
+        assert.ok(c.enemies[1].distance >= 7.4);
+        assert.ok(c.enemies[1].lanePosition! - c.enemies[0].lanePosition! > 1.7);
+      }
+      const active = c.enemies.filter(e => e.chargeMs > 0);
+      assert.ok(active.length <= 1);
+      for (const e of active) attackers.add(e.uid);
+    }
+    assert.equal(attackers.size, 2);
+    assert.ok(c.hp < 100);
+  }
+});
+
+test('early torso hit leaves the axe raised, commitment keeps time and recovery is visible', () => {
+  const c = createEncounter();
+  const e = c.enemies[0];
+  const shoot = () => c.fireWeapon(c.activeSpecs.sls_pistol, [{enemyUid:e.uid,part:'body'}], {consumeResource:false});
+  const locked = e.tacticalAttack;
+  shoot();
+  assert.equal(e.winceMs, 150);
+  assert.equal(enemyMotion(e).pose, 1);
+  c.step(.08);
+  assert.equal(e.tacticalAttack, locked);
+  assert.ok(enemyMotion(e).height < 1);
+  c.step(.08);
+  c.step(.32);
+  assert.ok(c.isEnemyInYellowWindow(e));
+  e.winceGuardMs = 0;
+  shoot();
+  assert.equal(e.winceMs, 0);
+  c.step(.18);
+  assert.equal(enemyMotion(e).pose, 0, 'the weapon drops before contact');
+  c.step(.07);
+  assert.equal(e.aiState, 'recovery');
+  assert.equal(enemyMotion(e).pose, 0);
+  assert.equal(e.chargeMs, 0);
+});
+
+test('leg break and close shotgun cancel the locked attack and give distinct poses', () => {
+  for (const shotgun of [false,true]) {
+    const c = createEncounter();
+    const e = c.enemies[0];
+    if (!shotgun) e.stance = 12;
+    c.fireWeapon(shotgun ? c.activeSpecs.m870_shotgun : c.activeSpecs.sls_pistol,
+      [{enemyUid:e.uid,part:shotgun ? 'body' : 'legs'}], {consumeResource:false});
+    assert.equal(e.chargeMs, 0);
+    assert.equal(e.tacticalAttack, undefined);
+    assert.equal(enemyMotion(e).pose, shotgun ? 4 : 3);
+    assert.ok(!c.isEnemyInYellowWindow(e));
+    c.step(.6);
+    assert.equal(c.hp, 100);
+  }
+});
+
+test('grab, cut and heavy anticipation are distinct. A kill leaves no target during the fall', () => {
+  const motions = [0,1,3].map(index => {
+    const c = createEncounter(index);
+    c.step(.26);
+    return enemyMotion(c.enemies[0]);
+  });
+  assert.ok(motions[0].swayAngle < 0 && motions[1].swayAngle > 0);
+  assert.equal(motions[2].pose, 0);
+  assert.ok(motions[2].height < motions[0].height);
+  const c = createEncounter();
+  const e = c.enemies[0];
+  e.hp = 1;
+  c.fireWeapon(c.activeSpecs.sls_pistol,[{enemyUid:e.uid,part:'head'}],{consumeResource:false});
+  assert.equal(c.livingEnemies.length, 0);
+  assert.equal(enemyMotion(e,.05).pose, 2);
+  assert.equal(enemyMotion(e,.32).pose, 4);
+});
+
+test('Spectrum shotgun applies falloff separately per enemy, charges one shell and records one shot',()=>{
+ const c = new FpsArenaEngine(createFpsRunCatalog(),{
+   tacticalMovement:true, rng:()=>0.99,
+   customWave:{key:'drill',label:'depths',desc:'',enemies:[4,7,11].map(distance=>({spec:ENEMY_SPECS.infected,distance}))},
+ });
+ const gun=c.activeSpecs.m870_shotgun;
+ const before=c.enemies.map(e=>e.hp);
+ const shells=c.ammoPools.shotgun.mag;
+ const hits=c.enemies.flatMap(e=>Array.from({length:2},()=>({enemyUid:e.uid,part:'body' as const})));
+ c.fireWeapon(gun,hits,{hitObject:true});
+ assert.deepEqual(c.enemies.map((e,i)=>before[i]-e.hp),[14,8,4]);
+ assert.equal(c.ammoPools.shotgun.mag,shells-1);
+ assert.equal(c.stats.shotsHit,1);
+ assert.equal(c.stats.shotsFired,1);
+ assert.equal(c.stats.misses,0);
+});
+
+test('Spectrum grid stores independent magazines and one reserve per ammunition type',()=>{
+ const c=new FpsArenaEngine(createFpsRunCatalog(),{tacticalMovement:true,ammoMode:'grid',usePlacedWeaponsOnly:true});
+ c.board.placed=[];c.board.tray=[];c.board.rebuildOccupancy();
+ const put=(id:string,x:number,y:number,count=1)=>{
+   const item=c.board.addItemToTray(id,count)[0];
+   assert.ok(c.board.placeFromTray(item.uid,x,y,0).ok);
+ };
+ put('sls_pistol',0,0);put('vector_smg',2,0);
+ for(let y=0;y<2;y++)for(let x=4;x<7;x++)put('pistol_round',x,y,10);
+ c.syncFromBoard();
+ c.resetWave('mixed');
+ const fire=()=>c.fireWeapon(c.activeWeapon,[]);
+ c.selectSlot(0);
+ assert.deepEqual(c.activeAmmo,{mag:10,magMax:10,reserve:17});
+ fire();
+ c.selectSlot(1);
+ assert.deepEqual(c.activeAmmo,{mag:33,magMax:33,reserve:17});
+ fire();fire();
+ assert.equal(c.completeReload(),2);
+ c.selectSlot(0);
+ assert.deepEqual(c.activeAmmo,{mag:9,magMax:10,reserve:15});
+ assert.equal(c.countGridAmmo('pistol_round'),57);
+ assert.equal(c.completeReload(),1);
+ c.selectSlot(1);
+ assert.equal(c.activeAmmo?.reserve,14);
+ assert.equal(c.countGridAmmo('pistol_round'),57);
 });

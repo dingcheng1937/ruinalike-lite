@@ -228,7 +228,7 @@ function exitToTitle(): void {
             <div class="sb-panel">
               <h3>核心战斗要点</h3>
               <ul class="sb-tips">
-                <li><strong>举枪收束：</strong>右键稳枪真后坐，满收束爆头/打腿立刻出踉跄</li>
+                <li><strong>举枪收束：</strong>按住右键，准星出现后左键射击。等准星收紧再打头或腿</li>
                 <li><strong>免费体术：</strong>踉跄后按 F 免费回旋踢，震退并撞晕周围敌人</li>
                 <li><strong>小刀生存：</strong>Space 弹反（黄窗几乎零耗刀），V 随时一键快刀</li>
               </ul>
@@ -265,13 +265,14 @@ function exitToTitle(): void {
           <div class="sb-modal-block">
             <h4>键鼠操作速查</h4>
             <ul class="sb-keymap">
-              <li><kbd>鼠标左键</kbd><span>开火 / 凌空击落飞斧 / 引爆机关</span></li>
-              <li><kbd>鼠标右键</kbd><span>举枪精瞄收束（满收束高硬直）</span></li>
+              <li><kbd>鼠标左键</kbd><span>准星出现后射击 / 击落飞斧 / 引爆机关</span></li>
+              <li><kbd>鼠标右键</kbd><span>按住举枪，松开立即停火</span></li>
               <li><kbd>A / D</kbd><span>左右走位调整视角与站位</span></li>
               <li><kbd>S</kbd><span>后撤步拉开纵深距离</span></li>
               <li><kbd>SPACE</kbd><span>一键小刀格挡 / 白金闪光完美弹反</span></li>
               <li><kbd>V</kbd><span>一键快刀挥砍打断与近身补刀</span></li>
-              <li><kbd>E</kbd><span>蹲伏躲飞斧/扑抓并稳枪</span></li>
+              <li><kbd>E</kbd><span>蹲伏躲飞斧或扑抓，贴脸横移易引发扑抓</span></li>
+              <li><kbd>被抓</kbd><span>V 或空格刺退（刀 −20），连按 F 四次挣脱（生命 −8）</span></li>
               <li><kbd>F</kbd><span>踉跄敌人免费回旋踢（震退周围）</span></li>
               <li><kbd>C</kbd><span>狙击开镜屏息稳枪</span></li>
               <li><kbd>R</kbd><span>整备旋转物品 / 战斗换弹散热</span></li>

@@ -1,6 +1,10 @@
+import type { FirearmMotion } from '../../engine/firearm-motion';
+import { drawFirearm } from '../hud/firearm-view';
+import { enemyMotion, FALL_SECONDS } from './enemy-motion';
 import { enemyViewDepth } from '../../engine/fps-arena-engine';
 import type { ArenaEnemy, ArenaEnvProp, ArenaEvent, ArenaIncomingAxe, FpsArenaEngine } from '../../engine/fps-arena-engine';
 import {
+  computeEffectiveSpread,
   screenToWorld,
   worldToScreen,
   type FpsAimState,
@@ -10,7 +14,7 @@ import {
 import type { FpsJuiceConfig, FpsWeaponSpec } from '../../engine/fps-weapons';
 import { labels, type Part } from '../../engine/track';
 import { TACTICAL_LANE_WIDTH, projectTacticalEnemy, projectTacticalGround } from '../../../../combat-space/tactical-projection';
-import { drawTacticalAttack, drawTacticalCorridor, tacticalAttackLabel, type TacticalCorridorTextures } from '../../../../combat-view/tactical-corridor';
+import { drawTacticalCorridor, tacticalAttackLabel, type TacticalCorridorTextures } from '../../../../combat-view/tactical-corridor';
 import { SPECTRUM_HAND_QUAD } from '../hud/combat-art/spectrum';
 import {
   computeSpriteFogFactor,
@@ -43,6 +47,8 @@ export interface WorldEnemyLayout {
   hud: HudEnemy;
   sheet: SpriteSheetKey;
   pose: number;
+  swayAngle: number;
+  stride?: number;
   parts: Part[];
   x: number;
   y: number;
@@ -103,16 +109,49 @@ export interface FpsRenderCanvasContext {
   renderStyle: CorridorStylePresetId;
   ps1Tier: Ps1ResolutionTier;
   screenAim: { x: number; y: number };
+  showReticle?: boolean;
   worldAim: { x: number; y: number };
   lastMuzzle: { x: number; y: number };
   lockedEnemyUids: readonly string[];
   impact?: { kind: string; side: string; timer: number; height: string };
+  fallAge?: ReadonlyMap<string, number>;
   damageArc?: { side: 'left' | 'center' | 'right'; timer: number };
   kickTimer?: number;
   knifeSlashTimer?: number;
+  firearm?: FirearmMotion;
   knifeThrustProgress?: number;
   worldW?: number;
   worldH?: number;
+}
+
+/** A short directional edge cue leaves the target and reticle clear. */
+function drawContactCue(
+  c: CanvasRenderingContext2D, width: number, height: number,
+  impact: NonNullable<FpsRenderCanvasContext['impact']>,
+) {
+  const life = Math.min(1, impact.timer / .32);
+  const parry = impact.kind === 'parry';
+  const blocked = impact.kind === 'block';
+  const hurt = impact.kind === 'hurt';
+  const color = hurt ? '#ff5644' : parry ? '#7af6ff' : blocked ? '#ffca64' : '#c1e1e3';
+  const side = impact.side === 'left' ? -1 : impact.side === 'right' ? 1 : 0;
+  c.save();
+  c.translate(width * (.5 + side * .37), height * (impact.height === 'high' ? .17 : .35));
+  c.rotate(.94 * side);
+  c.globalAlpha = Math.sqrt(life);
+  c.strokeStyle = color;
+  c.shadowColor = color;
+  c.shadowBlur = parry ? 14 : 7;
+  c.lineCap = 'round';
+  const r = Math.min(width, height) * (.24 + (1-life) * .05);
+  c.lineWidth = hurt ? 5 : blocked ? 4 : 2;
+  if (!hurt && !blocked && !parry) c.setLineDash([r * .12, r * .06]);
+  for (let i=0; i<(parry ? 2 : 1); i++) {
+    c.beginPath();
+    c.arc(0, r, r + i*7, -Math.PI*.66, -Math.PI*.34);
+    c.stroke();
+  }
+  c.restore();
 }
 
 export function enemyToHudShape(e: ArenaEnemy, engine: FpsArenaEngine): HudEnemy {
@@ -136,6 +175,28 @@ export function enemyToHudShape(e: ArenaEnemy, engine: FpsArenaEngine): HudEnemy
   };
 }
 
+function tacticalLayout(
+  e: ArenaEnemy, engine: FpsArenaEngine, worldW: number, worldH: number, age?: number,
+): WorldEnemyLayout {
+  const player = engine.tactical!;
+  const hud = enemyToHudShape(e, engine);
+  const { sheet } = resolveEnemyVisual(hud, false);
+  const motion = enemyMotion(e, age);
+  const p = projectTacticalEnemy((e.lanePosition ?? 0) - player.position,
+    enemyViewDepth(e), worldW, worldH, player.crouchProgress, e.spec.range);
+  // Pivot close-range motion around the sternum, keeping the head and knees reachable.
+  const pivot = p.close * p.height * .54;
+  const angle = motion.swayAngle * .08;
+  const lift = motion.pose === 4 ? Math.max(0, p.y - worldH * .95) : 0;
+  return {
+    enemy: e, hud, sheet, pose: motion.pose, swayAngle: motion.swayAngle, stride: motion.stride,
+    parts: e.revealed ? e.spec.parts : ['shell'],
+    x: p.x + p.width * motion.drift - Math.sin(angle) * pivot * motion.height,
+    y: p.y - lift + pivot * (Math.cos(angle) * motion.height - 1),
+    width: p.width * motion.width, height: p.height * motion.height,
+  };
+}
+
 export function computeWorldEnemies(
   engine: FpsArenaEngine,
   noSway = false,
@@ -144,37 +205,16 @@ export function computeWorldEnemies(
 ): WorldEnemyLayout[] {
   const living = [...engine.livingEnemies].sort((a, b) => b.visualDistance - a.visualDistance);
   return living.map((e, idx) => {
+    if (engine.tactical) return tacticalLayout(e, engine, worldW, worldH);
     const hud = enemyToHudShape(e, engine);
-    const recoil = engine.tactical
-      ? Boolean(e.parriedMs || (e.winceMs ?? 0) > 0 || (e.recentHitMs > 90 && !e.chargeMs && (e.stunMs || e.restMs > 0 || e.recentHitPart === 'head')))
-      : e.recentHitMs > 0;
-    const vis = resolveEnemyVisual(hud, recoil);
-    if (engine.tactical) {
-      let pose = vis.pose;
-      if ((e.proneMs ?? 0) > 0) pose = 4;
-      else if ((e.downMs > 0 && e.staggerKind === 'knee') || (e.getupMs ?? 0) > 0) pose = 3;
-      else if ((e.downMs > 0 && e.staggerKind === 'face') || (e.winceMs ?? 0) > 0 || e.parriedMs) pose = 2;
-      else if (e.chargeMs > 0 || e.spec.ranged) pose = 1;
-      else pose = 0;
-
-      const p = projectTacticalEnemy((e.lanePosition ?? 0) - engine.tactical.position, enemyViewDepth(e), worldW, worldH, engine.tactical.crouchProgress);
-      // One transform for hit testing, decals and drawing. Keep the feet anchored.
-      const flinch = Math.sin(Math.PI * Math.min(1, e.recentHitMs / 260));
-      const lungeStretch = e.aiState === 'lunge' ? 1.06 : 1;
-      const leg = pose === 4 ? 0 : e.downMs > 0 ? .12 : e.legStagger * .095;
-      const recoilDepth = e.parriedMs ? .13 * Math.sin(Math.PI*e.parriedMs/320)
-        : flinch * (e.recentHitPart === 'head' ? .055 : e.recentHitPart === 'body' ? .024 : 0);
-      const proneLift = pose === 4 ? Math.round(p.height * 0.22) : 0;
-      return { enemy: e, hud, sheet: vis.sheet, pose,
-        parts: e.revealed ? e.spec.parts : ['shell'], x: p.x, y: p.y - proneLift,
-        width: p.width * (1-recoilDepth) * lungeStretch, height: p.height * (1-leg-recoilDepth) * lungeStretch };
-    }
+    const vis = resolveEnemyVisual(hud, e.recentHitMs > 0);
     const proj = projectEnemy(hud, idx, living.length, worldW / worldH, noSway);
     return {
       enemy: e,
       hud,
       sheet: vis.sheet,
       pose: vis.pose,
+      swayAngle: e.swayAngle,
       parts: e.revealed ? e.spec.parts : ['shell'],
       x: proj.x * worldW,
       y: proj.footY * worldH,
@@ -281,7 +321,7 @@ export function hitTestWorldAll(
       y: l.y,
       width: l.width,
       height: l.height,
-      swayAngle: l.enemy.swayAngle,
+      swayAngle: l.swayAngle, stride: l.stride,
     });
     if (res) {
       hits.push({ layout: l, part: res.part, lx: res.lx, ly: res.ly });
@@ -333,6 +373,10 @@ export function spawnArenaEventFeedback(
     const wx = ev.wx ?? center?.x ?? fallbackWx;
     const wy = ev.wy ?? center?.y ?? fallbackWy;
 
+    if (engine.tactical && (ev.kind === 'shield_absorb' || ev.kind === 'axe_intercept' || ev.kind === 'prop')) {
+      aim.hitmarkerType = ev.kind === 'shield_absorb' ? 'armor' : 'hit';
+      aim.hitmarkerTimer = .14;
+    }
     if (ev.kind === 'miss') {
       aim.hitmarkerTimer = 0.12;
       aim.hitmarkerType = 'miss';
@@ -367,7 +411,9 @@ export function spawnArenaEventFeedback(
       if (showVfx) {
         vfx.spawnShockwave(wx, wy, 90, ev.kind === 'axe_intercept' ? '#fbbf24' : '#7dd3fc', 0.3);
         vfx.spawnSparks(wx, wy, 18, ev.color, 'world');
-        vfx.spawnText(wx, wy - 20, ev.label, ev.color, true);
+        // Keep the chest clear for the follow-up kick prompt.
+        const parryY = engine.tactical && ev.kind === 'parry' ? worldH * 0.3 : wy - 20;
+        vfx.spawnText(wx, parryY, ev.label, ev.color, true);
       }
     } else if (ev.kind === 'prop') {
       if (allowHitstop) aim.hitstopTimer = 0.045;
@@ -403,8 +449,10 @@ export function spawnArenaEventFeedback(
       ev.kind === 'chain' ||
       ev.kind === 'burn'
     ) {
-      aim.hitmarkerTimer = 0.16;
-      aim.hitmarkerType = ev.isArmor ? 'armor' : ev.isCrit ? 'crit' : 'hit';
+      if (!engine.tactical || (ev.kind !== 'burn' && ev.kind !== 'execute' && ev.kind !== 'aoe')) {
+        aim.hitmarkerTimer = 0.16;
+        aim.hitmarkerType = ev.isArmor ? 'armor' : ev.isCrit ? 'crit' : 'hit';
+      }
       // Layer feedback: only crits, staggers, heavy combos, or shotgun blasts trigger hitstop
       const strongHit = Boolean(ev.isCrit || ev.kind === 'shatter' || ev.kind === 'overload' || ev.sfx === 'stagger');
       if (engine.tactical && ev.kind === 'hit' && engine.activeWeapon.pellets > 1 && allowHitstop) {
@@ -425,7 +473,10 @@ export function spawnArenaEventFeedback(
         } else {
           vfx.spawnSparks(wx, wy, ev.isCrit ? 12 : 6, ev.color, 'world');
         }
-        vfx.spawnText(wx + (Math.random() - 0.5) * 14, wy - 16, ev.label, ev.color, !!ev.big);
+        const textX = ev.isQuickKnife
+          ? wx + (wx > worldW / 2 ? -1 : 1) * worldW * 0.11
+          : wx + (Math.random() - 0.5) * 14;
+        vfx.spawnText(textX, wy - 16, ev.label, ev.color, !!ev.big);
       }
     }
   }
@@ -470,6 +521,39 @@ export function drawFoggedPropImage(
  * - Pass B renders crisp non-pixelated tactical HUD bars, hover outlines, laser sight,
  *   sniper scope, and dynamic crosshair directly onto the overlay canvas.
  */
+function drawSpectrumReticle(
+  ctx: CanvasRenderingContext2D,
+  center: { x: number; y: number },
+  weapon: FpsWeaponSpec,
+  aim: FpsAimState,
+  juice: FpsJuiceConfig,
+): void {
+  const spread = computeEffectiveSpread(weapon, aim, juice);
+  const settling = Math.max(0, 1 - aim.focusProgress / 0.85);
+  const gap = weapon.pellets > 1 ? spread : 4 + settling * 10 + Math.min(6, aim.bloom * 0.25);
+  ctx.save();
+  ctx.translate(center.x, center.y);
+  ctx.beginPath();
+  for (let i = 0; i < 4; i++) {
+    ctx.moveTo(gap, 0);
+    ctx.lineTo(gap + 7, 0);
+    ctx.rotate(Math.PI / 2);
+  }
+  ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, 2, 0, Math.PI * 2);
+  ctx.strokeStyle = '#111';
+  ctx.stroke();
+  ctx.fillStyle = weapon.hasLaser ? '#ff4545' : '#fff';
+  ctx.fill();
+  ctx.restore();
+}
+
 export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number; y: number } {
   const overlayCtx = ctx.canvas.getContext('2d');
   if (!overlayCtx) return ctx.lastMuzzle;
@@ -518,7 +602,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   }
 
   const scale = ctx.baseScale * cam.zoom;
-  const hoverCheck = hitTestWorldAll(
+  const hoverCheck: WorldHitTestResult = engine.tactical ? { hits: [] } : hitTestWorldAll(
     engine,
     spriteBank,
     worldAim.x,
@@ -549,14 +633,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   spriteCtx.translate(-cam.camX, -cam.camY);
 
   if (engine.tactical) {
-    drawTacticalCorridor(spriteCtx, worldW, worldH, engine.mutator?.atmosphere ?? 'standard', renderStyle, ctx.corridorTextures, engine.tactical);
-    for (const l of layouts) {
-      const e = l.enemy;
-      if (e.chargeMs > 0 && e.tacticalAttack) drawTacticalAttack(spriteCtx, e.tacticalAttack, e.distance, worldW, worldH, engine.isEnemyInYellowWindow(e), engine.tactical);
-    }
-    for (const axe of engine.incomingAxes) {
-      if (axe.tacticalAttack) drawTacticalAttack(spriteCtx, axe.tacticalAttack, axe.startDist, worldW, worldH, engine.isAxeInYellowWindow(axe), engine.tactical);
-    }
+    drawTacticalCorridor(spriteCtx, worldW, worldH, engine.mutator?.atmosphere ?? 'standard', renderStyle, ctx.corridorTextures, engine.tactical, engine.room);
   }
 
   const drawProp = (pl: WorldPropLayout) => {
@@ -603,30 +680,32 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
         y: l.y,
         width: l.width,
         height: l.height,
-        swayAngle: e.swayAngle,
-        hitFlash: e.hitFlash,
-        chill: e.chill,
-        frozen: e.frozenTimer > 0,
-        burning: e.burnTimer > 0,
+        swayAngle: l.swayAngle, stride: l.stride,
+        hitFlash: engine.tactical
+          ? Math.min(e.hitFlash, Math.max(0, 1 - (ctx.fallAge?.get(e.uid) ?? 0) * 8))
+          : e.hitFlash,
+        chill: engine.tactical ? 0 : e.chill,
+        frozen: !engine.tactical && e.frozenTimer > 0,
+        burning: !engine.tactical && e.burnTimer > 0,
         down: !engine.tactical && e.downMs > 0,
         unknown: !e.revealed,
         legStagger: engine.tactical ? 0 : e.legStagger,
         fogAmount: enemyFog,
         fogColor: atmSpec.fogColorCss,
-        shieldActive: e.shieldHp > 0 && engine.blindMs <= 0,
+        shieldActive: !engine.tactical && e.shieldHp > 0 && engine.blindMs <= 0,
         regenerating:
-          !!e.spec.regenPerSec &&
+          !engine.tactical && !!e.spec.regenPerSec &&
           e.burnTimer <= 0 &&
           e.frozenTimer <= 0 &&
           e.hp < e.spec.maxHp,
-        enraged: e.enraged,
-        stunned: e.stunMs > 0,
-        counterWindow: Boolean(engine.tactical && (e.counterWindowMs ?? 0) > 0),
+        enraged: !engine.tactical && e.enraged,
+        stunned: !engine.tactical && e.stunMs > 0,
       },
-      e.decals,
+      engine.tactical ? [] : e.decals,
       {
+        localFlash: Boolean(engine.tactical),
+        flashPoint: engine.tactical ? e.decals.at(-1) : undefined,
         nowMs: now,
-        localFlash: Boolean(engine.tactical && e.recentHitMs > 0),
         parts: l.parts,
         hoverPart: hoveredHit?.layout.enemy.uid === e.uid ? hoveredHit.part : null,
       },
@@ -634,6 +713,15 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   };
 
   if (engine.tactical) {
+    // Corpses never enter computeWorldEnemies or obscure a live target.
+    for (const e of engine.enemies) {
+      const age = ctx.fallAge?.get(e.uid);
+      if (e.hp > 0 || age === undefined || age >= FALL_SECONDS) continue;
+      spriteCtx.save();
+      spriteCtx.globalAlpha = Math.min(1, (FALL_SECONDS - age) / .23);
+      drawEnemy(tacticalLayout(e, engine, worldW, worldH, age));
+      spriteCtx.restore();
+    }
     const layers = [
       ...props.map((p) => ({ depth: p.prop.distance, draw: () => drawProp(p) })),
       ...layouts.map((l) => ({ depth: l.enemy.visualDistance, draw: () => drawEnemy(l) })),
@@ -667,7 +755,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     spriteCtx.restore();
   }
 
-  const beamDraw = aim.beamActive
+  const beamDraw = !engine.tactical && aim.beamActive
     ? {
         x1: screenToWorld(ctx.lastMuzzle.x, ctx.lastMuzzle.y, vp, cam).x,
         y1: screenToWorld(ctx.lastMuzzle.x, ctx.lastMuzzle.y, vp, cam).y,
@@ -681,11 +769,11 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   vfx.drawParticles(spriteCtx, 'world');
   spriteCtx.restore();
 
-  vfx.drawShells(spriteCtx);
+  if (!engine.tactical) vfx.drawShells(spriteCtx);
   vfx.drawParticles(spriteCtx, 'screen');
 
   let nextMuzzle = ctx.lastMuzzle;
-  const inScope = w.optic === 'scope' && aim.adsProgress > 0.58;
+  const inScope = !aim.reloading && !engine.tactical?.guardHeld && w.optic === 'scope' && aim.adsProgress > 0.58;
   const handsImg = spriteBank.handsImage;
   const specQuad = SPECTRUM_HAND_QUAD[w.id];
   const specSheetImg = specQuad
@@ -694,15 +782,18 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       : spriteBank.handsScifiImage
     : null;
   const impact = ctx.impact;
-  const reaction = impact ? Math.sin(Math.PI*impact.timer/.32) : 0;
-  const push = impact?.kind === 'hurt' ? 46 : impact?.kind === 'block' ? 22 : impact?.kind === 'parry' ? -25 : 0;
-  const dx = reaction * push * (impact?.side === 'left' ? 1 : impact?.side === 'right' ? -1 : 0);
-  const dy = (engine.tactical?.crouchProgress ?? 0)*height*.035 + reaction*push;
+  const dy = (engine.tactical?.crouchProgress ?? 0) * height * 0.035;
   if (engine.tactical) {
     spriteCtx.save();
-    spriteCtx.translate(dx, dy);
+    spriteCtx.translate(0, dy);
   }
-  if (inScope) {
+  if (engine.grabbedByUid) {
+    // Both hands are pinned. Do not fall back to a different weapon sheet.
+    nextMuzzle = { x: width / 2, y: height };
+  } else if (ctx.firearm) {
+    const { x, y } = ctx.firearm.gunPose;
+    nextMuzzle = { x, y: y - dy };
+  } else if (inScope) {
     nextMuzzle = { x: width * 0.55, y: height * 0.8 };
   } else if (specQuad && specSheetImg) {
     const m = drawSpectrumHandsViewmodel(
@@ -738,86 +829,34 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   }
   if (engine.tactical) {
     spriteCtx.restore();
-    nextMuzzle = { x: nextMuzzle.x + dx, y: nextMuzzle.y + dy };
+    nextMuzzle = { x: nextMuzzle.x, y: nextMuzzle.y + dy };
     if (spriteCtx !== overlayCtx && ctx.worldSpriteCanvas) {
       overlayCtx.save();
       overlayCtx.imageSmoothingEnabled = renderStyle !== 'ps1_retro';
       overlayCtx.drawImage(ctx.worldSpriteCanvas, 0, 0, width, height);
       overlayCtx.restore();
     }
-  }
 
-  if (engine.tactical) {
-    // Keep the lower corridor clean (no debug position bar in RE4R immersion mode).
-    // Draw RE4R kick sweep & quick-knife slash arc right over the foreground.
-    const slashT = ctx.knifeSlashTimer ?? 0;
-    if (slashT > 0) {
-      const p = 1 - slashT / 0.22;
-      overlayCtx.save();
-      overlayCtx.globalAlpha = Math.max(0, 1 - p * 1.15);
-      overlayCtx.strokeStyle = '#e2e8f0';
-      overlayCtx.shadowColor = '#7dd3fc';
-      overlayCtx.shadowBlur = 14;
-      overlayCtx.lineWidth = Math.max(2, 11 * (1 - p));
-      overlayCtx.beginPath();
-      overlayCtx.moveTo(width * (0.2 + p * 0.14), height * (0.72 - p * 0.1));
-      overlayCtx.quadraticCurveTo(width * 0.52, height * 0.42, width * (0.86 - p * 0.06), height * (0.26 + p * 0.12));
-      overlayCtx.stroke();
-      overlayCtx.restore();
-    }
-    const kickT = ctx.kickTimer ?? 0;
-    if (kickT > 0) {
-      const p = 1 - kickT / 0.28;
-      overlayCtx.save();
-      overlayCtx.globalAlpha = Math.max(0, 0.9 * (1 - p));
-      const g = overlayCtx.createRadialGradient(width * 0.5, height * 0.52, 18, width * 0.5, height * 0.52, width * 0.52);
-      g.addColorStop(0, 'rgba(250, 204, 21, 0.28)');
-      g.addColorStop(0.5, 'rgba(251, 146, 60, 0.16)');
-      g.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      overlayCtx.fillStyle = g;
-      overlayCtx.fillRect(0, 0, width, height);
-      overlayCtx.strokeStyle = '#fef08a';
-      overlayCtx.lineWidth = Math.max(2, 14 * (1 - p));
-      overlayCtx.beginPath();
-      overlayCtx.arc(width * 0.5, height * 0.56, width * (0.14 + p * 0.26), Math.PI * 0.15, Math.PI * 0.85);
-      overlayCtx.stroke();
-      overlayCtx.restore();
-    }
-  }
+    if (ctx.firearm) drawFirearm(overlayCtx, ctx.firearm);
+    vfx.drawShells(overlayCtx);
 
-  // ============== PASS B: CRISP TACTICAL HUD OVERLAY ==============
-  overlayCtx.save();
-  overlayCtx.translate(width / 2 + cam.shakeX, height / 2 + cam.shakeY);
-  overlayCtx.scale(scale, scale);
-  overlayCtx.translate(-cam.camX, -cam.camY);
-
-  for (const pl of props) {
-    const isHover = hoverCheck.prop?.prop.id === pl.prop.id;
-    if (engine.tactical && !isHover) continue;
+    // Keep cues attached to the attacker's silhouette.
     overlayCtx.save();
-    if (isHover) {
-      overlayCtx.strokeStyle = pl.prop.kind === 'barrel' ? '#fb923c' : '#38bdf8';
-      overlayCtx.lineWidth = 2;
-      overlayCtx.strokeRect(pl.x - pl.size * 0.44, pl.y - pl.size, pl.size * 0.88, pl.size);
-    }
-    if (!engine.tactical) {
-      overlayCtx.font = 'bold 9.5px "JetBrains Mono", Consolas, monospace';
-      overlayCtx.textAlign = 'center';
-      overlayCtx.fillStyle = pl.prop.kind === 'barrel' ? '#fdba74' : '#7dd3fc';
-      overlayCtx.fillText(pl.prop.kind === 'barrel' ? '爆燃油桶' : '高压电箱', pl.x, pl.y - pl.size - 6);
-    }
-    overlayCtx.restore();
-  }
-
-  for (const l of layouts) {
-    const e = l.enemy;
-    if (engine.tactical) {
+    overlayCtx.translate(width / 2 + cam.shakeX, height / 2 + cam.shakeY);
+    overlayCtx.scale(scale, scale);
+    overlayCtx.translate(-cam.camX, -cam.camY);
+    for (const l of layouts) {
+      const e = l.enemy;
       const yellow = engine.isEnemyInYellowWindow(e);
-      if (e.chargeMs > 0 && !e.spec.ranged) {
-        const effWindup = Math.max(1, e.spec.windupMs * (e.enraged ? 0.72 : 1));
+      if (e.chargeMs > 0 && !e.defended) {
+        const effWindup = Math.max(1, e.tacticalAttack?.windupMs ?? e.spec.windupMs * (e.enraged ? 0.72 : 1));
         const prog = Math.min(1, e.chargeMs / effWindup);
-        const starX = Math.max(60, Math.min(worldW - 60, l.x - l.width * 0.28));
-        const starY = Math.max(88, Math.min(worldH - 160, l.y - l.height * 0.68));
+        const lift = l.height * (e.tacticalAttack?.isGrab ? .53 : l.height > worldH ? .62 : .84);
+        const visibleX = Math.max(0, width / (2 * scale) - 60);
+        const visibleY = Math.max(0, height / (2 * scale) - 64);
+        const starX = Math.max(cam.camX - visibleX, Math.min(cam.camX + visibleX,
+          l.x - l.width * .28 + Math.sin(l.swayAngle * .08) * lift));
+        const starY = Math.max(cam.camY - visibleY, Math.min(cam.camY + visibleY, l.y - lift));
         const r = yellow ? 26 + Math.sin(now * 0.04) * 5 : 8 + prog * 10;
         overlayCtx.save();
         overlayCtx.translate(starX, starY);
@@ -848,75 +887,46 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
           overlayCtx.fill();
         }
         overlayCtx.restore();
-
-        if (yellow || e.tacticalAttack?.isGrab) {
-          const prompt = yellow ? '[SPACE] 弹反' : '[E] 蹲伏';
-          overlayCtx.save();
-          overlayCtx.font = 'bold 13px "JetBrains Mono", Consolas, monospace';
-          const tw = overlayCtx.measureText(prompt).width + 20;
-          const px = worldW * 0.5 - tw / 2;
-          const py = worldH - 138;
-          overlayCtx.fillStyle = 'rgba(4, 7, 12, 0.86)';
-          overlayCtx.strokeStyle = yellow ? '#fef08a' : '#fb923c';
-          overlayCtx.lineWidth = 1.8;
-          overlayCtx.beginPath();
-          overlayCtx.roundRect(px, py, tw, 26, 6);
-          overlayCtx.fill();
-          overlayCtx.stroke();
-          overlayCtx.fillStyle = yellow ? '#fef08a' : '#fdba74';
-          overlayCtx.textAlign = 'center';
-          overlayCtx.fillText(prompt, worldW * 0.5, py + 17.5);
-          overlayCtx.restore();
-        }
       }
-
-      if (l.hud.executable) {
-        // RE4R iconic chest-mounted melee kick badge with countdown bar
-        const bx = Math.max(80, Math.min(worldW - 80, l.x));
-        const by = Math.max(120, Math.min(worldH - 140, l.y - l.height * 0.54));
-        const rem = Math.max(0, Math.min(1, e.downMs / 2800));
-        overlayCtx.save();
-        overlayCtx.font = 'bold 13px "JetBrains Mono", Consolas, monospace';
-        const label = '[F] 踹飞';
-        const tw = overlayCtx.measureText(label).width + 24;
-        overlayCtx.fillStyle = 'rgba(10, 12, 18, 0.88)';
-        overlayCtx.strokeStyle = '#facc15';
-        overlayCtx.lineWidth = 2;
-        overlayCtx.beginPath();
-        overlayCtx.roundRect(bx - tw / 2, by - 14, tw, 28, 7);
-        overlayCtx.fill();
-        overlayCtx.stroke();
-        overlayCtx.fillStyle = '#fde047';
-        overlayCtx.textAlign = 'center';
-        overlayCtx.fillText(label, bx, by + 4.5);
-        overlayCtx.fillStyle = '#facc15';
-        overlayCtx.fillRect(bx - tw / 2 + 4, by + 10, (tw - 8) * rem, 2.5);
-        overlayCtx.restore();
-      } else if (engine.getProneFinishTarget()?.uid === e.uid) {
-        // Grounded prone enemy knife-stab finisher prompt (-18 durability)
-        const bx = Math.max(88, Math.min(worldW - 88, l.x));
-        const by = Math.max(180, Math.min(worldH - 120, l.y - l.height * 0.24));
-        const rem = Math.max(0, Math.min(1, (e.proneMs ?? 0) / 3200));
-        overlayCtx.save();
-        overlayCtx.font = 'bold 12px "JetBrains Mono", Consolas, monospace';
-        const label = '[F] 刀刺处决';
-        const tw = overlayCtx.measureText(label).width + 24;
-        overlayCtx.fillStyle = 'rgba(18, 8, 8, 0.9)';
-        overlayCtx.strokeStyle = engine.knife >= 18 ? '#fb923c' : '#64748b';
-        overlayCtx.lineWidth = 2;
-        overlayCtx.beginPath();
-        overlayCtx.roundRect(bx - tw / 2, by - 13, tw, 26, 6);
-        overlayCtx.fill();
-        overlayCtx.stroke();
-        overlayCtx.fillStyle = engine.knife >= 18 ? '#fdba74' : '#94a3b8';
-        overlayCtx.textAlign = 'center';
-        overlayCtx.fillText(label, bx, by + 4);
-        overlayCtx.fillStyle = '#fb923c';
-        overlayCtx.fillRect(bx - tw / 2 + 4, by + 9.5, (tw - 8) * rem, 2.5);
-        overlayCtx.restore();
-      }
-      continue;
     }
+    for (const axe of engine.incomingAxes) {
+      if (!engine.isAxeInYellowWindow(axe)) continue;
+      const st = getAxeWorldState(engine, axe, noSway, worldW, worldH);
+      overlayCtx.strokeStyle = '#fef08a';
+      overlayCtx.lineWidth = 2;
+      overlayCtx.beginPath();
+      overlayCtx.arc(st.x, st.y, st.r + 5, 0, Math.PI * 2);
+      overlayCtx.stroke();
+    }
+    overlayCtx.restore();
+    if (impact && impact.timer > 0) drawContactCue(overlayCtx, width, height, impact);
+    if (!ctx.firearm && ctx.showReticle) drawSpectrumReticle(overlayCtx, screenAim, w, aim, juice);
+    return nextMuzzle;
+  }
+
+  // ============== PASS B: CRISP TACTICAL HUD OVERLAY ==============
+  overlayCtx.save();
+  overlayCtx.translate(width / 2 + cam.shakeX, height / 2 + cam.shakeY);
+  overlayCtx.scale(scale, scale);
+  overlayCtx.translate(-cam.camX, -cam.camY);
+
+  for (const pl of props) {
+    const isHover = hoverCheck.prop?.prop.id === pl.prop.id;
+    overlayCtx.save();
+    if (isHover) {
+      overlayCtx.strokeStyle = pl.prop.kind === 'barrel' ? '#fb923c' : '#38bdf8';
+      overlayCtx.lineWidth = 2;
+      overlayCtx.strokeRect(pl.x - pl.size * 0.44, pl.y - pl.size, pl.size * 0.88, pl.size);
+    }
+    overlayCtx.font = 'bold 9.5px "JetBrains Mono", Consolas, monospace';
+    overlayCtx.textAlign = 'center';
+    overlayCtx.fillStyle = pl.prop.kind === 'barrel' ? '#fdba74' : '#7dd3fc';
+    overlayCtx.fillText(pl.prop.kind === 'barrel' ? '爆燃油桶' : '高压电箱', pl.x, pl.y - pl.size - 6);
+    overlayCtx.restore();
+  }
+
+  for (const l of layouts) {
+    const e = l.enemy;
     drawEnemyTacticalHud(overlayCtx, {
       x: l.x,
       y: l.y - l.height - 8,
@@ -999,7 +1009,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   if (inScope) {
     drawSniperScopeOverlay(overlayCtx, aim, screenAim, { width, height }, now);
   }
-  const drawLaser = !inScope && w.hasLaser && engine.guardRemainingMs <= 0 && (!engine.tactical || aim.adsProgress > 0.2);
+  const drawLaser = !inScope && w.hasLaser && engine.guardRemainingMs <= 0;
   if (drawLaser) {
     drawLaserSightBeam(
       overlayCtx,
@@ -1029,48 +1039,17 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   let hoverLabel = '';
   let isOutOfRange = false;
   if (hoverCheck.axe) {
-    hoverLabel = engine.tactical ? '' : '飞斧 · 射击击落!';
+    hoverLabel = '飞斧 · 射击击落!';
   } else if (hoverCheck.prop) {
-    hoverLabel = engine.tactical
-      ? ''
-      : hoverCheck.prop.prop.kind === 'barrel'
+    hoverLabel = hoverCheck.prop.prop.kind === 'barrel'
         ? '油桶 · 射击引爆挂火'
         : '电箱 · 射击麻痹过载';
   } else if (hoveredHit) {
     const foe = hoveredHit.layout.enemy;
     isOutOfRange = foe.distance > w.range;
-    hoverLabel = engine.tactical
-      ? ''
-      : `${foe.uid} ${labels[hoveredHit.part]} · ${foe.distance.toFixed(1)}m${isOutOfRange ? ' 超距' : ''}`;
+    hoverLabel = `${foe.uid} ${labels[hoveredHit.part]} · ${foe.distance.toFixed(1)}m${isOutOfRange ? ' 超距' : ''}`;
   }
 
-  if (engine.tactical && engine.grabbedByUid) {
-    overlayCtx.save();
-    const gr = overlayCtx.createRadialGradient(width / 2, height / 2, height * 0.2, width / 2, height / 2, width * 0.6);
-    gr.addColorStop(0, 'rgba(127, 29, 29, 0)');
-    gr.addColorStop(1, 'rgba(220, 38, 38, 0.52)');
-    overlayCtx.fillStyle = gr;
-    overlayCtx.fillRect(0, 0, width, height);
-    const prompt = '[SPACE / V] 拔刀挣脱';
-    overlayCtx.font = 'bold 16px "JetBrains Mono", Consolas, monospace';
-    const tw = overlayCtx.measureText(prompt).width + 30;
-    overlayCtx.fillStyle = 'rgba(15, 6, 6, 0.92)';
-    overlayCtx.strokeStyle = '#ef4444';
-    overlayCtx.lineWidth = 2.4;
-    overlayCtx.beginPath();
-    overlayCtx.roundRect(width / 2 - tw / 2, height * 0.68 - 18, tw, 36, 8);
-    overlayCtx.fill();
-    overlayCtx.stroke();
-    overlayCtx.fillStyle = '#fef08a';
-    overlayCtx.textAlign = 'center';
-    overlayCtx.fillText(prompt, width / 2, height * 0.68 + 6);
-    overlayCtx.restore();
-  }
-
-  const anyParryPrompt =
-    Boolean(engine.tactical) &&
-    (engine.livingEnemies.some((e) => engine.isEnemyInYellowWindow(e)) ||
-      engine.incomingAxes.some((axe) => engine.isAxeInYellowWindow(axe)));
   const pool = engine.activeAmmo;
   drawDynamicReticle(overlayCtx, w, aim, screenAim, juice, {
     inScope,
@@ -1082,9 +1061,8 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     hoverLabel,
     knifeRatio: engine.maxKnife > 0 ? engine.knife / engine.maxKnife : 0,
     showKnifeArc: Boolean(
-      engine.tactical && (engine.guardRemainingMs > 0 || (ctx.knifeThrustProgress ?? 0) > 0 || engine.grabbedByUid),
+      engine.guardRemainingMs > 0 || (ctx.knifeThrustProgress ?? 0) > 0 || engine.grabbedByUid,
     ),
-    parryPrompt: anyParryPrompt,
   });
 
   return nextMuzzle;
