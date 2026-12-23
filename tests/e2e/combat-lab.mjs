@@ -218,6 +218,89 @@ try {
   await page.getByText('耗尽防御刀').click();
   assert.equal((await state()).knife, 0);
 
+  // Focused V2 gun range. Use the drawn viewport, with no test-only aim assist.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(url + 'gun-range', { waitUntil: 'networkidle' });
+  await page.getByTestId('gun-range').waitFor();
+  const gunStep = (ms = 0) => page.evaluate(ms => {
+    window.advanceTime(ms);
+    return JSON.parse(window.render_game_to_text());
+  }, ms);
+  const lane = await page.locator('canvas').boundingBox();
+  const rightButton = { button: 'right' };
+  await gunStep();
+  await page.mouse.move(lane.width / 2, lane.y + lane.height / 2);
+  await page.mouse.click(lane.width / 2, lane.y + lane.height / 2);
+  assert.equal((await gunStep()).stats.fired, 0);
+  await page.mouse.down(rightButton);
+  await gunStep(480);
+  await page.mouse.move(lane.width / 2, lane.y + lane.height / 2 + 86);
+  const aimed = await gunStep(1050);
+  assert.ok(aimed.ready && aimed.camera.camY > 360);
+  const plate = aimed.targets.find(t => t.id === 'popper2');
+  assert.ok(Math.hypot(aimed.sight.x - plate.x, aimed.sight.y - plate.y) < 18);
+  await page.mouse.down();
+  const struck = await gunStep(25);
+  assert.deepEqual(struck.last.center, aimed.sight);
+  assert.equal(struck.last.hits[0]?.id, 'popper2');
+  assert.equal(struck.stats.hits, 1);
+  assert.equal(struck.mag, 14);
+  await page.screenshot({ path: path.join(runDir, 'gun-range-hit.png') });
+  await page.mouse.up();
+  await page.mouse.up(rightButton);
+  await page.keyboard.press('r');
+  assert.equal((await gunStep(100)).reloading, true);
+  const reloaded = await gunStep(1200);
+  assert.equal(reloaded.mag, 15);
+  assert.equal(reloaded.reserve, 44);
+  await page.keyboard.press('x');
+  await page.keyboard.press('v');
+  await page.keyboard.press('m');
+  await page.keyboard.press('2');
+  await page.mouse.down(rightButton);
+  const fixed = await gunStep(500);
+  assert.ok(!fixed.follow && !fixed.feedback && !fixed.moving);
+  assert.equal(fixed.camera.camY, 360);
+  await page.keyboard.down('d');
+  const rightEdge = await gunStep(1060);
+  await page.keyboard.up('d');
+  await page.keyboard.down('a');
+  const leftEdge = await gunStep(2110);
+  await page.keyboard.up('a');
+  assert.equal(rightEdge.position, 1);
+  assert.equal(leftEdge.position, -1);
+  assert.ok(leftEdge.gunPose.angle > 0 && rightEdge.gunPose.angle < 0);
+  assert.ok(Math.abs(leftEdge.sight.x - rightEdge.sight.x) < 90);
+  assert.ok((await gunStep(1500)).fatigue < 0.7);
+  assert.equal((await gunStep(12000)).fatigue, 1);
+  await page.mouse.up(rightButton);
+  assert.equal((await gunStep(2000)).fatigue, 0);
+  await page.keyboard.press('t');
+  await page.mouse.up(rightButton);
+  await page.mouse.down(rightButton);
+  await gunStep(500);
+  await page.mouse.down();
+  assert.equal((await gunStep(1000)).mag, 14);
+  await page.mouse.up(rightButton);
+  assert.equal((await gunStep(400)).mag, 14);
+  await page.mouse.up();
+  await page.keyboard.press('3');
+  await page.mouse.down(rightButton);
+  await gunStep(500);
+  await page.mouse.down();
+  assert.equal((await gunStep()).last.points.length, 8);
+  await page.mouse.up();
+  await page.mouse.up(rightButton);
+  await page.keyboard.press('4');
+  await page.mouse.down(rightButton);
+  await page.keyboard.down('Shift');
+  const scope = await gunStep(850);
+  assert.ok(scope.breath && scope.camera.zoom > 2.6);
+  await page.keyboard.up('Shift');
+  await page.mouse.up(rightButton);
+  await page.keyboard.press('t');
+  assert.equal((await gunStep()).stats.fired, 0);
+
   // 4. Full-spectrum 12-weapon shooting range (/range) with unified realistic art assets
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(url + 'range', { waitUntil: 'networkidle' });
@@ -357,14 +440,20 @@ try {
   assert.deepEqual(runStyleCheck.resolution, [1280,720]);
   await page.screenshot({ path: path.join(runDir, 'fps-run-720.png') });
 
+  await page.keyboard.press('Tab');
   await page.getByTestId('run-hud-style-comic_ink').click();
+  await page.keyboard.press('Tab');
   await page.waitForTimeout(180);
   assert.equal((await page.evaluate(() => window.__fpsRunDebug())).renderStyle, 'comic_ink');
   await page.screenshot({ path: path.join(runDir, 'fps-run-comic.png') });
+  await page.keyboard.press('Tab');
   await page.getByTestId('run-hud-style-realistic').click();
+  await page.keyboard.press('Tab');
   await page.waitForTimeout(120);
 
   // Verify true miss on empty corridor wall
+  await page.mouse.down({ button: 'right' });
+  await page.waitForFunction(() => window.__fpsRunDebug().combat.reticle !== null);
   await page.mouse.move(80, 120);
   await page.mouse.click(80, 120);
   await page.waitForTimeout(90);
@@ -372,8 +461,7 @@ try {
   assert.ok(runAfterMiss.combat && runAfterMiss.combat.stats.misses >= 1, 'fps-run true miss recorded');
   assert.equal(runAfterMiss.combat.hasLaser, true, 'precision_exec preset should have laser sight active');
 
-  // Hold ADS and land a real laser-guided headshot while enemies are full HP so laser_sight triggers reliably
-  await page.mouse.down({ button: 'right' });
+  // Stay raised for a headshot with the laser attachment.
   await page.waitForTimeout(220);
   for (let i = 0; i < 6; i++) {
     const cur = await page.evaluate(() => window.__fpsRunDebug());
@@ -478,12 +566,12 @@ try {
 
   const summary = {
     runId,
-    routes: ['hud-sandbox', 'hud-sandbox?live=mixed', 'hud-sandbox?live', '?track', 'range', 're4-arena', 'fps-run'],
+    routes: ['hud-sandbox', 'hud-sandbox?live=mixed', 'hud-sandbox?live', '?track', 'gun-range', 'range', 're4-arena', 'fps-run'],
     errors,
     serverLog: serverLog.trim(),
   };
   fs.writeFileSync(path.join(runDir, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
-  console.log(`PASS combat-lab: hud-sandbox + live + track + range + re4-arena + fps-run verified, artifacts -> ${runDir}`);
+  console.log(`PASS combat-lab: hud-sandbox + live + track + gun-range + range + re4-arena + fps-run verified, artifacts -> ${runDir}`);
 } finally {
   await browser?.close();
   if (server && !server.killed) server.kill('SIGTERM');

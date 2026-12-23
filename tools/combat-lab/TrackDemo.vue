@@ -7,6 +7,7 @@ import { GridCaseCatalogSchema } from '../../packages/schema/grid-case';
 import BeltPanel from '../../packages/modules/depth-combat/components/BeltPanel.vue';
 import { resolveItemArt } from '../../packages/modules/depth-combat/components/hud/combat-art/items';
 import HudSandbox from './HudSandbox.vue';
+import GunRange from './GunRange.vue';
 import RangeLab from './RangeLab.vue';
 import Re4Arena from './Re4Arena.vue';
 import FpsRunLab from './FpsRunLab.vue';
@@ -34,12 +35,14 @@ for (const item of Object.values(arenaCatalog.items)) {
 </script>
 
 <template>
-  <div v-if="isRun || isArena || isRange" class="lab-frame">
+  <GunRange v-if="pathname === '/gun-range'" />
+  <div v-else-if="isRun || isArena || isRange" class="lab-frame">
     <nav class="lab-nav">
       <strong class="lab-brand">COMBAT LAB <span>/ 2D FPS</span></strong>
       <div class="lab-links">
         <a href="/fps-run" :class="{ 'is-current': isRun }">全谱系肉鸽短局</a>
         <a href="/re4-arena" :class="{ 'is-current': isArena }">RE4R 2D FPS 演练</a>
+        <a href="/gun-range">枪械靶场</a>
         <a href="/range" :class="{ 'is-current': isRange }">全谱系 12 武器靶场</a>
         <a href="/hud-sandbox?live">旧版实战</a>
         <a href="/hud-sandbox">HUD 沙盒</a>
