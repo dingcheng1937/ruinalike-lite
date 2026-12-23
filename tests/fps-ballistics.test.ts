@@ -17,7 +17,9 @@ import {
   createTargetStatus,
   queryHitboxes,
   resolveChainLightningTargets,
+  getAimScreenPos,
   samplePelletPoints,
+  spectrumShotPoints,
   screenToWorld,
   stepFpsAim,
   stepProjectiles,
@@ -48,6 +50,43 @@ test('worldToScreen and screenToWorld are inverse across ADS zoom levels', () =>
     }
   }
   assert.ok(computeZoom(V2_SPECTRUM_WEAPONS[3], 1) > 2.6);
+});
+
+test('Spectrum single shots use the visible center through sway, recoil and bloom', () => {
+  const aim = createFpsAimState();
+  const juice = FPS_JUICE_PRESETS.tactical;
+  const pistol = resolveRe4WeaponSpec('sls_pistol');
+  const shotgun = resolveRe4WeaponSpec('m870_shotgun');
+  const input = { mouseX: 420, mouseY: 287 };
+  Object.assign(aim, { adsProgress: 1, swayX: 4, swayY: -5, recoilPitch: -12, recoilYaw: 3 });
+  const dot = getAimScreenPos(input, aim);
+  assert.deepEqual(dot, { x: 426.7, y: 271.2 });
+  for (const focusProgress of [0, 0.5, 1]) {
+    for (const bloom of [0, pistol.maxBloom]) {
+      Object.assign(aim, { focusProgress, bloom });
+      assert.deepEqual(spectrumShotPoints(dot, pistol, aim, juice), [{ sx: dot.x, sy: dot.y }]);
+      const pellets = spectrumShotPoints(dot, shotgun, aim, juice);
+      assert.equal(pellets.length, 8);
+      assert.ok(pellets.every(p =>
+        Math.hypot(p.sx - dot.x, p.sy - dot.y) <= computeEffectiveSpread(shotgun, aim, juice)
+      ));
+    }
+  }
+});
+
+test('Spectrum railgun needs an explicit trigger and never charges just by aiming', () => {
+  const state = createFpsAimState();
+  const rail = V2_SPECTRUM_WEAPONS.find(w => w.paradigm === 'charge_pierce');
+  assert.ok(rail);
+  const step = (trigger: 'primary' | 'released') => stepFpsAim(state, rail, FPS_JUICE_PRESETS.tactical,
+    { mouseX: 320, mouseY: 220, mouseDown: trigger === 'primary', rmbActive: true,
+      shiftDown: false, trigger }, 0.3,
+    { width: 1280, height: 720, worldW: 1280, worldH: 720, baseScale: 1 }, { allowAds: true });
+  step('released');
+  assert.equal(state.railCharge, 0);
+  step('primary');
+  assert.ok(step('released').firedRailCharge > 0.25);
+  assert.equal(step('released').firedRailCharge, 0);
 });
 
 test('RE4R dynamic crosshair focus and attachment mapping (laser/speed_loader/choke)', () => {

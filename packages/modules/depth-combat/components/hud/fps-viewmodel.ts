@@ -310,6 +310,7 @@ export function drawSniperScopeOverlay(
   aim: { x: number; y: number },
   size: CanvasSize,
   nowMs = performance.now(),
+  centerDot = true,
 ): void {
   const radius = Math.min(size.width, size.height) * 0.36;
   ctx.save();
@@ -356,10 +357,12 @@ export function drawSniperScopeOverlay(
     }
   }
 
-  ctx.fillStyle = '#f43f5e';
-  ctx.beginPath();
-  ctx.arc(aim.x, aim.y, 2.2, 0, Math.PI * 2);
-  ctx.fill();
+  if (centerDot) {
+    ctx.fillStyle = '#f43f5e';
+    ctx.beginPath();
+    ctx.arc(aim.x, aim.y, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   ctx.strokeStyle = '#1e293b';
   ctx.lineWidth = 6;
@@ -744,7 +747,7 @@ export function drawHandsViewmodel(
   ctx.restore();
 
   // Subtle translucent tactical ADS dot anchored at the crosshair (only non-laser iron sights)
-  if (!guarding && ads > 0.55 && weapon.optic !== 'scope' && !weapon.hasLaser) {
+  if (juice.vfx && !guarding && ads > 0.55 && weapon.optic !== 'scope' && !weapon.hasLaser) {
     const alpha = Math.min(0.65, (ads - 0.55) / 0.45);
     ctx.save();
     ctx.translate(aim.x, aim.y);
@@ -883,7 +886,7 @@ export function drawSpectrumHandsViewmodel(
         : state.beamActive
           ? 0.7
           : 0;
-  if ((state.flashTimer > 0 && juice.flash) || chargeBoost > 0.05) {
+  if ((state.flashTimer > 0 && juice.flash) || (juice.vfx && chargeBoost > 0.05)) {
     const r = 42 + chargeBoost * 48 + (state.flashTimer > 0 ? 28 : 0);
     const g = ctx.createRadialGradient(muzzleX, muzzleY, 3, muzzleX, muzzleY, r);
     g.addColorStop(0, '#ffffff');

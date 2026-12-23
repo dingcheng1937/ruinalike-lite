@@ -22,6 +22,8 @@ export interface FpsInputFrame {
   mouseDown: boolean;
   rmbActive: boolean;
   shiftDown: boolean;
+  /** Spectrum separates the aim button from the trigger and alternate fire. */
+  trigger?: 'primary' | 'alternate' | 'released';
 }
 
 export interface FpsAimState {
@@ -139,6 +141,9 @@ export function getAimScreenPos(
   };
 }
 
+/** At this point the reticle appears and the trigger becomes live together. */
+export const WEAPON_RAISED = 0.85;
+
 export function worldToScreen(
   wx: number,
   wy: number,
@@ -240,7 +245,7 @@ export function stepFpsAim(
   // Natural mana regen & heat cooldown
   state.crouchProgress = opts?.crouchProgress ?? state.crouchProgress ?? 0;
   state.mana = Math.min(100, state.mana + dt * 24);
-  if (!(weapon.id === 'helios' && input.mouseDown && !state.overheated)) {
+  if (!(weapon.paradigm === 'beam' && weapon.resType === 'heat' && input.mouseDown && !state.overheated)) {
     state.heat = Math.max(0, state.heat - dt * 32);
     if (state.heat <= 15) state.overheated = false;
   }
@@ -302,7 +307,11 @@ export function stepFpsAim(
   state.swayTime += dt;
   if (juice.sway && !state.holdingBreath) {
     const crouchSwayMult = 1 - 0.45 * (state.crouchProgress ?? 0);
-    const amp = weapon.swayAmp * crouchSwayMult * (weapon.optic === 'scope' ? 0.3 + state.adsProgress : 0.32 + state.adsProgress * 0.65);
+    // Transfer lost precision into continuous, visible drift instead of a hidden roll.
+    const instability = input.trigger !== undefined && weapon.pellets === 1
+      ? (1 - state.focusProgress) * 0.85 + Math.min(1, state.bloom / 20) + (state.strafing ? 0.5 : 0)
+      : 0;
+    const amp = weapon.swayAmp * (1 + instability) * crouchSwayMult * (weapon.optic === 'scope' ? 0.3 + state.adsProgress : 0.32 + state.adsProgress * 0.65);
     state.swayX = Math.sin(state.swayTime * 1.4) * amp;
     state.swayY = Math.cos(state.swayTime * 2.0) * amp * 0.7;
   } else {
@@ -323,7 +332,7 @@ export function stepFpsAim(
     state.railCharge = 0;
     state.fireCharge = 0;
   } else if (weapon.paradigm === 'charge_pierce') {
-    const charging = (input.mouseDown || input.rmbActive) && state.fireCooldown <= 0 && !state.reloading;
+    const charging = (input.trigger === undefined ? input.mouseDown || input.rmbActive : input.trigger === 'primary') && state.fireCooldown <= 0 && !state.reloading;
     if (charging) {
       state.railCharge = Math.min(1, state.railCharge + dt * 1.35);
     } else if (state.railCharge > 0) {
@@ -335,7 +344,7 @@ export function stepFpsAim(
   }
 
   if (!state.focusSuspended && weapon.id === 'fire_tome') {
-    if (input.rmbActive && state.mana >= 25) {
+    if ((input.trigger === undefined ? input.rmbActive : input.trigger === 'alternate') && state.mana >= 25) {
       state.fireCharge = Math.min(1, state.fireCharge + dt * 1.1);
     } else if (state.fireCharge > 0.15) {
       res.firedMeteorCharge = state.fireCharge;
@@ -409,6 +418,18 @@ export function applyRecoilImpulse(
     state.flashTimer = 0.055;
     state.flashColor = weapon.flashColor;
   }
+}
+
+/** Single shots follow the dot. Only multi-pellet loads use a cone in Spectrum. */
+export function spectrumShotPoints(
+  center: { x: number; y: number },
+  weapon: FpsWeaponSpec,
+  state: FpsAimState,
+  juice: FpsJuiceConfig,
+): Array<{ sx: number; sy: number }> {
+  return weapon.pellets > 1
+    ? samplePelletPoints(center, weapon, state, juice)
+    : [{ sx: center.x, sy: center.y }];
 }
 
 export function samplePelletPoints(
