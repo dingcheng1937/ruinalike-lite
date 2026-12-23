@@ -19,6 +19,7 @@ export interface SpriteRenderTransform {
   width: number;
   height: number;
   swayAngle: number;
+  stride?: number;
   hitFlash: number;
   chill: number;
   frozen: boolean;
@@ -48,6 +49,15 @@ export interface SpriteHitResult {
 const FRAME_W = 160;
 const FRAME_H = 300;
 const POSE_COUNT = 5;
+const KNEE = .71;
+
+// Lower-leg compression is applied to the image, the local hit mask and test anchors.
+export function legY(x: number, y: number, stride = 0, inverse = false) {
+  if (y <= KNEE || !stride) return y;
+  const lift = Math.max(0, x < .5 ? stride : -stride);
+  const scale = 1 - .26 * lift;
+  return KNEE + (y - KNEE) * (inverse ? 1 / scale : scale);
+}
 
 const PART_INDEX_TO_NAME: readonly (Part | null)[] = [
   null,
@@ -320,7 +330,7 @@ export class SpriteAssetBank {
     sheet: SpriteSheetKey,
     pose: number,
     parts: readonly Part[],
-    transform: Pick<SpriteRenderTransform, 'x' | 'y' | 'width' | 'height' | 'swayAngle'>,
+    transform: Pick<SpriteRenderTransform, 'x' | 'y' | 'width' | 'height' | 'swayAngle' | 'stride'>,
   ): SpriteHitResult | null {
     if (transform.width <= 0 || transform.height <= 0) return null;
 
@@ -333,7 +343,7 @@ export class SpriteAssetBank {
     const ry = dx * sin + dy * cos;
 
     const lx = (rx / transform.width + 0.5) * FRAME_W;
-    const ly = (ry / transform.height + 1) * FRAME_H;
+    const ly = legY(lx / FRAME_W, ry / transform.height + 1, transform.stride, true) * FRAME_H;
     if (lx < 0 || lx >= FRAME_W || ly < 0 || ly >= FRAME_H) return null;
 
     const mask = this.getOrBuildMask(sheet, pose, parts);
@@ -404,6 +414,7 @@ export class SpriteAssetBank {
       isStandee?: boolean;
       armorBadge?: boolean;
       localFlash?: boolean;
+      flashPoint?: SpriteDecal;
     },
   ): void {
     const { x, y, width, height, swayAngle, hitFlash, chill, frozen, burning, unknown } = transform;
@@ -441,17 +452,19 @@ export class SpriteAssetBank {
       if (unknown) {
         ctx.filter = 'brightness(0.45) contrast(1.25) saturate(0.2)';
       }
-      ctx.drawImage(
-        img,
-        fw * safePose,
-        0,
-        fw,
-        img.naturalHeight,
-        -width / 2,
-        -height,
-        width,
-        height,
-      );
+      const drawFrame = (source: HTMLImageElement | HTMLCanvasElement, start: number, frameWidth: number, frameHeight: number) => {
+        if (!transform.stride) {
+          ctx.drawImage(source, start, 0, frameWidth, frameHeight, -width/2, -height, width, height);
+          return;
+        }
+        ctx.drawImage(source, start, 0, frameWidth, frameHeight*KNEE, -width/2, -height, width, height*KNEE);
+        for (const side of [0,.5]) {
+          const foot = legY(side, 1, transform.stride);
+          ctx.drawImage(source, start + side*frameWidth, frameHeight*KNEE, frameWidth/2, frameHeight*(1-KNEE),
+            (side-.5)*width, (KNEE-1)*height, width/2, (foot-KNEE)*height);
+        }
+      };
+      drawFrame(img, fw*safePose, fw, img.naturalHeight);
       ctx.restore();
 
       // 2b. Distance-matched corridor fog silhouette tint so far sprites melt into gloom
@@ -464,8 +477,8 @@ export class SpriteAssetBank {
         );
         if (fogSil) {
           ctx.save();
-          ctx.globalAlpha = fogAlpha;
-          ctx.drawImage(fogSil, -width / 2, -height, width, height);
+          ctx.globalAlpha *= fogAlpha;
+          drawFrame(fogSil, 0, fogSil.width, fogSil.height);
           ctx.restore();
         }
       }
@@ -475,18 +488,18 @@ export class SpriteAssetBank {
         const white = this.getTintedSilhouette(sheet, safePose, '#ffffff', this.whiteCanvasCache);
         if (white) {
           ctx.save();
-          const point = opts?.localFlash ? decals.at(-1) : undefined;
+          const point = opts?.localFlash ? opts.flashPoint ?? decals.at(-1) : undefined;
           if (point) {
             // Clip the silhouette to the last impact, in the same frame as the decal.
-            ctx.globalAlpha = .16 * hitFlash;
-            ctx.drawImage(white, -width / 2, -height, width, height);
+            ctx.globalAlpha *= .16 * hitFlash;
+            drawFrame(white, 0, white.width, white.height);
             ctx.beginPath();
             ctx.arc((point.lx/FRAME_W-.5)*width, (point.ly/FRAME_H-1)*height,
               Math.max(12,width*(.18-.09*hitFlash)),0,2*Math.PI);
             ctx.clip();
           }
-          ctx.globalAlpha = Math.min(0.82, hitFlash * 0.85);
-          ctx.drawImage(white, -width / 2, -height, width, height);
+          ctx.globalAlpha = Math.min(0.82, hitFlash * (opts?.localFlash && !point ? .3 : .85));
+          drawFrame(white, 0, white.width, white.height);
           ctx.restore();
         }
       }

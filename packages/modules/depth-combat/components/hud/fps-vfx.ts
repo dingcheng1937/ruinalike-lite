@@ -65,6 +65,8 @@ export interface VfxDelayedRing {
  * Pure Canvas 2D visual effects pool for 2D FPS combat & shooting ranges.
  * Zero audio dependencies — all impact/delay cues are strictly visual.
  */
+export type ImpactMaterial = 'target' | 'wall' | 'floor' | 'metal' | 'body' | 'head';
+
 export class FpsVfxPool {
   shells: VfxShell[] = [];
   particles: VfxParticle[] = [];
@@ -80,6 +82,29 @@ export class FpsVfxPool {
     this.texts.length = 0;
     this.delayedRings.length = 0;
     this.projectiles.length = 0;
+  }
+
+  // The ejection port follows the gun in screen space. Impacts stay in world space.
+  ejectShell(type: FpsShellKind, { x, y, angle }: { x: number; y: number; angle: number }): void {
+    if (!type) return;
+    this.spawnShell(type, x + 30 * Math.cos(angle) - 60 * Math.sin(angle),
+      y + 30 * Math.sin(angle) + 60 * Math.cos(angle));
+  }
+
+  impact(x: number, y: number, material: ImpactMaterial): void {
+    switch (material) {
+      case 'metal': return this.spawnRicochetSparks(x, y);
+      case 'head':
+      case 'body': return this.spawnBloodMist(x, y, material === 'head');
+      case 'target': return this.spawnSparks(x, y, 6, '#ffcd76');
+      case 'wall': return this.spawnSparks(x, y, 2, '#8996a3');
+      case 'floor':
+        this.spawnSparks(x, y, 4, '#c6b697');
+        this.particles.push({
+          space: 'world', kind: 'smoke', x, y, vx: 0, vy: -42, r: 10,
+          color: '#b8ad99', alpha: .44, life: .35, maxLife: .35,
+        });
+    }
   }
 
   spawnShell(
