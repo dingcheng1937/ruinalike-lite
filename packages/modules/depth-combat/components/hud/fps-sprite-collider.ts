@@ -20,6 +20,7 @@ export interface SpriteRenderTransform {
   height: number;
   swayAngle: number;
   stride?: number;
+  crouchDrop?: number;
   hitFlash: number;
   chill: number;
   frozen: boolean;
@@ -51,12 +52,20 @@ const FRAME_H = 300;
 const POSE_COUNT = 5;
 const KNEE = .71;
 
-// Lower-leg compression is applied to the image, the local hit mask and test anchors.
-export function legY(x: number, y: number, stride = 0, inverse = false) {
-  if (y <= KNEE || !stride) return y;
+const HIP = .38;
+
+// Map a source row into the pose, or undo the exact same mapping for hit detection.
+// Bend below the torso to crouch. The planted foot stays at 1 even at full cover.
+export function legY(x: number, y: number, stride = 0, inverse = false, drop = 0) {
   const lift = Math.max(0, x < .5 ? stride : -stride);
-  const scale = 1 - .26 * lift;
-  return KNEE + (y - KNEE) * (inverse ? 1 / scale : scale);
+  const step = 1 - .26 * lift;
+  const bend = 1 - drop / (1 - HIP);
+  if (inverse) {
+    y = y <= HIP + drop ? y - drop : 1 + (y - 1) / bend;
+    return y <= KNEE ? y : KNEE + (y - KNEE) / step;
+  }
+  if (y > KNEE) y = KNEE + (y - KNEE) * step;
+  return y <= HIP ? y + drop : 1 + (y - 1) * bend;
 }
 
 const PART_INDEX_TO_NAME: readonly (Part | null)[] = [
@@ -330,7 +339,7 @@ export class SpriteAssetBank {
     sheet: SpriteSheetKey,
     pose: number,
     parts: readonly Part[],
-    transform: Pick<SpriteRenderTransform, 'x' | 'y' | 'width' | 'height' | 'swayAngle' | 'stride'>,
+    transform: Pick<SpriteRenderTransform, 'x' | 'y' | 'width' | 'height' | 'swayAngle' | 'stride' | 'crouchDrop'>,
   ): SpriteHitResult | null {
     if (transform.width <= 0 || transform.height <= 0) return null;
 
@@ -343,7 +352,7 @@ export class SpriteAssetBank {
     const ry = dx * sin + dy * cos;
 
     const lx = (rx / transform.width + 0.5) * FRAME_W;
-    const ly = legY(lx / FRAME_W, ry / transform.height + 1, transform.stride, true) * FRAME_H;
+    const ly = legY(lx / FRAME_W, ry / transform.height + 1, transform.stride, true, transform.crouchDrop) * FRAME_H;
     if (lx < 0 || lx >= FRAME_W || ly < 0 || ly >= FRAME_H) return null;
 
     const mask = this.getOrBuildMask(sheet, pose, parts);
@@ -453,16 +462,20 @@ export class SpriteAssetBank {
         ctx.filter = 'brightness(0.45) contrast(1.25) saturate(0.2)';
       }
       const drawFrame = (source: HTMLImageElement | HTMLCanvasElement, start: number, frameWidth: number, frameHeight: number) => {
-        if (!transform.stride) {
+        const { stride, crouchDrop: drop } = transform;
+        if (!stride && !drop) {
           ctx.drawImage(source, start, 0, frameWidth, frameHeight, -width/2, -height, width, height);
           return;
         }
-        ctx.drawImage(source, start, 0, frameWidth, frameHeight*KNEE, -width/2, -height, width, height*KNEE);
-        for (const side of [0,.5]) {
-          const foot = legY(side, 1, transform.stride);
-          ctx.drawImage(source, start + side*frameWidth, frameHeight*KNEE, frameWidth/2, frameHeight*(1-KNEE),
-            (side-.5)*width, (KNEE-1)*height, width/2, (foot-KNEE)*height);
-        }
+        const strip = (x: number, w: number, from: number, to: number) => {
+          const y = legY(x, from, stride, false, drop);
+          const end = legY(x, to, stride, false, drop);
+          ctx.drawImage(source, start + x*frameWidth, from*frameHeight, w*frameWidth, (to-from)*frameHeight,
+            (x-.5)*width, (y-1)*height, w*width, (end-y)*height);
+        };
+        if (drop) strip(0, 1, 0, HIP);
+        strip(0, 1, drop ? HIP : 0, stride ? KNEE : 1);
+        if (stride) for (const side of [0, .5]) strip(side, .5, KNEE, 1);
       };
       drawFrame(img, fw*safePose, fw, img.naturalHeight);
       ctx.restore();
@@ -494,7 +507,7 @@ export class SpriteAssetBank {
             ctx.globalAlpha *= .16 * hitFlash;
             drawFrame(white, 0, white.width, white.height);
             ctx.beginPath();
-            ctx.arc((point.lx/FRAME_W-.5)*width, (point.ly/FRAME_H-1)*height,
+            ctx.arc((point.lx/FRAME_W-.5)*width, (legY(point.lx/FRAME_W, point.ly/FRAME_H, transform.stride, false, transform.crouchDrop)-1)*height,
               Math.max(12,width*(.18-.09*hitFlash)),0,2*Math.PI);
             ctx.clip();
           }
@@ -561,7 +574,7 @@ export class SpriteAssetBank {
     // 5. Body-anchored persistent decals (move & rotate naturally with the enemy!)
     for (const d of decals) {
       const dx = (d.lx / FRAME_W - 0.5) * width;
-      const dy = (d.ly / FRAME_H - 1) * height;
+      const dy = (legY(d.lx / FRAME_W, d.ly / FRAME_H, transform.stride, false, transform.crouchDrop) - 1) * height;
       const r = Math.max(1.8, width * 0.022);
       if (d.kind === 'scorch') {
         ctx.fillStyle = '#f97316';

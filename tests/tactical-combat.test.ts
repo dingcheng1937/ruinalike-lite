@@ -3,12 +3,11 @@ import test from 'node:test';
 import { TacticalPlayer, createEnemyAttack } from '../packages/combat-core/tactical.ts';
 import { enemyMotion } from '../packages/modules/depth-combat/components/fps/enemy-motion.ts';
 import { loadingBayWave } from '../packages/modules/depth-combat/engine/fps-run.ts';
-import { projectTacticalEnemy, roomSurface, strikeDepth } from '../packages/combat-space/tactical-projection.ts';
+import { projectTacticalEnemy, projectTacticalGround, roomSurface } from '../packages/combat-space/tactical-projection.ts';
 import { FpsVfxPool } from '../packages/modules/depth-combat/components/hud/fps-vfx.ts';
 import {
   ENEMY_SPECS,
   PART_DRILL_THROWER,
-  enemyViewDepth,
   FpsArenaEngine,
 } from '../packages/modules/depth-combat/engine/fps-arena-engine.ts';
 import { createFpsRunCatalog } from '../packages/modules/depth-combat/engine/fps-run-catalog.ts';
@@ -606,44 +605,33 @@ test('three enemies rotate cleanly around the player and airborne axes keep thei
   }
 });
 
-test('close-range perspective keeps growing and strike depth peaks on contact', () => {
-  const views = [4, 3, 2, 1.6, strikeDepth(1.6, 1)].map((z) => projectTacticalEnemy(0, z, 1280, 720));
-  for (let i = 1; i < views.length; i++) {
-    assert.ok(views[i].height > views[i - 1].height);
-    assert.ok(views[i].y > views[i - 1].y);
-  }
-  assert.equal(strikeDepth(1.6, 0.6), 1.6);
-  assert.equal(strikeDepth(1.6, 0, 1), strikeDepth(1.6, 1));
-});
-
-test('melee frames the chest, with legs reachable by looking down through both strike timings', () => {
+test('enemy dimensions follow camera depth and feet stay on the floor through melee range', () => {
   for (const height of [360, 720, 1080]) {
-    let previousHeight = 0;
-    for (const z of [4, 2.51, 2.5, 2.49, 2, 1.6, 1.55, 1.31, 1.2]) {
-      const p = projectTacticalEnemy(0, z, height * 16 / 9, height);
-      assert.ok(p.height > previousHeight);
-      previousHeight = p.height;
-      const chest = (p.y - p.height * .54) / height;
-      assert.ok(chest >= .48 && chest <= .68, 'the chest must not jump above the reticle during approach');
-      const low = projectTacticalEnemy(0, z, height * 16 / 9, height, 1);
-      assert.ok(low.y < p.y, 'lowering the camera moves the enemy up');
-      if (z <= 1.6) {
-        const upperLeg = p.y - p.height * (1 - 189 / 300);
-        assert.ok(upperLeg > height * .9 && upperLeg < height * 1.25);
-        assert.ok(p.y - p.height * .54 < height * .51);
+    const width = height * 16 / 9;
+    const reference = projectTacticalEnemy(0, 1.5, width, height);
+    for (const z of [12, 6, 4, 3.15, 2.5, 1.6, 1.55, 1.2]) {
+      for (const crouch of [0, 1]) {
+        const p = projectTacticalEnemy(.5, z, width, height, crouch);
+        const floor = projectTacticalGround(.5, z, width, height, crouch);
+        assert.equal(p.y, floor.y);
+        assert.equal(p.x, floor.x);
+        assert.ok(Math.abs(p.height * z - reference.height * 1.5) < 1e-8);
+        assert.ok(Math.abs(p.width * z - reference.width * 1.5) < 1e-8);
       }
     }
   }
-  for (const index of [0, 1]) {
+});
+
+test('windup, contact and recovery do not resize the enemy', () => {
+  for (const index of [0, 1, 3]) {
     const c = createEncounter(index);
     const e = c.enemies[0];
-    const duration = e.tacticalAttack!.windupMs!;
-    for (let t = e.chargeMs; t < duration - 10; t += 10) c.step(0.01);
-    assert.equal(e.aiState, 'lunge');
-    const before = enemyViewDepth(e);
-    assert.ok(before < e.visualDistance - 0.18);
-    c.step(0.01);
-    assert.ok(Math.abs(before - enemyViewDepth(e)) < 0.04);
+    for (let i = 0; i < 100; ++i) {
+      c.step(.01);
+      const motion = enemyMotion(e);
+      assert.equal(motion.width, 1);
+      assert.equal(motion.height, 1);
+    }
   }
 });
 
@@ -691,7 +679,7 @@ test('early torso hit leaves the axe raised, commitment keeps time and recovery 
   assert.equal(enemyMotion(e).pose, 1);
   c.step(.08);
   assert.equal(e.tacticalAttack, locked);
-  assert.ok(enemyMotion(e).height < 1);
+  assert.equal(enemyMotion(e).height, 1);
   c.step(.08);
   c.step(.32);
   assert.ok(c.isEnemyInYellowWindow(e));
@@ -730,7 +718,7 @@ test('grab, cut and heavy anticipation are distinct. A kill leaves no target dur
   });
   assert.ok(motions[0].swayAngle < 0 && motions[1].swayAngle > 0);
   assert.equal(motions[2].pose, 0);
-  assert.ok(motions[2].height < motions[0].height);
+  assert.notEqual(motions[2].swayAngle, motions[0].swayAngle);
   const c = createEncounter();
   const e = c.enemies[0];
   e.hp = 1;

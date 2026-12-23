@@ -43,26 +43,10 @@ export function projectTacticalEnemy(
   width: number,
   height: number,
   crouch = 0,
-  reach = 1.6,
 ) {
-  // Transition from ground perspective to chest framing only at melee range.
-  // Lateral positions remain in metres so camera motion cannot evade a strike.
-  const near = 1.75;
-  const blend = 0.75;
-  const depth = distance >= near + blend
-    ? distance
-    : near + blend * Math.exp((distance - near - blend) / blend);
-  const ground = projectTacticalGround(x, depth, width, height, crouch);
-  const t = Math.max(0, Math.min(1, (3.15 - distance) / (3.15 - Math.min(2, reach))));
-  const close = t*t*(3-2*t);
-  const full = ground.scale * CORRIDOR_CAMERA_SPEC.humanH;
-  const spriteHeight = full + close * height * 2.02;
-  // Blend the chest once, then scale around it. Blending a scaled foot position
-  // twice would lift the torso above the crosshair halfway through the approach.
-  const chest = ground.y - full * .54;
-  const target = height * (.49 - .16 * crouch);
-  const y = chest + (target - chest) * close + spriteHeight * .54;
-  return { ...ground, y, close, width: spriteHeight * (160 / 300), height: spriteHeight };
+  const ground = projectTacticalGround(x, distance, width, height, crouch);
+  const spriteHeight = ground.scale * CORRIDOR_CAMERA_SPEC.humanH;
+  return { ...ground, width: spriteHeight * (160 / 300), height: spriteHeight };
 }
 
 /** A downward ray hits the floor only before it reaches a side or rear wall. */
@@ -75,10 +59,4 @@ export function roomSurface(
   if (y <= far.y) return 'wall';
   const scale = (y - far.horizon) / (CORRIDOR_CAMERA_SPEC.eyeY - crouch * .47);
   return Math.abs(position + (x - width / 2) / scale) < TACTICAL_ROOMS[room].edge ? 'floor' : 'wall';
-}
-
-/** Advance the striking pose without changing reach, lock point or damage timing. */
-export function strikeDepth(distance: number, progress: number, recovery = 0) {
-  const strike = Math.max(0, Math.min(1, (progress - .72) / .28));
-  return Math.max(1.2, distance - .24 * Math.max(strike ** 2, recovery));
 }

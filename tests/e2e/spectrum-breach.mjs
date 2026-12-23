@@ -628,9 +628,18 @@ try {
   await drill(1);
   await page.mouse.down({ button: 'right' });
   const incoming = await waitWindupStart();
-  const aimAt = async (y, ms, part) => {
-    await page.mouse.move(part === 'legs' ? 607 : 640, y);
-    const state = await advance(ms);
+  const aimAt = async (ms, part) => {
+    const track = async () => {
+      const pt = await page.evaluate(part => {
+        const c = window.__fpsRunDebug().combat;
+        return c.partPoint(c.enemies[0].uid, part);
+      }, part);
+      await page.mouse.move(pt.x, Math.min(700, pt.y));
+    };
+    await track();
+    await advance(ms);
+    await track();
+    const state = await advance(0);
     const targeted = await page.evaluate(() => {
       const c = window.__fpsRunDebug().combat;
       return c.partAt(c.reticle.x, c.reticle.y);
@@ -639,13 +648,13 @@ try {
     assert.equal(state.tactical.position, 0);
     return state;
   };
-  const chest = await aimAt(360, 40, 'body');
+  const chest = await aimAt(40, 'body');
   assert.equal(chest.enemies[0].distance, incoming.enemies[0].distance);
   await page.screenshot({ path: path.join(runDir, 'contact-chest.png') });
-  const high = await aimAt(255, 180, 'head');
+  const high = await aimAt(180, 'head');
   assert.ok(high.reticle.y < chest.reticle.y);
   await page.screenshot({ path: path.join(runDir, 'contact-head.png') });
-  const low = await aimAt(599, 220, 'legs');
+  const low = await aimAt(220, 'legs');
   assert.ok(low.camera.camY > chest.camera.camY);
   assert.ok(low.firearm.pose.x - low.reticle.x > 80);
   await page.screenshot({ path: path.join(runDir, 'contact-legs.png') });
@@ -676,6 +685,32 @@ try {
   await advance(1100);
   assert.equal(await headUnderReticle(),'head');
   await page.screenshot({path:path.join(runDir,'thrower-peek.png')});
+
+  // Back away while the thrower returns to cover. Probe the floor below the hidden feet.
+  await drill(3);
+  const backThrow = (await waitWindupStart()).enemies[0];
+  await advance(backThrow.attack.windupMs - backThrow.chargeMs + 1150);
+  await page.keyboard.down('s');
+  await advance(1900);
+  await page.keyboard.up('s');
+  const hidden = (await advance(500)).enemies[0];
+  assert.ok(hidden.distance > 7.5 && hidden.duck === 1 && hidden.coverBay === 0);
+  const leaks = await page.evaluate(() => {
+    const c = window.__fpsRunDebug().combat;
+    const { x, y, height, width } = c.enemies[0].bounds;
+    for (let i = -width / 2; i <= width / 2; i += 3) {
+      for (let j = 0; j < height * .55; j += 3) {
+        if (c.partAt(x + i, y + j)) return true;
+      }
+    }
+    return false;
+  });
+  assert.equal(leaks, false, 'no hidden body parts can be hit below the crate');
+  await page.screenshot({path:path.join(runDir, 'thrower-hidden-far.png')});
+  const peek = (await advance(1100)).enemies[0];
+  assert.equal(peek.duck, 0);
+  assert.ok(Math.abs(peek.bounds.y - hidden.bounds.y) < 1, 'the foot stays planted when peeking');
+  assert.equal(await headUnderReticle(), 'head');
 
   // A4: use the live sprite mask and normal input, including the recovery between shots.
   await drill(6);

@@ -1,7 +1,6 @@
 import type { FpsArenaEngine } from '../../engine/fps-arena-engine';
 
 type Ink = CanvasRenderingContext2D;
-type Action = NonNullable<FpsArenaEngine['interaction']>;
 const unit = (v: number) => Math.min(1, Math.max(0, v));
 const ease = (v: number) => {
   const t = unit(v);
@@ -110,18 +109,6 @@ function boot(c: Ink, x: number, y: number, k: number) {
     c.restore();
   }
   c.restore();
-}
-
-// The same interaction time drives the foreground and the actor in the world layer.
-export function poseContact(a: Action) {
-  const t = a.ms / a.duration;
-  if (a.kind === 'kick') return { zoom: 1, drop: 0 };
-  if (a.kind === 'finish') {
-    const bend = ease(t * 3) * (1 - ease((t - 0.74) * 4));
-    return { zoom: 1 + 0.38 * bend, drop: -0.09 * bend };
-  }
-  const pull = a.kind === 'grab' ? ease(a.ms / 260) : 1 - ease(t);
-  return { zoom: 1 + 1.02 * pull, drop: 0.18 * pull };
 }
 
 export function drawInteraction(

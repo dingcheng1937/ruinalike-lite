@@ -1684,6 +1684,14 @@ onMounted(() => {
       const vp = getViewport();
       const cam = getCam();
       const noSway = !juice.sway;
+      const layouts = new Map(c ? computeWorldEnemies(c, noSway).map(l => [l.enemy.uid, l]) : []);
+      const screenBounds = (uid: string) => {
+        const l = layouts.get(uid);
+        if (!l) return;
+        const foot = worldToScreen(l.x, l.y, vp, cam);
+        const scale = vp.baseScale * cam.zoom;
+        return { ...foot, height: l.height * scale, width: l.width * scale };
+      };
       return {
         phase: run.phase,
         stageIndex: run.stageIndex,
@@ -1766,6 +1774,8 @@ onMounted(() => {
                 stance: e.stance,
                 distance: e.distance,
                 visualDistance: e.visualDistance,
+                duck: e.duck, coverBay: e.coverBay,
+                bounds: screenBounds(e.uid),
                 downMs: e.downMs,
                 proneMs: e.proneMs ?? 0,
                 winceMs: e.winceMs ?? 0,
@@ -1787,11 +1797,11 @@ onMounted(() => {
                 return hitTestWorldAll(c, spriteBank, point.x, point.y, false, noSway).hits[0]?.part ?? null;
               },
               partPoint: (uid: string, part: Part) => {
-                const l = computeWorldEnemies(c, noSway).find((item) => item.enemy.uid === uid);
+                const l = layouts.get(uid);
                 if (!l || !rect) return null;
                 const local = spriteBank.getPartLocalCenter(l.sheet, l.pose, l.parts, part);
                 const rx = (local.lx / 160 - 0.5) * l.width;
-                const ry = (legY(local.lx / 160, local.ly / 300, l.stride) - 1) * l.height;
+                const ry = (legY(local.lx / 160, local.ly / 300, l.stride, false, l.crouchDrop) - 1) * l.height;
                 const rad = l.swayAngle * 0.08;
                 const wx = l.x + rx * Math.cos(rad) - ry * Math.sin(rad);
                 const wy = l.y + rx * Math.sin(rad) + ry * Math.cos(rad);

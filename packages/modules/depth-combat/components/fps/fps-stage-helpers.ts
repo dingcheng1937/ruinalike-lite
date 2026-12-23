@@ -1,10 +1,9 @@
 import type { FirearmMotion } from '../../engine/firearm-motion';
-import { drawInteraction, drawStrike, poseContact } from './close-combat';
+import { drawInteraction, drawStrike } from './close-combat';
 import { axePoint } from '../../engine/drill-corridor';
 import { drawFirearm } from '../hud/firearm-view';
 import { enemyMotion, FALL_SECONDS } from './enemy-motion';
 import { rotateAnchor, sceneFor, type DrillView } from './drill-view';
-import { enemyViewDepth } from '../../engine/fps-arena-engine';
 import type { ArenaEnemy, ArenaEnvProp, ArenaEvent, ArenaIncomingAxe, FpsArenaEngine } from '../../engine/fps-arena-engine';
 import {
   computeEffectiveSpread,
@@ -16,7 +15,7 @@ import {
 } from '../../engine/fps-ballistics';
 import type { FpsJuiceConfig, FpsWeaponSpec } from '../../engine/fps-weapons';
 import { labels, type Part } from '../../engine/track';
-import { TACTICAL_LANE_WIDTH, projectTacticalEnemy, projectTacticalGround } from '../../../../combat-space/tactical-projection';
+import { CORRIDOR_CAMERA_SPEC, TACTICAL_LANE_WIDTH, projectTacticalEnemy, projectTacticalGround } from '../../../../combat-space/tactical-projection';
 import { drawTacticalCorridor, tacticalAttackLabel, type TacticalCorridorTextures } from '../../../../combat-view/tactical-corridor';
 import { SPECTRUM_HAND_QUAD } from '../hud/combat-art/spectrum';
 import {
@@ -52,6 +51,7 @@ export interface WorldEnemyLayout {
   pose: number;
   swayAngle: number;
   stride?: number;
+  crouchDrop?: number;
   parts: Part[];
   x: number;
   y: number;
@@ -187,51 +187,37 @@ function tacticalLayout(
   const hud = enemyToHudShape(e, engine);
   const { sheet } = resolveEnemyVisual(hud, false);
   const motion = enemyMotion(e, age);
-  const p = projectTacticalEnemy((e.lanePosition ?? 0) - player.position,
-    enemyViewDepth(e), worldW, worldH, player.crouchProgress, e.spec.range);
+  const p = projectTacticalEnemy(
+    (e.lanePosition ?? 0) - player.position, e.visualDistance, worldW, worldH, player.crouchProgress,
+  );
+  let crouchDrop = 0;
   if (engine.corridor) {
-    const ground = projectTacticalGround((e.lanePosition ?? 0)-player.position,enemyViewDepth(e),worldW,worldH,player.crouchProgress);
-    // Keep an actual metre scale in drills, including the muzzle, eyes and cover edge.
-    const box = engine.corridor.boxes.find(b=>b.bay===e.coverBay);
-    const duck = box ? (e.duck ?? 0)*(1.82-box.height+.16) : 0;
-    p.height = ground.scale*1.82;
-    p.width = p.height*160/300;
-    const anchor = rotateAnchor(engine.corridor, ground.x, ground.y+duck*ground.scale - .54 * p.height);
-    p.x = anchor.x;
-    p.width *= anchor.scale;
-    p.height *= anchor.scale;
-    p.y = anchor.y + .54 * p.height;
-    // Ease into a shoulder-height composition at arm's length. Never lift a
-    // concealed actor above the crate or move a prone body off the floor.
-    if (!box && motion.pose !== 4 && engine.corridor.reachable(e)) {
-      p.y -= worldH * p.close * (.218 - Math.min(1,player.crouchProgress)*.135);
+    // Project both ends of the upright sprite with the same camera as the crate faces.
+    const foot = rotateAnchor(engine.corridor, p.x, p.y);
+    const top = rotateAnchor(engine.corridor, p.x, p.y - p.height);
+    const middle = rotateAnchor(engine.corridor, p.x, p.y - p.height / 2);
+    p.x = middle.x;
+    p.y = foot.y;
+    p.height = Math.max(0, foot.y - top.y);
+    p.width *= middle.scale;
+    const box = engine.corridor.boxes.find(b => b.bay === e.coverBay);
+    if (box && motion.pose !== 4) {
+      const standing = CORRIDOR_CAMERA_SPEC.humanH;
+      crouchDrop = (e.duck ?? 0) * Math.min(.5, Math.max(0, 1 - (box.height - .16) / standing));
     }
-    if (engine.interaction?.foe === e) {
-      const a = engine.interaction;
-      const {zoom,drop} = poseContact(a);
-      p.y += (zoom-1)*p.height*.68 - drop*worldH;
-      p.height *= zoom;
-      p.width *= zoom;
-      if (a.kind === 'finish') {
-        motion.pose = 4;
-        p.y = worldH*(.94+drop);
-      }
-      if (a.kind === 'kick' && a.ms>=220 && a.ms<365) {
-        motion.pose = 2;
-        motion.swayAngle = (a.ms-220)/30;
-      }
+    const a = engine.interaction;
+    if (a?.foe === e && a.kind === 'finish') motion.pose = 4;
+    if (a?.foe === e && a.kind === 'kick' && a.ms >= 220 && a.ms < 365) {
+      motion.pose = 2;
+      motion.swayAngle = (a.ms - 220) / 30;
     }
   }
-  // Pivot close-range motion around the sternum, keeping the head and knees reachable.
-  const pivot = p.close * p.height * .54;
-  const angle = motion.swayAngle * .08;
-  const lift = motion.pose === 4 ? Math.max(0, p.y - worldH * .95) : 0;
   return {
     enemy: e, hud, sheet, pose: motion.pose, swayAngle: motion.swayAngle, stride: motion.stride,
     parts: e.revealed ? e.spec.parts : ['shell'],
-    x: p.x + p.width * motion.drift - Math.sin(angle) * pivot * motion.height,
-    y: p.y - lift + pivot * (Math.cos(angle) * motion.height - 1),
-    width: p.width * motion.width, height: p.height * motion.height,
+    x: p.x + p.width * motion.drift,
+    y: motion.pose === 4 ? Math.min(p.y, worldH * .95) : p.y,
+    width: p.width * motion.width, height: p.height * motion.height, crouchDrop,
   };
 }
 
@@ -379,7 +365,7 @@ export function hitTestWorldAll(
       y: l.y,
       width: l.width,
       height: l.height,
-      swayAngle: l.swayAngle, stride: l.stride,
+      swayAngle: l.swayAngle, stride: l.stride, crouchDrop: l.crouchDrop,
     });
     if (res) {
       hits.push({ layout: l, part: res.part, lx: res.lx, ly: res.ly });
@@ -725,12 +711,6 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
 
   const drawEnemy = (l: WorldEnemyLayout) => {
     const e = l.enemy;
-    if (engine.tactical) {
-      spriteCtx.fillStyle = 'rgba(0,0,0,.52)';
-      spriteCtx.beginPath();
-      spriteCtx.ellipse(l.x, l.y + 2, l.width * 0.42, Math.max(3, l.height * 0.022), 0, 0, Math.PI * 2);
-      spriteCtx.fill();
-    }
     const enemyFog = computeSpriteFogFactor(e.visualDistance, atmSpec.fogDensity, fxCfg.spriteFogMax);
     spriteBank.drawSpriteTarget(
       spriteCtx,
@@ -741,7 +721,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
         y: l.y,
         width: l.width,
         height: l.height,
-        swayAngle: l.swayAngle, stride: l.stride,
+        swayAngle: l.swayAngle, stride: l.stride, crouchDrop: l.crouchDrop,
         hitFlash: engine.tactical
           ? Math.min(e.hitFlash, Math.max(0, 1 - (ctx.fallAge?.get(e.uid) ?? 0) * 8))
           : e.hitFlash,

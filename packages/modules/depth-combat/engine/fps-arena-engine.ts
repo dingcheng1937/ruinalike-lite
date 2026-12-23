@@ -1,4 +1,4 @@
-import { projectTacticalEnemy, strikeDepth, TACTICAL_ROOMS, type TacticalRoom } from '../../../combat-space/tactical-projection.ts';
+import { projectTacticalEnemy, TACTICAL_ROOMS, type TacticalRoom } from '../../../combat-space/tactical-projection.ts';
 import { DrillCorridor, axePoint } from './drill-corridor.ts';
 import type { GridCaseCatalog } from '../../../schema/grid-case.ts';
 import { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
@@ -79,11 +79,6 @@ function relativeSide(offset: number): 'left' | 'center' | 'right' {
 
 function attackWindupMs(e: ArenaEnemy) {
   return e.tacticalAttack?.windupMs ?? e.spec.windupMs * (e.enraged ? 0.72 : 1);
-}
-
-export function enemyViewDepth(e: ArenaEnemy) {
-  if (e.spec.ranged) return e.visualDistance;
-  return strikeDepth(e.visualDistance, e.chargeMs / attackWindupMs(e), (e.contactMs ?? 0) / 180);
 }
 
 // Tactical depth is measured along the corridor, not in range metres.
@@ -278,7 +273,7 @@ export class FpsArenaEngine {
         if (e.distance > depth && e.visibleMs) e.distance = approachPosition(e.distance, depth, dt * e.spec.speed);
       }
     }
-    const projected = living.map(e => ({e, ...projectTacticalEnemy((e.lanePosition ?? 0)-player.position, enemyViewDepth(e), 1280, 720, player.crouchProgress, e.spec.range)}));
+    const projected = living.map(e => ({e, ...projectTacticalEnemy((e.lanePosition ?? 0)-player.position, e.visualDistance, 1280, 720, player.crouchProgress)}));
     for (const p of projected) {
       const e = p.e;
       // Require a readable windup. Once locked, a sidestep may clip an arm.
@@ -1756,7 +1751,7 @@ export class FpsArenaEngine {
               ? 'legs'
               : 'body';
       const swayDir = this.tactical && agg.lastWx !== undefined
-        ? (agg.lastWx < projectTacticalEnemy((foe.lanePosition ?? 0)-this.tactical.position,enemyViewDepth(foe),1280,720).x ? 1 : -1)
+        ? (agg.lastWx < projectTacticalEnemy((foe.lanePosition ?? 0)-this.tactical.position,foe.visualDistance,1280,720).x ? 1 : -1)
         : this.rng() > 0.5 ? 1 : -1;
       const impulse = agg.isArmor ? 1.8 : agg.isCrit ? 6.8 : 3.5;
       if (this.tactical) {

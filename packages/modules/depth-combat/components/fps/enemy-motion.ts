@@ -45,9 +45,9 @@ export function enemyMotion(e: ArenaEnemy, fallAge?: number) {
     height = .91;
   } else if (e.downMs > 0 || e.parriedMs) {
     pose = 2;
-    height -= .12 * Math.sin(Math.PI * (e.parriedMs ?? 0) / 320);
+    angle += direction * .8 * Math.sin(Math.PI * (e.parriedMs ?? 0) / 320);
   } else if (charge) {
-    // Heavy chops lean back, cuts wind to the side, grabs coil low.
+    // Telegraph the strike with the pose and lean, keeping the same silhouette scale.
     const prep = clamp(e.chargeMs / (duration - 140));
     const release = clamp(1 - (duration - e.chargeMs) / 140) ** 2;
     const tension = Math.sin(prep * Math.PI / 2) * (1 - release);
@@ -55,13 +55,10 @@ export function enemyMotion(e: ArenaEnemy, fallAge?: number) {
     const descending = !e.spec.ranged && duration - e.chargeMs <= 65;
     pose = grab || descending ? 0 : 1;
     angle += (heavy ? .85 : grab ? .48 : -1.18) * tension + 1.42 * release;
-    height += (heavy ? .055 : grab ? -.18 : -.045) * tension - .08 * release;
-    width += .09 * release;
   } else if (e.aiState === 'grabbing') {
-    width = 1.12;
+    angle = 0;
   } else if (impact || recovery) {
     angle += 1.4 * impact + .55 * recovery;
-    height -= .14 * Math.max(impact, recovery);
   } else if (e.winceMs && (head || hand)) {
     pose = 2;
   } else if (e.aiState === 'approach' && !e.waiting && e.restMs <= 0) {
@@ -71,15 +68,12 @@ export function enemyMotion(e: ArenaEnemy, fallAge?: number) {
     const step = Math.sin(phase + .36 * Math.sin(phase));
     stride = weight * (step > 0 ? step : step * .32);
     angle += weight * (.46 * Math.sin(phase - .5) - .12);
-    height -= weight * (.034 * Math.abs(step) + .012 * Math.cos(phase));
     drift -= weight * .035 * Math.sin(phase - .5);
   }
 
   if (fallAge === undefined && !prone && !e.downMs) {
     const force = impulse * (charge ? .58 : 1);
     angle += direction * force * (hand ? 1.45 : head ? 1.1 : leg ? .32 : .56);
-    height -= force * (leg ? .12 : head ? .068 : .042);
-    width -= force * (leg ? -.025 : .032);
   }
   return { pose, swayAngle: angle, width, height, drift, stride };
 }
