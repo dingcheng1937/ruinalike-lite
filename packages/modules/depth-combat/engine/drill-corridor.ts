@@ -151,10 +151,55 @@ export class DrillCorridor extends CorridorMovement {
     return this.z - z;
   }
 
+  private sinceContactMs = Infinity;
+  private beat = 0;
+  private counterDelayMs = 0;
+  private front = new Set<ArenaEnemy>();
+  private rows = new Map<ArenaEnemy, number>();
+
+  // The next attack may wind up during recovery. Space the contacts, not the animations.
+  canStartMelee(windup: number, defenseInterval: number) {
+    const count = [...this.front].filter(e => e.hp > 0 && !e.downMs && !e.proneMs &&
+      !e.getupMs && !e.stunMs && e.distance <= 1.95 && this.reachable(e)).length;
+    const interval = count >= 3 ? 1020 + 320 * this.beat
+      : count === 2 ? 1420 + 320 * this.beat : 2050 + 680 * this.beat;
+    return !this.counterDelayMs && this.sinceContactMs + windup - 10 >= Math.max(interval, defenseInterval);
+  }
+
+  contact(parried: boolean) {
+    this.sinceContactMs = 0;
+    // Vary the cadence without consuming the weapon/critical-hit random stream.
+    this.beat = (this.beat + .61803399) % 1;
+    if (parried) this.counterDelayMs = 600;
+  }
+
+  inKickArc(e: ArenaEnemy) {
+    const dx = (e.lanePosition ?? 0) - this.x;
+    const angle = Math.atan2(dx, e.distance) * 180 / Math.PI - this.yaw;
+    return Math.hypot(dx, e.distance) <= 3 && Math.abs(angle) <= 60 && this.reachable(e);
+  }
+
+  // Keep the same lateral order while the player strafes. Only three bodies fit abreast.
+  private formRanks(living: ArenaEnemy[]) {
+    const melee = living.filter(e => !e.spec.ranged && !e.proneMs && !e.getupMs && !e.stunMs &&
+      e.distance > 0).sort((a, b) => a.distance - b.distance);
+    this.front = new Set(melee.slice(0, 3));
+    this.rows.clear();
+    for (let start = 0; start < melee.length; start += 3) {
+      const row = melee.slice(start, start + 3).sort((a, b) => (a.lanePosition ?? 0) - (b.lanePosition ?? 0));
+      const half = (row.length - 1) * .33;
+      const center = Math.max(-limit + half, Math.min(limit - half, this.x));
+      row.forEach((e, i) => this.rows.set(e, center - half + .66 * i));
+    }
+  }
+
   // Keep initiative separate from the move list. Practice drills can pin one attack.
   coordinate(living: ArenaEnemy[], dt: number, previous?: ArenaEnemy) {
+    this.sinceContactMs += dt * 1000;
+    this.counterDelayMs = Math.max(0, this.counterDelayMs - dt * 1000);
+    this.formRanks(living);
     const ready = living.filter(
-      (e) => !(e.downMs || e.stunMs || e.proneMs || e.getupMs || e.recoveryMs || e.restMs > 0),
+      (e) => (e.spec.ranged || this.front.has(e)) && !(e.downMs || e.stunMs || e.proneMs || e.getupMs || e.recoveryMs || e.restMs > 0),
     );
     const locked = living.find((e) => e.chargeMs > 0);
     let lead: ArenaEnemy | undefined =
@@ -165,7 +210,7 @@ export class DrillCorridor extends CorridorMovement {
     const reserved = new Set<number>();
     let slot = 0;
     for (const e of living) {
-      e.waiting = lead !== e;
+      e.waiting = lead !== e || this.counterDelayMs > 0;
       if (e.chargeMs > 0) {
         if (e.coverBay !== undefined) reserved.add(e.coverBay);
         continue;
@@ -190,7 +235,7 @@ export class DrillCorridor extends CorridorMovement {
       if (smash) e.smashBay = blocker.bay;
       const canHide = ranged
         ? e.hasThrown || living.length > 1 || blocker
-        : e.waiting && living.length > 1;
+        : !this.front.has(e) && e.waiting && living.length > 1;
       const cover = canHide
         ? this.boxes.find(
             (b) =>
@@ -215,11 +260,11 @@ export class DrillCorridor extends CorridorMovement {
         ? cover.x
         : smash
           ? blocker.x
-          : e.waiting && living.length > 1
+          : this.rows.get(e) ?? (e.waiting && living.length > 1
             ? flank
             : ranged
               ? -this.x * 0.4
-              : this.x;
+              : this.x);
       const path = cover || smash ? target : this.steer(e, target);
       const next = approachPosition(x, path, dt * (ranged ? 1.9 : 1.72));
       const overlap = living.find(
@@ -241,8 +286,11 @@ export class DrillCorridor extends CorridorMovement {
       } else if (ranged && e.distance < 2 && !e.retreated && !e.waiting) {
         this.push(e, e.distance + 0.65);
         e.retreated = true;
-      } else if (e.waiting && living.length > 1 && !ranged && e.distance > 3.25) {
-        e.distance = approachPosition(e.distance, 3.25, dt * e.spec.speed);
+      } else if (e.waiting && !ranged && e.restMs <= 0) {
+        const rank = this.front.has(e) ? 1.65 : 2.95;
+        if (e.distance > rank || !this.front.has(e)) {
+          e.distance = approachPosition(e.distance, rank, dt * e.spec.speed);
+        }
       }
       const occluded = living.some(
         (o) =>

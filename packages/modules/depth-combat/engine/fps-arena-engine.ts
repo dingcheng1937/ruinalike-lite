@@ -68,6 +68,8 @@ const KNOWN_SPECTRUM_WEAPON_IDS = new Set([
  * Shared pure TS real-time 2D FPS combat engine for both /re4-arena and /fps-run.
  * Zero DOM / zero Vue / zero audio dependencies so unit tests run directly in Node.
  */
+export const DRILL_GRAB = { gain: 20, decayPerSecond: 50, goal: 100, damage: 4 } as const;
+
 export const GRAB = {
   lateralChance: .7, latchMs: 260, presses: 4, tickMs: 500, damage: 5,
 } as const;
@@ -99,6 +101,7 @@ export class FpsArenaEngine {
   interaction?: {
     kind: 'kick' | 'finish' | 'grab' | 'escape';
     foe: ArenaEnemy; start: number; ms: number; duration: number;
+    swept?: { foe: ArenaEnemy; start: number }[];
   };
   get canStruggle() {
     return !!this.grabbedByUid && (!this.interaction || this.interaction.ms >= GRAB.latchMs);
@@ -133,7 +136,14 @@ export class FpsArenaEngine {
   guardBrokenMs = 0;
   grabbedByUid: string | null = null;
   private grabTickMs = 0;
+  struggleProgress = 0;
   struggleCount = 0;
+  private readonly perfectWindowMs = 260;
+
+  private healthDamage(base: number) {
+    return this.corridor ? Math.round(base * .8) : base;
+  }
+
   playerInvulnMs = 0;
   blindMs = 0;
   shieldReadyMs = 0;
@@ -952,7 +962,7 @@ export class FpsArenaEngine {
     }
     // A depleted blade can still deal chip damage, never free crowd control or finishers.
     if (weak) {
-      const dealt = Math.min(6, target.hp);
+      const dealt = Math.min(this.healthDamage(6), target.hp);
       target.hp -= dealt;
       target.hitFlash = 1;
       this.stats.damageDealt += dealt;
@@ -967,6 +977,7 @@ export class FpsArenaEngine {
     let rawDmg = mode === 'thrust' ? 38 : 18;
     if (mode === 'thrust' && inOpening) rawDmg = Math.round(rawDmg * 1.35);
     if (finisher) rawDmg = Math.max(rawDmg, mode === 'thrust' ? 58 : 42);
+    rawDmg = this.healthDamage(rawDmg);
     const dealt = Math.min(target.hp, rawDmg);
     target.hp = Math.max(0, target.hp - rawDmg);
     target.hitFlash = 1;
@@ -1034,6 +1045,7 @@ export class FpsArenaEngine {
     this.grabbedByUid = null;
     this.grabTickMs = 0;
     this.struggleCount = 0;
+    this.struggleProgress = 0;
   }
 
   private pushGrabber(foe: ArenaEnemy): void {
@@ -1049,7 +1061,12 @@ export class FpsArenaEngine {
   struggle(): ArenaEvent | null {
     if (this.paused || this.outcome || !this.canStruggle) return null;
     const foe = this.livingEnemies.find(e => e.uid === this.grabbedByUid);
-    if (!foe || ++this.struggleCount < GRAB.presses) return null;
+    if (!foe) return null;
+    this.struggleCount++;
+    if (this.corridor) {
+      this.struggleProgress = Math.min(DRILL_GRAB.goal, this.struggleProgress + DRILL_GRAB.gain);
+      if (this.struggleProgress < DRILL_GRAB.goal - 1e-6) return null;
+    } else if (this.struggleCount < GRAB.presses) return null;
     if (this.interaction) {
       this.interaction = { kind: 'escape', foe, ms: 0, duration: 340, start: foe.visualDistance };
     }
@@ -1063,7 +1080,7 @@ export class FpsArenaEngine {
     if (this.tactical && (e.spec.ranged || !this.canAffordParry)) return false;
     const windup = attackWindupMs(e);
     const perfectMs = this.tactical
-      ? 260
+      ? this.perfectWindowMs
       : e.spec.ranged
         ? this.perfectProjectileMs
         : this.perfectMeleeMs;
@@ -1207,7 +1224,8 @@ export class FpsArenaEngine {
             e.distance <= 4.4 &&
             Math.abs((e.lanePosition ?? 0) - this.tactical!.position) <= 1.35,
         )
-        .sort((a, b) => a.distance - b.distance)[0] ?? null
+        .sort((a, b) => (this.corridor ? (b.parriedMs ?? 0) - (a.parriedMs ?? 0) : 0)
+          || a.distance - b.distance)[0] ?? null
     );
   }
 
@@ -1249,7 +1267,7 @@ export class FpsArenaEngine {
       prone.proneMs = 0;
       prone.getupMs = 0;
       prone.aiState = 'approach';
-      const rawDmg = prone.frozenTimer > 0 ? 240 : 120;
+      const rawDmg = this.healthDamage(prone.frozenTimer > 0 ? 240 : 120);
       if (prone.frozenTimer > 0) {
         prone.frozenTimer = 0;
         prone.chill = 0;
@@ -1305,6 +1323,7 @@ export class FpsArenaEngine {
       this.stats.elementalCombos++;
     }
 
+    rawDmg = this.healthDamage(rawDmg);
     const dealt = Math.min(foe.hp, rawDmg);
     foe.hp = Math.max(0, foe.hp - rawDmg);
     foe.hitFlash = 1;
@@ -1313,9 +1332,28 @@ export class FpsArenaEngine {
     this.stats.executions++;
     this.stats.damageDealt += dealt;
     const hitDist = foe.distance;
-    // A drill kick is single-target. Bystanders cannot change during the animation.
-    if (this.corridor) this.corridor.push(foe, hitDist + 1.85);
-    else for (const other of this.livingEnemies) {
+    if (this.corridor) {
+      this.corridor.push(foe, hitDist + 2.5);
+      for (const other of this.livingEnemies) {
+        if (other === foe || !this.corridor.inKickArc(other)) continue;
+        const dmg = Math.min(other.hp, Math.round(18 - 2 * Math.min(3, other.distance)));
+        other.hp -= dmg;
+        this.stats.damageDealt += dmg;
+        other.chargeMs = 0;
+        other.tacticalAttack = undefined;
+        other.defended = null;
+        other.smashBay = undefined;
+        other.downMs = 0;
+        other.staggerKind = undefined;
+        other.recoveryMs = 0;
+        other.stunMs = Math.max(other.stunMs, 1200);
+        other.hitFlash = 1;
+        other.recentHitMs = 260;
+        other.recentHitPart = 'body';
+        if (this.interaction) (this.interaction.swept ??= []).push({ foe: other, start: other.visualDistance });
+        this.corridor.push(other, other.distance + 1.8);
+      }
+    } else for (const other of this.livingEnemies) {
       if (other.uid === foe.uid) {
         other.distance = Math.min(12.2, Math.max(3.8, other.distance + (this.tactical ? 1.85 : 1.8)));
       } else if (this.tactical && Math.abs(other.distance - hitDist) <= 3.2) {
@@ -1700,6 +1738,7 @@ export class FpsArenaEngine {
         finalDmg = Math.max(1, Math.round(finalDmg * 0.25));
       }
 
+      finalDmg = this.healthDamage(finalDmg);
       foe.hp = Math.max(0, foe.hp - finalDmg);
       foe.stance = Math.max(0, foe.stance - finalStance);
       foe.hitFlash = 1;
@@ -1979,9 +2018,10 @@ export class FpsArenaEngine {
   ): ArenaEvent[] {
     const out: ArenaEvent[] = [];
     for (const foe of this.livingEnemies) {
-      const dealt = Math.round(damage * (foe.distance <= 6 ? 1 : 0.72));
+      const base = Math.round(damage * (foe.distance <= 6 ? 1 : 0.72));
+      const dealt = this.healthDamage(base);
       foe.hp = Math.max(0, foe.hp - dealt);
-      foe.stance = Math.max(0, foe.stance - Math.round(dealt * 0.35));
+      foe.stance = Math.max(0, foe.stance - Math.round(base * 0.35));
       foe.hitFlash = 1;
       foe.recentHitMs = 260;
       if (this.corridor) this.corridor.push(foe,foe.distance+1.4);
@@ -2164,10 +2204,13 @@ export class FpsArenaEngine {
       this.interaction = undefined;
       return;
     }
+    if (this.corridor) {
+      this.struggleProgress = Math.max(0, this.struggleProgress - DRILL_GRAB.decayPerSecond * dtMs / 1000);
+    }
     this.grabTickMs += dtMs;
     while (this.grabTickMs + 1e-6 >= GRAB.tickMs) {
       this.grabTickMs = Math.max(0, this.grabTickMs - GRAB.tickMs);
-      const dmg = Math.min(this.hp, GRAB.damage);
+      const dmg = Math.min(this.hp, this.corridor ? DRILL_GRAB.damage : GRAB.damage);
       this.hp -= dmg;
       this.stats.damageTaken += dmg;
       this.recordInjury(foe.uid + ' ' + foe.spec.name, dmg, '抓抱', 'center');
@@ -2207,7 +2250,11 @@ export class FpsArenaEngine {
       if (hit) events.push(hit);
     }
     const travel = a.kind === 'kick' ? Math.max(0,(a.ms-contact)/(a.duration-contact)) : a.ms/a.duration;
-    a.foe.visualDistance = a.start + (a.foe.distance-a.start)*(1-(1-travel)**2);
+    const ease = 1 - (1 - travel) ** 2;
+    a.foe.visualDistance = a.start + (a.foe.distance - a.start) * ease;
+    for (const swept of a.swept ?? []) {
+      swept.foe.visualDistance = swept.start + (swept.foe.distance - swept.start) * ease;
+    }
     if (a.ms >= a.duration) {
       this.interaction = undefined;
       if (this.hp <= 0) this.outcome = 'defeated';
@@ -2340,6 +2387,9 @@ export class FpsArenaEngine {
         continue;
       }
       if ((foe.recoveryMs ?? 0) > 0) {
+        if (corridor && !foe.spec.ranged && foe.distance < 1.6) {
+          corridor.push(foe, Math.min(1.6, foe.distance + 2.6 * dtSec));
+        }
         foe.recoveryMs = Math.max(0, (foe.recoveryMs ?? 0) - dtMs);
         foe.aiState = 'recovery';
         if (foe.recoveryMs <= 0) foe.aiState = 'approach';
@@ -2418,8 +2468,18 @@ export class FpsArenaEngine {
             foe.glintFired = true;
             events.push({ kind: 'safe', enemyUid: foe.uid, label: '', color: '#fef08a', sfx: 'windup_glint' });
           }
-          // Lunge forward subtly to close spacing gap (no easy half-step free whiffs)
-          if (foe.smashBay === undefined && remMs <= 140 && foe.distance > foe.spec.range - 0.15) {
+          if (corridor && foe.smashBay === undefined) {
+            // Commit to a fixed stride along the locked line. Retreating buys real distance.
+            const phase = (left: number) => Math.max(0, Math.min(1, 1 - left / 200)) ** 2;
+            const progress = phase(remMs - dtMs) - phase(remMs);
+            if (progress > 0 && foe.tacticalAttack) {
+              const oldZ = corridor.z + foe.distance;
+              foe.distance = Math.max(.88, foe.distance - .7 * progress);
+              foe.lanePosition = approachPosition(foe.lanePosition ?? 0, foe.tacticalAttack.center, .35 * progress);
+              corridor.resolveEnemy(foe, oldZ);
+              foe.visualDistance = foe.distance;
+            }
+          } else if (foe.smashBay === undefined && remMs <= 140 && foe.distance > foe.spec.range - 0.15) {
             foe.distance = Math.max(1.55, foe.distance - dtSec * 1.45);
           } else if (foe.smashBay === undefined && foe.distance > foe.spec.range) {
             const remaining = Math.max(0, remMs) / 1000;
@@ -2476,10 +2536,14 @@ export class FpsArenaEngine {
             const box = corridor && (foe.smashBay !== undefined
               ? corridor.boxes.find(b => b.bay === foe.smashBay)
               : locked && corridor.trace(foe.lanePosition ?? 0, corridor.z+foe.distance, locked.center,
-                  corridor.z+foe.distance-foe.spec.range));
+                  corridor.z));
             const event = box ? this.strikeBox(box.bay,55) : foe.smashBay !== undefined
               ? {kind:'safe' as const, label:'挥空',color:'#ffffff'} as ArenaEvent
               : this.resolveEnemyAttack(foe);
+            if (corridor) {
+              corridor.contact(event.kind === 'parry');
+              foe.contactSwing = !box && foe.smashBay === undefined && !locked?.isGrab ? locked : undefined;
+            }
             foe.smashBay = undefined;
             foe.tacticalAttack = undefined;
             if (locked && this.tactical) {
@@ -2518,13 +2582,17 @@ export class FpsArenaEngine {
               (corridor && !smash && !foe.spec.ranged && !corridor.reachable(foe)) ||
               (foe.spec.ranged ? !corridor && Math.abs((foe.lanePosition ?? 0) + this.tactical.position * .4) > .25 :
                 Math.abs((foe.lanePosition ?? 0) - (smash?.x ?? this.tactical.position)) > (smash ? smash.half+.4 : .7))) continue;
+          const kind = foe.spec.ranged ? 'ranged' : foe.spec.elite ? 'elite' : 'melee';
+          const planned = createEnemyAttack(this.tactical, kind, smash ? 0 : foe.attackIndex ?? 0);
+          const grab = moved && !foe.spec.ranged && !smash
+            ? createEnemyAttack(this.tactical, kind, foe.spec.elite ? 2 : 3) : undefined;
+          // Reserve time for the shortest possible strike, then roll once when committing.
+          const windup = Math.min(planned.windupMs!, grab?.windupMs ?? Infinity);
+          if (corridor && !foe.spec.ranged && !corridor.canStartMelee(
+            windup, this.guardCooldownMs + this.perfectWindowMs)) continue;
           foe.defended = null;
           foe.glintFired = false;
-          // One roll on attack selection. Holding a blocked direction or dodging a locked
-          // swing never rerolls the attack. Elite attack sequences have a one-beat offset.
-          const grab = moved && !foe.spec.ranged && this.rng() < GRAB.lateralChance;
-          const index = smash ? 0 : grab ? (foe.spec.elite ? 2 : 3) : foe.attackIndex ?? 0;
-          foe.tacticalAttack = createEnemyAttack(this.tactical, foe.spec.ranged ? 'ranged' : foe.spec.elite ? 'elite' : 'melee', index);
+          foe.tacticalAttack = grab && this.rng() < GRAB.lateralChance ? grab : planned;
           if (corridor) foe.turns = (foe.turns ?? 0) + 1;
           foe.attackIndex = (foe.attackIndex ?? 0) + 1;
           foe.aiState = 'windup';
@@ -2567,6 +2635,7 @@ export class FpsArenaEngine {
       if (axe.flight || axe.progress >= 1) {
         this.incomingAxes.splice(i, 1);
         const event = this.resolveIncomingAxeHit(axe);
+        corridor?.contact(false);
         event.hitSource = 'axe';
         if (axe.tacticalAttack && this.tactical) {
           event.laneSide ??= relativeSide(axe.tacticalAttack.center - this.tactical.position);
@@ -2628,7 +2697,7 @@ export class FpsArenaEngine {
       ? {...axe.tacticalAttack, height:'mid' as const} : axe.tacticalAttack;
     const avoided = this.resolveTacticalAvoidance(attack, axe.enemyUid);
     if (avoided) return avoided;
-    const damage = Math.ceil(axe.damage * (axe.tacticalAttack && this.tactical ? this.tactical.damageMultiplier(axe.tacticalAttack) : 1));
+    const damage = this.healthDamage(Math.ceil(axe.damage * (axe.tacticalAttack && this.tactical ? this.tactical.damageMultiplier(axe.tacticalAttack) : 1)));
     const def = axe.defended === 'perfect' ? 'perfect' : this.tactical ? (this.tactical.guardHeld && this.knife > 0 ? 'normal' : null) : axe.defended;
     const perfectCost = this.getGuardKnifeCost(true);
     const blockCost = this.getGuardKnifeCost(false);
@@ -2709,7 +2778,11 @@ export class FpsArenaEngine {
     const def = this.tactical && attack?.isGrab && rawDef === 'normal' ? null : rawDef;
     foe.defended = null;
     foe.tacticalAttack = undefined;
-    if (this.tactical && attack && (foe.distance > (this.corridor ? Math.max(1.55,foe.spec.range) : foe.spec.range) + 1e-6 || (this.corridor && !this.corridor.reachable(foe)))) {
+    const tooFar = this.corridor
+      ? Math.hypot(foe.distance, (foe.lanePosition ?? 0) - this.corridor.x) > 1.12 ||
+        !this.corridor.reachable(foe)
+      : foe.distance > foe.spec.range + 1e-6;
+    if (this.tactical && attack && tooFar) {
       this.stats.safeAvoids++;
       foe.recoveryMs = 520;
       foe.aiState = 'recovery';
@@ -2724,7 +2797,7 @@ export class FpsArenaEngine {
       return avoided;
     }
     const damageMultiplier = attack && this.tactical ? this.tactical.damageMultiplier(attack) : 1;
-    const damage = Math.ceil(foe.spec.damage * damageMultiplier);
+    const damage = this.healthDamage(Math.ceil(foe.spec.damage * damageMultiplier));
     const perfectCost = this.getGuardKnifeCost(true);
     const blockCost = this.getGuardKnifeCost(false);
     const laneSide = this.getEnemyLaneSide(foe.uid);
@@ -2734,7 +2807,7 @@ export class FpsArenaEngine {
       this.stats.parries++;
       this.grantCounterReward(foe.uid);
       if (!foe.spec.ranged) {
-        if (this.tactical && !foe.spec.elite) {
+        if (this.tactical && (this.corridor || !foe.spec.elite)) {
           foe.stance = 0;
         } else {
           const lossRatio = foe.spec.elite ? 0.6 : 0.85;
@@ -2775,8 +2848,7 @@ export class FpsArenaEngine {
       const fullBlock = !this.tactical || this.knife >= blockCost;
       if (this.tactical && fullBlock) {
         this.knife = Math.max(0, this.knife - blockCost);
-        if (this.corridor) this.corridor.push(foe, Math.max(foe.distance,2.3));
-        else foe.distance = Math.max(foe.distance, 2.3);
+        if (!this.corridor) foe.distance = Math.max(foe.distance, 2.3);
         foe.recoveryMs = 450;
         foe.aiState = 'recovery';
         this.stats.blocks++;
@@ -2816,6 +2888,7 @@ export class FpsArenaEngine {
       this.grabbedByUid = foe.uid;
       this.grabTickMs = 0;
       this.struggleCount = 0;
+      this.struggleProgress = 0;
       this.tactical.direction = this.tactical.dashRemaining = 0;
       this.releaseGuard();
       foe.aiState = 'grabbing';

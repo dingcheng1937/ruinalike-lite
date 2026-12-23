@@ -799,6 +799,133 @@ function corridorFight(n = 1) {
   return { c, p, e, player: c.tactical! };
 }
 
+function frontRank(n: number) {
+  const fight = corridorFight(n);
+  fight.c.enemies.forEach((e, i) => {
+    e.distance = e.visualDistance = 1.6;
+    e.restMs = 0;
+    e.lanePosition = [0, .66, -.66][i] ?? 0;
+  });
+  return fight;
+}
+
+test('drill melee contacts rotate faster with each front rank member, leaving time to defend', () => {
+  for (const [n, min, max] of [[1, 2000, 2800], [2, 1400, 1800], [3, 1000, 1400]]) {
+    const { c } = frontRank(n);
+    const hits: string[] = [];
+    let last = 0;
+    for (let i = 0; i < 1900 && hits.length < n * 2 + 1; i++) {
+      const events = c.step(.01);
+      assert.ok(c.enemies.filter(e => e.chargeMs).length <= 1);
+      for (const ev of events) {
+        if (ev.hitSource !== 'slash' && ev.hitSource !== 'heavy') continue;
+        const delta = c.elapsedMs - last;
+        assert.ok(!last || (delta >= min && delta <= max), n + ' enemies: ' + delta + ' ms');
+        hits.push(ev.enemyUid!);
+        last = c.elapsedMs;
+      }
+    }
+    assert.equal(hits.length, n * 2 + 1);
+    assert.equal(new Set(hits.slice(0,n)).size, n);
+    assert.equal(c.hp, 100 - hits.length * 12);
+  }
+});
+
+test('a fourth melee enemy waits behind the front rank and moves in when a slot opens', () => {
+  const { c, e } = frontRank(4);
+  const rear = c.enemies[3];
+  rear.distance = rear.visualDistance = 3.2;
+  for (let i = 0; i < 220; i++) {
+    c.step(.01);
+    assert.equal(rear.chargeMs, 0);
+    assert.ok(rear.distance >= 2.5 && rear.distance <= 3.5);
+  }
+  e.hp = 0;
+  for (let i = 0; i < 450 && !rear.chargeMs; i++) c.step(.01);
+  assert.ok(rear.chargeMs && rear.distance <= 1.6);
+  assert.ok((rear.visibleMs ?? 0) >= 400);
+});
+
+test('drill parry leaves a standing target, then a single free kick sweeps both neighbors', () => {
+  const { c, e } = frontRank(3);
+  for (let i = 0; i < 120 && !c.isEnemyInYellowWindow(e); i++) c.step(.01);
+  c.triggerGuard();
+  c.releaseGuard();
+  c.step(.26);
+  assert.equal(c.stats.parries, 1);
+  assert.equal(e.staggerKind, 'face');
+  assert.ok(!e.proneMs && e.downMs >= 2750 && e.distance < 1);
+  assert.equal(c.getExecutionTarget(), e);
+  const knife = c.knife;
+  c.step(.58);
+  assert.ok(c.enemies.every(foe => !foe.chargeMs));
+  c.triggerExecute();
+  c.step(.23);
+  assert.equal(c.knife, knife);
+  assert.equal(e.proneMs, 3200);
+  assert.equal(e.hp, 64);
+  assert.ok(e.distance > 3.3);
+  for (const side of c.enemies.slice(1)) {
+    assert.equal(side.stunMs, 1200);
+    assert.ok(side.distance >= 3.39 && side.hp <= 108 && side.hp >= 102);
+    assert.equal(side.chargeMs, 0);
+  }
+});
+
+test('drill kick excludes rear, far, outside the cone and behind solid cover', () => {
+  const { p, e } = corridorFight();
+  e.distance = -1;
+  assert.equal(p.inKickArc(e), false);
+  e.distance = 3.01;
+  assert.equal(p.inKickArc(e), false);
+  e.distance = 1;
+  e.lanePosition = 1.8;
+  assert.equal(p.inKickArc(e), false);
+  const box = p.boxAt(0);
+  p.x = e.lanePosition = box.x;
+  p.z = box.z - 1.4;
+  e.distance = 2.8;
+  assert.equal(p.inKickArc(e), false);
+  p.damageBox(0, 100);
+  assert.equal(p.inKickArc(e), true);
+});
+
+test('drill locked lunge can miss after backing away or sidestepping', () => {
+  for (const key of ['KeyS', 'KeyD']) {
+    const { c, e, p } = frontRank(1);
+    for (let i = 0; i < 80 && !e.chargeMs; i++) c.step(.01);
+    assert.ok(e.chargeMs);
+    const start = e.distance + p.z;
+    p.key(key, true);
+    for (let i = 0; i < 60 && e.chargeMs; i++) c.step(.01);
+    assert.ok(Math.abs(e.distance + p.z - start + .7) < .01);
+    assert.equal(c.hp, 100);
+    assert.ok(e.recoveryMs);
+  }
+});
+
+test('drill grab decays between independent taps, two per second fails and five wins', () => {
+  const { c, e } = frontRank(1);
+  e.attackIndex = 3;
+  for (let i = 0; i < 160 && !c.canStruggle; i++) c.step(.01);
+  assert.ok(c.canStruggle);
+  for (let i = 0; i < 6; i++) {
+    c.struggle();
+    assert.equal(c.struggleProgress, 20);
+    c.step(.5);
+    assert.equal(c.struggleProgress, 0);
+  }
+  assert.equal(c.hp, 76);
+  for (let i = 0; i < 8; i++) {
+    assert.equal(c.struggle(), null);
+    c.step(.2);
+  }
+  assert.equal(c.struggleProgress, 80);
+  assert.equal(c.struggle()?.label, '挣脱');
+  assert.equal(c.interaction?.kind, 'escape');
+  assert.equal(c.grabbedByUid, null);
+});
+
 test('drill front line stops a dash even alongside prone enemies, updates immediately on death', () => {
   const { c, p, e } = corridorFight(2);
   e.proneMs = 2000;
@@ -846,7 +973,7 @@ test('drill F needs facing and proximity, freezes world, applies kick and knife 
   assert.equal(e.hp, hp);
   c.triggerExecute();
   c.step(0.08);
-  assert.equal(e.hp, hp - 70);
+  assert.equal(e.hp, hp - 56);
   c.step(0.3);
   assert.equal(other.stunMs, 340);
   assert.equal(c.elapsedMs, 0);
@@ -855,7 +982,7 @@ test('drill F needs facing and proximity, freezes world, applies kick and knife 
   c.incomingAxes = [];
   other.hp = 0;
   p.key('KeyW', true);
-  c.step(0.9);
+  c.step(1.1);
   p.release();
   assert.equal(c.getProneFinishTarget(), e);
   c.triggerExecute();
@@ -901,7 +1028,7 @@ test('drill crouch, peek, axe interception and break persist across bays without
   assert.ok(1.56 - 0.47 * player.crouchProgress > b.height);
   axe(b.height + 0.14);
   c.step(0.31);
-  assert.equal(c.hp, 80);
+  assert.equal(c.hp, 84);
   const hp = e.hp;
   c.triggerQuickKnife('light');
   c.triggerQuickKnife('light');
@@ -945,10 +1072,11 @@ test('drill grab drains from latch until death and freezes combat during the QTE
   c.step(.519);
   assert.equal(c.hp, 100);
   c.step(.001);
-  assert.equal(c.hp, 95);
+  assert.equal(c.hp, 96);
   c.struggle();
-  c.step(9.499);
-  assert.equal(c.hp, 5);
+  c.step(11.999);
+  assert.equal(c.hp, 4);
+  assert.equal(c.struggleProgress, 0);
   assert.equal(c.struggleCount, 1);
   assert.equal(c.interaction?.kind, 'grab');
   c.step(.001);
@@ -986,7 +1114,7 @@ test('box corner and wall do not starve the only available squad attacker', () =
       const winding = c.enemies.filter((e) => e.chargeMs > 0);
       if (winding[0]) actors.add(winding[0].uid);
       assert.ok(winding.length <= 1);
-      assert.ok(c.livingEnemies.every((e) => e.distance >= 1.55 - 1e-6));
+      assert.ok(c.livingEnemies.every((e) => e.distance >= (e.spec.ranged ? 1.55 : .88) - 1e-6));
     }
     assert.ok(actors.size >= 2);
     assert.ok(c.hp < 100);

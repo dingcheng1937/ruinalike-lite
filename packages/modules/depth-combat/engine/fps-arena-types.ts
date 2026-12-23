@@ -171,6 +171,7 @@ export interface ArenaEnemy extends TargetStatusState {
   attackIndex?: number;
   visibleMs?: number;
   contactMs?: number;
+  contactSwing?: TacticalAttack;
   parriedMs?: number;
   waiting?: boolean;
   counterWindowMs?: number;
