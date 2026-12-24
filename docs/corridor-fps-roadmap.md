@@ -66,18 +66,24 @@ ID 格式为 `阶段.序号`。**执行者**一栏中，C = Codex，G = Gemini�
 | 0.2 | 冻结声明：`depth-combat` 只保回归；记录 `spectrum-breach` 为战斗沙盒 | C | `README.md`、`docs/module-spec.md` | 文档写明冻结范围；无代码改动 |
 | 0.3 | 基线快照：跑完整门禁和 Spectrum E2E，记录数字 | B | `artifacts/reports/0.3/codebuddy.md` | 报告含单测数（当前 263）、lint 警告数（当前 4）、E2E 通过项，作为后续"不得退化"的基线 |
 
-### Phase 1：有界走廊与 4 种房型（约 3–4 天）
+### Phase 1：走廊判定线与 4 种房型（约 3–4 天）
+
+**G1 试玩修订（2026-12-24）**　首轮只应用于 Spectrum 带 `room` 参数的四种房型。未指定房型的练习和正式三战保留原规则。横向墙体、掩体和前排红线继续生效。
+
+- 有活敌时，窄走廊、宽大厅、交叉口向前后延伸。原后墙位置是横跨全宽的撤退线。越线自动累计 5 秒，退回线内每秒回落 0.5 秒，再越线从剩余进度继续。受伤不扣进度，致死优先。封闭房间战斗中保留实体后墙。
+- 实际向后移动触发「想逃？」预警。蓄力满 2 秒或越过撤退线，任一条件成立即进入狂暴。近敌轮流追扑，仍可闪避、格挡或借助掩体。在线内停止后退，未满的蓄力半速消退，已触发的狂暴再持续 2 秒。精英半血狂暴独立结算。
+- 清场后结束追击，丢弃撤退进度，封闭房间打开后墙。两端都变为离开线。在任一端线外连续停留 3 秒判定通过，回到线内重新计时。清场时已经在线外则直接开始这 3 秒。暂停冻结计时。
 
 | ID | 任务 | 执行者 | 可写范围 | 验收标准 |
 | --- | --- | --- | --- | --- |
-| 1.1 | `CorridorRoomConfig`：`halfWidth`、`backwardLimit`、`forwardWall`、`ceilingH`、固定掩体清单；`sweep()` 约束 `z ∈ [backwardLimit, forwardLimit]`，暴露 `rearBlocked` | C | `packages/combat-core/`、`packages/combat-space/` | 不传配置时行为与现在完全一致（原 9 项移动单测不改断言即通过）；新增后墙封顶、闪避撞后墙终止、窄/宽房型横向边界单测 |
-| 1.2 | 边界单测扩充：200 个种子 × 100 次随机输入，确认不穿后墙、不穿箱、不越过前排红线 | B | `tests/corridor-movement.test.ts` | 新增用例全部通过；耗时小于 5 秒 |
-| 1.3 | 渲染器读取房型配置，绘制 `narrow_corridor` / `wide_hall` / `junction` / `sealed_room` 与后墙、撤离门 | C | `packages/combat-view/` | 4 种房型各输出一张代表帧；禁用 WebGL 下也能正常绘制 |
-| 1.4 | 房型视觉 Demo（并行于 1.3）：单 HTML 对比 4 种房型的宽度、纵深、后墙提示的可读性，给出参数建议 | G | `demos/1.4-room-templates.html`、`artifacts/reports/1.4/gemini.md` | Demo 可直接打开；报告给出每种房型推荐参数与后墙提示样式 |
-| 1.5 | 后墙撤离：`canEvacuate` 时退到后墙撤离区按住撤离键读条脱战，输出残敌快照（HP、部位损伤、存活名单） | C | `packages/modules/depth-combat/engine/`（仅走廊相关文件） | 单测覆盖：允许/禁止撤离、读条中被打断、快照字段完整；`?drill` 九项练习与正式三战回归不退化 |
-| 1.6 | 截图审查：读 1.3、1.5 代表帧，检查后墙是否像空气墙、撤离区是否清楚、敌人透视是否一致 | G | `artifacts/reports/1.6/gemini.md` | 每个问题附截图位置和改法；Codex 处理或说明不处理的原因 |
+| 1.1 | 用 `CorridorRoomConfig` 定义半宽、撤退线、前方通过线、层高和固定掩体 | C | `packages/combat-core/`、`packages/combat-space/` | 未传配置时原 9 项移动测试通过；覆盖封闭房间撞墙、开放房型越线和宽度限制 |
+| 1.2 | 边界单测扩充：200 个种子 × 100 次随机输入 | B | `tests/corridor-movement.test.ts` | 不穿封闭后墙、不穿箱、不越过前排红线，耗时小于 5 秒 |
+| 1.3 | 渲染四种房型、判定线、封闭后墙和计时提示 | C | `packages/combat-view/`、`components/fps/SpectrumRunView.vue`、`components/fps/drill-view.ts` | 四房型各一张代表帧；禁用 WebGL 仍可绘制 |
+| 1.4 | 同尺度对照房型与清场前后的判定线 | G | `demos/1.4-room-templates.html`、`artifacts/reports/1.4/gemini.md` | 可直接打开并切换清场状态 |
+| 1.5 | 自动撤退、狂暴追击、清场后双向离开，保留残敌快照 | C | `packages/modules/depth-combat/engine/`（仅走廊相关文件）、定向单测和 Spectrum E2E | 验证回落续计、受击与死亡、狂暴预警和追扑、清场切换、前后出口；九项练习与正式三战不退化 |
+| 1.6 | 复核判定线、狂暴提示、计时和敌人透视 | G | `artifacts/reports/1.6/gemini.md` | 记录代表帧位置和处理结果 |
 
-**→ 人工闸门 G1（约 20 分钟）**：试玩 4 种房型各 1 局。只回答三个问题：被压到后墙是否紧张？撤离是否合理？哪种房型需要重调？**放行后才进入 Phase 2。**
+**→ 人工闸门 G1（约 20 分钟）**：四房型各玩一局。复核追扑压力、撤退进度回落及清场后双向通关。**放行后才进入 Phase 2。**
 
 ### Phase 2：Schema 契约与 `corridor-fps` 模块合流（约 5–7 天）
 

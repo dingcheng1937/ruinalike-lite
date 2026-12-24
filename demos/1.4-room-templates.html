@@ -30,10 +30,10 @@
 </style>
 <main>
   <header><h1>走廊房型对照</h1><small>封锁异域　/　G1　·　同一比例，出生点对齐</small></header>
-  <label>后退距离 <input type="range" min="0" max="6" step=".05" value="0">
-    <output></output><button type="button">回到起点</button></label>
+  <label>前后位置 <input type="range" min="-12" max="20" step=".05" value="0">
+    <output></output><button id="phase" type="button" aria-pressed="false">模拟清场</button><button id="reset" type="button">回到起点</button></label>
   <section></section>
-  <footer>每格 1 米　·　白色箭头为玩家，橙色为固定掩体，薄荷色为撤离区，红色为封锁门。实战链接使用本机 Spectrum 服务。</footer>
+  <footer>每格 1 米，向左拖动后退，向右拖动前进。青色线可离开，红色为实体后墙。此页只对照位置，敌人拦截、狂暴和计时请进入实战验证。</footer>
 </main>
 <script>
   // Standalone Phase 1 snapshot of corridor-rooms.ts. Width, depth, rear stop, ceiling, boxes.
@@ -44,30 +44,42 @@
     ['sealed_room','封闭房间',5.3,10,1.8,3,[[-1.7,3.6,.62]]],
   ];
   const slider = document.querySelector('input');
+  const phase = document.querySelector('#phase');
+  let cleared = false;
   const updates = rooms.map(([id,name,width,front,rear,h,boxes]) => {
     const article = document.createElement('article');
     const locked = id === 'sealed_room';
-    article.innerHTML = `<h2>${name}</h2><p>宽 ${width}　深 ${front+rear}　高 ${h} m</p>
-      <svg viewBox="-7 -19 14 26" aria-label="${name}平面图">
+    article.innerHTML = `<h2>${name}</h2><p>宽 ${width}　线距 ${front+rear}　高 ${h} m</p>
+      <svg viewBox="-7 -21 14 34" aria-label="${name}平面图">
         <defs><pattern id="${id}" width="1" height="1" patternUnits="userSpaceOnUse">
           <rect width="1" height="1" fill="#183139" stroke="#305159" stroke-width=".04"/>
         </pattern></defs>
-        <rect x="${-width/2}" y="${-front}" width="${width}" height="${front+rear}"
+        <rect class="floor" x="${-width/2}" y="-21" width="${width}" height="34"
           fill="url(#${id})" stroke="#7faaad" stroke-width=".1"/>
+        <path class="front" d="M${-width/2} ${-front}h${width}" stroke-width=".22" />
+        <path class="rear" d="M${-width/2} ${rear}h${width}" stroke-width=".22" />
         ${id==='junction'?'<path d="M-3.8 -6.45v2.9M3.8 -6.45v2.9" stroke="#ffc76c" stroke-width=".24"/>':''}
         ${boxes.map(([x,z,r])=>`<rect x="${x-r}" y="${-z-r}" width="${2*r}" height="${2*r}" fill="#df893f"/>`).join('')}
         <path d="M-6 0H6" stroke="#b9cecf" stroke-dasharray=".25 .2" stroke-width=".065"/>
-        <rect x="-1" y="${rear-(locked ? .12 : .85)}" width="2" height="${locked ? .12 : .85}" fill="${locked?'#ff7963':'#54ebbd'}"/>
         <path class="player" d="M0-.55L.44.38L0 .22L-.44.38Z" fill="white" stroke="#081923" stroke-width=".08"/>
       </svg><b></b><a href="http://127.0.0.1:5176/?drill=firearms&room=${id}">进入实战 ↗</a>`;
     document.querySelector('section').append(article);
-    return distance => {
-      const z = Math.min(rear,distance);
-      article.querySelector('.player').setAttribute('transform','translate(0 '+z+')');
+    return position => {
+      const sealed = locked && !cleared;
+      const z = sealed ? Math.max(-rear, position) : position;
+      article.querySelector('.floor').setAttribute('height',sealed ? rear + 21 : 34);
+      article.querySelector('.rear').setAttribute('stroke',sealed ? '#ff7963' : '#54ebbd');
+      article.querySelector('.front').setAttribute('stroke',cleared ? '#54ebbd' : '#ffc76c');
+      article.querySelector('.player').setAttribute('transform','translate(0 '+ -z +')');
       const status = article.querySelector('b');
-      status.classList.toggle('stop',locked);
-      const hint = locked ? '出口封锁' : rear-z <= .85 ? '按住 G 撤离' : '继续后退';
-      status.textContent = '后墙 '+(rear-z).toFixed(2)+' m · '+hint;
+      status.classList.toggle('stop',sealed);
+      if (cleared) {
+        status.textContent = z < -rear || z > front ? '线外停留 3 秒通过' : '前后均可离开';
+      } else if (sealed) {
+        status.textContent = '后墙 ' + (rear+z).toFixed(2) + ' m · 封锁';
+      } else {
+        status.textContent = z < -rear ? '狂暴追击 · 撤退需 5 秒' : '距撤退线 ' + (rear+z).toFixed(2) + ' m';
+      }
     };
   });
   function draw(){
@@ -75,7 +87,13 @@
     updates.forEach(update => update(Number(slider.value)));
   }
   slider.oninput = draw;
-  document.querySelector('button').onclick = () => { slider.value = '0'; draw(); };
+  phase.onclick = () => {
+    cleared = !cleared;
+    phase.setAttribute('aria-pressed',String(cleared));
+    phase.textContent = cleared ? '恢复战斗' : '模拟清场';
+    draw();
+  };
+  document.querySelector('#reset').onclick = () => { slider.value = '0'; draw(); };
   draw();
 </script>
 </html>
