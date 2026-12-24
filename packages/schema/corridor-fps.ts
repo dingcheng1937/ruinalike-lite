@@ -23,6 +23,15 @@ export const CorridorRoomSchema = z
     ),
   })
   .superRefine((r, c) => {
+    if (
+      r.crossPassageZ !== undefined &&
+      (r.crossPassageZ <= r.backwardLimit || r.crossPassageZ >= r.forwardWall)
+    )
+      c.addIssue({
+        code: 'custom',
+        path: ['crossPassageZ'],
+        message: '联络门必须在两条判定线之间',
+      });
     const bays = new Set<number>();
     r.covers.forEach((b, i) => {
       if (bays.has(b.bay))
@@ -183,6 +192,8 @@ export const CorridorFpsCatalogSchema = z
     for (const k of ['weapons', 'enemies', 'mutators'] as const)
       for (const [name, s] of Object.entries(catalog[k] ?? {}))
         if (s.id !== name) issue([k, name, 'id'], 'ID 与目录键不一致');
+    if (!Object.values(catalog.weapons).some((w) => w.resType !== 'consumable'))
+      issue(['weapons'], '至少需要一种枪械或刀具');
     if (Object.keys(catalog.weapons).length > 10) issue(['weapons'], '首轮最多 10 件武器');
     if (!Object.keys(catalog.encounters).length) issue(['encounters'], '至少需要一场遭遇');
     for (const [key, enc] of Object.entries(catalog.encounters)) {
@@ -200,6 +211,18 @@ export const CorridorFpsCatalogSchema = z
         });
       });
       enc.clueRules?.forEach((rule, i) => {
+        const spec = catalog.enemies[rule.enemy];
+        const at = [...path, 'clueRules', i, 'effect', 'kind'];
+        if (spec && Object.hasOwn(catalog.enemies, rule.enemy)) {
+          if (rule.effect.kind === 'disable_shield' && !spec.maxShield) issue(at, '目标没有护盾');
+          if (rule.effect.kind === 'reveal_weakpoint' && !spec.parts.includes('weak'))
+            issue(at, '目标没有弱点');
+          if (
+            rule.effect.kind === 'enable_part_break' &&
+            !spec.parts.some((p) => p === 'hand' || p === 'legs')
+          )
+            issue(at, '目标没有可破坏部位');
+        }
         if (!targets.has(rule.enemy))
           issue([...path, 'clueRules', i, 'enemy'], '遭遇中没有该敌人 ' + rule.enemy);
       });
