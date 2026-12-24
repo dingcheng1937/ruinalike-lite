@@ -5,7 +5,7 @@ import { FirearmMotion, firearmModel } from '../../engine/firearm-motion';
 import { MOVE_LIMIT } from '../../../../combat-core/tactical';
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { movementSnapshot } from '../../../../combat-core/corridor-movement';
-import { aimPitch, DrillView } from './drill-view';
+import { DrillView } from './drill-view';
 import MovementHud from './MovementHud.vue';
 import { loadRecord, saveRunResult, loadSpectrumStyle, STYLE_OPTIONS, type SavedRunRecord } from './spectrum-profile';
 import art from '@combat-art';
@@ -147,15 +147,18 @@ let knifeThrustProgress = 0;
 const drillModes = ['1v1 博弈','快劈重劈','扑抓脱困','后排飞斧','三敌控场','最后一挡','部位拆解','四枪实战','双敌逼近'];
 let drillView: DrillView | undefined;
 let lookX = .5, lookY = .5;
+let raisedView: { x: number; y: number; yaw: number; pitch: number } | undefined;
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 function drillSnapshot(c: FpsArenaEngine) {
   const player = c.corridor!;
   return {
     position: movementSnapshot(player),
+    front: c.frontEnemy?.uid,
+    frontFlash: c.frontEnemy ? player.frontFlash : 0,
     boxes: player.boxes,
     notice: c.interaction ? '' : c.getExecutionTarget() ? 'F  踢开' :
       c.getProneFinishTarget() ? (c.knife >= 18 ? 'F  处决' : '刀耐久不足') :
-      player.frontBlocked ? '前排拦截 · 可侧闪' :
+      player.frontBlocked ? '前排拦截 · 击退或击杀' :
       player.shelter ? (c.tactical?.aiming ? '探身中 · 松开右键缩回' : '蹲藏 · 右键探身') : '',
     enemies: c.livingEnemies.filter(e => e.distance >= -4 && e.distance <= 12)
       .map(e => ({ bay: e.uid, x: e.lanePosition ?? 0, z: player.z + e.distance })),
@@ -304,12 +307,13 @@ function getCam(): FpsCamera {
   const zoom = computeZoom(weapon, aim.adsProgress);
   const normal = Math.min(1.16, zoom);
   const scope = weapon.id === 'm24_sniper' && !aim.reloading && aim.adsProgress > 0.58;
-  // Optical magnification around the pointer keeps off-axis targets in the scope.
+  // Anchor ordinary magnification at the initial sight line, then magnify the scope around the live pointer.
   const vp = getViewport();
+  const pivot = raisedView && vp.baseScale > 0 ? (1 - 1 / normal) / vp.baseScale : 0;
   const offset = scope && vp.baseScale > 0 ? (1 / normal - 1 / zoom) / vp.baseScale : 0;
   return {
-    camX: aim.camX + (mouseX - vp.width / 2) * offset,
-    camY: aim.camY + (mouseY - vp.height / 2) * offset,
+    camX: aim.camX + ((raisedView?.x ?? .5) - .5) * vp.width * pivot + (mouseX - vp.width / 2) * offset,
+    camY: aim.camY + ((raisedView?.y ?? .5) - .5) * vp.height * pivot + (mouseY - vp.height / 2) * offset,
     zoom: motion.zoom * (scope ? zoom : normal) * (reducedMotion.matches ? 1 : 1 - .074 * Math.sin((currentCombat()?.corridor?.pulse ?? 0) * Math.PI)),
     shakeX: motion.x + recoil * ((impact?.side === 'left' ? 1 : -1) * (impact?.source === 'heavy' ? 2 : 11)),
     shakeY: motion.y + recoil * (impact?.source === 'heavy' ? -16 : 6),
@@ -745,6 +749,7 @@ function selectCombatSlot(index: number): void {
   cancelTrigger();
   cancelReload(aim);
   aim.adsProgress = aim.focusProgress = 0;
+  raisedView = undefined;
   gun.resetStability();
   cycleRemaining = aim.vmPump = aim.vmBolt = aim.vmKick = 0;
   aim.camX = FPS_WORLD_W / 2;
@@ -1081,22 +1086,30 @@ function tickFrame(now: number): void {
     if (!aimStep.frozenByHitstop && aimStep.dt > 0) {
       const dt = aimStep.dt;
       gun.clock += dt;
-      gun.followLimited(dt);
       if (c.corridor) {
-        // Blend from free observation into the existing precision aiming camera.
         c.corridor.lookAtPointer(lookX, lookY);
-        c.corridor.yaw *= 1 - aim.adsProgress;
+        const vp = getViewport();
+        if (rmbActive && !raisedView && vp.width && vp.height) {
+          raisedView = { x: mouseX / vp.width, y: mouseY / vp.height, yaw: c.corridor.yaw, pitch: c.corridor.pitch };
+        }
+        if (raisedView) {
+          const held = rmbActive ? 1 : aim.adsProgress;
+          c.corridor.yaw += (raisedView.yaw - c.corridor.yaw) * held;
+          c.corridor.pitch += (raisedView.pitch - c.corridor.pitch) * held;
+        }
         if (c.corridor.shelter && c.tactical) {
           // Lift the gaze a little when tucked directly against the front face.
           const below = c.corridor.shelter.height - 1.56 + .47*c.tactical.crouchProgress;
           c.corridor.pitch += Math.max(0,Math.min(1,below/.14))*19;
         }
-        c.corridor.pitch += (aimPitch - c.corridor.pitch) * aim.adsProgress;
-        if (!aim.adsProgress) {
+        if (aim.adsProgress) {
+          gun.followLimited(dt, raisedView);
+        } else {
+          raisedView = undefined;
           aim.camX = FPS_WORLD_W / 2;
           aim.camY = FPS_WORLD_H / 2;
         }
-      }
+      } else gun.followLimited(dt);
       if (isFirearm(c)) {
         gun.stepMotion(dt, aim.strafing || shifting);
         if (cycleRemaining > 0 && (cycleRemaining -= dt) <= 0) {
@@ -1626,6 +1639,9 @@ function releaseCombatInputs(): void {
   gun.resetStability();
   cancelTrigger();
   aim.adsProgress = aim.focusProgress = 0;
+  raisedView = undefined;
+  aim.camX = FPS_WORLD_W / 2;
+  aim.camY = FPS_WORLD_H / 2;
   rmbDown = false;
   held.clear();
   breathDown = false;
@@ -2131,6 +2147,7 @@ onUnmounted(() => {
     >
       <canvas ref="fpsCanvasEl" class="fr-fps-canvas" />
       <MovementHud v-if="drillHud && !pauseCaseOpen && !partsResult" v-bind="drillHud" combat />
+      <div v-if="!pauseCaseOpen && drillHud?.frontFlash" class="fr-front-flash" :style="{opacity: drillHud.frontFlash}" />
       <aside v-if="partDrill && partsResult" class="fr-parts" data-testid="part-drill">
         <strong>投掷手 · 部位拆解</strong>
         <div :class="{ broken: partDrill.hand === partDrill.limit }">
@@ -2654,6 +2671,10 @@ onUnmounted(() => {
 .fr-grab-bar { background: #ffffff30; height: 12px; }
 .fr-grab-bar i { display: block; height: 100%; transform-origin: left; background: #ffbd72; box-shadow: 0 0 8px #ff8a4244; }
 .fr-grab-health { color: #ffa497; font-weight: 600; }
+.fr-front-flash {
+  position: absolute; inset: auto 10% 0; height: 4px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, #ff4134 35%, #ff4134 65%, transparent);
+}
 .fr-bottom {
   position: absolute; bottom: 18px; left: 22px; right: 22px; pointer-events: none;
   display: flex; justify-content: space-between; align-items: baseline;

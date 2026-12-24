@@ -701,7 +701,10 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   spriteCtx.translate(-cam.camX, -cam.camY);
 
   if (engine.corridor && ctx.drillView) {
-    ctx.drillView.draw(spriteCtx, engine.corridor, engine.tactical?.crouchProgress ?? 0, vp, cam);
+    const crouch = engine.tactical?.crouchProgress ?? 0;
+    ctx.drillView.draw(spriteCtx, engine.corridor, crouch, vp, cam);
+    const front = engine.frontEnemy;
+    if (front && front.distance > 0) ctx.drillView.drawFront(spriteCtx, engine.corridor, crouch, front.distance);
   } else if (engine.tactical) {
     drawTacticalCorridor(spriteCtx, worldW, worldH, engine.mutator?.atmosphere ?? 'standard', renderStyle, ctx.corridorTextures, engine.tactical, engine.room);
   }

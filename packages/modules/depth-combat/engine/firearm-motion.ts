@@ -143,7 +143,7 @@ export abstract class FirearmMotion {
     };
   }
   // Edge tracking is independent of attack state. It never moves the player.
-  followLimited(dt: number) {
+  followLimited(dt: number, origin?: { x: number; y: number }) {
     const { width, height, worldW, worldH, baseScale } = this.viewport;
     const a = this.aim;
     const scale = baseScale * Math.min(1.16, this.cam.zoom);
@@ -155,17 +155,22 @@ export abstract class FirearmMotion {
       pixel: number,
       recoil: number,
       limit: number,
+      start: number,
       vertical = false,
     ) => {
       const bound = Math.min(world * .38, (size * limit) / scale);
-      const axis = Math.max(-1, Math.min(1, pixel / size * 2 - 1));
-      const edge = Math.max(0, (Math.abs(axis) - .35) / .65);
-      const fraction = vertical ? Math.sign(axis) * edge ** 1.6 : axis * a.adsProgress;
+      // Free look has already framed the target. Pan only for movement since raising.
+      const response = (n: number) => {
+        const axis = Math.max(-1, Math.min(1, n * 2 - 1));
+        const edge = Math.max(0, (Math.abs(axis) - .35) / .65);
+        return vertical ? Math.sign(axis) * edge ** 1.6 : axis;
+      };
+      const fraction = (response(pixel / size) - response(start)) * (vertical && !origin ? 1 : a.adsProgress);
       const target = world / 2 + Math.max(-bound, Math.min(bound, bound * fraction + recoil));
       return current + (target - current) * (1 - Math.exp(-18 * dt));
     };
-    a.camX = track(a.camX, width, worldW, this.pointer.x, a.recoilYaw, 0.05);
-    a.camY = track(a.camY, height, worldH, this.pointer.y, a.recoilPitch, .36, true);
+    a.camX = track(a.camX, width, worldW, this.pointer.x, a.recoilYaw, 0.05, origin?.x ?? .5);
+    a.camY = track(a.camY, height, worldH, this.pointer.y, a.recoilPitch, .36, origin?.y ?? .5, true);
   }
   get spreadMultiplier() {
     return 1;

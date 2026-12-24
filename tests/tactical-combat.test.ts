@@ -935,6 +935,23 @@ test('drill grab decays between independent taps, two per second fails and five 
   assert.equal(c.grabbedByUid, null);
 });
 
+test('dynamic front passes to the next living enemy on knockback, then clears on death', () => {
+  const { c, p, e, player } = corridorFight(2);
+  const next = c.enemies[1];
+  next.distance = 3;
+  assert.equal(c.frontEnemy?.uid, e.uid);
+  p.push(e, 4.05);
+  assert.equal(c.frontEnemy?.uid, next.uid);
+  p.key('KeyW', true);
+  for (let i = 0; i < 90; i++) p.advance(player, .01, next.distance - p.z);
+  assert.ok(Math.abs(p.z - 1.45) < 1e-6);
+  assert.ok(p.frontBlocked && p.frontFlash > 0);
+  next.hp = 0;
+  assert.equal(c.frontEnemy?.uid, e.uid);
+  e.hp = 0;
+  assert.equal(c.frontEnemy, undefined);
+});
+
 test('drill front line stops a dash even alongside prone enemies, updates immediately on death', () => {
   const { c, p, e } = corridorFight(2);
   e.proneMs = 2000;

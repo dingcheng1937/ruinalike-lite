@@ -17,6 +17,7 @@ export class DrillCorridor extends CorridorMovement {
   boxes: Crate[] = [];
   revision = 0;
   frontBlocked = false;
+  frontFlash = 0;
   shelter?: Crate;
   private damage = new Map<number, number>();
   debris?: { box: Crate; age: number };
@@ -127,7 +128,9 @@ export class DrillCorridor extends CorridorMovement {
     this.allowSlide = !player.crouching;
     const forward = (this.dodging || this.direction) === 'KeyW';
     this.step(dt);
-    this.frontBlocked = forward && this.blocked && this.z >= this.forwardLimit - 1e-6;
+    const stopped = forward && this.blocked && this.z >= this.forwardLimit - 1e-6;
+    this.frontFlash = stopped && !this.frontBlocked ? 1 : Math.max(0, this.frontFlash - dt * 3);
+    this.frontBlocked = stopped;
     if (this.debris && (this.debris.age += dt) > 0.38) this.debris = undefined;
     if (Math.floor(z / BAY) !== Math.floor(this.z / BAY)) this.refresh();
     this.moved = x !== this.x || z !== this.z;

@@ -485,10 +485,40 @@ try {
   assert.deepEqual((await advance(250)).ammo, shot.ammo);
   await page.mouse.up({ button: 'right' });
 
+  // A stationary pointer must stay on the same ray through the whole zoom, even across the corridor.
+  for (const side of [-1, 1]) {
+    await drill(6);
+    const key = side < 0 ? 'a' : 'd';
+    await page.keyboard.down(key);
+    await advance(1000);
+    await page.keyboard.up(key);
+    const x = 640 - side * 180, y = 400;
+    await page.mouse.move(x, y);
+    const free = await advance(50);
+    assert.ok(side * free.movement.position.x > 2);
+    assert.ok(side * free.movement.position.yaw < -5);
+    assert.equal(free.movement.front, free.enemies[0].uid);
+    for (const pressed of [true, false, true, false]) {
+      if (pressed) await page.mouse.down({ button:'right' });
+      else await page.mouse.up({ button:'right' });
+      for (const ms of [70, 430]) {
+        const state = await advance(ms);
+        const { camX, camY, zoom } = state.camera;
+        assert.equal(state.movement.position.yaw, free.movement.position.yaw);
+        assert.equal(state.movement.position.pitch, free.movement.position.pitch);
+        assert.ok(Math.abs(camX + (x - 640) / zoom - x) < .01);
+        assert.ok(Math.abs(camY + (y - 360) / zoom - y) < .01);
+        if (pressed && ms === 430) assert.ok(zoom > 1 && zoom <= 1.16);
+      }
+      if (pressed) await page.screenshot({path:path.join(runDir, 'wall-aim-' + side + '.png')});
+    }
+  }
+
   // Panning only changes the view. Walking displaces the gun and the player.
   await drill(6);
-  await page.mouse.move(1250, 680);
   await page.mouse.down({button:'right'});
+  await advance(300);
+  await page.mouse.move(1250, 680);
   const panned = await advance(550);
   assert.equal(panned.tactical.position, 0);
   assert.ok(panned.camera.camX > 640 && (panned.camera.camX-640)*panned.camera.zoom <= 64.01);
@@ -903,6 +933,8 @@ try {
   {
     // Living enemies sort by depth. The untouched rear neighbor now comes first.
     const afterKickById = new Map(swept.enemies.map(e => [e.uid, e]));
+    assert.equal(swept.movement.front, swept.enemies[0].uid);
+    assert.notEqual(swept.movement.front, first.uid);
     assert.ok(afterKickById.get(first.uid).proneMs > 0);
     const neighbors = stagger.enemies.filter(e => e.uid !== first.uid);
     const near = neighbors.find(e => Math.hypot(e.distance, e.lanePosition) <= 2);

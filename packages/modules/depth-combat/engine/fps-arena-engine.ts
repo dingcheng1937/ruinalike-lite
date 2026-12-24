@@ -735,6 +735,10 @@ export class FpsArenaEngine {
     return this.board.placed.some((i) => i.id === itemId);
   }
 
+  get frontEnemy(): ArenaEnemy | undefined {
+    return this.livingEnemies[0];
+  }
+
   get livingEnemies(): ArenaEnemy[] {
     return this.enemies
       .filter((e) => e.hp > 0)
@@ -2285,7 +2289,7 @@ export class FpsArenaEngine {
     const priorDepths = corridor && this.enemies.map(e => corridor.z + e.distance);
     if (this.tactical && !this.grabbedByUid) {
       if (corridor) {
-        const dz = corridor.advance(this.tactical, dtSec, this.livingEnemies[0]?.distance);
+        const dz = corridor.advance(this.tactical, dtSec, this.frontEnemy?.distance);
         this.shiftPlayerDepth(dz);
       } else this.tactical.step(dtSec);
       this.coordinateSquad(this.tactical, dtSec);

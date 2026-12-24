@@ -6,7 +6,6 @@ import type { DrillCorridor } from '../../engine/drill-corridor';
 import type { FpsCamera, FpsViewport } from '../../engine/fps-ballistics';
 
 const focal = 360 / Math.tan((CORRIDOR_CAMERA_SPEC.fovDeg * Math.PI) / 360);
-export const aimPitch = (Math.atan((-0.07 * 720) / focal) * 180) / Math.PI;
 
 // Rotate the existing sprite anchor about the same optical centre as the corridor.
 // Preserve the near-melee chest framing and sprite masks used by the part drills.
@@ -134,6 +133,26 @@ export class DrillView {
       }
       ctx.restore();
     }
+  }
+
+  drawFront(ctx: CanvasRenderingContext2D, p: DrillCorridor, crouch: number, distance: number) {
+    // Use the same floor projection and foreground crate masks as the enemy feet.
+    const edge = (side: number) => rotateAnchor(
+      p, 640 + (side * CORRIDOR_CAMERA_SPEC.halfWidth - p.x) * focal / distance,
+      720 * .43 + (CORRIDOR_CAMERA_SPEC.eyeY - .47 * crouch) * focal / distance,
+    );
+    const left = edge(-1), right = edge(1);
+    ctx.save();
+    this.clip(ctx, distance);
+    ctx.beginPath();
+    ctx.moveTo(left.x, left.y);
+    ctx.lineTo(right.x, right.y);
+    ctx.lineWidth = Math.max(1.8, Math.min(5, 12 / distance)) + 2 * p.frontFlash;
+    ctx.shadowColor = '#ff1010';
+    ctx.shadowBlur = 6 + 10 * p.frontFlash;
+    ctx.strokeStyle = p.frontFlash > .5 ? '#ffb5a2' : '#ff3934';
+    ctx.stroke();
+    ctx.restore();
   }
 
   boxAt(x: number, y: number) {
