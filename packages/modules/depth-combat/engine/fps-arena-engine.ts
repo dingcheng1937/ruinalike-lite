@@ -170,7 +170,7 @@ export class FpsArenaEngine {
   get meleeSpec() {
     return this.activeSpecs[this.blade?.id ?? 'combat_knife']?.melee ?? KNIFE;
   }
-  private get perfectWindowMs() { return this.unarmed ? 260 : this.meleeSpec.parryWindowMs }
+  private get perfectWindowMs() { return this.unarmed ? KNIFE.parryWindowMs : this.meleeSpec.parryWindowMs }
   meleeAction(mode: 'light' | 'thrust'): Strike {
     const spec = this.meleeSpec;
     const action = mode === 'light' ? spec.light : spec.heavy;
@@ -795,7 +795,7 @@ export class FpsArenaEngine {
       const chosen = melee.find(s => s.caseUid === this.bladeUid) ?? melee[0];
       this.bladeUid = chosen?.caseUid;
       const item = this.alternateMelee;
-      if (item) item.durability ??= this.knifeReserve;
+      if (item) item.durability ??= 60;
     }
   }
 
@@ -825,7 +825,7 @@ export class FpsArenaEngine {
     if (!this.fieldEquipment && slot.caseUid && this.activeSpecs[slot.key]?.paradigm === 'melee') {
       this.bladeUid = slot.caseUid;
       const item = this.alternateMelee;
-      if (item) item.durability ??= this.knifeReserve;
+      if (item) item.durability ??= 60;
     }
     this.drawTime=0;
     this.activeSlotIndex = index;
@@ -1187,7 +1187,7 @@ export class FpsArenaEngine {
     this.pushLog(`${label} (${target.uid})`);
     return {
         kind: 'hit',
-        meleeStopMs: interrupted ? Math.max(action.hitstopMs, 100) : action.hitstopMs,
+        meleeStopMs: interrupted ? this.meleeSpec.heavy.hitstopMs : action.hitstopMs,
         enemyUid: target.uid,
         dmg: dealt,
         label,

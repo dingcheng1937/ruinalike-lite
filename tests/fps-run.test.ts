@@ -641,3 +641,21 @@ test('normal supplies sustain a no-shot run via every second-stage encounter', (
   }
   assert.deepEqual([...routes].sort(),['run_s2_arcane','run_s2_armory','run_s2_market']);
 });
+
+test('last two pipe points fund a sweep without a free repair or drawing a stored knife', () => {
+  const run=new FpsRunController(9);
+  run.applyPreset('melee');
+  run.prepareKit(false);
+  const pipe=run.board.placed.find(i=>i.id==='steel_pipe')!;
+  run.board.placed=[pipe];
+  pipe.durability=2;
+  run.board.rebuildOccupancy();
+  const c=run.startCombat();
+  assert.equal(run.emergencyNote,'');
+  assert.equal(c.knife,2);
+  c.enemies[0].distance=1.6;
+  c.enemies[0].lanePosition=0;
+  assert.equal(c.triggerQuickKnife()[0].dmg,18);
+  assert.equal(pipe.durability,0);
+  assert.equal(c.unarmed,true);
+});

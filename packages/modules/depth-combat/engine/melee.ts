@@ -3,46 +3,119 @@ import type { ArenaEnemy } from './fps-arena-types.ts';
 import type { DrillCorridor } from './drill-corridor.ts';
 
 export const KNIFE: MeleeProfile = {
-  kind: 'knife', guardCost: 10, parryCost: 2, parryWindowMs: 260,
+  kind: 'knife',
+  guardCost: 10,
+  parryCost: 2,
+  parryWindowMs: 260,
   light: {
-    reach: 2.75, wallReach: 2.4, coneHalfAngleDeg: 45, sweepSteps: 13,
-    damage: 18, stance: 12, push: .72, hitCost: 2, missCost: 0,
-    hitstopMs: 50, recoveryMs: 200, pierceFalloff: [.6, .35],
+    reach: 2.75,
+    wallReach: 2.4,
+    coneHalfAngleDeg: 45,
+    sweepSteps: 13,
+    damage: 18,
+    stance: 12,
+    push: 0.72,
+    hitCost: 2,
+    missCost: 0,
+    hitstopMs: 50,
+    recoveryMs: 200,
+    pierceFalloff: [0.6, 0.35],
   },
   heavy: {
-    reach: 2.95, wallReach: 2.7, coneHalfAngleDeg: 14, sweepSteps: 5,
-    damage: 38, stance: 26, push: .5, hitCost: 4, missCost: 0,
-    hitstopMs: 100, recoveryMs: 260, pierceFalloff: [],
+    reach: 2.95,
+    wallReach: 2.7,
+    coneHalfAngleDeg: 14,
+    sweepSteps: 5,
+    damage: 38,
+    stance: 26,
+    push: 0.5,
+    hitCost: 4,
+    missCost: 0,
+    hitstopMs: 100,
+    recoveryMs: 260,
+    pierceFalloff: [],
   },
 };
 export const AXE: MeleeProfile = {
-  ...KNIFE, kind:'axe', guardCost:8,
-  light: { ...KNIFE.light, reach:2.85, wallReach:2.55, coneHalfAngleDeg:32,
-    damage:39, stance:18, push:.4, hitCost:3, recoveryMs:410, pierceFalloff:[.45] },
-  heavy: { ...KNIFE.heavy, reach:3, wallReach:2.8, coneHalfAngleDeg:21,
-    damage:86, stance:44, push:.8, hitCost:6, recoveryMs:660 },
+  ...KNIFE,
+  kind: 'axe',
+  guardCost: 8,
+  light: {
+    ...KNIFE.light,
+    reach: 2.85,
+    wallReach: 2.55,
+    coneHalfAngleDeg: 32,
+    damage: 39,
+    stance: 18,
+    push: 0.4,
+    hitCost: 3,
+    recoveryMs: 410,
+    pierceFalloff: [0.45],
+  },
+  heavy: {
+    ...KNIFE.heavy,
+    reach: 3,
+    wallReach: 2.8,
+    coneHalfAngleDeg: 21,
+    damage: 86,
+    stance: 44,
+    push: 0.8,
+    hitCost: 6,
+    recoveryMs: 660,
+  },
 };
 export const PIPE: MeleeProfile = {
-  ...KNIFE, kind:'pipe', guardCost:6,
-  light: { ...KNIFE.light, reach:3.15, wallReach:2.95, coneHalfAngleDeg:55,
-    damage:23, stance:26, push:.95, recoveryMs:350, pierceFalloff:[.8,.55] },
-  heavy: { ...KNIFE.heavy, reach:3.25, wallReach:3, coneHalfAngleDeg:27,
-    damage:46, stance:56, push:1.3, recoveryMs:520, pierceFalloff:[.5] },
+  ...KNIFE,
+  kind: 'pipe',
+  guardCost: 6,
+  light: {
+    ...KNIFE.light,
+    reach: 3.15,
+    wallReach: 2.95,
+    coneHalfAngleDeg: 55,
+    damage: 23,
+    stance: 26,
+    push: 0.95,
+    recoveryMs: 350,
+    pierceFalloff: [0.8, 0.55],
+  },
+  heavy: {
+    ...KNIFE.heavy,
+    reach: 3.25,
+    wallReach: 3,
+    coneHalfAngleDeg: 27,
+    damage: 46,
+    stance: 56,
+    push: 1.3,
+    recoveryMs: 520,
+    pierceFalloff: [0.5],
+  },
 };
 
-export const FIST = { ...KNIFE.light, reach: 2, wallReach: 1.85, damage: 6,
-  recoveryMs: 500, hitCost: 0, pierceFalloff: [] };
+export const FIST = {
+  ...KNIFE.light,
+  reach: 2,
+  wallReach: 1.85,
+  damage: 6,
+  recoveryMs: 500,
+  hitCost: 0,
+  pierceFalloff: [],
+};
 
 export type Strike = MeleeProfile['light'];
 
 // Snapshot candidates before damage or knockback changes the order. Opponents have
 // width, but only the shorter physical arc can hit a crate.
 export function sweepMelee(
-  action: Strike, enemies: ArenaEnemy[], position: number, room?: DrillCorridor,
+  action: Strike,
+  enemies: ArenaEnemy[],
+  position: number,
+  room?: DrillCorridor,
 ) {
-  const angle = action.coneHalfAngleDeg * Math.PI / 180;
-  const yaw = (room?.yaw ?? 0) * Math.PI / 180;
-  const dx = Math.sin(yaw), dz = Math.cos(yaw);
+  const angle = (action.coneHalfAngleDeg * Math.PI) / 180;
+  const yaw = ((room?.yaw ?? 0) * Math.PI) / 180;
+  const dx = Math.sin(yaw),
+    dz = Math.cos(yaw);
   const seen = new Set<string>();
   const targets = [];
   for (const foe of enemies) {
@@ -51,21 +124,30 @@ export function sweepMelee(
     const depth = x * dx + z * dz;
     const offset = Math.abs(x * dz - z * dx);
     const distance = Math.hypot(x, z);
-    if (depth <= 0 || distance > action.reach + .16 ||
-        offset * Math.cos(angle) - depth * Math.sin(angle) > .27 ||
-        seen.has(foe.uid) || (room && !room.reachable(foe))) continue;
+    if (
+      depth <= 0 ||
+      distance > action.reach + 0.16 ||
+      offset * Math.cos(angle) - depth * Math.sin(angle) > 0.27 ||
+      seen.has(foe.uid) ||
+      (room && !room.reachable(foe))
+    )
+      continue;
     seen.add(foe.uid);
-    targets.push({foe, distance, offset});
+    targets.push({ foe, distance, offset });
   }
-  targets.sort((a,b) => a.distance - b.distance || a.offset - b.offset);
+  targets.sort((a, b) => a.distance - b.distance || a.offset - b.offset);
   // Sweep from the center out. Never apply both box and enemy damage for one swing.
   if (!targets.length && room) {
     for (let i = 0; i < action.sweepSteps; i++) {
       const t = Math.ceil(i / 2) / Math.max(1, Math.floor(action.sweepSteps / 2));
       const a = yaw + (i % 2 ? -1 : 1) * t * angle;
-      const box = room.trace(room.x, room.z, room.x + Math.sin(a)*action.wallReach,
-        room.z + Math.cos(a)*action.wallReach);
-      if (box) return {targets: [], box};
+      const box = room.trace(
+        room.x,
+        room.z,
+        room.x + Math.sin(a) * action.wallReach,
+        room.z + Math.cos(a) * action.wallReach,
+      );
+      if (box) return { targets: [], box };
     }
   }
   return { targets: targets.slice(0, 1 + action.pierceFalloff.length), box: undefined };

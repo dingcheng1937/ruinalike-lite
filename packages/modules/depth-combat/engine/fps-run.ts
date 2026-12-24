@@ -1,6 +1,7 @@
 import type { GridCaseCatalog } from '../../../schema/grid-case.ts';
 import { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
 import { startArena, makeSeededRng } from './corridor-adapter.ts';
+import { AXE, PIPE } from './melee.ts';
 import { equipKit, isFieldKit, organizeLoot } from './field-kit.ts';
 import {
   CORRIDOR_MUTATORS,
@@ -591,7 +592,10 @@ export class FpsRunController {
         this.board.placed.some((i) => i.id === 'heavy_round'));
     const hasKnife = this.board.placed.some((i) => i.id === 'combat_knife') && this.knife >= 2;
     const backup = this.board.placed.filter(i=>i.id==='hand_axe'||i.id==='steel_pipe');
-    if (hasMagicOrHeat || hasAmmo || hasKnife || backup.some(i=>(i.durability ?? 0)>=3)) return;
+    if (hasMagicOrHeat || hasAmmo || hasKnife || backup.some(item => {
+      const profile = item.id === 'hand_axe' ? AXE : PIPE;
+      return (item.durability ?? 60) >= profile.light.hitCost;
+    })) return;
     if (backup.length) {
       backup[0].durability = 12;
       this.emergencyNote = '应急修复' + this.board.getDef(backup[0])?.name + '至 12 耐久';
