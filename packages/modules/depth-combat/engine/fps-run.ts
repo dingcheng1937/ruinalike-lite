@@ -1,5 +1,6 @@
 import type { GridCaseCatalog } from '../../../schema/grid-case.ts';
 import { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
+import { equipKit, isFieldKit, organizeLoot } from './field-kit.ts';
 import {
   CORRIDOR_MUTATORS,
   ENEMY_SPECS,
@@ -226,6 +227,7 @@ export class FpsRunController {
   emergencyNote = '';
   nextWave: ArenaWaveDef;
   private draftPickedIds = new Set<string>();
+  readonly lockedIngredients = new Set<string>();
 
   constructor(seed = 42, catalog?: GridCaseCatalog) {
     this.seed = seed;
@@ -453,9 +455,24 @@ export class FpsRunController {
   /** Presets can only be swapped before Stage 1 begins so mid-run loot is never overwritten. */
   applyPreset(presetId: FpsRunPresetId): boolean {
     if (this.phase !== 'prep' || this.stageIndex !== 0) return false;
+    // Presets occupy the entire grid, regardless of the last player's bag layout.
+    if (isFieldKit(this.board)) this.board.bags = [{ id: '__base', uid: 'base', x: 0, y: 0, rotation: 0 }];
     const ok = applyFpsRunPresetToBoard(this.board, presetId);
     if (ok) this.activePreset = presetId;
+    if (ok) this.lockedIngredients.clear();
+    if (ok && isFieldKit(this.board)) equipKit(this.board, false);
     return ok;
+  }
+
+  prepareKit(starter: boolean) {
+    if (this.phase !== 'prep' || this.stageIndex !== 0) return;
+    if (starter) this.activePreset = null;
+    this.lockedIngredients.clear();
+    equipKit(this.board,starter);
+  }
+
+  private carriesKnife() {
+    return !isFieldKit(this.board) || this.board.placed.some(i => i.id === 'combat_knife');
   }
 
   /** Move the existing stack, never mint a second item when the case is full. */
@@ -497,7 +514,7 @@ export class FpsRunController {
   ): { ok: boolean; note: string } {
     if (this.phase !== 'prep') return { ok: false, note: '仅整备期可拆解备品' };
     const idx = this.board.tray.findIndex((t) => t.uid === uid);
-    if (idx < 0) return { ok: false, note: '只能拆解备品托盘中的物品' };
+    if (idx < 0) return { ok: false, note: '只能拆解主背包中的物品' };
     const item = this.board.tray[idx];
     const def = this.board.getDef(item);
     if ((def?.stackLimit ?? 1) > 1) return { ok: false, note: '弹药不能重复拆解' };
@@ -592,7 +609,7 @@ export class FpsRunController {
       tacticalMovement: true,
       initialHp: this.hp,
       maxHp: this.maxHp,
-      initialKnife: this.knife,
+      initialKnife: this.carriesKnife() ? this.knife : 0,
       rng: makeSeededRng(this.seed ^ (0x473a + this.stageIndex)),
     });
     // Practice fixes the layout only. Both modes use the same corridor combat rules.
@@ -607,7 +624,7 @@ export class FpsRunController {
     const combat = this.activeCombat;
     if (!combat || this.phase !== 'combat' || !combat.outcome) return null;
     this.hp = Math.max(0, Math.round(combat.hp));
-    this.knife = Math.max(0, Math.round(combat.knife));
+    if (this.carriesKnife()) this.knife = Math.max(0, Math.round(combat.knife));
 
     const stageReport: StageRunReport = {
       stageIndex: this.stageIndex,
@@ -681,6 +698,7 @@ export class FpsRunController {
     this.stageIndex += 1;
     this.selectedRouteTitle = choice.title;
     this.nextWave = choice.nextWave;
+    if (isFieldKit(this.board)) organizeLoot(this.board);
     this.currentRoutes = [];
     this.phase = 'prep';
     return true;

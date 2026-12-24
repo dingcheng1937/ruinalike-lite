@@ -1,0 +1,299 @@
+import type { AttacheCaseBoard, CaseInstance } from '../../../shared/case/engine/case-board.ts';
+import type { CaseItemDef } from '../../../schema/grid-case.ts';
+
+export type Zone = 'gear' | 'store';
+type Layout = ReturnType<AttacheCaseBoard['snapshotLayout']>;
+export type Formula = { id: string; input: CaseInstance[]; result: string; zone: Zone };
+const packs: Record<string, CaseItemDef> = {
+  field_pack: {
+    id: 'field_pack',
+    type: 'bag',
+    name: '基础包',
+    shapePattern: '▣▣▣\n▣▣▣',
+    description: '容纳 6 格。贴着精密零件可改造成快拔包。',
+  },
+  wide_pack: {
+    id: 'wide_pack',
+    type: 'bag',
+    name: '战术包',
+    shapePattern: '▣▣▣▣\n▣▣▣▣',
+    description: '容纳 8 格。可跨包摆放大型装备。',
+  },
+  reload_pack: {
+    id: 'reload_pack',
+    type: 'bag',
+    name: '快拔包',
+    shapePattern: '▣▣▣\n▣▣▣',
+    description: '完整装入的实弹枪械换弹时间缩短 15%。',
+  },
+  aid_pack: {
+    id: 'aid_pack',
+    type: 'bag',
+    name: '急救包',
+    shapePattern: '▣▣\n▣▣',
+    description: '完整装入的治疗物品恢复量增加 20%。',
+  },
+};
+const key = (c: { x: number; y: number }) => c.x + ',' + c.y;
+function contains(board: AttacheCaseBoard, bag: CaseInstance, item: CaseInstance) {
+  const area = new Set(board.cells(bag).map(key));
+  return board.cells(item).every((c) => area.has(key(c)));
+}
+export function kitBonus(board: AttacheCaseBoard, item: CaseInstance) {
+  if (!board.placed.some((i) => i.uid === item.uid)) return;
+  const type = board.getDef(item)?.type;
+  if (type !== 'medical' && type !== 'weapon') return;
+  if (type === 'weapon' && board.placed.find((i) => i.id === item.id)?.uid !== item.uid) return;
+  const bag = board.bags.find(
+    (b) => (b.id === 'reload_pack' || b.id === 'aid_pack') && contains(board, b, item),
+  );
+  if (bag?.id === 'aid_pack' && type === 'medical') return 'heal';
+  if (
+    bag?.id === 'reload_pack' &&
+    ['sls_pistol', 'm870_shotgun', 'm24_sniper', 'm79_launcher', 'vector_smg'].includes(item.id)
+  )
+    return 'reload';
+}
+export function isFieldKit(board: AttacheCaseBoard) {
+  return !!board.itemsById.field_pack;
+}
+function make(board: AttacheCaseBoard, id: string, x: number, y: number, count = 1): CaseInstance {
+  return { id, uid: board.nextUid('kit'), x, y, rotation: 0, count };
+}
+// A storage page shares the equipment grid's dimensions. Only newly granted
+// loot may create a new page. A failed manual drop never displaces another item.
+export function storagePage(b: AttacheCaseBoard, i: CaseInstance) {
+  return Math.floor(i.y / b.rows);
+}
+export function storagePages(b: AttacheCaseBoard) {
+  return 1 + Math.max(0, ...b.tray.map((i) => storagePage(b, i)));
+}
+function fits(b: AttacheCaseBoard, i: CaseInstance, others: CaseInstance[], store = false) {
+  const blocked = new Set(others.flatMap((j) => b.cells(j).map(key)));
+  return b
+    .cells(i)
+    .every(
+      (c) =>
+        c.x >= 0 &&
+        c.x < b.cols &&
+        c.y >= 0 &&
+        (store ? Math.floor(c.y / b.rows) === storagePage(b, i) : c.y < b.rows) &&
+        !blocked.has(key(c)),
+    );
+}
+function firstSpace(b: AttacheCaseBoard, others: CaseInstance[], i: CaseInstance, pages: number) {
+  for (let y = 0; y < pages * b.rows; y++)
+    for (let x = 0; x < b.cols; x++) {
+      const spot = { ...i, x, y };
+      if (fits(b, spot, others, true)) return spot;
+    }
+}
+export function organizeLoot(b: AttacheCaseBoard) {
+  const placed: CaseInstance[] = [];
+  for (const i of b.tray) {
+    if (!fits(b, i, placed, true)) {
+      const spot = firstSpace(b, placed, i, storagePages(b) + 1);
+      if (!spot) throw new Error('物品超出主背包尺寸 ' + i.id);
+      Object.assign(i, spot);
+    }
+    placed.push(i);
+  }
+  b.history.clear();
+}
+
+export function equipKit(b: AttacheCaseBoard, starter: boolean) {
+  Object.assign(b.itemsById, packs);
+  const put = (id: string, x: number, y: number, count = 1) => make(b, id, x, y, count);
+  b.bags = [put('field_pack', 0, 0), put('field_pack', 0, 2)];
+  if (starter) {
+    b.placed = [
+      put('sls_pistol', 0, 0),
+      put('pistol_round', 2, 0, 10),
+      put('pistol_round', 2, 1, 10),
+      put('combat_knife', 0, 2),
+      put('flare', 1, 2),
+      put('green_herb', 1, 3),
+      put('shell_round', 2, 2, 4),
+    ];
+    b.tray = [
+      put('m870_shotgun', 0, 0),
+      put('laser_sight', 3, 0),
+      put('precision_parts', 4, 0),
+      put('flux_core', 4, 1),
+      put('frost_mag', 3, 1),
+      put('red_herb', 5, 3),
+    ];
+  } else {
+    b.bags.push(put('wide_pack', 3, 0), put('wide_pack', 3, 2));
+  }
+  b.tray.push(put('reload_pack', 0, 2), put('aid_pack', 5, 0));
+  b.rebuildOccupancy();
+  organizeLoot(b);
+}
+export function kitEntries(b: AttacheCaseBoard, zone: Zone) {
+  return zone === 'gear' ? [...b.bags, ...b.placed] : b.tray;
+}
+function check(b: AttacheCaseBoard, l: Layout) {
+  const covered = new Set(l.bags.flatMap((i) => b.cells(i).map(key)));
+  for (const list of [l.bags, l.placed, l.tray]) {
+    const occupied = new Set<string>();
+    for (const i of list)
+      for (const c of b.cells(i)) {
+        const k = key(c);
+        if (
+          c.x < 0 ||
+          c.x >= b.cols ||
+          c.y < 0 ||
+          (list === l.tray ? Math.floor(c.y / b.rows) !== storagePage(b, i) : c.y >= b.rows)
+        )
+          return '超出网格边界';
+        if (occupied.has(k)) return '位置已占用';
+        if (list === l.placed && !covered.has(k)) return '需要先在这里铺设装备包';
+        occupied.add(k);
+      }
+  }
+  return '';
+}
+export function moveKit(
+  b: AttacheCaseBoard,
+  uid: string,
+  zone: Zone,
+  x: number,
+  y: number,
+  rotation: number,
+  preview = false,
+) {
+  if (![x, y, rotation].every(Number.isInteger) || rotation < 0 || rotation > 3) return '无效位置';
+  const l = b.snapshotLayout();
+  const src = [l.bags, l.placed, l.tray].find((a) => a.some((i) => i.uid === uid));
+  if (!src) return '物品已移动';
+  const item = src.find((i) => i.uid === uid)!;
+  const bag = b.getDef(item)?.type === 'bag';
+  const dst = zone === 'store' ? l.tray : bag ? l.bags : l.placed;
+  const carried = src === l.bags ? b.contents(item) : [];
+  if (carried.some((i) => !contains(b, item, i))) return '请先移开横跨两个包的物品';
+  const next = { ...item, x, y, rotation };
+  const capacity = storagePages(b);
+  if (zone === 'store' && storagePage(b, next) >= capacity) return '超出主背包范围';
+  if (src === dst) Object.assign(src[src.indexOf(item)], next);
+  else {
+    src.splice(src.indexOf(item), 1);
+    dst.push(next);
+  }
+  for (const inside of carried) {
+    const child = l.placed.find((i) => i.uid === inside.uid)!;
+    if (zone === 'store') {
+      l.placed.splice(l.placed.indexOf(child), 1);
+      const spot = firstSpace(b, l.tray, child, capacity);
+      if (!spot) return '主背包放不下包内物品';
+      l.tray.push(spot);
+    } else {
+      const old = b.bags.find((i) => i.uid === uid)!;
+      let dx = inside.x - old.x,
+        dy = inside.y - old.y;
+      for (let r = old.rotation; r !== rotation; r = (r + 1) % 4) {
+        const bagH = b.getPreviewSize(old.id, r).height;
+        const itemH = b.getPreviewSize(child.id, child.rotation).height;
+        [dx, dy] = [bagH - dy - itemH, dx];
+        child.rotation = (child.rotation + 1) % 4;
+      }
+      child.x = x + dx;
+      child.y = y + dy;
+    }
+  }
+  const error = check(b, l);
+  if (!error && !preview) {
+    b.history.push(b.snapshotLayout());
+    b.restoreLayout(l);
+  }
+  return error;
+}
+export function transferKit(b: AttacheCaseBoard, uid: string) {
+  const item = [...b.bags, ...b.placed, ...b.tray].find((i) => i.uid === uid);
+  if (!item) return '请选择物品';
+  const dest = b.tray.includes(item) ? 'gear' : 'store';
+  const pages = dest === 'gear' ? 1 : storagePages(b);
+  let fallback: number[] | undefined;
+  for (let r = 0; r < 4; r++)
+    for (let y = 0; y < b.rows * pages; y++)
+      for (let x = 0; x < b.cols; x++) {
+        const rot = (item.rotation + r) % 4;
+        if (moveKit(b, uid, dest, x, y, rot, true)) continue;
+        if (
+          dest === 'gear' &&
+          b.getDef(item)?.adjacencyMod &&
+          !b
+            .preview(uid, x, y, rot)
+            .board.beltLinks()
+            .some((l) => l.sourceUid === uid)
+        ) {
+          fallback ??= [x, y, rot];
+          continue;
+        }
+        return moveKit(b, uid, dest, x, y, rot);
+      }
+  return fallback
+    ? moveKit(b, uid, dest, fallback[0], fallback[1], fallback[2])
+    : '没有合适的连续空格，请先调整摆放';
+}
+export function kitRecipes(b: AttacheCaseBoard) {
+  return [
+    { id: 'craft_reload_pack', ingredients: ['field_pack', 'precision_parts'], resultId: 'reload_pack' },
+    ...b.recipes,
+  ];
+}
+export function formulas(b: AttacheCaseBoard, locked: ReadonlySet<string>) {
+  const out: Formula[] = [];
+  const recipes = kitRecipes(b);
+  for (const zone of ['gear', 'store'] as const) {
+    const pool = kitEntries(b, zone).filter((i) => !locked.has(i.uid));
+    for (const r of recipes) {
+      if (r.ingredients.length < 1 || r.ingredients.length > 2) continue;
+      const [first, second] = r.ingredients;
+      for (const a of pool.filter((i) => i.id === first)) {
+        if (!second) {
+          out.push({ id: r.id, input: [a], result: r.resultId, zone });
+          continue;
+        }
+        for (const c of pool.filter((i) => i.id === second && i.uid !== a.uid)) {
+          if (zone === 'store' && storagePage(b, a) !== storagePage(b, c)) continue;
+          if (
+            b.cells(a).some((p) => b.cells(c).some((q) => Math.abs(p.x - q.x) + Math.abs(p.y - q.y) === 1))
+          ) {
+            out.push({ id: r.id, input: [a, c], result: r.resultId, zone });
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+export function combineKit(b: AttacheCaseBoard, f: Formula, locked: ReadonlySet<string>) {
+  const fresh = formulas(b, locked).find(
+    (r) => r.id === f.id && r.zone === f.zone && r.input.every((i, k) => i.uid === f.input[k]?.uid),
+  );
+  if (!fresh) return '配方条件已改变';
+  const l = b.snapshotLayout();
+  const consumed = new Set(fresh.input.map((i) => i.uid));
+  l.bags = l.bags.filter((i) => !consumed.has(i.uid));
+  l.placed = l.placed.filter((i) => !consumed.has(i.uid));
+  l.tray = l.tray.filter((i) => !consumed.has(i.uid));
+  const origin = fresh.input[0];
+  const dst = f.zone === 'store' ? l.tray : b.getDef(f.result)?.type === 'bag' ? l.bags : l.placed;
+  const startY = f.zone === 'gear' ? 0 : storagePage(b, origin) * b.rows;
+  const next = { ...origin, id: f.result, count: 1 };
+  dst.push(next);
+  const commit = () => {
+    b.history.push(b.snapshotLayout());
+    b.restoreLayout(l);
+    return '';
+  };
+  if (!check(b, l)) return commit();
+  for (let r = 0; r < 4; r++)
+    for (let y = startY; y < startY + b.rows; y++)
+      for (let x = 0; x < b.cols; x++) {
+        Object.assign(next, { x, y, rotation: r });
+        if (!check(b, l)) return commit();
+      }
+  return '成品放不下，请先腾出空间';
+}

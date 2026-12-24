@@ -1,5 +1,6 @@
 import { projectTacticalEnemy, TACTICAL_LANE_WIDTH, TACTICAL_ROOMS, type TacticalRoom } from '../../../combat-space/tactical-projection.ts';
 import { DrillCorridor, axePoint } from './drill-corridor.ts';
+import { kitBonus } from './field-kit.ts';
 import type { GridCaseCatalog } from '../../../schema/grid-case.ts';
 import { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
 import type { Part } from './track.ts';
@@ -538,6 +539,16 @@ export class FpsArenaEngine {
           : resolveRe4WeaponSpec(id, summary);
     }
 
+    // Duplicate guns share one combat slot. Only its first instance supplies the bag bonus.
+    const seenGuns = new Set<string>();
+    for (const item of this.board.placed) {
+      if (!specs[item.id] || seenGuns.has(item.id)) continue;
+      seenGuns.add(item.id);
+      if (kitBonus(this.board, item) === 'reload') {
+        const spec = specs[item.id];
+        specs[item.id] = { ...spec, reloadTime: spec.reloadTime * 0.85 };
+      }
+    }
     specs.flare = resolveSpectrumWeaponSpec('flare');
     for (const w of V2_SPECTRUM_WEAPONS) {
       if (!specs[w.id]) specs[w.id] = w;
@@ -894,6 +905,7 @@ export class FpsArenaEngine {
       });
       if (!med) return null;
       amount = this.board.getDef(med)?.healAmount ?? 35;
+      if (kitBonus(this.board, med) === 'heal') amount = Math.round(amount * 1.2);
       this.board.placed = this.board.placed.filter((i) => i.uid !== med.uid);
       this.board.rebuildOccupancy();
       this.healCount = this.board.placed.filter((i) => {
