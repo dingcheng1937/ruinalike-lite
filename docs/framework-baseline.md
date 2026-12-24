@@ -1,0 +1,57 @@
+# Ruinalike Lite 基础框架与复用约定
+
+**默认沿用已有系统。只有任务明确针对的部分才改变。** 适用于新模式、关卡、练习、原型、试玩、测试和协作开发。用户要求“做个 Demo”时，默认交付运行在原有框架上的可玩入口。
+
+本约定记录项目的长期开发边界。当前阶段和人工验收状态见 [progress.md](../progress.md)。下面的文件名用于定位实际实现，日后重构可更新路径，原有行为和数据约定继续有效。
+
+## 一、判断本次可以改什么
+
+| 任务 | 默认做法 | 保持原样 |
+| --- | --- | --- |
+| 新模式、教学、连续挑战 | 在模式控制器安排初始物品、敌人组合、奖励、选路、整备和结算 | 输入、镜头、战斗判定、背包操作、存档兼容 |
+| 增加物品、敌人、配方、房型或数值变体 | 使用现有目录、Schema、配置与效果。独立参数只作用于指定模式 | 其他模式数据和全局默认值 |
+| 需要全新能力 | 说明现有接口缺什么，给共用实现增加最小能力。优先复用现有视图，必要时抽出可共用部分 | 未启用该能力的入口、已有操作与状态语义 |
+| 明确调整底层机制或界面 | 只修改指定目标，记录修改前后的行为、受影响的入口和验证结果 | 相邻但未点名的系统 |
+
+用户明确的改动按其指定范围执行，无需为每次复用单独请示。若用户只指定结果，先按兼容现有玩法的方式实现。只有无法兼容且必须改变已定规则时，才把具体冲突交给用户决定。
+
+## 二、共用能力和接入位置
+
+| 基础部分 | 既有实现 | 默认继承的行为 |
+| --- | --- | --- |
+| 战斗创建与结算 | [startArena](../packages/modules/depth-combat/engine/corridor-adapter.ts) → [FpsArenaEngine](../packages/modules/depth-combat/engine/fps-arena-engine.ts) | 同一块装备盘、生命、刀耐久、弹匣、种子、波次和房型进入战斗。由战斗引擎结算，模式只消费结果 |
+| 输入、镜头、战斗界面 | [SpectrumRunView](../packages/modules/depth-combat/components/fps/SpectrumRunView.vue)、[舞台绘制](../packages/modules/depth-combat/components/fps/fps-stage-helpers.ts)、[枪械运动](../packages/modules/depth-combat/engine/firearm-motion.ts) | 举枪、收束、开火、换弹、切枪、暂停、镜头反馈、预警与 HUD 共用。保留原有键鼠操作 |
+| 攻击、防御与敌人 | [弹道](../packages/modules/depth-combat/engine/fps-ballistics.ts)、[武器目录](../packages/modules/depth-combat/engine/fps-weapons.ts)、[战斗引擎](../packages/modules/depth-combat/engine/fps-arena-engine.ts) | 命中部位、遮挡、伤害、破势、刀拳、格挡、精防、踢击、处决、飞斧、抓抱、敌人行为与死亡判定 |
+| 空间与移动 | [移动碰撞](../packages/combat-core/corridor-movement.ts)、[房型](../packages/combat-core/corridor-rooms.ts)、[走廊战斗](../packages/modules/depth-combat/engine/drill-corridor.ts)、[投影](../packages/combat-space/tactical-projection.ts)、[显示](../packages/combat-view/) | WASD、闪避、蹲避、掩体、前排限制、追击、撤退和通过线使用已有空间与时钟 |
+| 背包与整备 | [AttacheCaseBoard](../packages/shared/case/engine/case-board.ts)、[FieldKit](../packages/modules/depth-combat/components/fps/FieldKit.vue)、[装备操作](../packages/modules/depth-combat/engine/field-kit.ts)、[换位](../packages/modules/depth-combat/engine/kit-swap.ts) | 物品实例、装备栏、主背包、旋转、拖放、拆堆、换位、锁定、撤销、合成、配件星标和包内加成。独立入口需要解耦时从现有界面抽取 |
+| 物品和资源状态 | [网格契约](../packages/schema/grid-case.ts)、[网格模块](../packages/modules/grid-case/hooks.ts)、[资源模块](../packages/modules/status-resource/) | 物品实例和数量由共用网格管理。战斗仅使用已装备资源。探索旗标、物品与模块状态沿原接口读写 |
+| 局内流程 | [FpsRunController](../packages/modules/depth-combat/engine/fps-run.ts)、[三战目录](../packages/modules/depth-combat/engine/fps-run-catalog.ts) | 先复用现有整备、种子、战报、奖励和重开能力。不同流程可有自己的控制器，但不另算命中、伤害或库存 |
+| 探索、剧情与存档 | [无头内核](../packages/core/engine/)、[Ink](../packages/core/engine/ink-runtime.ts)、[存档](../packages/core/engine/save.ts)、[走廊接入](../packages/modules/corridor-fps/hooks.ts) | 探索在纯 TS 内核运行，地图与数据用 YAML，剧情用 Ink。通过模块挂载战斗，统一回写胜利、撤离、死亡和残敌 |
+| 内容与工具 | [共享 Schema](../packages/schema/)、[架构规格](architecture-spec.md)、[模块规格](module-spec.md)、[开发约定](../AGENTS.md) | Zod 为配置契约来源，JSON Schema 同步导出。游戏内容隔离，模块按需打包，校验、路径分析和通关脚本沿用现有工具链 |
+
+### 三条最容易被重复实现的规则
+
+1. **同一场战斗只算一次。** 模式提供遭遇和玩家状态，交给 `startArena` 创建战斗，再交给 `SpectrumRunView` 操作。模式接收结束结果，不在自己的输入事件或绘图循环里再做一次攻击、防御或敌人决策。
+2. **同一件物品只记一份。** 正式 FPS 整备用 `AttacheCaseBoard.placed` 和 `tray` 表示装备与储存。跨场景可按模块协议序列化再还原。界面可以显示摘要，不维护第二套可扣减的库存。网格弹药总数包含已装弹药。例：装备区 8 发、弹匣 3 发，备弹 5 发。再装 2 发后总数仍为 8，开一枪后才变 7。储存区不供弹。
+3. **独立入口只改变入口和玩法流程。** 新模式可自定目标、补给和奖励。手枪、匕首、背包的操作和参数默认从原版继承。若任务明确要十格布局，就配置可用区。若任务要批量制箭，就扩展合成产量。两者都不授权另写背包。
+
+## 三、哪些已验收，哪些仍有边界
+
+- **G1 已通过。** [验收单](../artifacts/reports/1/gate.md)与[路线图](corridor-fps-roadmap.md)限定四种指定房型。开放房越后线累计 5 秒撤退，退回线内每秒回落 0.5 秒，受伤不清零，死亡优先。后退蓄力 2 秒或越线触发追击，抓抱暂停撤退，E 蹲避、连按 F 挣脱。普通格挡后松键重举，近战精防窗口 260 毫秒。封闭房战时不能撤。清场后从任一端越线连续 3 秒离开。未指定房型的正式三战与练习沿用各自现有规则。
+- **现有正式实现默认复用。** [Spectrum](../apps/spectrum-breach/) 的正式三战、练习和原版整备是对照入口。旧版 `depth-combat` 半即时腰带战斗、旧 Ink 接口和旧存档只保回归。同目录下的 FPS 引擎、装备逻辑和视图仍是共用实现。
+- **G2 仍待审。** [走廊模块](../packages/modules/corridor-fps/)已有探索接入、四种线索效果与状态回写，见[验收单](../artifacts/reports/2/gate.md)。沿用这条接入路径，不据此宣布 Schema 冻结、关卡好玩或 G2 放行。
+- **《最后防线》是接入示例。** [模式控制器](../apps/spectrum-breach/survival/run.ts)与[战斗挂载](../apps/spectrum-breach/survival/Survival.vue)展示了独立入口如何复用引擎和战斗视图。禁止撤退和清场立即结算是该模式特例，不传播到 G1 房型。
+- **《余烬行动》是玩法参考。** [原型](../apps/spectrum-breach/embers/)可参考两房教学、三波、物品与奖励设计。其 `fight.js` 命中、防御和撤退、`run.ts` 库存及独立整备界面没有成为项目基础。原型的十格、弓弩、独立耐久、配方产量、改装和掉落数值不得自动覆盖原版。
+- **计划与历史稿按状态使用。** [近战改进计划](melee-improvement-plan.md)中的扫掠、顿帧等目标需要单独实施和验收。原版战斗之外的原型、未提交实验与历史设计稿不能自行取代通过验收的实现。
+
+## 四、后续开发如何核对
+
+- **开工时**写清本次改动、复用入口、确实缺少的能力、必须保持的行为。能用现有配置完成就直接配置。已有能力与模式耦合时，先解耦所需部分。
+- **验证时**先用相同房型、装备、种子和输入做原版对照，再测新增差异。挑选相关用例，按 [AGENTS.md](../AGENTS.md) 的分阶段门禁执行。
+- **交付时**说明共用实现、特例、回归结果和待真人验证项。若修改了基础行为，同步更新本页对应条目、验收依据和看板。仅原型自己的通关记录不能证明共用系统一致。
+
+| 变更 | 可用证据 |
+| --- | --- |
+| 枪械、刀拳、防御、空间 | [弹道](../tests/fps-ballistics.test.ts)、[战术战斗](../tests/tactical-combat.test.ts)、[走廊移动](../tests/corridor-movement.test.ts)、[判定线浏览器回归](../tests/e2e/spectrum-lines.mjs) |
+| 背包、换位、弹药、配件 | [整备](../tests/field-kit.test.ts)、[换位](../tests/kit-swap.test.ts)、[三战资源守恒](../tests/fps-run.test.ts)、[背包浏览器回归](../tests/e2e/spectrum-case.mjs) |
+| 模式和探索接入 | [正式三战](../tests/e2e/spectrum-victory.mjs)、[五波示例](../tests/survival.test.ts)、[战斗接入](../tests/corridor-fps-module.test.ts)、[走廊联调](../tests/e2e/corridor-fps.mjs) |
