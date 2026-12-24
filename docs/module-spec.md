@@ -4,6 +4,10 @@
 
 ---
 
+### 走廊战斗边界
+
+按[合流路线图](corridor-fps-roadmap.md)，`depth-combat` 的旧战斗、腰带、Ink 接口与存档契约冻结，只保回归。暂存于该目录的 FPS 走廊引擎与视图由 `apps/spectrum-breach/` 沙盒验证。新探索接入留给独立的 `packages/modules/corridor-fps/`，沿用按需加载和无头钩子约定。Phase 1 不注册新模块。
+
 ## 一、目录结构规范
 
 每个模块独立存放在 `packages/modules/<module-id>/` 下：

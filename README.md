@@ -12,13 +12,13 @@
   - `item-combine`：证据袋物品合成模块。
   - `status-resource`：生命状态 HUD 模块。
   - `grid-case`：战术手提箱多格拼装与配件联动模块。
-  - `depth-combat`：3D 走廊半即时腰带战斗模块。
+  - `depth-combat`：旧版 3D 走廊半即时腰带战斗已冻结，只保回归。新 FPS 模块按[合流路线图](docs/corridor-fps-roadmap.md)独立接入。
 - `games/<id>/`：完全独立的游戏内容包（各自配备独立 `theme.css` 与 `public/` 素材）：
   - `games/rpd-prologue/`：默认入口，1F 12 房间探索基线。
   - `games/rpd-last-roll/`：西翼行动短局，集成手提箱、半即时战斗与 `sprint/` 三战短局。
   - `games/amber-lighthouse/`：5 房间最小单模块隔离样例（仅启用 `item-combine`）。
   - 早期七室原型保存在 `tests/fixtures/rpd-demo/`，仅供回归测试。
-- `apps/spectrum-breach/`：独立入口《封锁异域 / SPECTRUM BREACH》，默认 720p 原版写实，可切换美漫描边。正式三战和九项走廊练习共用[战斗规则](docs/spectrum-combat-plan.md)及战斗界面。通过 `@combat-art` 使用 `rpd-last-roll` 的战斗素材，保留该素材目录。
+- `apps/spectrum-breach/`：独立战斗沙盒《封锁异域 / SPECTRUM BREACH》，默认 720p 原版写实，可切换美漫描边。正式三战和九项走廊练习共用[战斗规则](docs/spectrum-combat-plan.md)及战斗界面。通过 `@combat-art` 使用 `rpd-last-roll` 的战斗素材，保留该素材目录。
 - `tools/`：纯外置工具链（零残留于发布产物）：
   - `validator/`：跨文件精确行号静态校验器（Ink ↔ YAML ↔ 资源）。
   - `create-game/`：自包含新游戏脚手架。
