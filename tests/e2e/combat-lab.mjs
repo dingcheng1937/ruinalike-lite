@@ -426,7 +426,9 @@ try {
   await page.getByTestId('run-prep').waitFor({ state: 'visible', timeout: 5000 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.getByTestId('run-preset-precision_exec').click();
+  await page.getByTestId('kit-recipes').click();
   await page.getByTestId('run-craft-craft_shield').click();
+  await page.getByTestId('run-equip').click();
   await page.waitForTimeout(150);
   await page.screenshot({ path: path.join(runDir, 'fps-run-prep.png') });
 

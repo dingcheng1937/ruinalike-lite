@@ -9,8 +9,7 @@ import { DrillView } from './drill-view';
 import MovementHud from './MovementHud.vue';
 import { loadRecord, saveRunResult, loadSpectrumStyle, STYLE_OPTIONS, type SavedRunRecord } from './spectrum-profile';
 import art from '@combat-art';
-import type { CaseInstance } from '../../../../shared/case/engine/case-board';
-import CaseCanvas from '../../../../shared/case/components/CaseCanvas.vue';
+import FieldKit from './FieldKit.vue';
 import {
   CORRIDOR_STYLE_LABELS,
   saveCorridorStyle,
@@ -50,13 +49,11 @@ import { FpsVfxPool, type ImpactMaterial } from '../hud/fps-vfx';
 import { FALL_SECONDS } from './enemy-motion';
 import type { Part } from '../../engine/track';
 import {
-  FPS_RUN_PRESETS,
   createFpsRunCatalog,
   diagnoseCaseAttachments,
   type FpsRunPresetId,
 } from '../../engine/fps-run-catalog';
 import {
-  BENCHMARK_SEEDS,
   FpsRunController,
   loadingBayWave,
   type RunRouteChoice,
@@ -130,12 +127,10 @@ const fpsCanvasEl = ref<HTMLCanvasElement | null>(null);
 const pauseCaseOpen = ref(false);
 const uiTick = ref(0);
 const caseRev = ref(0);
-const statusToast = ref('箱内装备随身出战，托盘物品留在战间。将配件的星标对准武器。');
-const selectedUid = ref<string | null>(null);
-const packCanvas = ref<InstanceType<typeof CaseCanvas>>();
-const hovered = ref<CaseInstance | null>(null);
-const previewText = ref('');
-const pick = ref<{ mode: 'board' | 'tray'; uid: string; itemId: string; rotation: number; originRot: number } | null>(null);
+const packView = ref<InstanceType<typeof FieldKit>>();
+const packKey = ref(0);
+const kitEntry = props.standalone && new URLSearchParams(location.search).has('kit');
+if (!props.drill) run.prepareKit(kitEntry);
 const stageSize = ref({ width: 960, height: 640 });
 const baseScale = ref(1);
 const record = ref<SavedRunRecord>(loadRecord());
@@ -342,10 +337,6 @@ function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: numb
 }
 
 // ---------- Prep Phase Computed & Actions ----------
-const boardLinks = computed(() => {
-  void caseRev.value;
-  return run.board.beltLinks();
-});
 
 const modDiagnostics = computed(() => {
   void caseRev.value;
@@ -367,154 +358,24 @@ const boardAmmoSummary = computed(() => {
   };
 });
 
-const boardPlacedWeapons = computed(() => {
-  void caseRev.value;
-  return run.board.placed
-    .filter((i) => {
-      const d = run.board.getDef(i);
-      return d?.type === 'weapon' || i.id === 'combat_knife';
-    })
-    .map((i) => ({ uid: i.uid, id: i.id, name: run.board.getDef(i)?.name ?? i.id }));
-});
-
-const boardRecipes = computed(() => {
-  void caseRev.value;
-  return (runCatalog.recipes ?? []).map((r) => {
-    const ok = r.ingredients.every((ing) =>
-      [...run.board.placed, ...run.board.tray].some((i) => i.id === ing),
-    );
-    return { ...r, available: ok };
-  });
-});
-
-const nextWaveMutator = computed(() => {
-  void uiTick.value;
-  return run.nextWave.mutator ? CORRIDOR_MUTATORS[run.nextWave.mutator] : null;
-});
-
-function selectPreset(id: FpsRunPresetId): void {
-  pick.value = null;
-  selectedUid.value = null;
-  if (run.applyPreset(id)) {
-    resetPackHistory();
-    caseRev.value++;
-    uiTick.value++;
-    const p = FPS_RUN_PRESETS.find((x) => x.id === id);
-    statusToast.value = `已载入流派「${p?.name ?? id}」：星标配件已自动连线生效！`;
-  }
+function selectPreset(id: FpsRunPresetId | null): void {
+  if (id) run.applyPreset(id);
+  else run.prepareKit(true);
+  packKey.value++;
+  caseRev.value++;
+  uiTick.value++;
 }
 
-function switchSeed(newSeed: number): void {
+function switchSeed(seed: number) {
   const preset = run.activePreset;
-  run.restart(newSeed);
+  run.restart(seed);
   if (preset) run.applyPreset(preset);
-  resetPackHistory();
+  run.prepareKit(!preset);
+  packKey.value++;
+  caseRev.value++;
+  uiTick.value++;
   resultRecordedForRun = false;
   vfx.clear();
-  caseRev.value++;
-  uiTick.value++;
-  statusToast.value = `已切换至种子 #${newSeed}：走廊词条、敌距、蓝图与路线已确定性刷新！`;
-}
-
-function randomSeedRun(): void {
-  switchSeed(Math.floor(1 + Math.random() * 9999));
-}
-
-function onCraft(recipeId: string): void {
-  const res = run.craftRecipe(recipeId);
-  if (res.ok) resetPackHistory();
-  caseRev.value++;
-  uiTick.value++;
-  if (res.ok) {
-    const name = run.board.getDef(res.resultId ?? '')?.name ?? res.resultId;
-    statusToast.value = `合成成功：获得「${name}」（若箱内有空位已自动摆放）`;
-  } else {
-    statusToast.value = `合成失败：${res.reason ?? '材料不足或已互斥消耗'}`;
-  }
-}
-
-function onSalvageTray(uid: string, mode: 'ammo' | 'knife'): void {
-  if (pick.value?.uid === uid) pick.value = null;
-  const res = run.salvageTrayItem(uid, mode);
-  if (res.ok) resetPackHistory();
-  caseRev.value++;
-  uiTick.value++;
-  statusToast.value = res.note;
-}
-
-const selectedItem = computed(() => {
-  void caseRev.value;
-  const item = pick.value?.itemId ?? hovered.value?.id ??
-    [...run.board.placed, ...run.board.tray].find(i => i.uid === selectedUid.value)?.id;
-  return item ? run.board.getDef(item) : undefined;
-});
-
-const trayItems = computed(() => {
-  void caseRev.value;
-  return run.board.tray.map((inst) => ({
-    inst,
-    ammo: (run.board.getDef(inst)?.stackLimit ?? 1) > 1,
-    name: run.board.getDef(inst)?.name ?? inst.id,
-    desc: run.board.getDef(inst)?.description ?? '',
-    icon: resolveSpectrumItemArt(inst.id, run.board.getDef(inst)?.name ?? inst.id),
-  }));
-});
-
-function transferItem(uid: string, toTray: boolean): void {
-  const ok = toTray ? run.board.moveToTray(uid, true).ok : run.placeFirstFit(uid);
-  if (!ok) {
-    statusToast.value = '没有足够的连续空格。选中箱内物品，移回托盘后再试。';
-    return;
-  }
-  selectedUid.value = null;
-  pick.value = null;
-  caseRev.value++;
-  const link = modDiagnostics.value.find(d => d.uid === uid);
-  statusToast.value = toTray ? '已放回托盘，本战不携带。' :
-    link ? link.name + ' · ' + link.reason : '已入箱，本战可用。';
-}
-
-function resetPackHistory() {
-  run.board.history.clear();
-  hovered.value = null;
-  selectedUid.value = null;
-  pick.value = null;
-}
-resetPackHistory();
-function undoPack() {
-  if (pick.value || !run.board.undo()) return;
-  selectedUid.value = null;
-  hovered.value = null;
-  caseRev.value++;
-  statusToast.value = '已撤销上次摆放。';
-}
-function onPickBoard(inst: CaseInstance): void {
-  selectedUid.value = inst.uid;
-  pick.value = { mode: 'board', uid: inst.uid, itemId: inst.id, rotation: inst.rotation, originRot: inst.rotation };
-}
-function onPickTray(inst: CaseInstance, event: MouseEvent): void {
-  packCanvas.value?.trayDrag(event);
-  selectedUid.value = inst.uid;
-  pick.value = { mode: 'tray', uid: inst.uid, itemId: inst.id, rotation: inst.rotation, originRot: inst.rotation };
-}
-function onPlaceAt(x: number, y: number): void {
-  const p = pick.value;
-  if (!p) return;
-  const res =
-    p.mode === 'board'
-      ? run.board.moveOnBoard(p.uid, x, y, p.rotation)
-      : run.board.placeFromTray(p.uid, x, y, p.rotation);
-  if (res.ok) {
-    pick.value = null;
-    caseRev.value++;
-    hovered.value = null;
-    statusToast.value = '摆放已更新，星标诊断实时刷新！';
-  } else {
-    statusToast.value = '格位不足或重叠，按 R 旋转或换位置放置。';
-  }
-}
-function rotatePick(): void {
-  if (pick.value) pick.value.rotation = (pick.value.rotation + 1) % 4;
 }
 
 function startDrill(mode: number) {
@@ -571,7 +432,6 @@ function startRunCombat(): void {
   knifeSlashTimer = 0;
   knifeHeldSinceMs = 0;
   knifeThrustProgress = 0;
-  pick.value = null;
   pauseCaseOpen.value = false;
   vfx.clear();
   lockedEnemyUids = [];
@@ -579,7 +439,6 @@ function startRunCombat(): void {
   Object.assign(aim, createFpsAimState(FPS_WORLD_W, FPS_WORLD_H));
   releaseCombatInputs();
   lastShot = null;
-  selectedUid.value = null;
   const combat = run.startCombat(props.drill ? 'practice' : 'run');
   lookX = lookY = .5;
   drillHud.value = drillSnapshot(combat);
@@ -622,33 +481,23 @@ function pickDraft(draftId: string): void {
   if (run.chooseDraft(draftId)) {
     caseRev.value++;
     uiTick.value++;
-    statusToast.value = '蓝图已加入备品托盘！';
   }
 }
 
 function skipDraft(): void {
   run.skipDraftForRest();
   uiTick.value++;
-  statusToast.value = '跳过蓝图，休整恢复 +15 HP 与 +12 刀耐久！';
 }
 
 function pickRoute(routeId: RunRouteChoice['id']): void {
   run.chooseRoute(routeId);
-  resetPackHistory();
   caseRev.value++;
   uiTick.value++;
-  statusToast.value = `已领取路线补给，进入第 ${run.stageIndex + 1} 战整备！`;
 }
 
 function restartWholeRun(newSeed = run.seed): void {
-  run.restart(newSeed);
-  resetPackHistory();
-  resultRecordedForRun = false;
-  vfx.clear();
+  switchSeed(newSeed);
   pauseCaseOpen.value = false;
-  caseRev.value++;
-  uiTick.value++;
-  statusToast.value = `已重置为种子 #${newSeed} 第 1 战初始整备状态。`;
 }
 
 function exitToTitle(): void {
@@ -1405,10 +1254,6 @@ const runKnife = computed(() => {
   void uiTick.value;
   return run.knife;
 });
-const runActivePreset = computed(() => {
-  void uiTick.value;
-  return run.activePreset;
-});
 const runNextWave = computed(() => {
   void uiTick.value;
   return run.nextWave;
@@ -1526,16 +1371,6 @@ function onMouseUp(e: MouseEvent): void {
 }
 
 function onKeyDown(e: KeyboardEvent): void {
-  if (run.phase === 'prep') {
-    if (e.repeat) return;
-    if (e.code === 'KeyR') rotatePick();
-    if (e.code === 'Escape') packCanvas.value?.abortDrag();
-    if (e.code === 'KeyZ' && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      undoPack();
-    }
-    return;
-  }
   if (run.phase !== 'combat') return;
   const c = currentCombat();
   if (!c || (c.outcome && !props.drill)) return;
@@ -1744,7 +1579,9 @@ onMounted(() => {
         record: record.value,
         stagesCleared: run.reports.filter(s => s.report.outcome === 'victory').length,
         layout: run.phase === 'prep' ? run.board.placed.map(({id,x,y,rotation})=>({id,x,y,rotation})) : undefined,
-        dragging: pick.value?.itemId,
+        dragging: packView.value?.dragging,
+        bags: run.board.bags,
+        storage: run.board.tray.map(({id,x,y,rotation})=>({id,x,y,rotation})),
         tray: run.board.tray.map(i => ({ id: i.id, count: i.count ?? 1 })),
         ammoInCase: boardAmmoSummary.value,
         mutator: run.nextWave.mutator ?? null,
@@ -1906,50 +1743,9 @@ onUnmounted(() => {
     data-testid="fps-run-lab"
   >
     <!-- ==================== PHASE 1: PREP ==================== -->
-    <section v-if="runPhase === 'prep'" class="fr-prep" data-testid="run-prep">
-      <div class="fr-prep-left">
-        <header class="fr-prep-head">
-          <div>
-            <h2>第 {{ runStageIndex + 1 }} / {{ run.totalStages }} 战 · 战前手提箱整备</h2>
-            <p class="fr-sub">{{ statusToast }}</p>
-          </div>
-          <div class="fr-head-right">
-            <div class="fr-vitals-badge">
-              <span>HP <b>{{ runHp }}</b></span>
-              <span>刀 <b>{{ runKnife }}</b></span>
-              <span>连线 <b>{{ boardLinks.length }}</b></span>
-              <span v-if="record.runs > 0">最高 <b>{{ record.bestGrade }}</b></span>
-            </div>
-            <button
-              v-if="props.standalone"
-              type="button"
-              class="fr-exit-btn"
-              data-testid="spectrum-exit-title"
-              @click="exitToTitle"
-            >
-              返回标题
-            </button>
-          </div>
-        </header>
-
-        <div class="fr-seed-bar">
-          <span class="fr-seed-label">种子 #{{ runSeed }}</span>
-          <template v-if="runStageIndex === 0">
-            <button
-              v-for="s in BENCHMARK_SEEDS"
-              :key="s"
-              type="button"
-              class="fr-seed-chip"
-              :class="{ 'is-active': runSeed === s }"
-              @click="switchSeed(s)"
-            >
-              #{{ s }}
-            </button>
-            <button type="button" class="fr-seed-chip" @click="randomSeedRun">随机新局</button>
-          </template>
-          <span v-if="nextWaveMutator" class="fr-mutator-pill" :title="nextWaveMutator.desc">
-            词条：{{ nextWaveMutator.name }}（{{ nextWaveMutator.tag }}）
-          </span>
+    <FieldKit v-if="runPhase === 'prep'" ref="packView" :key="packKey"
+      :run="run" :standalone="standalone" @start="startRunCombat"
+      @preset="selectPreset" @seed="switchSeed" @exit="exitToTitle" @change="caseRev++">
           <div class="fr-style-pills" data-testid="run-style-switcher">
             <button
               v-for="st in STYLE_OPTIONS"
@@ -1964,183 +1760,7 @@ onUnmounted(() => {
             </button>
             <small>720P</small>
           </div>
-        </div>
-
-        <div v-if="runStageIndex === 0" class="fr-presets">
-          <button
-            v-for="p in FPS_RUN_PRESETS"
-            :key="p.id"
-            type="button"
-            class="fr-preset-btn"
-            :class="{ 'is-active': runActivePreset === p.id }"
-            :data-testid="`run-preset-${p.id}`"
-            @click="selectPreset(p.id)"
-          >
-            <strong>{{ p.name }}</strong>
-            <span>{{ p.tag }}</span>
-          </button>
-        </div>
-
-        <div class="fr-board-wrap">
-          <div class="fr-pack-tools">
-            <span>{{ pick ? previewText || '拖至空位 · R / 右键旋转 · Esc 取消' : '拖动摆放 · R / 右键旋转 · 单击查看' }}</span>
-            <button v-if="!pick && selectedUid && run.board.placed.some(i => i.uid === selectedUid)" class="fr-style-chip" data-testid="run-stow" @click="transferItem(selectedUid, true)">移回托盘</button>
-            <button class="fr-style-chip" :disabled="!!pick || !run.board.history.canUndo()" @click="undoPack">撤销 Ctrl Z</button>
-          </div>
-          <div class="fr-pack-layout">
-          <CaseCanvas
-            ref="packCanvas"
-            organize drag-only
-            @stow="transferItem($event, true)"
-            @hover-item="hovered = $event"
-            @preview="(board, msg) => previewText = board ? '可放置 · ' + board.beltLinks().length + ' 条连线' : msg"
-            :board="run.board"
-            :revision="caseRev"
-            :picking="pick"
-            :selected-uid="selectedUid"
-            :foam-bg-url="FOAM_BG"
-            :unlinked-uids="unlinkedUids"
-            @pick-board-item="onPickBoard"
-            @select-item="(uid) => (selectedUid = uid)"
-            @place-at="onPlaceAt"
-            @rotate-request="rotatePick"
-            @cancel-pick="pick = null"
-          />
-          <section class="fr-pack-info">
-            <h3>{{ selectedItem?.name || '行动路线' }}</h3>
-            <p v-if="selectedItem">{{ selectedItem.description || '放入手提箱后可在本战使用。' }}</p>
-            <template v-else>
-              <div v-for="(label, i) in ['装卸大厅', '分支遭遇', '核心封锁线']" :key="label"
-                class="fr-stop" :class="{ current: i === runStageIndex }">
-                <b>0{{ i + 1 }}</b>
-                <span>{{ run.reports[i]?.stageLabel || (i === runStageIndex ? runNextWave.label : label) }}</span>
-                <small>{{ i === runStageIndex ? '整备中' : i < runStageIndex ? '已突破' : '' }}</small>
-              </div>
-              <p>生命和刀耐久跨战保留。入箱优先匹配星标，空间不足时可将旧装备移回托盘。</p>
-            </template>
-          </section>
-          </div>
-          <div data-case-tray class="fr-tray" :class="{ receiving: pick?.mode === 'board' }">
-            <span v-if="!trayItems.length" class="fr-tray-label">拖到这里卸下装备 · 托盘物品不随身出战</span>
-            <span v-if="trayItems.length" class="fr-tray-label">备品托盘</span>
-            <div v-for="t in trayItems" :key="t.inst.uid" class="fr-tray-item">
-              <button
-                type="button"
-                class="fr-tray-btn"
-                :class="{ 'is-picked': pick?.uid === t.inst.uid }"
-                :title="t.desc"
-                @mousedown.left.prevent="onPickTray(t.inst, $event)"
-                @mouseenter="hovered = t.inst"
-                @mouseleave="hovered = null"
-                @click="selectedUid = t.inst.uid"
-              >
-                <img class="fr-tray-ico" draggable="false" :src="t.icon" alt="" />
-                {{ t.name }}<em v-if="(t.inst.count ?? 1) > 1"> ×{{ t.inst.count }}</em>
-              </button>
-              <button
-                type="button"
-                class="fr-salvage-btn fr-equip"
-                :data-testid="`equip-${t.inst.id}`"
-                @click="transferItem(t.inst.uid, false)"
-              >入箱</button>
-              <button v-if="!t.ammo" type="button"
-                class="fr-salvage-btn"
-                title="拆解为当前急需弹药"
-                :data-testid="`salvage-ammo-${t.inst.id}`"
-                @click="onSalvageTray(t.inst.uid, 'ammo')"
-              >
-                拆弹
-              </button>
-              <button
-                type="button"
-                class="fr-salvage-btn"
-                v-if="!t.ammo"
-                title="拆解修复 +15 小刀耐久"
-                @click="onSalvageTray(t.inst.uid, 'knife')"
-              >
-                修刀
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div class="fr-ammo-bar">
-          <span>占格弹药：</span>
-          <b>9mm ×{{ boardAmmoSummary.pistol }}</b>
-          <b>12G ×{{ boardAmmoSummary.shell }}</b>
-          <b>AP ×{{ boardAmmoSummary.heavy }}</b>
-          <span class="fr-tip">仅携带箱内弹药，弹匣计入总量</span>
-        </div>
-      </div>
-
-      <aside class="fr-prep-right">
-        <div class="fr-card">
-          <h3>下一战敌情预告</h3>
-          <p class="fr-wave-title">{{ runNextWave.label }}</p>
-          <p class="fr-desc">{{ runNextWave.desc }}</p>
-          <ul class="fr-enemy-list">
-            <li v-for="(en, idx) in runNextWave.enemies" :key="idx">
-              <span>E{{ idx + 1 }} {{ en.spec.hidden ? '未知重装目标' : en.spec.name }}</span>
-              <b>{{ en.distance.toFixed(1) }}m</b>
-            </li>
-            <li v-if="runNextWave.props && runNextWave.props.length > 0">
-              <span>走廊机关</span>
-              <b>{{ runNextWave.props.map((p) => (p.kind === 'barrel' ? '爆燃油桶' : '高压电箱')).join(' + ') }}</b>
-            </li>
-          </ul>
-        </div>
-
-        <div class="fr-card">
-          <h3>星标连线诊断（{{ boardLinks.length }} 生效）</h3>
-          <ul v-if="modDiagnostics.length > 0" class="fr-diag-list">
-            <li
-              v-for="dg in modDiagnostics"
-              :key="dg.uid"
-              :class="dg.status === 'active' ? 'is-ok' : 'is-warn'"
-            >
-              <strong>{{ dg.status === 'active' ? '★' : '☆' }} {{ dg.name }}</strong>
-              <span>{{ dg.reason }}</span>
-            </li>
-          </ul>
-          <p v-else class="fr-desc">当前箱内暂无方向型星标配件。</p>
-        </div>
-
-        <div class="fr-card">
-          <h3>竞争配方合成（稀缺原料二选一）</h3>
-          <div class="fr-recipes">
-            <button
-              v-for="rc in boardRecipes"
-              :key="rc.id"
-              type="button"
-              class="fr-recipe-btn"
-              :disabled="!rc.available"
-              :data-testid="`run-craft-${rc.id}`"
-              @click="onCraft(rc.id)"
-            >
-              <strong>{{ rc.label }}</strong>
-              <span>{{ rc.description }}</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="fr-card">
-          <h3>已入箱出战武器（{{ boardPlacedWeapons.length }}）</h3>
-          <div class="fr-pill-list">
-            <span v-for="wp in boardPlacedWeapons" :key="wp.uid" class="fr-pill">{{ wp.name }}</span>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          class="fr-primary-btn"
-          data-testid="run-start-combat"
-          :disabled="!boardPlacedWeapons.length"
-          @click="startRunCombat"
-        >
-          {{ boardPlacedWeapons.length ? '出发迎战 · 第 ' + (runStageIndex + 1) + ' 战' : '请先将武器放入箱内' }}
-        </button>
-      </aside>
-    </section>
+    </FieldKit>
 
     <!-- ==================== PHASE 2: COMBAT ==================== -->
     <section
@@ -2348,7 +1968,7 @@ onUnmounted(() => {
         <header class="fr-prep-head">
           <div>
             <h2>第 {{ runStageIndex + 1 }} 战后 · 选择战利品</h2>
-            <p class="fr-sub">生命 {{ runHp }}/100 · 刀耐久 {{ runKnife }}/100 · 选一件加入托盘，或放弃奖励休整</p>
+            <p class="fr-sub">生命 {{ runHp }}/100 · 刀耐久 {{ runKnife }}/100 · 选一件加入主背包，或放弃奖励休整</p>
           </div>
           <button type="button" class="fr-btn" data-testid="run-draft-skip" @click="skipDraft">
             休整（+{{ Math.min(15, 100 - runHp) }} 生命 / +{{ Math.min(12, 100 - runKnife) }} 刀耐久）
@@ -2369,7 +1989,7 @@ onUnmounted(() => {
               :data-testid="`run-draft-${idx}`"
               @click="pickDraft(dr.id)"
             >
-              收入托盘
+              收入主背包
             </button>
           </div>
         </div>
@@ -2476,42 +2096,14 @@ onUnmounted(() => {
   font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   overflow: hidden;
 }
-.fr-prep {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(260px, 340px);
-  gap: 12px;
-  height: 100%;
-  padding: 12px;
-  box-sizing: border-box;
-  overflow: auto;
-}
-.fr-prep-left,
-.fr-prep-right {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
 .fr-prep-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 10px;
 }
-.fr-head-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
 .fr-prep-head h2 { margin: 0; font-size: 16px; color: #fbbf24; }
 .fr-sub { margin: 2px 0 0; font-size: 12px; color: #94a3b8; }
-.fr-vitals-badge {
-  display: flex; gap: 10px; background: rgba(15, 23, 42, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 6px; padding: 5px 10px;
-  font-size: 12px; white-space: nowrap;
-}
-.fr-vitals-badge b { color: #fbbf24; }
 .fr-exit-btn {
   background: rgba(15, 23, 42, 0.88);
   border: 1px solid rgba(148, 163, 184, 0.35);
@@ -2526,19 +2118,6 @@ onUnmounted(() => {
   border-color: #fbbf24;
   color: #fde68a;
 }
-.fr-seed-bar {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px;
-}
-.fr-seed-label { color: #cbd5e1; font-weight: 600; }
-.fr-seed-chip {
-  background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148, 163, 184, 0.28);
-  color: #cbd5e1; border-radius: 4px; padding: 2px 7px; font-size: 11px; cursor: pointer;
-}
-.fr-seed-chip.is-active { border-color: #fbbf24; color: #fbbf24; background: rgba(251, 191, 36, 0.12); }
-.fr-mutator-pill {
-  margin-left: auto; padding: 2px 8px; border-radius: 4px;
-  background: rgba(244, 63, 94, 0.14); border: 1px solid rgba(244, 63, 94, 0.35); color: #fda4af;
-}
 .fr-style-pills { display: inline-flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
 .fr-style-chip {
   background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148, 163, 184, 0.28);
@@ -2552,27 +2131,6 @@ onUnmounted(() => {
   background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.35); color: #7dd3fc;
 }
 .fr-shield-mini { background: rgba(192, 132, 252, 0.18); border-color: rgba(192, 132, 252, 0.45); color: #e9d5ff; }
-.fr-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.fr-preset-btn {
-  text-align: left; background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(148, 163, 184, 0.2);
-  border-radius: 6px; padding: 6px 9px; color: #e2e8f0; cursor: pointer;
-}
-.fr-preset-btn.is-active { border-color: #fbbf24; background: rgba(251, 191, 36, 0.12); }
-.fr-preset-btn strong { display: block; font-size: 12px; }
-.fr-preset-btn span { font-size: 10px; color: #94a3b8; }
-.fr-pack-layout { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
-.fr-pack-info { flex: 1 1 245px; padding: 8px; color: #cbd5e1; font-size: 13px; }
-.fr-pack-info h3 { font-size: 14px; margin: 0 0 10px; color: #fcd34d; }
-.fr-pack-info p { color: #a6b6cc; line-height: 1.65; margin-bottom: 0; }
-.fr-stop { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid #263044; }
-.fr-stop b { font-family: monospace; color: #94a3b8; }
-.fr-stop small { margin-left: auto; }
-.fr-stop.current, .fr-stop.current b { color: #5eead4; }
-.fr-pack-tools {
-  display: flex; gap: 8px; align-items: center; min-height: 30px;
-  font-size: 12px; color: #cbd5e1; margin-bottom: 4px;
-}
-.fr-pack-tools span { margin-right: auto; }
 .fr-stage-line {
   display: grid; grid-template-columns: 1.2fr 2fr .55fr 1fr;
   gap: 10px; padding: 10px 0; font-size: 12px; color: #cbd5e1;
@@ -2580,42 +2138,6 @@ onUnmounted(() => {
 }
 .fr-stage-line strong { color: #fcd34d; text-align: right; }
 .fr-primary-btn:disabled { opacity: .55; cursor: not-allowed; }
-.fr-board-wrap {
-  flex: 1; min-height: 270px; background: rgba(2, 6, 23, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 8px; overflow: auto;
-}
-.fr-ammo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 12px; color: #cbd5e1; }
-.fr-ammo-bar b { color: #fde047; }
-.fr-tip { margin-left: auto; color: #64748b; font-size: 11px; }
-.fr-tray {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
-  margin-top: 6px; min-height: 38px; padding: 5px 10px; border: 1px dashed #41556b;
-  background: #101b29; border-radius: 6px; user-select: none;
-}
-.fr-tray.receiving { border-color: #5eead4; }
-.fr-tray.receiving:hover { background: #124038; }
-.fr-tray-label { font-size: 12px; color: #b3c7dc; }
-.fr-pack-layout :deep(canvas) { max-width: 100%; height: auto !important; cursor: grab; }
-.fr-pack-layout :deep(canvas:active), .fr-tray .fr-tray-btn:active { cursor: grabbing; }
-.fr-pack-tools { user-select: none; }
-.fr-pack-tools button:disabled { opacity: .45; }
-.fr-tray .fr-tray-btn { cursor: grab; padding: 5px 9px; font-size: 12px; }
-.fr-tray .fr-tray-ico { width: 26px; height: 26px; }
-.fr-tray-item { display: inline-flex; align-items: center; gap: 2px; }
-.fr-tray-btn {
-  display: inline-flex; align-items: center; gap: 4px;
-  background: rgba(30, 41, 59, 0.85); border: 1px solid rgba(148, 163, 184, 0.28);
-  border-radius: 5px; padding: 3px 7px; color: #e2e8f0; font-size: 11px; cursor: pointer;
-}
-.fr-tray-ico { width: 16px; height: 16px; object-fit: cover; border-radius: 2px; }
-.fr-tray-btn.is-picked { border-color: #fbbf24; background: rgba(251, 191, 36, 0.2); }
-.fr-tray-btn em { font-style: normal; color: #fbbf24; }
-.fr-salvage-btn {
-  background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(148, 163, 184, 0.25);
-  border-radius: 4px; padding: 2px 5px; color: #94a3b8; font-size: 10px; cursor: pointer;
-}
-.fr-salvage-btn.fr-equip { color: #99f6e4; border-color: #115e59; }
-.fr-salvage-btn:hover { color: #fbbf24; border-color: rgba(251, 191, 36, 0.5); }
 .fr-card {
   background: rgba(15, 23, 42, 0.82); border: 1px solid rgba(148, 163, 184, 0.18);
   border-radius: 8px; padding: 9px 11px;
@@ -2630,22 +2152,6 @@ onUnmounted(() => {
 .fr-enemy-list li, .fr-stat-list li {
   display: flex; justify-content: space-between; border-bottom: 1px dashed rgba(148, 163, 184, 0.15); padding-bottom: 2px;
 }
-.fr-diag-list li {
-  display: flex; flex-direction: column; gap: 1px; padding: 4px 6px; border-radius: 4px; font-size: 11px;
-}
-.fr-diag-list li.is-ok { background: rgba(16, 185, 129, 0.1); border-left: 2px solid #34d399; }
-.fr-diag-list li.is-ok strong { color: #6ee7b7; }
-.fr-diag-list li.is-warn { background: rgba(245, 158, 11, 0.12); border-left: 2px solid #f59e0b; }
-.fr-diag-list li.is-warn strong { color: #fcd34d; }
-.fr-diag-list span { color: #cbd5e1; font-size: 10.5px; }
-.fr-recipes { display: flex; flex-direction: column; gap: 5px; }
-.fr-recipe-btn {
-  text-align: left; background: rgba(30, 41, 59, 0.85); border: 1px solid rgba(56, 189, 248, 0.35);
-  border-radius: 6px; padding: 5px 8px; color: #e2e8f0; cursor: pointer;
-}
-.fr-recipe-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-.fr-recipe-btn strong { display: block; font-size: 11.5px; color: #7dd3fc; }
-.fr-recipe-btn span { font-size: 10px; color: #94a3b8; }
 .fr-pill-list { display: flex; flex-wrap: wrap; gap: 5px; }
 .fr-pill {
   background: rgba(251, 191, 36, 0.14); border: 1px solid rgba(251, 191, 36, 0.35);
@@ -2752,6 +2258,6 @@ onUnmounted(() => {
 .fr-grade-badge.grade-C { border-color: #94a3b8; color: #cbd5e1; background: rgba(148,163,184,0.14); }
 .fr-end-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 @media (max-width: 920px) {
-  .fr-prep, .fr-report-grid, .fr-route-grid, .fr-draft-grid { grid-template-columns: 1fr; }
+  .fr-report-grid, .fr-route-grid, .fr-draft-grid { grid-template-columns: 1fr; }
 }
 </style>

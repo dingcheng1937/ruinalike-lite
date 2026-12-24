@@ -70,7 +70,7 @@ export async function playThreeBattles(page, runDir) {
     if (stage === 0) {
       assert.ok(route.latestReport.draftTitle);
       const item = route.tray.at(-1).id;
-      await click('equip-' + item);
+      await page.locator('[data-zone="store"] [data-item="' + item + '"]').first().dblclick();
       const equipped = await debug();
       assert.ok(!equipped.tray.some(t => t.id === item));
       assert.ok(equipped.links > initial.links, 'auto-placement must find an active star');

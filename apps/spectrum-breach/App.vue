@@ -21,7 +21,7 @@ const savedStyle = loadSpectrumStyle();
 const MovementDrill = defineAsyncComponent(() => import('./MovementDrill.vue'));
 const movement = ref(new URLSearchParams(location.search).get('drill') === 'movement');
 const drill = ref(new URLSearchParams(location.search).has('drill'));
-const mode = ref<'title' | 'run'>(drill.value ? 'run' : 'title');
+const mode = ref<'title' | 'run'>(drill.value || new URLSearchParams(location.search).has('kit') ? 'run' : 'title');
 const runInstanceKey = ref(0);
 const selectedPreset = ref<FpsRunPresetId>('precision_exec');
 const selectedSeed = ref<number>(BENCHMARK_SEEDS[0]);
@@ -64,10 +64,11 @@ function startDrillRun(): void {
 
 function exitToTitle(): void {
   movement.value = false;
-  if (drill.value) {
+  if (drill.value || new URLSearchParams(location.search).has('kit')) {
     drill.value = false;
     const url = new URL(location.href);
     url.searchParams.delete('drill');
+    url.searchParams.delete('kit');
     history.replaceState(null, '', url);
   }
   localRecord.value = loadRecord();

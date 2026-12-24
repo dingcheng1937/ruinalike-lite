@@ -1,0 +1,569 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, shallowRef, triggerRef } from 'vue';
+import type { CaseInstance } from '../../../../shared/case/engine/case-board';
+import { shapeGeometry } from '../../../../shared/case/engine/shape';
+import {
+  combineKit,
+  formulas,
+  kitBonus,
+  kitEntries,
+  kitRecipes,
+  moveKit,
+  organizeLoot,
+  storagePage,
+  storagePages,
+  transferKit,
+  type Formula,
+  type Zone,
+} from '../../engine/field-kit';
+import { diagnoseCaseAttachments, FPS_RUN_PRESETS, type FpsRunPresetId } from '../../engine/fps-run-catalog';
+import { BENCHMARK_SEEDS, type FpsRunController } from '../../engine/fps-run';
+import { CORRIDOR_MUTATORS } from '../../engine/fps-arena-engine';
+
+const props = defineProps<{ run: FpsRunController; standalone: boolean }>();
+const emit = defineEmits<{
+  change: [];
+  exit: [];
+  start: [];
+  preset: [id: FpsRunPresetId | null];
+  seed: [id: number];
+}>();
+const run = props.run;
+const board = shallowRef(run.board);
+const zones: Zone[] = ['gear', 'store'];
+const page = ref(0);
+const pages = computed(() => storagePages(board.value));
+const selected = ref('');
+const locked = ref(run.lockedIngredients);
+const message = ref('');
+const panel = ref<'recipes' | 'options' | 'intel' | ''>('');
+const wave = run.nextWave;
+const mod = wave.mutator ? CORRIDOR_MUTATORS[wave.mutator] : null;
+const grids: Partial<Record<Zone, HTMLElement>> = {};
+const entries = computed(() => ({
+  gear: kitEntries(board.value, 'gear'),
+  store: board.value.tray.filter((i) => storagePage(board.value, i) === page.value),
+}));
+const current = computed(() =>
+  [...entries.value.gear, ...entries.value.store].find((i) => i.uid === selected.value),
+);
+const inventory = computed(() => board.value.tray.some((i) => i.uid === selected.value));
+const ready = computed(() =>
+  board.value.placed.some((i) => def(i).type === 'weapon' || i.id === 'combat_knife'),
+);
+const diag = computed(() => diagnoseCaseAttachments(board.value));
+const recipes = computed(() =>
+  formulas(board.value, locked.value).filter(
+    (f) => f.zone === 'gear' || storagePage(board.value, f.input[0]) === page.value,
+  ),
+);
+const matches = computed(() => recipes.value.filter((f) => f.input.some((i) => i.uid === selected.value)));
+const focusRecipe = computed(
+  () => matches.value[0] ?? (!current.value ? recipes.value.find((f) => f.input.length > 1) : undefined),
+);
+const relevant = computed(() => new Set(focusRecipe.value?.input.map((i) => i.uid)));
+const recipeIndex = kitRecipes(board.value);
+const help = computed(() => {
+  const i = current.value;
+  if (!i) return '把红草放到绿草旁合成混合草药，或将精密零件贴着基础包摆放，升级为快拔包。';
+  const info = diag.value.find((d) => d.uid === i.uid);
+  return [info?.reason, def(i).description].filter(Boolean).join(' · ');
+});
+const bonusList = computed(() =>
+  board.value.placed
+    .filter((i) => kitBonus(board.value, i))
+    .map((i) => def(i).name + ' ' + bonus(i))
+    .join('　'),
+);
+function def(i: CaseInstance | string) {
+  return board.value.getDef(i)!;
+}
+function isBag(i: CaseInstance) {
+  return def(i).type === 'bag';
+}
+function name(i: CaseInstance) {
+  return (
+    ({ pistol_round: '9mm', shell_round: '12G', heavy_round: '穿甲弹' } as Record<string, string>)[i.id] ??
+    def(i).name
+  );
+}
+function bonus(i: CaseInstance) {
+  const effect = kitBonus(board.value, i);
+  return effect === 'heal' ? '治疗 +20%' : effect === 'reload' ? '换弹 −15%' : '';
+}
+function refresh(text = '') {
+  triggerRef(board);
+  page.value = Math.min(page.value, pages.value - 1);
+  message.value = text;
+  emit('change');
+}
+function select(i: CaseInstance) {
+  selected.value = i.uid;
+  message.value = '';
+}
+function goPage(n: number) {
+  page.value = n;
+  selected.value = '';
+  message.value = '';
+}
+function toggleLock() {
+  const uid = selected.value;
+  if (locked.value.has(uid)) locked.value.delete(uid);
+  else locked.value.add(uid);
+  message.value = locked.value.has(uid) ? '已锁定，不参与合成' : '合成锁定已解除';
+}
+function transfer(i: CaseInstance) {
+  select(i);
+  const err = transferKit(board.value, i.uid);
+  const stored = board.value.tray.find((t) => t.uid === i.uid);
+  if (stored) page.value = storagePage(board.value, stored);
+  refresh(err || (stored ? '已收回主背包' : '已放入装备栏'));
+}
+function craft(f: Formula) {
+  const error = combineKit(board.value, f, locked.value);
+  panel.value = '';
+  if (!error) selected.value = f.input[0].uid;
+  refresh(error || '合成成功 · ' + def(f.result).name);
+}
+function salvage(mode: 'ammo' | 'knife') {
+  const res = run.salvageTrayItem(selected.value, mode);
+  if (res.ok) {
+    organizeLoot(board.value);
+    selected.value = '';
+  }
+  refresh(res.note);
+}
+function undo() {
+  if (drag.value || !board.value.undo()) return;
+  selected.value = '';
+  refresh('已撤销上一步');
+}
+function size(i: CaseInstance) {
+  return board.value.getPreviewSize(i.id, i.rotation);
+}
+function position(i: CaseInstance) {
+  const { width, height } = size(i);
+  return {
+    gridColumn: i.x + 1 + ' / span ' + width,
+    gridRow: (i.y % board.value.rows) + 1 + ' / span ' + height,
+    '--accent': def(i).color ?? '#6d96b0',
+    '--w': width,
+    '--h': height,
+  };
+}
+function iconStyle(i: CaseInstance) {
+  const { width: w, height: h } = size(i);
+  return {
+    transform: 'rotate(' + 90 * i.rotation + 'deg)',
+    width: (i.rotation % 2 ? h / w : 1) * 94 + '%',
+    height: (i.rotation % 2 ? w / h : 1) * 90 + '%',
+  };
+}
+function marks(i: CaseInstance) {
+  const { width, height } = size(i);
+  return shapeGeometry(def(i).shapePattern, i.rotation, 0, 0).buffPoints.map((c) => ({
+    left: ((c.x + 0.5) * 100) / width + '%',
+    top: ((c.y + 0.5) * 100) / height + '%',
+  }));
+}
+type Drag = {
+  item: CaseInstance;
+  zone: Zone;
+  rotation: number;
+  gx: number;
+  gy: number;
+  startX: number;
+  startY: number;
+  px: number;
+  py: number;
+  active: boolean;
+};
+const drag = ref<Drag>();
+const target = computed(() => {
+  const d = drag.value;
+  if (!d?.active) return;
+  for (const z of zones) {
+    const rect = grids[z]!.getBoundingClientRect();
+    if (d.px < rect.left || d.py < rect.top || d.px >= rect.right || d.py >= rect.bottom) continue;
+    const x = Math.floor(((d.px - rect.left) * board.value.cols) / rect.width) - d.gx;
+    const y = Math.floor(((d.py - rect.top) * board.value.rows) / rect.height) - d.gy;
+    const spot = {
+      ...d.item,
+      x,
+      y: y + (z === 'store' ? page.value * board.value.rows : 0),
+      rotation: d.rotation,
+    };
+    const extent = size(spot);
+    const error =
+      y < 0 || y + extent.height > board.value.rows
+        ? '超出网格边界'
+        : moveKit(board.value, spot.uid, z, x, spot.y, spot.rotation, true);
+    return { z, spot, error };
+  }
+});
+function begin(e: PointerEvent, i: CaseInstance, z: Zone) {
+  if (e.button !== 0 || drag.value) return;
+  select(i);
+  const rect = grids[z]!.getBoundingClientRect();
+  const gx = Math.floor(((e.clientX - rect.left) * board.value.cols) / rect.width) - i.x;
+  const gy = Math.floor(((e.clientY - rect.top) * board.value.rows) / rect.height) - (i.y % board.value.rows);
+  drag.value = {
+    item: i,
+    zone: z,
+    rotation: i.rotation,
+    gx,
+    gy,
+    startX: e.clientX,
+    startY: e.clientY,
+    px: e.clientX,
+    py: e.clientY,
+    active: false,
+  };
+}
+const floating = computed(() => {
+  const d = drag.value;
+  if (!d) return {};
+  const cell = grids[d.zone]!.getBoundingClientRect().width / board.value.cols;
+  const { width, height } = board.value.getPreviewSize(d.item.id, d.rotation);
+  return {
+    left: d.px - (d.gx + 0.5) * cell + 'px',
+    top: d.py - (d.gy + 0.5) * cell + 'px',
+    width: width * cell + 'px',
+    height: height * cell + 'px',
+  };
+});
+function motion(e: PointerEvent) {
+  const d = drag.value;
+  if (!d) return;
+  d.px = e.clientX;
+  d.py = e.clientY;
+  if (Math.hypot(d.px - d.startX, d.py - d.startY) > 4) d.active = true;
+}
+function cancel() {
+  drag.value = undefined;
+}
+function release(e: PointerEvent) {
+  if (e.button !== 0 || !drag.value) return;
+  motion(e);
+  const t = target.value,
+    d = drag.value;
+  cancel();
+  if (!d.active) return;
+  if (!t) {
+    message.value = '已取消移动';
+    return;
+  }
+  const i = t.spot;
+  const error = t.error || moveKit(board.value, i.uid, t.z, i.x, i.y, i.rotation);
+  refresh(error || (t.z === 'gear' ? '装备栏已更新' : '已收纳到主背包'));
+}
+function rotate() {
+  const d = drag.value;
+  if (d) {
+    const h = board.value.getPreviewSize(d.item.id, d.rotation).height;
+    [d.gx, d.gy] = [h - 1 - d.gy, d.gx];
+    d.rotation = (d.rotation + 1) % 4;
+    d.active = true;
+  } else if (current.value) {
+    const i = current.value;
+    refresh(moveKit(board.value, i.uid, inventory.value ? 'store' : 'gear', i.x, i.y, (i.rotation + 1) % 4));
+  }
+}
+function right(e: MouseEvent) {
+  if (!drag.value) return;
+  e.preventDefault();
+  rotate();
+}
+function key(e: KeyboardEvent) {
+  if (e.repeat) return;
+  if (e.code === 'Escape') {
+    cancel();
+    panel.value = '';
+    selected.value = '';
+    message.value = '';
+  }
+  if (panel.value) return;
+  if (e.code === 'KeyR') rotate();
+  if (e.code === 'KeyZ' && (e.metaKey || e.ctrlKey)) {
+    e.preventDefault();
+    undo();
+  }
+}
+onMounted(() => {
+  window.addEventListener('pointermove', motion);
+  window.addEventListener('pointerup', release);
+  window.addEventListener('pointercancel', cancel);
+  window.addEventListener('blur', cancel);
+  window.addEventListener('keydown', key);
+  window.addEventListener('contextmenu', right);
+});
+onUnmounted(() => {
+  window.removeEventListener('pointermove', motion);
+  window.removeEventListener('pointerup', release);
+  window.removeEventListener('pointercancel', cancel);
+  window.removeEventListener('blur', cancel);
+  window.removeEventListener('keydown', key);
+  window.removeEventListener('contextmenu', right);
+});
+defineExpose({ dragging: computed(() => (drag.value?.active ? drag.value.item.id : undefined)) });
+</script>
+
+<template>
+  <section class="kit" data-testid="run-prep" @contextmenu.prevent>
+    <div class="station">
+      <header>
+        <div class="index">
+          0{{ run.stageIndex + 1 }} <small>/ 0{{ run.totalStages }}</small>
+        </div>
+        <div class="title">
+          <h2>战间整备</h2>
+          <small>SPECTRUM BREACH</small>
+        </div>
+        <button class="intel" @click="panel = 'intel'">{{ wave.label }}　<span>敌情 ↗</span></button>
+        <div class="vital">
+          生命 <b>{{ run.hp }}</b
+          >　刀耐久 <b>{{ run.knife }}</b>
+        </div>
+        <button @click="panel = 'options'">设置</button>
+        <button v-if="standalone" data-testid="spectrum-exit-title" @click="emit('exit')">返回标题</button>
+      </header>
+      <nav v-if="run.stageIndex === 0">
+        <small>起始配置</small>
+        <button
+          :class="{ active: !run.activePreset }"
+          data-testid="run-starter"
+          @click="emit('preset', null)"
+        >
+          轻装出发
+        </button>
+        <button
+          v-for="p in FPS_RUN_PRESETS"
+          :key="p.id"
+          :data-testid="'run-preset-' + p.id"
+          :class="{ active: run.activePreset === p.id }"
+          @click="emit('preset', p.id)"
+        >
+          {{ p.tag }}
+        </button>
+        <span class="push">#{{ run.seed }}</span>
+      </nav>
+      <div class="boards">
+        <article v-for="z in zones" :key="z" :class="z">
+          <div class="label">
+            <h3>{{ z === 'gear' ? '装备栏' : '主背包' }}</h3>
+            <small>{{ z === 'gear' ? '随身出战' : '仅收纳' }}</small>
+            <span class="push"></span>
+            <template v-if="z === 'store' && pages > 1">
+              <button :disabled="page === 0" @click="goPage(page - 1)">‹</button>{{ page + 1 }} / {{ pages }}
+              <button :disabled="page >= pages - 1" @click="goPage(page + 1)">›</button>
+            </template>
+            <b
+              >{{
+                z === 'gear'
+                  ? board.getOccupiedCount()
+                  : entries.store.reduce((sum, i) => sum + board.cells(i).length, 0)
+              }}
+              / {{ z === 'gear' ? board.getUnlockedCount() : board.cols * board.rows }}</b
+            >
+          </div>
+          <div
+            class="grid"
+            :data-zone="z"
+            :data-testid="z === 'gear' ? 'grid-case-canvas' : 'storage-grid'"
+            :data-case-tray="z === 'store' ? '' : undefined"
+            :ref="
+              (el) => {
+                if (el) grids[z] = el as HTMLElement;
+              }
+            "
+            :style="{ '--cols': board.cols, '--rows': board.rows }"
+            @pointerdown.self="
+              selected = '';
+              message = '';
+            "
+          >
+            <template v-for="i in entries[z]" :key="i.uid">
+              <div
+                v-if="isBag(i) && z === 'gear'"
+                class="bag"
+                :class="[i.id, { chosen: selected === i.uid, ready: relevant.has(i.uid) }]"
+                :style="position(i)"
+              >
+                <button
+                  class="handle"
+                  :data-pack="i.id"
+                  @pointerdown.prevent="begin($event, i, z)"
+                  @click="select(i)"
+                  @dblclick="transfer(i)"
+                >
+                  ⠿ {{ name(i) }}
+                </button>
+              </div>
+              <button
+                v-else
+                class="item"
+                :class="[
+                  i.id,
+                  {
+                    'fr-tray-btn': z === 'store',
+                    chosen: selected === i.uid,
+                    ready: relevant.has(i.uid),
+                    linked: diag.some((d) => d.uid === i.uid && d.status === 'active'),
+                    moving: drag?.active && drag.item.uid === i.uid,
+                  },
+                ]"
+                :style="position(i)"
+                :data-item="i.id"
+                :data-uid="i.uid"
+                :title="name(i) + ' · ' + def(i).description"
+                @pointerdown.prevent="begin($event, i, z)"
+                @click="select(i)"
+                @dblclick="transfer(i)"
+                @contextmenu="!drag && (select(i), rotate())"
+              >
+                <div v-if="isBag(i)" class="pack-art">
+                  <i></i><i></i><b>{{ i.id === 'aid_pack' ? '✚' : '❯❯' }}</b>
+                </div>
+                <img v-else :src="def(i).icon" :style="iconStyle(i)" draggable="false" alt="" />
+                <span class="caption">{{ name(i) }}</span>
+                <strong v-if="(i.count ?? 1) > 1">×{{ i.count }}</strong>
+                <em v-if="locked.has(i.uid)">锁</em>
+                <em v-else-if="bonus(i)">{{ bonus(i) }}</em>
+                <i v-for="(s, k) in z === 'gear' ? marks(i) : []" :key="k" class="star" :style="s">★</i>
+              </button>
+            </template>
+            <div
+              v-if="
+                z === 'gear' &&
+                !run.activePreset &&
+                board.bags.length === 2 &&
+                board.bags.every((i) => i.x === 0 && i.id === 'field_pack' && i.rotation % 2 === 0) &&
+                !drag
+              "
+              class="empty-note"
+            >
+              ＋ 拖入装备包<br /><small>展开可用格</small>
+            </div>
+            <template v-if="target?.z === z">
+              <div
+                v-for="c in board
+                  .cells(target.spot)
+                  .filter(
+                    (c) =>
+                      c.x >= 0 &&
+                      c.x < board.cols &&
+                      c.y >= (z === 'gear' ? 0 : page * board.rows) &&
+                      c.y < (z === 'gear' ? board.rows : (page + 1) * board.rows),
+                  )"
+                :key="c.x + ',' + c.y"
+                class="preview"
+                :class="{ bad: target.error }"
+                :style="{ gridColumn: c.x + 1, gridRow: (c.y % board.rows) + 1 }"
+              ></div>
+            </template>
+          </div>
+          <div class="legend" v-if="z === 'gear'">
+            <span>★ {{ board.beltLinks().length }} 连线</span>　{{
+              bonusList || '拖动包柄移动整包 · 拖动图标移动单件'
+            }}
+          </div>
+          <div v-else class="legend">双击快速转移　·　R / 右键旋转　·　Esc 取消</div>
+        </article>
+      </div>
+      <div class="inspect">
+        <div class="summary">
+          <b>{{ current ? name(current) : '整备提示' }}</b>
+          <span v-if="focusRecipe" class="craft-note">可合成　{{ def(focusRecipe.result).name }}</span>
+          <p>{{ help }}</p>
+        </div>
+        <div v-if="current" class="ops">
+          <button @click="transfer(current)" :data-testid="inventory ? 'run-equip' : 'run-stow'">
+            {{ inventory ? '放入装备栏' : '收回主背包' }}
+          </button>
+          <button @click="rotate">旋转</button>
+          <button @click="toggleLock">{{ locked.has(selected) ? '解除锁定' : '锁定合成' }}</button>
+          <template
+            v-if="
+              inventory && !isBag(current) && !locked.has(selected) && (def(current).stackLimit ?? 1) === 1
+            "
+          >
+            <button @click="salvage('ammo')">拆成弹药</button>
+            <button :disabled="run.knife >= run.maxKnife" @click="salvage('knife')">拆解修刀</button>
+          </template>
+        </div>
+      </div>
+      <footer>
+        <button :disabled="!board.history.canUndo()" @click="undo">撤销 <small>Ctrl Z</small></button>
+        <button @click="panel = 'recipes'" data-testid="kit-recipes">合成图鉴 · {{ recipes.length }}</button>
+        <button class="craft" v-if="focusRecipe" @click="craft(focusRecipe)" data-testid="kit-combine">
+          合成{{ def(focusRecipe.result).name }}
+        </button>
+        <span class="msg" aria-live="polite">{{ target?.error || message }}</span>
+        <button
+          class="start push"
+          data-testid="run-start-combat"
+          :disabled="!ready || !!drag"
+          @click="emit('start')"
+        >
+          {{ ready ? '出发迎战　→' : '请装备武器' }}
+        </button>
+      </footer>
+    </div>
+    <div v-if="drag?.active" class="ghost" :style="floating">
+      <div v-if="isBag(drag.item)" :class="['pack-art', drag.item.id]"><i></i><i></i><b>⠿</b></div>
+      <img
+        v-else
+        :src="def(drag.item).icon"
+        :style="iconStyle({ ...drag.item, rotation: drag.rotation })"
+        alt=""
+      />
+      <span>{{ name(drag.item) }} · {{ drag.rotation * 90 }}°</span>
+    </div>
+    <div v-if="panel" class="shade" @click.self="panel = ''">
+      <div class="panel">
+        <button class="close" @click="panel = ''">关闭　×</button>
+        <template v-if="panel === 'recipes'">
+          <h2>合成图鉴</h2>
+          <p>在同一网格内让材料贴边相邻。锁定的物品不参与合成。</p>
+          <div class="recipe" v-for="r in recipeIndex" :key="r.id">
+            <div>
+              <b>{{ r.ingredients.map((id) => def(id).name).join(' ＋ ') }} → {{ def(r.resultId).name }}</b>
+              <p>{{ def(r.resultId).description }}</p>
+            </div>
+            <button
+              v-for="f in recipes.filter((f) => f.id === r.id)"
+              :key="f.input.map((i) => i.uid).join('/')"
+              :data-testid="'run-craft-' + f.id"
+              class="craft"
+              @click="craft(f)"
+            >
+              {{ f.zone === 'gear' ? '装备栏' : '主背包' }}合成
+            </button>
+          </div>
+        </template>
+        <template v-if="panel === 'intel'">
+          <h2>{{ wave.label }}</h2>
+          <p>{{ wave.desc }}</p>
+          <p v-if="mod">{{ mod.name }} · {{ mod.desc }}</p>
+          <p v-for="(enemy, k) in wave.enemies" :key="k">
+            {{ enemy.spec.hidden ? '未知重装目标' : enemy.spec.name }}　{{ enemy.distance.toFixed(1) }} m
+          </p>
+        </template>
+        <template v-if="panel === 'options'">
+          <h2>行动设置</h2>
+          <p>画面风格</p>
+          <slot />
+          <template v-if="!run.stageIndex"
+            ><p>切换种子将重置本局整备</p>
+            <div class="ops">
+              <button v-for="n in BENCHMARK_SEEDS" :key="n" @click="emit('seed', n)">#{{ n }}</button>
+              <button @click="emit('seed', Math.floor(Math.random() * 9999) + 1)">随机新局</button>
+            </div></template
+          >
+        </template>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped src="./field-kit.css"></style>
