@@ -168,7 +168,7 @@ const fpsCanvasEl = ref<HTMLCanvasElement | null>(null);
 const pauseCaseOpen = ref(false);
 const uiTick = ref(0);
 const caseRev = ref(0);
-const statusToast = ref('选择流派预设或调整 7×4 海绵手提箱星标连线，点击出发进入实时 2D FPS 封锁线！');
+const statusToast = ref('箱内装备随身出战，托盘物品留在战间。将配件的星标对准武器。');
 const selectedUid = ref<string | null>(null);
 const pick = ref<{ mode: 'board' | 'tray'; uid: string; itemId: string; rotation: number } | null>(null);
 const stageSize = ref({ width: 960, height: 640 });
@@ -424,6 +424,7 @@ const nextWaveMutator = computed(() => {
 
 function selectPreset(id: FpsRunPresetId): void {
   pick.value = null;
+  selectedUid.value = null;
   if (run.applyPreset(id)) {
     caseRev.value++;
     uiTick.value++;
@@ -433,7 +434,10 @@ function selectPreset(id: FpsRunPresetId): void {
 }
 
 function switchSeed(newSeed: number): void {
+  const preset = run.activePreset;
   run.restart(newSeed);
+  if (preset) run.applyPreset(preset);
+  selectedUid.value = null;
   resultRecordedForRun = false;
   pick.value = null;
   vfx.clear();
@@ -466,15 +470,35 @@ function onSalvageTray(uid: string, mode: 'ammo' | 'knife'): void {
   statusToast.value = res.note;
 }
 
+const selectedItem = computed(() => {
+  void caseRev.value;
+  return pick.value && run.board.getDef(pick.value.itemId);
+});
+
 const trayItems = computed(() => {
   void caseRev.value;
   return run.board.tray.map((inst) => ({
     inst,
+    ammo: (run.board.getDef(inst)?.stackLimit ?? 1) > 1,
     name: run.board.getDef(inst)?.name ?? inst.id,
     desc: run.board.getDef(inst)?.description ?? '',
     icon: resolveSpectrumItemArt(inst.id, run.board.getDef(inst)?.name ?? inst.id),
   }));
 });
+
+function transferItem(uid: string, toTray: boolean): void {
+  const ok = toTray ? run.board.moveToTray(uid).ok : run.placeFirstFit(uid);
+  if (!ok) {
+    statusToast.value = '没有足够的连续空格。选中箱内物品，移回托盘后再试。';
+    return;
+  }
+  selectedUid.value = null;
+  pick.value = null;
+  caseRev.value++;
+  const link = modDiagnostics.value.find(d => d.uid === uid);
+  statusToast.value = toTray ? '已放回托盘，本战不携带。' :
+    link ? link.name + ' · ' + link.reason : '已入箱，本战可用。';
+}
 
 function onPickBoard(inst: CaseInstance): void {
   selectedUid.value = inst.uid;
@@ -566,6 +590,7 @@ function startRunCombat(): void {
   Object.assign(aim, createFpsAimState(FPS_WORLD_W, FPS_WORLD_H));
   releaseCombatInputs();
   lastShot = null;
+  selectedUid.value = null;
   const combat = run.startCombat(props.drill ? 'practice' : 'run');
   lookX = lookY = .5;
   drillHud.value = drillSnapshot(combat);
@@ -627,6 +652,8 @@ function pickRoute(routeId: RunRouteChoice['id']): void {
 
 function restartWholeRun(newSeed = run.seed): void {
   run.restart(newSeed);
+  pick.value = null;
+  selectedUid.value = null;
   resultRecordedForRun = false;
   vfx.clear();
   pauseCaseOpen.value = false;
@@ -1151,7 +1178,7 @@ function tickFrame(now: number): void {
             c.fireWeapon(
               w,
               q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y })),
-              { consumeResource: false, damageMult: alternateDown ? 1.6 : 1, apOverride: alternateDown },
+              { damageMult: alternateDown ? 1.6 : 1, apOverride: alternateDown },
             ),
             wp.x,
             wp.y,
@@ -1176,7 +1203,7 @@ function tickFrame(now: number): void {
             c.fireWeapon(
               w,
               q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y })),
-              { consumeResource: false, chillAdd: 28 },
+              { chillAdd: 28 },
             ),
             wp.x,
             wp.y,
@@ -1223,9 +1250,9 @@ function tickFrame(now: number): void {
           emitFeedback(
             c,
             c.fireWeapon(
-              w,
+              c.activeSpecs.frost_prism,
               q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: ev.x, wy: ev.y })),
-              { consumeResource: false, damageMult: 4.5, apOverride: true, shatter: true, chillAdd: 40 },
+              { damageMult: 4.5, apOverride: true, shatter: true, chillAdd: 40 },
             ),
             ev.x,
             ev.y,
@@ -1702,6 +1729,10 @@ onMounted(() => {
         hp: c?.hp ?? run.hp,
         knife: c?.knife ?? run.knife,
         activePreset: run.activePreset,
+        record: record.value,
+        stagesCleared: run.reports.filter(s => s.report.outcome === 'victory').length,
+        tray: run.board.tray.map(i => ({ id: i.id, count: i.count ?? 1 })),
+        ammoInCase: boardAmmoSummary.value,
         mutator: run.nextWave.mutator ?? null,
         renderStyle: renderStyle.value,
         ps1Tier: ps1Tier.value,
@@ -1887,7 +1918,7 @@ onUnmounted(() => {
         </header>
 
         <div class="fr-seed-bar">
-          <span class="fr-seed-label">种子：</span>
+          <span class="fr-seed-label">种子 #{{ runSeed }}</span>
           <template v-if="runStageIndex === 0">
             <button
               v-for="s in BENCHMARK_SEEDS"
@@ -1936,6 +1967,15 @@ onUnmounted(() => {
         </div>
 
         <div class="fr-board-wrap">
+          <div class="fr-pack-tools">
+            <span>{{ selectedItem?.name || '点选物品 · R 旋转 · 点击空位放置' }}</span>
+            <template v-if="pick">
+              <button v-if="pick.mode === 'board'" class="fr-style-chip" data-testid="run-stow" @click="transferItem(pick.uid, true)">移回托盘</button>
+              <button class="fr-style-chip" @click="rotatePick">旋转 R</button>
+              <button class="fr-style-chip" @click="pick = null">取消</button>
+            </template>
+          </div>
+          <div class="fr-pack-layout">
           <CaseCanvas
             :board="run.board"
             :revision="caseRev"
@@ -1949,6 +1989,20 @@ onUnmounted(() => {
             @rotate-request="rotatePick"
             @cancel-pick="pick = null"
           />
+          <section class="fr-pack-info">
+            <h3>{{ selectedItem?.name || '行动路线' }}</h3>
+            <p v-if="selectedItem">{{ selectedItem.description || '放入手提箱后可在本战使用。' }}</p>
+            <template v-else>
+              <div v-for="(label, i) in ['装卸大厅', '分支遭遇', '核心封锁线']" :key="label"
+                class="fr-stop" :class="{ current: i === runStageIndex }">
+                <b>0{{ i + 1 }}</b>
+                <span>{{ run.reports[i]?.stageLabel || (i === runStageIndex ? runNextWave.label : label) }}</span>
+                <small>{{ i === runStageIndex ? '整备中' : i < runStageIndex ? '已突破' : '' }}</small>
+              </div>
+              <p>生命和刀耐久跨战保留。入箱优先匹配星标，空间不足时可将旧装备移回托盘。</p>
+            </template>
+          </section>
+          </div>
           <div v-if="trayItems.length > 0" class="fr-tray">
             <span class="fr-tray-label">备品托盘：</span>
             <div v-for="t in trayItems" :key="t.inst.uid" class="fr-tray-item">
@@ -1964,6 +2018,11 @@ onUnmounted(() => {
               </button>
               <button
                 type="button"
+                class="fr-salvage-btn fr-equip"
+                :data-testid="`equip-${t.inst.id}`"
+                @click="transferItem(t.inst.uid, false)"
+              >入箱</button>
+              <button v-if="!t.ammo" type="button"
                 class="fr-salvage-btn"
                 title="拆解为当前急需弹药"
                 :data-testid="`salvage-ammo-${t.inst.id}`"
@@ -1974,6 +2033,7 @@ onUnmounted(() => {
               <button
                 type="button"
                 class="fr-salvage-btn"
+                v-if="!t.ammo"
                 title="拆解修复 +15 小刀耐久"
                 @click="onSalvageTray(t.inst.uid, 'knife')"
               >
@@ -1988,7 +2048,7 @@ onUnmounted(() => {
           <b>9mm ×{{ boardAmmoSummary.pistol }}</b>
           <b>12G ×{{ boardAmmoSummary.shell }}</b>
           <b>AP ×{{ boardAmmoSummary.heavy }}</b>
-          <span class="fr-tip">点选物品 → 按 R 旋转 → 点击格位放置</span>
+          <span class="fr-tip">仅携带箱内弹药，弹匣计入总量</span>
         </div>
       </div>
 
@@ -2053,9 +2113,10 @@ onUnmounted(() => {
           type="button"
           class="fr-primary-btn"
           data-testid="run-start-combat"
+          :disabled="!boardPlacedWeapons.length"
           @click="startRunCombat"
         >
-          出发迎战（第 {{ runStageIndex + 1 }}/{{ run.totalStages }} 战）
+          {{ boardPlacedWeapons.length ? '出发迎战 · 第 ' + (runStageIndex + 1) + ' 战' : '请先将武器放入箱内' }}
         </button>
       </aside>
     </section>
@@ -2234,7 +2295,7 @@ onUnmounted(() => {
             <ul class="fr-stat-list">
               <li><span>命中率</span><b>{{ latestRep.report.reactionSide.accuracyPct }}%（{{ latestRep.report.reactionSide.shotsHit }}/{{ latestRep.report.reactionSide.shotsFired }}）</b></li>
               <li><span>爆头 / 打腿 / 断斧</span><b>{{ latestRep.report.reactionSide.headshots }} / {{ latestRep.report.reactionSide.legHits }} / {{ latestRep.report.reactionSide.axesShotDown }}</b></li>
-              <li><span>脱靶耗弹</span><b>{{ latestRep.report.reactionSide.misses }}</b></li>
+              <li><span>未命中次数</span><b>{{ latestRep.report.reactionSide.misses }}</b></li>
               <li><span>完美弹反 / 格挡</span><b>{{ latestRep.report.reactionSide.parries }} / {{ latestRep.report.reactionSide.blocks }}</b></li>
               <li><span>横向闪避 / 蹲伏</span><b>{{ latestRep.report.reactionSide.dodges }} / {{ latestRep.report.reactionSide.crouchEvades }}</b></li>
               <li><span>反击暴击 / 破防</span><b>{{ latestRep.report.reactionSide.counterHits }} / {{ latestRep.report.reactionSide.guardBreaks }}</b></li>
@@ -2256,11 +2317,11 @@ onUnmounted(() => {
       <div class="fr-report-wrap">
         <header class="fr-prep-head">
           <div>
-            <h2>战后三选一蓝图战利品</h2>
-            <p class="fr-sub">种子 #{{ runSeed }} 抽取 · 选择 1 项加入备品托盘，或跳过休整回复</p>
+            <h2>第 {{ runStageIndex + 1 }} 战后 · 选择战利品</h2>
+            <p class="fr-sub">生命 {{ runHp }}/100 · 刀耐久 {{ runKnife }}/100 · 选一件加入托盘，或放弃奖励休整</p>
           </div>
           <button type="button" class="fr-btn" data-testid="run-draft-skip" @click="skipDraft">
-            跳过蓝图（+15 HP / +12 刀耐久）
+            休整（+{{ Math.min(15, 100 - runHp) }} 生命 / +{{ Math.min(12, 100 - runKnife) }} 刀耐久）
           </button>
         </header>
         <div class="fr-draft-grid">
@@ -2288,7 +2349,8 @@ onUnmounted(() => {
     <!-- ==================== PHASE 5: BRANCHING ROUTES ==================== -->
     <section v-else-if="runPhase === 'route'" class="fr-center-panel" data-testid="run-route">
       <div class="fr-report-wrap">
-        <h2>选择下一步封锁路线</h2>
+        <h2>{{ runStageIndex === 0 ? '第二战 · 选择路线' : '终战前 · 选择补给' }}</h2>
+        <p class="fr-sub">生命 {{ runHp }} · 刀耐久 {{ runKnife }}　/　{{ latestRep?.draftTitle }}　/　选定后立即领取，进入下一战整备。</p>
         <div class="fr-route-grid">
           <div v-for="(rt, idx) in runRoutes" :key="rt.id" class="fr-card fr-route-card">
             <img class="fr-route-img" :src="SPECTRUM_ROUTE_ART[rt.sceneKey]" alt="" />
@@ -2312,7 +2374,7 @@ onUnmounted(() => {
               :data-testid="`run-route-${idx}`"
               @click="pickRoute(rt.id)"
             >
-              选择此路线
+              领取并整备
             </button>
           </div>
         </div>
@@ -2344,11 +2406,20 @@ onUnmounted(() => {
             本地战绩：累计 {{ record.runs }} 局 · 突破 {{ record.wins }} 次 · 历史最高评级 {{ record.bestGrade }}
           </p>
         </div>
+        <div class="fr-card">
+          <h3>行动回顾</h3>
+          <div v-for="st in run.reports" :key="st.stageIndex" class="fr-stage-line">
+            <b>{{ st.stageIndex + 1 }}　{{ st.stageLabel }}</b>
+            <span>{{ st.routeTitle || '初始装备' }} · {{ st.weapons.join(' / ') }}</span>
+            <span>失血 {{ st.report.reactionSide.damageTaken }}</span>
+            <strong>{{ st.draftTitle || (st.report.outcome === 'victory' ? '突破' : '阵亡') }}</strong>
+          </div>
+        </div>
         <div class="fr-end-actions">
           <button type="button" class="fr-primary-btn" data-testid="run-restart" @click="restartWholeRun(runSummary.seed)">
             同种子换流派重开
           </button>
-          <button type="button" class="fr-btn" @click="restartWholeRun(Math.floor(1 + Math.random() * 9999))">
+          <button type="button" class="fr-btn" data-testid="run-random-restart" @click="restartWholeRun((runSeed + Math.floor(Math.random() * 9998)) % 9999 + 1)">
             随机新种子开局
           </button>
           <button
@@ -2459,6 +2530,26 @@ onUnmounted(() => {
 .fr-preset-btn.is-active { border-color: #fbbf24; background: rgba(251, 191, 36, 0.12); }
 .fr-preset-btn strong { display: block; font-size: 12px; }
 .fr-preset-btn span { font-size: 10px; color: #94a3b8; }
+.fr-pack-layout { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.fr-pack-info { flex: 1 1 245px; padding: 8px; color: #cbd5e1; font-size: 13px; }
+.fr-pack-info h3 { font-size: 14px; margin: 0 0 10px; color: #fcd34d; }
+.fr-pack-info p { color: #a6b6cc; line-height: 1.65; margin-bottom: 0; }
+.fr-stop { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid #263044; }
+.fr-stop b { font-family: monospace; color: #94a3b8; }
+.fr-stop small { margin-left: auto; }
+.fr-stop.current, .fr-stop.current b { color: #5eead4; }
+.fr-pack-tools {
+  display: flex; gap: 8px; align-items: center; min-height: 30px;
+  font-size: 12px; color: #cbd5e1; margin-bottom: 4px;
+}
+.fr-pack-tools span { margin-right: auto; }
+.fr-stage-line {
+  display: grid; grid-template-columns: 1.2fr 2fr .55fr 1fr;
+  gap: 10px; padding: 10px 0; font-size: 12px; color: #cbd5e1;
+  border-top: 1px solid #334155;
+}
+.fr-stage-line strong { color: #fcd34d; text-align: right; }
+.fr-primary-btn:disabled { opacity: .55; cursor: not-allowed; }
 .fr-board-wrap {
   flex: 1; min-height: 270px; background: rgba(2, 6, 23, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; padding: 8px; overflow: auto;
@@ -2484,6 +2575,7 @@ onUnmounted(() => {
   background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(148, 163, 184, 0.25);
   border-radius: 4px; padding: 2px 5px; color: #94a3b8; font-size: 10px; cursor: pointer;
 }
+.fr-salvage-btn.fr-equip { color: #99f6e4; border-color: #115e59; }
 .fr-salvage-btn:hover { color: #fbbf24; border-color: rgba(251, 191, 36, 0.5); }
 .fr-card {
   background: rgba(15, 23, 42, 0.82); border: 1px solid rgba(148, 163, 184, 0.18);

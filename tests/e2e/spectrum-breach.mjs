@@ -5,6 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { playThreeBattles } from './spectrum-victory.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const isProduction = process.argv.includes('--production');
@@ -233,13 +234,22 @@ try {
   const defeat = await page.evaluate(() => window.__fpsRunDebug());
   assert.equal(defeat.outcome, 'defeated');
   assert.equal(defeat.hp, 0);
+  assert.deepEqual(defeat.record, { runs: 1, wins: 0, bestGrade: 'C' });
   await page.getByTestId('run-restart').click();
+  const retry = await page.evaluate(() => window.__fpsRunDebug());
+  assert.equal(retry.seed, defeat.seed);
+  assert.equal(retry.hp, 100);
+  assert.deepEqual(retry.record, defeat.record);
   await page.getByTestId('run-prep').waitFor({ state: 'visible', timeout: 5000 });
   await page.getByTestId('spectrum-exit-title').click();
   await page.getByTestId('spectrum-title').waitFor({ state: 'visible', timeout: 5000 });
   await page.setViewportSize({ width: 900, height: 720 });
   await page.waitForTimeout(100);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const finalRecord = await playThreeBattles(page, runDir);
+  await page.setViewportSize({ width: 900, height: 720 });
 
   // The sci-fi preset has separate charge/release and continuous beam paths.
   await page.getByTestId('title-preset-scifi_breaker').click();
@@ -973,6 +983,7 @@ try {
   await page.keyboard.press('Escape');
   await page.getByTestId('spectrum-title').waitFor();
   assert.equal(await page.evaluate(() => typeof window.advanceTime), 'undefined');
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('ruinalike_fps_run_record_v1'))), finalRecord);
   assert.equal(errors.length, 0, `Unexpected runtime errors:\n${errors.join('\n')}`);
   console.log(
     `PASS spectrum-breach (${isProduction ? 'prod' : 'dev'}): RE4R loop verified, artifacts -> ${runDir}`,

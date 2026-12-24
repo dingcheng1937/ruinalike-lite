@@ -423,6 +423,7 @@ export class SpriteAssetBank {
       isStandee?: boolean;
       armorBadge?: boolean;
       localFlash?: boolean;
+      statusTint?: string;
       flashPoint?: SpriteDecal;
     },
   ): void {
@@ -479,6 +480,16 @@ export class SpriteAssetBank {
       };
       drawFrame(img, fw*safePose, fw, img.naturalHeight);
       ctx.restore();
+
+      if (opts?.statusTint) {
+        const tint = this.getTintedSilhouette(sheet, safePose, opts.statusTint, this.iceCanvasCache);
+        if (tint) {
+          ctx.save();
+          ctx.globalAlpha *= 0.26;
+          drawFrame(tint, 0, tint.width, tint.height);
+          ctx.restore();
+        }
+      }
 
       // 2b. Distance-matched corridor fog silhouette tint so far sprites melt into gloom
       if (fogAlpha > 0.02) {

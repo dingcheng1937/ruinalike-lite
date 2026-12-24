@@ -760,6 +760,14 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       },
       engine.tactical ? [] : e.decals,
       {
+        // Keep tactical status feedback on the moving sprite, clear of the sight line.
+        statusTint: !engine.corridor || e.hp <= 0 ? undefined :
+          e.frozenTimer > 0 ? '#8fe8ff' :
+          e.shieldHp > 0 && engine.blindMs <= 0 ? '#26afff' :
+          e.burnTimer > 0 ? '#ff822e' :
+          e.enraged ? '#ef3630' :
+          e.spec.regenPerSec && e.hp < e.spec.maxHp ? '#57e3a3' :
+          e.chill > 15 ? '#70cfff' : undefined,
         localFlash: Boolean(engine.tactical),
         flashPoint: engine.tactical ? e.decals.at(-1) : undefined,
         nowMs: now,
