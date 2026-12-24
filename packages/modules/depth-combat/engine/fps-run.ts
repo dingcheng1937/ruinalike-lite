@@ -1,10 +1,11 @@
 import type { GridCaseCatalog } from '../../../schema/grid-case.ts';
 import { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
+import { startArena, makeSeededRng } from './corridor-adapter.ts';
 import { equipKit, isFieldKit, organizeLoot } from './field-kit.ts';
 import {
   CORRIDOR_MUTATORS,
   ENEMY_SPECS,
-  FpsArenaEngine,
+  type FpsArenaEngine,
   type ArenaBattleReport,
   type ArenaWaveDef,
   type CorridorMutatorId,
@@ -189,16 +190,6 @@ const DRAFT_POOL: readonly RunDraftOption[] = [
 ];
 
 const MUTATOR_KEYS = Object.keys(CORRIDOR_MUTATORS) as CorridorMutatorId[];
-
-function makeSeededRng(seed: number): () => number {
-  let s = (Math.floor(seed) || 1) >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 /**
  * Pure TS 3-stage tactical 2D FPS roguelite run controller.
@@ -602,22 +593,13 @@ export class FpsRunController {
   startCombat(mode: 'run' | 'practice' = 'run', practiceRoom?: CorridorRoomConfig): FpsArenaEngine {
     if (this.phase !== 'prep') throw new Error('必须先整备才能开战');
     this.ensurePlayableReserve();
-    const combat = new FpsArenaEngine(this.catalog, {
-      existingBoard: this.board,
-      customWave: this.nextWave,
-      ammoMode: 'grid',
-      weaponPack: 'grid_loadout',
-      usePlacedWeaponsOnly: true,
-      tacticalMovement: true,
-      initialHp: this.hp,
-      maxHp: this.maxHp,
-      initialKnife: this.carriesKnife() ? this.knife : 0,
-      rng: makeSeededRng(this.seed ^ (0x473a + this.stageIndex)),
+    const combat = startArena({
+      grid:this.catalog, board:this.board, wave:this.nextWave, hp:this.hp, maxHp:this.maxHp,
+      knife:this.carriesKnife() ? this.knife : 0,
+      seed:this.seed ^ (0x473a + this.stageIndex),
+      corridorSeed:mode==='practice'?42:this.seed + this.stageIndex * 10007,
+      practice:mode==='practice',room: mode==='practice'?practiceRoom:undefined,
     });
-    // Practice fixes the layout only. Both modes use the same corridor combat rules.
-    if (mode === 'practice') combat.room = 'corridor';
-    combat.enableCorridor(mode === 'practice' ? 42 : this.seed + this.stageIndex * 10007,
-      mode === 'practice' ? practiceRoom : undefined);
     this.activeCombat = combat;
     this.phase = 'combat';
     return combat;

@@ -96,6 +96,8 @@ export function shotgunFalloff(distance: number): number {
 
 export class FpsArenaEngine {
   shotRandom(): number { return this.rng(); }
+  private readonly catalog?: FpsArenaOptions['catalog'];
+  private readonly weaponIds: Set<string>;
   readonly board: AttacheCaseBoard;
   readonly ammoMode: ArenaAmmoMode;
   readonly usePlacedWeaponsOnly: boolean;
@@ -185,6 +187,10 @@ export class FpsArenaEngine {
   readonly counterWindowDurationMs = 1500;
 
   constructor(catalog: GridCaseCatalog, opts?: FpsArenaOptions) {
+    this.catalog = opts?.catalog;
+    this.weaponIds = this.catalog
+      ? new Set(Object.keys(this.catalog.weapons).filter(id => id !== 'flare'))
+      : KNOWN_SPECTRUM_WEAPON_IDS;
     this.board = opts?.existingBoard ?? new AttacheCaseBoard(catalog);
     this.ammoMode = opts?.ammoMode ?? 'pool';
     this.usePlacedWeaponsOnly = opts?.usePlacedWeaponsOnly ?? false;
@@ -530,7 +536,7 @@ export class FpsArenaEngine {
     const activeMods: Record<string, SpectrumModSummary> = {};
     const specs: Record<string, FpsWeaponSpec> = {};
 
-    for (const id of KNOWN_SPECTRUM_WEAPON_IDS) {
+    for (const id of this.weaponIds) {
       const entry = byTargetId.get(id);
       const baseLegacy =
         id === 'sls_pistol' ? legacyMods.pistol : id === 'm870_shotgun' ? legacyMods.shotgun : null;
@@ -550,7 +556,7 @@ export class FpsArenaEngine {
       activeMods[id] = summary;
       specs[id] =
         this.usePlacedWeaponsOnly || id in SPECTRUM_RUN_WEAPONS
-          ? resolveSpectrumWeaponSpec(id, summary)
+          ? resolveSpectrumWeaponSpec(id, summary, this.catalog?.weapons[id])
           : resolveRe4WeaponSpec(id, summary);
     }
 
@@ -564,8 +570,10 @@ export class FpsArenaEngine {
         specs[item.id] = { ...spec, reloadTime: spec.reloadTime * 0.85 };
       }
     }
-    specs.flare = resolveSpectrumWeaponSpec('flare');
-    for (const w of V2_SPECTRUM_WEAPONS) {
+    if (!this.catalog || this.catalog.weapons.flare) {
+      specs.flare = resolveSpectrumWeaponSpec('flare', null, this.catalog?.weapons.flare);
+    }
+    if (!this.catalog) for (const w of V2_SPECTRUM_WEAPONS) {
       if (!specs[w.id]) specs[w.id] = w;
     }
 
@@ -650,7 +658,7 @@ export class FpsArenaEngine {
       const next: ArenaSlotEntry[] = [];
       const seen = new Set<string>();
       for (const inst of this.board.placed) {
-        if (KNOWN_SPECTRUM_WEAPON_IDS.has(inst.id) && !seen.has(inst.id)) {
+        if (this.weaponIds.has(inst.id) && !seen.has(inst.id)) {
           seen.add(inst.id);
           const spec = this.activeSpecs[inst.id];
           next.push({
@@ -662,7 +670,7 @@ export class FpsArenaEngine {
           });
         }
       }
-      if (this.flashCount > 0) {
+      if (this.flashCount > 0 && this.activeSpecs.flare) {
         next.push({
           key: 'flare',
           label: '闪光弹',
@@ -673,6 +681,10 @@ export class FpsArenaEngine {
       }
       if (this.healCount > 0) {
         next.push({ key: 'heal', label: '草药/治疗', kind: 'heal', count: this.healCount });
+      }
+      if (this.catalog && !next.some(slot => slot.kind === 'weapon')) {
+        next.unshift({key:'unarmed',label:'徒手',kind:'weapon',weaponId:'unarmed'});
+        this.activeSpecs.unarmed = {...SPECTRUM_RUN_WEAPONS.combat_knife, id:'unarmed',short:'徒手',name:'徒手'};
       }
       this.slots =
         next.length > 0
@@ -736,7 +748,7 @@ export class FpsArenaEngine {
 
   get activeWeapon(): FpsWeaponSpec {
     const id = this.activeSlot?.weaponId ?? 'sls_pistol';
-    return this.activeSpecs[id] ?? this.activeSpecs.sls_pistol;
+    return this.activeSpecs[id] ?? this.activeSpecs.sls_pistol ?? this.activeSpecs[this.slots[0].key];
   }
 
   get activeAmmo(): ArenaAmmoPool | null {
@@ -784,7 +796,7 @@ export class FpsArenaEngine {
     this.lead = undefined;
     this.corridor = undefined;
     this.room = def.room ?? 'corridor';
-    this.mutator = def.mutator ? CORRIDOR_MUTATORS[def.mutator] : null;
+    this.mutator = def.mutator ? (this.catalog?.mutators ?? CORRIDOR_MUTATORS)[def.mutator] : null;
     const stanceMult = this.mutator?.enemyStanceMult ?? 1;
     this.enemies = def.enemies.map((item, idx) => {
       const maxStance = Math.max(10, Math.round(item.spec.maxStance * stanceMult));

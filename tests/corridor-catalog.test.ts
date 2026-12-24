@@ -66,3 +66,59 @@ test('拒绝空装备、越界联络门、错误的线索目标和倍率', () =>
   ])
     assert.equal(CorridorFpsCatalogSchema.safeParse({ ...fps, ...change }).success, false);
 });
+
+import {
+  startArena,
+  configuredWave,
+} from '../packages/modules/depth-combat/engine/corridor-adapter.ts';
+import { AttacheCaseBoard } from '../packages/shared/case/engine/case-board.ts';
+test('原 TS 与 YAML 在四房型、三个种子下执行相同射击与撤离或阵亡，战报完全一致', () => {
+  for (const original of ARENA_WAVES)
+    for (const seed of [1, 42, 901]) {
+      const enc = fps.encounters[original.key];
+      const simulate = (useYaml: boolean) => {
+        const catalog = useYaml ? grid : createFpsRunCatalog();
+        const board = new AttacheCaseBoard(catalog);
+        const wave = useYaml ? configuredWave(fps, original.key, enc.waves[0]) : original;
+        const room = useYaml
+          ? fps.rooms[enc.room]
+          : CORRIDOR_ROOMS[enc.room as keyof typeof CORRIDOR_ROOMS];
+        const arena = startArena({
+          board,
+          grid: catalog,
+          wave,
+          seed,
+          room,
+          catalog: useYaml ? fps : undefined,
+          hp: 100,
+          maxHp: 100,
+          knife: 60,
+        });
+        arena.fireWeapon(arena.activeWeapon, [{ enemyUid: 'E1', part: 'head' }], { focused: true });
+        assert.equal(arena.stats.shotsFired, 1);
+        if (room.canEvacuate) arena.corridor!.z = room.backwardLimit - 1;
+        for (let i = 0; i < 7200 && !arena.outcome; i++) arena.step(1 / 60);
+        assert.ok(arena.outcome);
+        return arena.buildBattleReport();
+      };
+      assert.deepEqual(simulate(true), simulate(false));
+    }
+});
+test('配置的枪械伤害及环境修正实际进入结算', () => {
+  const data = structuredClone(fps);
+  data.weapons.sls_pistol.damage = 78;
+  data.mutators!.blackout.headshotMult = 1.76;
+  const arena = startArena({
+    board: new AttacheCaseBoard(grid),
+    grid,
+    wave: configuredWave(data, 'guard', data.encounters.guard.waves[0]),
+    catalog: data,
+    seed: 42,
+    room: data.rooms.wide_hall,
+    hp: 100,
+    maxHp: 100,
+    knife: 60,
+  });
+  assert.equal(arena.activeWeapon.damage, 78);
+  assert.equal(arena.mutator?.headshotMult, 1.76);
+});

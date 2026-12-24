@@ -1131,8 +1131,9 @@ export const SPECTRUM_RUN_WEAPONS: Record<string, FpsWeaponSpec> = {
 export function resolveSpectrumWeaponSpec(
   weaponId: string,
   mod?: Partial<SpectrumModSummary> | null,
+  configured?: FpsWeaponSpec,
 ): FpsWeaponSpec {
-  const base =
+  const base = configured ??
     SPECTRUM_RUN_WEAPONS[weaponId] ?? RE4_BASE_WEAPONS[weaponId] ?? v2ById[weaponId] ?? SPECTRUM_RUN_WEAPONS.sls_pistol;
   if (!mod) return { ...base };
 

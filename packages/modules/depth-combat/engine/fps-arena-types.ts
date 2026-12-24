@@ -526,6 +526,7 @@ export interface PelletHitInput {
 }
 
 export interface FpsArenaOptions {
+  catalog?: Pick<import('../../../schema/corridor-fps.ts').CorridorFpsCatalog,'weapons'|'mutators'>;
   waveKey?: ArenaWaveKey;
   weaponPack?: ArenaWeaponPack;
   ammoMode?: ArenaAmmoMode;
