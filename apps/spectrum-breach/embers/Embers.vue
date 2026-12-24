@@ -1,28 +1,105 @@
 <script setup lang="ts">
-import { shallowRef, triggerRef } from 'vue';
+import {shallowRef,ref,triggerRef,onMounted,nextTick} from 'vue';
 import SpectrumRunView from '../../../packages/modules/depth-combat/components/fps/SpectrumRunView.vue';
 import FieldKit from '../../../packages/modules/depth-combat/components/fps/FieldKit.vue';
-import { resolveSpectrumItemArt } from '../../../packages/modules/depth-combat/components/hud/combat-art/spectrum';
-import { Expedition } from './expedition';
-const run = shallowRef(new Expedition(211));
-for (const i of Object.values(run.value.catalog.items))
-  i.icon = resolveSpectrumItemArt(i.id, i.name);
-function start() {
-  run.value.start();
-  triggerRef(run);
+import {resolveSpectrumItemArt,SPECTRUM_ROUTE_ART} from '../../../packages/modules/depth-combat/components/hud/combat-art/spectrum';
+import type { Formula } from '../../../packages/modules/depth-combat/engine/field-kit';
+import {parseMode} from './workshop';
+import {Expedition,defaults,saveKey} from './expedition';
+import source from './mode.yaml?raw';
+import './field.css';
+
+const content=parseMode(source), seed=ref(Number(new URLSearchParams(location.search).get('seed'))||211);
+const settings=ref({...defaults}),rev=ref(0),title=ref(true),warn=ref('');
+const run=shallowRef(new Expedition(content,seed.value));
+const saved=ref(''),legacy=ref(false);
+try{saved.value=localStorage.getItem(saveKey)??'';legacy.value=!!localStorage.getItem('survival-demo-v3')}catch{warn.value='本次会话无法存档'}
+function expose(){
+ if(!__RUINALIKE_TEST_HOOK__)return;
+ Object.assign(window,{render_game_to_text:()=>{
+ const r=run.value;return JSON.stringify({phase:title.value?'title':r.result||'prep',hp:r.hp,stage:r.stageIndex,stock:r.board.snapshotLayout(),log:r.log})
+ },advanceTime:()=>{}});
 }
-function settle() {
-  run.value.settle();
-  triggerRef(run);
+onMounted(expose);
+function sync(){
+ const r=run.value;
+ rev.value++;triggerRef(run);
+ try{if(r.result){saved.value='';localStorage.removeItem(saveKey)}
+ else if(!r.battle){saved.value=r.checkpoint();localStorage.setItem(saveKey,saved.value)}}catch{warn.value='本次会话无法存档'}
 }
+function begin(resume=false){
+ const s=Math.max(1,Math.trunc(seed.value)||211);
+ try{
+ const r=resume?Expedition.resume(content,saved.value):new Expedition(content,s,{...settings.value});
+ seed.value=r.seed;settings.value={...r.settings};
+ for(const i of Object.values(r.catalog.items)) i.icon=resolveSpectrumItemArt(i.id,i.name);
+ run.value=r;title.value=false;sync();
+ }catch(e){warn.value='读取失败 · '+String(e)}
+}
+function start(){sync();run.value.start();triggerRef(run)}
+function settle(){run.value.settle();sync();nextTick(expose)}
+function exit(){title.value=true;nextTick(expose)}
+function craft(f:Formula){
+ const r=run.value;
+ let position='';
+ const error=r.craft(f,l=>{
+ const dst=f.zone==='gear'?l.placed:l.tray;
+ position=dst.filter(i=>i.id===f.result&&i.count!==r.all.find(j=>j.uid===i.uid)?.count).map(i=>'第 '+(i.y%4+1)+' 行 '+(i.x+1)+' 列').join('、');
+ });
+ if(error)return error;
+ if(!confirm(f.input.map(i=>r.name(i.id)+' ×1').join(' + ')+' → '+r.name(f.result)+' ×'+content.recipes[f.result][0]+'\\n'+(f.zone==='gear'?'装备区':'主背包')+' · '+position))return '已取消';
+ return r.craft(f);
+}
+function dismantle(uid:string){
+ const r=run.value,i=r.all.find(i=>i.uid===uid)!;
+ return confirm((r.all.filter(j=>r.catalog.items[j.id].type==='weapon').length===1?'这是最后一件武器。':'')+'拆解返还'+r.name(content.tools[i.id][3])+'，失去改装，解除装填和配件关联。')?r.use(uid,'scrap'):'已取消';
+}
+const supply:Record<string,string>={parts:'组件包 · 可制 3 发',sticks:'木条束 · 4 箭 / 3 矢',repair:'铁片 + 绳子',green_herb:'绿草 · +35'};
 </script>
 <template>
-  <SpectrumRunView
-    v-if="run.battle"
-    :battle="run.battle"
-    :initial-seed="run.seed"
-    standalone
-    @settle="settle"
-  />
-  <FieldKit v-else :run="run" custom :standalone="false" @start="start" />
+<SpectrumRunView v-if="run.battle" :battle="run.battle" :initial-seed="run.seed" standalone @settle="settle"/>
+<main v-else-if="title||run.result" class="ember-home" :style="{backgroundImage:'linear-gradient(90deg,#060e13 1%,#081218e8 34%,#08121838 95%), url('+SPECTRUM_ROUTE_ART.armory+')'}">
+<section v-if="title">
+<small> SPECTRUM BREACH　 /　 03　　生存构筑 </small>
+<h1>余烬行动</h1>
+<p>空手进场，捡起铁片和布条。活过两间教学房，<br>用仅有的三发手枪弹和自制武器守住最后三波。</p>
+<div class="ember-set">
+<label>行动种子<input v-model.number="seed" type="number" min="1"></label>
+<label>物资掉落<select v-model="settings.drop"><option value="random">随机</option><option value="fixed">固定</option><option value="empty">全空</option></select></label>
+<label>末波精英<select v-model="settings.elite"><option value="random">随机</option><option value="brute">重甲电锯</option><option value="regenerator">再生体</option><option value="shield_guard">盾卫</option></select></label>
+</div>
+<p><label><input type="checkbox" v-model="settings.fast"> B 波高速幼体</label>　<label><input type="checkbox" v-model="settings.alternative"> 末波替代维修</label></p>
+<button class="hot" data-testid="empty-start" @click="begin()">空手进入　→</button>
+<button v-if="saved" @click="begin(true)">继续整备</button>
+<p v-if="legacy">已保留旧原型存档，新行动使用独立进度。</p>
+</section>
+<section v-else>
+<small>行动报告　 /　 #{{run.seed}}</small><h1>{{run.result}}</h1>
+<div class="result-line" v-for="(row,j) in run.log" :key="j"><b>{{row.label}} · {{row.result==='victory'?'通过':row.result==='evacuated'?'撤退':'阵亡'}}　{{row.hp}} HP</b>　击杀 {{row.kills}}　发射 {{row.shots}}　承伤 {{row.damage}}　{{row.cause}}
+<div>{{row.loadout}}　{{row.aid}}</div></div>
+<button class="hot" @click="begin()">同种子重试</button><button @click="seed=Math.floor(Math.random()*99999)+1;begin()">随机新局</button><button @click="exit">返回标题</button>
+</section>
+<p v-if="warn">{{warn}}</p>
+</main>
+<FieldKit v-else :run="run" class="ember-kit" custom :revision="rev" :blocked="run.needsSupply" :on-recipe="craft" standalone @start="start" @change="sync" @exit="exit">
+<template #controls="{busy,selected:i,refresh}">
+<div class="ember-controls" :inert="busy">
+<div><b>{{run.remaining?'撤退重整':run.nextWave.enemies.map(e=>e.spec.name).join(' · ')}}</b>
+　{{['铁片贴布条做刀，木板贴绳子做弓，木条束做 4 箭。双击装备武器和箭。','已学弩图纸 · 弩机贴木板制弩，木条束制短矢。也可修弓或留料。'][run.stageIndex]??('随机物 · '+(run.state.drop==='empty'?'无':run.name(run.state.drop))+'　补给 · '+(supply[run.state.picked]??'四选一'))}}
+<span v-if="warn">{{warn}}</span></div>
+<div v-if="run.needsSupply" class="ember-row"><button v-for="(label,id) in supply" :key="id" :data-pick="id" @click="run.pick(String(id));refresh('补给已入包')">{{label}} · 现有 {{run.count(id==='repair'?'scrap':String(id))}}</button></div>
+<div class="ember-row">
+<button v-for="(n,id) in run.state.pending" :key="id" @click="refresh(run.claim(String(id)))">领取 {{run.name(String(id))}} ×{{n}}</button>
+<template v-if="i">
+<button v-if="content.healing[i.id]" @click="refresh(run.use(i.uid,'heal'))">治疗 +{{Math.min(100-run.hp,content.healing[i.id])}}</button>
+<template v-if="content.tools[i.id]">
+<b>耐久 {{i.durability}} / {{run.max(i)}}</b>
+<button @click="refresh(run.use(i.uid,'repair'))">用{{run.name(content.tools[i.id][1])}}修理</button>
+<button @click="refresh(dismantle(i.uid))">拆解</button>
+</template>
+</template>
+</div>
+</div>
+</template>
+</FieldKit>
 </template>

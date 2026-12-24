@@ -189,7 +189,9 @@ export class FpsArenaEngine {
   readonly guardBreakRecoveryMs = 800;
   readonly counterWindowDurationMs = 1500;
 
+  readonly fieldEquipment:boolean;
   constructor(catalog: GridCaseCatalog, opts?: FpsArenaOptions) {
+    this.fieldEquipment=!!opts?.fieldEquipment;
     this.catalog = opts?.catalog;
     this.weaponIds = this.catalog
       ? new Set(Object.keys(this.catalog.weapons).filter(id => id !== 'flare'))
@@ -693,7 +695,7 @@ export class FpsArenaEngine {
       if (this.healCount > 0) {
         next.push({ key: 'heal', label: '草药/治疗', kind: 'heal', count: this.healCount });
       }
-      if (this.catalog && !next.some(slot => slot.kind === 'weapon')) {
+      if ((this.catalog||this.fieldEquipment) && !next.some(slot => slot.kind === 'weapon')) {
         next.unshift({key:'unarmed',label:'徒手',kind:'weapon',weaponId:'unarmed'});
         this.activeSpecs.unarmed = {...SPECTRUM_RUN_WEAPONS.combat_knife, id:'unarmed',short:'徒手',name:'徒手'};
       }
@@ -988,7 +990,7 @@ export class FpsArenaEngine {
   triggerQuickKnife(mode: 'light' | 'thrust' = 'light'): ArenaEvent[] {
     if (this.paused || this.outcome || !this.tactical) return [];
     if (this.grabbedByUid || this.interaction) return [];
-    const knifeCost = mode === 'thrust' ? 4 : 2;
+    const knifeCost = this.fieldEquipment?1:mode === 'thrust' ? 4 : 2;
     const weak = mode === 'light' && this.knife < knifeCost;
     if (weak) {
       if (this.elapsedMs < this.weakAttackReadyMs) return [];
@@ -1167,6 +1169,7 @@ export class FpsArenaEngine {
   }
 
   private getGuardKnifeCost(perfect = false): number {
+    if(this.fieldEquipment)return perfect?0:2;
     const durable = this.hasCore('combat_knife', 'durable_grip');
     const cost = this.tactical && !perfect ? 10 : 2;
     const blade = this.board.placed.find(i=>this.catalog?.weapons[i.id]?.resType==='durability');

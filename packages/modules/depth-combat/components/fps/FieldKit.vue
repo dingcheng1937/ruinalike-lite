@@ -23,7 +23,7 @@ import { CORRIDOR_MUTATORS } from '../../engine/fps-arena-engine';
 
 type KitSession = Pick<FpsRunController, 'board'|'catalog'|'lockedIngredients'|'nextWave'|'hp'|'knife'|'stageIndex'|'seed'> &
   Partial<Pick<FpsRunController,'activePreset'|'salvageTrayItem'|'maxKnife'>> & {totalStages:number};
-const props = defineProps<{ run: KitSession; standalone: boolean; custom?:boolean }>();
+const props = defineProps<{ run: KitSession; standalone: boolean; custom?:boolean; revision?:number; onRecipe?:(f:Formula)=>string; blocked?:boolean }>();
 const emit = defineEmits<{
   change: [];
   exit: [];
@@ -69,6 +69,7 @@ const relevant = computed(() => new Set(focusRecipe.value?.input.map((i) => i.ui
 const recipeIndex = kitRecipes(board.value);
 const help = computed(() => {
   const i = current.value;
+  if(!i && props.custom)return '选择物品查看用途，双击穿戴。合成需要同页材料共边。';
   if (!i) return '把红草放到绿草旁合成混合草药，或将精密零件贴着基础包摆放，升级为快拔包。';
   const info = diag.value.find((d) => d.uid === i.uid);
   return [info?.reason, def(i).description].filter(Boolean).join(' · ');
@@ -115,6 +116,7 @@ function toggleLock() {
   const uid = selected.value;
   if (locked.value.has(uid)) locked.value.delete(uid);
   else locked.value.add(uid);
+  if(props.custom)emit('change');
   message.value = locked.value.has(uid) ? '已锁定，不参与合成' : '合成锁定已解除';
 }
 function transfer(i: CaseInstance) {
@@ -126,7 +128,7 @@ function transfer(i: CaseInstance) {
   refresh(err || (stored ? '已收回主背包' : '已放入装备栏'));
 }
 function craft(f: Formula) {
-  const error = combineKit(board.value, f, locked.value);
+  const error = props.onRecipe?props.onRecipe(f):combineKit(board.value, f, locked.value);
   panel.value = '';
   if (!error) selected.value = f.input[0].uid;
   refresh(error || '合成成功 · ' + def(f.result).name);
@@ -398,7 +400,7 @@ defineExpose({
 </script>
 
 <template>
-  <section class="kit" data-testid="run-prep" @contextmenu.prevent>
+  <section class="kit" :data-rev="revision" data-testid="run-prep" @contextmenu.prevent>
     <div class="station">
       <header :inert="carrying">
         <div class="index">
@@ -413,7 +415,7 @@ defineExpose({
           生命 <b>{{ run.hp }}</b
           >　刀耐久 <b>{{ run.knife }}</b>
         </div>
-        <button @click="panel = 'options'">设置</button>
+        <button v-if="!custom" @click="panel = 'options'">设置</button>
         <button v-if="standalone" data-testid="spectrum-exit-title" @click="emit('exit')">返回标题</button>
       </header>
       <slot v-if="custom" name="controls" :busy="carrying" :selected="current" :refresh="refresh" />
@@ -519,6 +521,7 @@ defineExpose({
                 <span class="caption">{{ name(i) }}</span>
                 <strong v-if="(i.count ?? 1) > 1">×{{ i.count }}</strong>
                 <em v-if="locked.has(i.uid)">锁</em>
+                <em v-else-if="i.durability!==undefined">耐 {{ i.durability }}</em>
                 <em v-else-if="bonus(i)">{{ bonus(i) }}</em>
                 <i v-for="(s, k) in z === 'gear' ? marks(i) : []" :key="k" class="star" :style="s">★</i>
               </button>
@@ -622,10 +625,10 @@ defineExpose({
         <button
           class="start push"
           data-testid="run-start-combat"
-          :disabled="!ready || !!drag"
+          :disabled="(!custom && !ready) || !!drag || blocked"
           @click="emit('start')"
         >
-          {{ ready ? '出发迎战　→' : '请装备武器' }}
+          {{ blocked?'先选补给':ready ? '出发迎战　→' : custom?'徒手出战　→':'请装备武器' }}
         </button>
       </footer>
     </div>

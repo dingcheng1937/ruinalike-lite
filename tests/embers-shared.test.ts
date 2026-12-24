@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Expedition } from '../apps/spectrum-breach/embers/expedition.ts';
+import { ControlRoom, Expedition } from '../apps/spectrum-breach/embers/expedition.ts';
 import { startArena } from '../packages/modules/depth-combat/engine/corridor-adapter.ts';
 import { CORRIDOR_ROOMS } from '../packages/combat-core/corridor-rooms.ts';
 
 test('原版对照同种子同输入，撤退后保留战果', () => {
-  const run = new Expedition(211),
-    baseline = new Expedition(211);
+  const run = new ControlRoom(211),
+    baseline = new ControlRoom(211);
   const ref = startArena({
     wave: baseline.nextWave,
     board: baseline.board,
@@ -107,4 +107,65 @@ test('满包不扣料，待领和同型武器维修互不串件', () => {
   );
   assert.ok(s.board.undo());
   assert.equal(s.count('scrap'), 1);
+});
+
+test('五段清场、三次补给、撤退读档、失败与种子复现', () => {
+  let r = new Expedition(content, 211);
+  assert.equal(r.make('combat_knife'), '');
+  transferKit(r.board, r.all.find((i) => i.id === 'combat_knife')!.uid);
+  for (let k = 0; k < 5; k++) {
+    if (k >= 2) {
+      if (k === 2) {
+        assert.equal(r.count('pistol_round'), 3 + (r.state.drop === 'pistol_round' ? 2 : 0));
+        assert.equal(r.count('sls_pistol'), 1);
+      }
+      r.pick('parts');
+      r.pick('parts');
+      assert.equal(r.count('parts'), k - 1);
+    }
+    r.start();
+    const a = r.battle!.arena;
+    if (k === 2) {
+      a.enemies[0].hp = 0;
+      a.enemies[1].hp = 17;
+      a.knife = 2;
+      a.hp = 54;
+      a.outcome = 'evacuated';
+      r.settle();
+      r = Expedition.resume(content, r.checkpoint());
+      r.start();
+      const resumed = r.battle!.arena;
+      assert.deepEqual(
+        resumed.livingEnemies.map((e) => e.hp),
+        [17],
+      );
+      assert.equal(resumed.knife, 2);
+      assert.equal(resumed.hp, 54);
+      assert.equal(r.needsSupply, false);
+    }
+    const b = r.battle!.arena;
+    b.enemies.forEach((e) => {
+      e.hp = 0;
+    });
+    b.step(0.01);
+    assert.equal(r.stageIndex, k);
+    b.corridor!.key('KeyS', true);
+    for (let i = 0; i < 160 && !b.outcome; i++) b.step(0.1);
+    assert.equal(b.outcome, 'victory');
+    r.settle();
+    r.settle();
+    assert.equal(r.stageIndex, k + 1);
+  }
+  assert.equal(r.result, '撤离成功');
+  assert.equal(r.log.length, 6);
+  const retry = new Expedition(content, 211);
+  retry.stageIndex = 2;
+  retry.offer();
+  assert.equal(retry.state.drop, r.log[2].drop);
+  retry.pick('parts');
+  retry.start();
+  retry.battle!.arena.hp = 0;
+  retry.battle!.arena.outcome = 'defeated';
+  retry.settle();
+  assert.equal(retry.result, '阵亡');
 });

@@ -32,6 +32,7 @@ export function configuredWave(
 }
 
 export interface ArenaStart {
+  fieldEquipment?:boolean;
   grid: import('../../../schema/grid-case.ts').GridCaseCatalog;
   board: AttacheCaseBoard;
   wave: ArenaWaveDef;
@@ -48,7 +49,7 @@ export interface ArenaStart {
 
 export function startArena(input: ArenaStart) {
   const combat = new FpsArenaEngine(input.grid, {
-    existingBoard: input.board,
+    existingBoard: input.board,fieldEquipment:input.fieldEquipment,
     customWave: input.wave,
     ammoMode: 'grid',
     weaponPack: 'grid_loadout',

@@ -38,3 +38,17 @@ grants:
   - {scrap: 1, cloth: 1, plank: 1, string: 1, sticks: 1}
   - {green_herb: 1, trigger: 1, plank: 1, sticks: 1, scrap: 1, string: 1, red_herb: 1}
   - {sls_pistol: 1, pistol_round: 3}
+waves:
+  - [空手求生, narrow_corridor, infected]
+  - [投掷威胁, wide_hall, infected, thrower]
+  - [A · 封锁线, wide_hall, infected, thrower]
+  - [B · 交叉火力, wide_hall, infected, thrower, infected]
+  - [C · 最后防线, wide_hall, infected, thrower, brute]
+hpScale: [0.4, 0.45, 0.5, 0.52, 0.55]
+drops: [empty, empty, pistol_round, pistol_round, sticks, sticks, scrap, string, green_herb, red_herb]
+fixed: [scrap, string, green_herb]
+supply:
+  parts: {parts: 1}
+  sticks: {sticks: 1}
+  repair: {scrap: 1, string: 1}
+  green_herb: {green_herb: 1}

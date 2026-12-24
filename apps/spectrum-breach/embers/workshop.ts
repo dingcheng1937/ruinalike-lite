@@ -18,6 +18,18 @@ const n = z.number().int().positive(),
 const grant = z.record(id, n);
 export const contentSchema = z.object({
   items: z.record(id, z.tuple([id, CaseItemTypeSchema, n, n, n.optional()])),
+  waves: z
+    .array(
+      z.tuple(
+        [id, z.enum(['wide_hall', 'narrow_corridor'])],
+        z.enum(['infected', 'thrower', 'latcher', 'brute', 'regenerator', 'shield_guard']),
+      ),
+    )
+    .length(5),
+  hpScale: z.array(z.number().positive()).length(5),
+  drops: z.array(id).length(10),
+  fixed: z.array(id).length(3),
+  supply: z.record(id, grant),
   healing: grant,
   tools: z.record(id, z.tuple([n, id, n, id])),
   recipes: z.record(id, z.tuple([n, id, id.optional()])),
@@ -73,6 +85,8 @@ export function newPrep() {
     picked: '',
     drop: '',
     modified: false,
+    firstGuard: false,
+    firstAim: false,
     accessory: '',
     swapped: false,
     aid: '',
