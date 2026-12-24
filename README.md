@@ -18,7 +18,7 @@
   - `games/rpd-last-roll/`：西翼行动短局，集成手提箱、半即时战斗与 `sprint/` 三战短局。
   - `games/amber-lighthouse/`：5 房间最小单模块隔离样例（仅启用 `item-combine`）。
   - 早期七室原型保存在 `tests/fixtures/rpd-demo/`，仅供回归测试。
-- `apps/spectrum-breach/`：全谱系战术 2D FPS 构筑肉鸽独立产品入口（《封锁异域 / SPECTRUM BREACH》，默认 PS1 复古 360p 统一后期画风，复用 `packages/modules/depth-combat/components/fps/`，与 `games/` 箱庭主线物理隔离）。
+- `apps/spectrum-breach/`：独立入口《封锁异域 / SPECTRUM BREACH》，默认 720p 原版写实，可切换美漫描边。正式三战和九项走廊练习共用[战斗规则](docs/spectrum-combat-plan.md)及战斗界面。通过 `@combat-art` 使用 `rpd-last-roll` 的战斗素材，保留该素材目录。
 - `tools/`：纯外置工具链（零残留于发布产物）：
   - `validator/`：跨文件精确行号静态校验器（Ink ↔ YAML ↔ 资源）。
   - `create-game/`：自包含新游戏脚手架。
@@ -49,7 +49,7 @@ pnpm lint                         # oxlint 与格式检查
 pnpm test                         # 全量单元测试
 pnpm dev                          # 启动开发服务器（支持 GAME=<id> pnpm dev，F9 打开 Debug 抽屉）
 pnpm dev:sprint                   # 启动三战短局开发服
-pnpm dev:spectrum                 # 启动全谱系 2D FPS 肉鸽独立入口 (http://127.0.0.1:5176)
+pnpm dev:spectrum                 # 《封锁异域》正式行动与练习 (http://127.0.0.1:5176，直达练习加 /?drill)
 pnpm build:spectrum               # 构建独立入口产物至 artifacts/spectrum-breach/web
 pnpm combat:lab                   # 启动半即时战斗训练场与 HUD 沙盒 (http://127.0.0.1:5175)
 pnpm workbench                    # 启动外置可视化工作台 (http://127.0.0.1:5174)
