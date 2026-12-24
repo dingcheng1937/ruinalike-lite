@@ -117,7 +117,6 @@ export interface FpsRenderCanvasContext {
   renderStyle: CorridorStylePresetId;
   ps1Tier: Ps1ResolutionTier;
   screenAim: { x: number; y: number };
-  centerAim?: boolean;
   showReticle?: boolean;
   worldAim: { x: number; y: number };
   lastMuzzle: { x: number; y: number };
@@ -1055,7 +1054,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     }
     if (ctx.firearm) {
       overlayCtx.save();
-      if (!(ctx.centerAim && ctx.showReticle) && engine.corridor && impact?.timer && ['hurt','block','parry'].includes(impact.kind)) {
+      if (!ctx.showReticle && engine.corridor && impact?.timer && ['hurt','block','parry'].includes(impact.kind)) {
         const force = Math.sin(impact.timer/.32*Math.PI)*impact.timer/.32;
         overlayCtx.translate((impact.side==='left'?1:-1)*width*.05*force,height*(impact.source==='heavy'?.17:.1)*force);
         overlayCtx.rotate((impact.side==='left'?1:-1)*.04*force);

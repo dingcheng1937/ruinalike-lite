@@ -1,3 +1,4 @@
+import { lockMouse, aimAt } from './corridor-controls.mjs';
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
@@ -32,7 +33,7 @@ async function craft(id) {
 async function fight() {
   await btn('run-start-combat');
   await p.waitForFunction(() => window.__fpsRunDebug?.().assetsReady);
-  await p.mouse.move(640, 360);
+  await lockMouse(p);
   return step(40);
 }
 async function fire(c) {
@@ -42,7 +43,7 @@ async function fire(c) {
       const a = window.__fpsRunDebug().combat;
       return a.partPoint(uid, 'head') ?? a.partPoint(uid, 'body');
     }, target.uid);
-    if (pt) await p.mouse.move(Math.max(1, Math.min(pt.x, 1279)), Math.max(1, Math.min(pt.y, 719)));
+    if (pt) await aimAt(p, pt);
   };
   await aim();
   await step(120);
@@ -102,7 +103,7 @@ try {
   await p.mouse.up({ button: 'right' });
   async function exit() {
     assert.equal(c.enemies.length, 0);
-    await p.mouse.move(640, 360);
+    await p.keyboard.press('q');
     await p.keyboard.down('s');
     for (let t = 0; t < 15 && !c.outcome; t++) c = await step(1000);
     await p.keyboard.up('s');
@@ -152,7 +153,7 @@ try {
       if ((await state()).hp < 78 && (await med.count())) {
         await med.first().click();
         await p
-          .getByText(/^治疗 \+/)
+          .getByRole('button', { name: /^治疗 \+/ })
           .first()
           .click();
       }
@@ -211,7 +212,7 @@ try {
     }
     await p.mouse.up({ button: 'right' });
     if (c.enemies.length) {
-      await p.mouse.move(640, 360);
+      await p.keyboard.press('q');
       await p.keyboard.down('w');
       for (let n = 0; n < 140 && c.enemies.length && !c.outcome; n++) {
         if (c.grabbed) for (let j = 0; j < 10; j++) await p.keyboard.press('f');
@@ -279,7 +280,7 @@ try {
   c = await step(790);
   assert.equal(c.ammo.mag, 1);
   assert.equal(c.ammo.reserve, 2);
-  await p.mouse.move(640, 360);
+  await p.keyboard.press('q');
   await p.keyboard.down('s');
   for (let i = 0; i < 12 && !c.outcome; i++) c = await step(1000);
   await p.keyboard.up('s');

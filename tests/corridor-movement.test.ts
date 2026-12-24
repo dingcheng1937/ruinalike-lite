@@ -13,7 +13,6 @@ import {
   targetAt,
   CorridorMovement,
   crateAt,
-  raisedCorridorYaw,
   rotateDirection,
 } from '../packages/combat-core/corridor-movement.ts';
 
@@ -21,10 +20,10 @@ function near(a: number, b: number) {
   assert.ok(Math.abs(a - b) < 1e-8, `${a} != ${b}`);
 }
 
-test('mouse look is bounded and last held direction wins independent of view', () => {
+test('mouse look is bounded and last held direction wins while facing forward', () => {
   const p = new CorridorMovement(4);
-  p.look(10, 5);
-  assert.equal(p.yaw, 42);
+  p.lookRelative(200, 500);
+  assert.equal(p.yaw, 24);
   assert.equal(p.pitch, -42);
   assert.equal(p.key('ArrowUp', true), false);
   p.key('KeyW', true);
@@ -41,30 +40,8 @@ test('mouse look is bounded and last held direction wins independent of view', (
   near(p.z, 0.4 * WALK_SPEED);
 });
 
-test('wide look follows the pointer throughout the frame, holds still and returns to centre', () => {
-  const p = new CorridorMovement(4);
-  let previous = 0;
-  for (const x of [.55, .6, .7, .8, .9, .94, .99]) {
-    p.lookAtPointer(x, .5, true);
-    const angle = p.yaw;
-    assert.ok(angle > previous && angle <= 90);
-    previous = angle;
-    for (let i = 0; i < 60; i++) p.lookAtPointer(x, .5, true);
-    near(p.yaw, angle);
-    p.lookAtPointer(1 - x, .5, true);
-    near(p.yaw, -angle);
-  }
-  near(previous, 90);
-  p.lookAtPointer(.5, 0, true);
-  near(p.yaw, 0);
-  near(p.pitch, 28);
-  p.lookAtPointer(1, .5);
-  near(p.yaw, 42);
-});
-
 test('relative look integrates motion once, discards overshoot and ignores cover lift', () => {
   const p = new CorridorMovement(4);
-  p.turnControlsWithView = true;
   p.lookRelative(375, -50, .12);
   near(p.yaw, 45);
   near(p.pitch, -1);
@@ -86,41 +63,8 @@ test('relative look integrates motion once, discards overshoot and ignores cover
   assert.equal(p.controlTurn, -1);
 });
 
-test('wide aiming holds its starting ray and follows only further outward pushes', () => {
-  const origin = { x: .9, yaw: 60 };
-  near(raisedCorridorYaw(.9, origin), 60);
-  near(raisedCorridorYaw(.5, origin), 60);
-  const partial = raisedCorridorYaw(.94, origin);
-  assert.ok(partial > 60 && partial < 90);
-  near(raisedCorridorYaw(.99, origin), 90);
-  near(raisedCorridorYaw(.01, origin), -90);
-  near(raisedCorridorYaw(.99, { x: .99, yaw: 90 }), 90);
-});
-
-test('walking and dodging stay corridor-relative through a full side-to-side turn', () => {
-  for (const [key, dx, dz] of [
-    ['KeyW', 0, 1], ['KeyS', 0, -1], ['KeyA', -1, 0], ['KeyD', 1, 0],
-  ] as const) {
-    const p = new CorridorMovement(4);
-    p.key(key, true);
-    for (const x of [0, 1]) {
-      p.lookAtPointer(x, .5, true);
-      p.step(.1);
-    }
-    near(p.x, dx * WALK_SPEED * .2);
-    near(p.z, dz * WALK_SPEED * .2);
-    p.key('ShiftLeft', true);
-    p.step(DODGE.duration / 2);
-    p.lookAtPointer(0, .5, true);
-    p.step(DODGE.duration / 2);
-    near(p.x, dx * (WALK_SPEED * .2 + DODGE.distance));
-    near(p.z, dz * (WALK_SPEED * .2 + DODGE.distance));
-  }
-});
-
-test('optional camera-relative keys turn only beyond 45 degrees and HUD keys invert that turn', () => {
+test('camera-relative keys turn only beyond 45 degrees and HUD keys invert that turn', () => {
   const p = new CorridorMovement(4);
-  p.turnControlsWithView = true;
   for (const [yaw, expected] of [
     [-90, 'AWDS'], [-45.01, 'AWDS'], [-45, 'WDSA'], [0, 'WDSA'],
     [45, 'WDSA'], [45.01, 'DSAW'], [90, 'DSAW'],
@@ -137,7 +81,6 @@ test('optional camera-relative keys turn only beyond 45 degrees and HUD keys inv
 
 test('held walking turns immediately, but a launched dodge stays on its original axis', () => {
   const p = new CorridorMovement(4);
-  p.turnControlsWithView = true;
   p.key('KeyW', true);
   p.step(.1);
   p.yaw = 60;
@@ -429,7 +372,6 @@ function encounter(room: CorridorRoomConfig = CORRIDOR_ROOMS.narrow_corridor) {
 test('side-facing movement preserves front blocking and charges pursuit only on actual retreat', () => {
   const c = encounter(CORRIDOR_ROOMS.wide_hall);
   const p = c.corridor!;
-  p.turnControlsWithView = true;
   p.yaw = 90;
   p.key('KeyA', true);
   c.step(2.2);

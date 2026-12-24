@@ -1,3 +1,4 @@
+import { lockMouse, turnMouse, aimAt, fireMouse } from './corridor-controls.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -136,6 +137,7 @@ try {
   await page.getByTestId('run-start-combat').click();
   await page.getByTestId('run-combat').waitFor({ state: 'visible', timeout: 5000 });
   await page.waitForFunction(() => window.__fpsRunDebug?.().assetsReady === true, { timeout: 5000 });
+  await lockMouse(page);
   await page.waitForTimeout(240);
   const st0 = await page.evaluate(() => window.__fpsRunDebug());
   assert.equal(st0.renderStyle, 'realistic');
@@ -146,7 +148,6 @@ try {
   await page.screenshot({ path: path.join(runDir, 'combat-720.png') });
 
   // Right-click raise & focus aim
-  await page.mouse.move(640, 360);
   await page.mouse.down({ button: 'right' });
   await page.waitForFunction(() => window.__fpsRunDebug?.().combat?.adsProgress > 0.9);
   await page.screenshot({ path: path.join(runDir, 'combat-ads.png') });
@@ -190,9 +191,9 @@ try {
     if (cur.combat && cur.combat.stats.propsTriggered >= 1) break;
     const barrel = cur.combat?.props?.find((p) => p.kind === 'barrel');
     assert.ok(barrel, 'stage 1 must include an explosive barrel prop');
-    await page.mouse.move(barrel.x, barrel.y);
+    await aimAt(page, barrel);
     await page.waitForTimeout(160);
-    await page.mouse.click(barrel.x, barrel.y);
+    await fireMouse(page);
     await page.waitForTimeout(120);
   }
   const afterBarrel = await page.evaluate(() => window.__fpsRunDebug());
@@ -205,9 +206,9 @@ try {
     if (!target) break;
     const pt = await page.evaluate((uid) => window.__fpsRunDebug().combat.partPoint(uid, 'head'), target.uid);
     if (pt) {
-      await page.mouse.move(pt.x, pt.y);
+      await aimAt(page, pt);
       await page.waitForTimeout(110);
-      await page.mouse.click(pt.x, pt.y);
+      await fireMouse(page);
       await page.waitForTimeout(115);
       if (st.combat?.ammo?.mag === 0) {
         await page.keyboard.press('KeyR');
@@ -239,6 +240,7 @@ try {
   await page.getByTestId('spectrum-start-run').click();
   await page.getByTestId('run-start-combat').click();
   await page.getByTestId('run-combat').waitFor({ state: 'visible', timeout: 5000 });
+  await lockMouse(page);
   await page.getByTestId('run-ended').waitFor({ state: 'visible', timeout: 45000 });
   const defeat = await page.evaluate(() => window.__fpsRunDebug());
   assert.equal(defeat.outcome, 'defeated');
@@ -267,7 +269,8 @@ try {
   await page.getByTestId('run-combat').waitFor();
   const readCombat = () => page.evaluate(() => window.__fpsRunDebug().combat);
   const stepCombat = (ms) => page.evaluate(t => window.advanceTime(t), ms);
-  await page.mouse.move(300, 300);
+  await lockMouse(page);
+  await turnMouse(page, -250, -80);
   assert.equal((await readCombat()).activeWeaponId, 'x09_railgun');
   await page.mouse.down({ button: 'right' });
   await stepCombat(600);
@@ -321,7 +324,7 @@ try {
   const drill = async (i) => {
     await page.keyboard.press('Tab');
     await page.getByTestId('drill-' + i).click({ force: true });
-    await page.mouse.move(640, 360);
+    await lockMouse(page);
     const start = await advance(0);
     assert.equal(start.drill, true);
     assert.equal(start.room, 'corridor');
@@ -346,11 +349,11 @@ try {
 
   // Same world, keyboard and HUD as the movement drill. Target markers must be live.
   await drill(0);
-  await page.mouse.move(960, 420);
+  await turnMouse(page, 320, 60);
   const looking = await advance(50);
   assert.ok(looking.movement.position.yaw > 15);
   assert.equal(await page.locator('.radar .enemy').count(), 1);
-  await page.mouse.move(640, 360);
+  await turnMouse(page, -320, -60);
   await page.keyboard.down('w');
   const forward = await advance(200);
   assert.ok(Math.abs(forward.movement.position.z - .45) < 1e-6);
@@ -424,12 +427,12 @@ try {
   assert.match(peeking.movement.notice,/探身/);
   assert.ok(peeking.tactical.crouchProgress < tucked.tactical.crouchProgress);
   await page.screenshot({path:path.join(runDir,'peek.png')});
-  await page.mouse.move(640,553);
+  await turnMouse(page, 0, 350);
   await advance(180);
-  await page.mouse.click(640,553);
+  await fireMouse(page);
   const damaged = await advance(40);
   assert.ok(damaged.cover.find(([bay])=>bay===0)[1] < 100);
-  await page.mouse.move(640,360);
+  await turnMouse(page, 0, -350);
   await page.mouse.up({button:'right'});
   assert.match((await advance(290)).movement.notice,/蹲藏/);
   await page.keyboard.press('v');
@@ -450,7 +453,7 @@ try {
   await advance(100);
   await page.mouse.down({ button: 'right' });
   await page.mouse.up();
-  await page.mouse.click(640, 360);
+  await fireMouse(page);
   assert.equal((await advance(50)).reticle, null);
   const raised = await advance(300);
   assert.deepEqual(raised.ammo, initial.ammo);
@@ -458,7 +461,8 @@ try {
   assert.equal(raised.stats.shotsFired, 0);
   assert.ok(raised.reticle);
   const steady = await advance(600);
-  assert.ok(Math.hypot(steady.reticle.x - raised.reticle.x, steady.reticle.y - raised.reticle.y) > 1);
+  assert.deepEqual(steady.reticle, raised.reticle);
+  assert.deepEqual(steady.reticle, {x: 640, y: 360});
   // Verify both horizontal arms around the open center using actual canvas pixels.
   const hasArms = () => page.evaluate(() => {
     const { reticle } = window.__fpsRunDebug().combat;
@@ -478,7 +482,7 @@ try {
   await page.mouse.up({ button: 'right' });
   await advance(300);
   await page.mouse.up();
-  await page.mouse.click(640, 360);
+  await fireMouse(page);
   const lowered = await advance(20);
   assert.equal(lowered.reticle, null);
   assert.deepEqual(lowered.ammo, shot.ammo);
@@ -486,7 +490,7 @@ try {
   await advance(400);
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
-  await page.mouse.click(640, 360);
+  await fireMouse(page);
   assert.deepEqual((await advance(250)).ammo, shot.ammo);
   await page.mouse.up({ button: 'right' });
 
@@ -497,8 +501,7 @@ try {
     await page.keyboard.down(key);
     await advance(1000);
     await page.keyboard.up(key);
-    const x = 640 - side * 180, y = 400;
-    await page.mouse.move(x, y);
+    await turnMouse(page, -side * 180, 40);
     const free = await advance(50);
     assert.ok(side * free.movement.position.x > 2);
     assert.ok(side * free.movement.position.yaw < -5);
@@ -508,11 +511,10 @@ try {
       else await page.mouse.up({ button:'right' });
       for (const ms of [70, 430]) {
         const state = await advance(ms);
-        const { camX, camY, zoom } = state.camera;
+        const { zoom } = state.camera;
         assert.equal(state.movement.position.yaw, free.movement.position.yaw);
         assert.equal(state.movement.position.pitch, free.movement.position.pitch);
-        assert.ok(Math.abs(camX + (x - 640) / zoom - x) < .01);
-        assert.ok(Math.abs(camY + (y - 360) / zoom - y) < .01);
+        if (state.reticle) assert.deepEqual(state.reticle, {x: 640, y: 360});
         if (pressed && ms === 430) assert.ok(zoom > 1 && zoom <= 1.16);
       }
       if (pressed) await page.screenshot({path:path.join(runDir, 'wall-aim-' + side + '.png')});
@@ -523,13 +525,12 @@ try {
   await drill(6);
   await page.mouse.down({button:'right'});
   await advance(300);
-  await page.mouse.move(1250, 680);
+  await turnMouse(page, 360, 280);
   const panned = await advance(550);
   assert.equal(panned.tactical.position, 0);
-  assert.ok(panned.camera.camX > 640 && (panned.camera.camX-640)*panned.camera.zoom <= 64.01);
-  const pitch = (panned.camera.camY - 360) * panned.camera.zoom;
-  assert.ok(pitch > 100 && pitch <= 260);
-  await page.mouse.move(640,360);
+  assert.ok(panned.movement.position.yaw > 20);
+  assert.ok(panned.movement.position.pitch < -20);
+  await turnMouse(page, -360, -280);
   await page.keyboard.down('d');
   const moving = await advance(540);
   await page.keyboard.up('d');
@@ -729,23 +730,23 @@ try {
   await page.keyboard.press('KeyV');
   assert.equal((await advance(30)).enemies[0].hp, weakHit.enemies[0].hp);
   await advance(450);
-  await page.mouse.click(640, 360);
+  await fireMouse(page);
   const weakAgain = await advance(40);
   assert.equal(weakAgain.enemies[0].hp, weakHit.enemies[0].hp - 5);
   assert.equal(weakAgain.knife, 0);
   await page.screenshot({ path: path.join(runDir, 'last-guard.png') });
 
-  // Aim with the actual free reticle, through the same mask used for damage.
+  // Aim with the fixed central reticle, through the same mask used for damage.
   await drill(1);
   await page.mouse.down({ button: 'right' });
   const incoming = await waitWindupStart();
-  const aimAt = async (ms, part) => {
+  const trackPart = async (ms, part) => {
     const track = async () => {
       const pt = await page.evaluate(part => {
         const c = window.__fpsRunDebug().combat;
         return c.partPoint(c.enemies[0].uid, part);
       }, part);
-      await page.mouse.move(pt.x, Math.min(700, pt.y));
+      await aimAt(page, pt);
     };
     await track();
     await advance(ms);
@@ -759,15 +760,17 @@ try {
     assert.equal(state.tactical.position, 0);
     return state;
   };
-  const chest = await aimAt(40, 'body');
+  const chest = await trackPart(40, 'body');
   assert.equal(chest.enemies[0].distance, incoming.enemies[0].distance);
   await page.screenshot({ path: path.join(runDir, 'contact-chest.png') });
-  const high = await aimAt(180, 'head');
-  assert.ok(high.reticle.y < chest.reticle.y);
+  const high = await trackPart(180, 'head');
+  assert.deepEqual(high.reticle, chest.reticle);
+  assert.ok(high.movement.position.pitch > chest.movement.position.pitch);
   await page.screenshot({ path: path.join(runDir, 'contact-head.png') });
-  const low = await aimAt(220, 'legs');
-  assert.ok(low.camera.camY > chest.camera.camY);
-  assert.ok(low.firearm.pose.x - low.reticle.x > 80);
+  const low = await trackPart(220, 'legs');
+  assert.ok(low.movement.position.pitch < chest.movement.position.pitch);
+  assert.equal(low.firearm.pose.x, low.reticle.x);
+  assert.ok(low.firearm.pose.y > low.reticle.y);
   await page.screenshot({ path: path.join(runDir, 'contact-legs.png') });
   await page.mouse.up({ button: 'right' });
 
@@ -838,7 +841,7 @@ try {
       return p && c.partAt(p.x, p.y) === part ? p : null;
     }, part);
     assert.ok(point, 'missing visible mask for ' + part);
-    await page.mouse.move(point.x, point.y);
+    await aimAt(page, point);
     // A large flick from the axe hand to the legs must actually settle before the focused shot.
     // Track the moving target again once the camera has followed the flick.
     if (part === 'legs' || trackAfterPan) {
@@ -847,7 +850,7 @@ try {
         const c = window.__fpsRunDebug().combat;
         return c.partPoint(c.enemies[0].uid, part);
       }, part);
-      await page.mouse.move(tracked.x, tracked.y);
+      await aimAt(page, tracked);
     }
     const before = await advance(0);
     if (part === 'legs') {
@@ -907,7 +910,9 @@ try {
   assert.deepEqual(hall.enemies.map(e => e.distance), [8,10]);
   await page.mouse.down({ button: 'right' });
   await advance(850);
-  await page.mouse.click(640, 120);
+  await turnMouse(page, 0, -300);
+  await advance(33);
+  await fireMouse(page);
   const miss = await advance(40);
   assert.equal(miss.marker, null);
   assert.equal(miss.shells, 1);
@@ -984,6 +989,7 @@ try {
     window.advanceTime(t);
     return JSON.parse(window.render_game_to_text());
   }, ms);
+  await lockMouse(page);
   const spawn = await movement();
   assert.equal(spawn.mode, 'movement');
   assert.equal(await page.getByTestId('run-combat').count(), 0);
@@ -996,7 +1002,7 @@ try {
   assert.ok(spawn.enemies.some(e => e.z < 0) && spawn.enemies.some(e => e.z > 0));
   assert.equal(await radar.locator('.crate').count(), 3);
   await page.screenshot({ path: path.join(runDir, 'movement.png') });
-  await page.mouse.move(925, 565);
+  await turnMouse(page, 230, 170);
   const observed = await movement();
   assert.ok(observed.yaw > 0 && observed.pitch < -7);
   assert.deepEqual(await markers(), spawn.enemies.map(e => [e.x, -e.z]));
@@ -1031,7 +1037,7 @@ try {
   near(passed.x, corner);
   assert.ok(passed.z > 6 && !passed.sliding);
   await page.keyboard.up('KeyW');
-  await page.mouse.move(480, 420);
+  await turnMouse(page, -370, -130);
   await movement();
   await page.screenshot({ path: path.join(runDir, 'movement-passed.png') });
   await page.keyboard.down('KeyS');
@@ -1043,7 +1049,8 @@ try {
   near((await movement(500)).z, returned.z);
   await page.keyboard.up('KeyS');
 
-  await page.mouse.move(640,360);
+  await lockMouse(page);
+  await page.keyboard.press('q');
   await page.keyboard.down('KeyD');
   await page.keyboard.down('Shift');
   const dash = await movement(80);
@@ -1058,6 +1065,7 @@ try {
   assert.ok(afterHold.blocked && afterHold.dodge === null && afterHold.cooldown === 0);
   await page.keyboard.up('Shift');
   await page.keyboard.up('KeyD');
+  await page.keyboard.press('Tab');
   await page.keyboard.press('Escape');
   await page.getByTestId('spectrum-title').waitFor();
   assert.equal(await page.evaluate(() => typeof window.advanceTime), 'undefined');

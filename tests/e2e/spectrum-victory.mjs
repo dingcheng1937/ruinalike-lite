@@ -1,3 +1,4 @@
+import { lockMouse, aimAt } from './corridor-controls.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 
@@ -20,7 +21,7 @@ export async function playThreeBattles(page, runDir) {
   for (let stage = 0; stage < 3; stage++) {
     await click('run-start-combat');
     await page.waitForFunction(() => window.__fpsRunDebug().assetsReady);
-    await page.mouse.move(640, 360);
+    await lockMouse(page);
     const state = await debug();
     assert.equal(state.stageIndex, stage);
     assert.equal(state.combat.room, ['loading', 'corridor', 'junction'][stage]);
@@ -45,7 +46,7 @@ export async function playThreeBattles(page, runDir) {
         return {};
       });
       if (!aim) break;
-      if (aim.x) await page.mouse.move(aim.x, aim.y);
+      if (aim.x) await aimAt(page, aim);
       await step(100);
     }
     await page.mouse.up();

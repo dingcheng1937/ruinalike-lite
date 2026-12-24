@@ -20,7 +20,7 @@
 | 基础部分 | 既有实现 | 默认继承的行为 |
 | --- | --- | --- |
 | 战斗创建与结算 | [startArena](../packages/modules/depth-combat/engine/corridor-adapter.ts) → [FpsArenaEngine](../packages/modules/depth-combat/engine/fps-arena-engine.ts) | 同一块装备盘、生命、刀耐久、弹匣、种子、波次和房型进入战斗。由战斗引擎结算，模式只消费结果 |
-| 输入、镜头、战斗界面 | [SpectrumRunView](../packages/modules/depth-combat/components/fps/SpectrumRunView.vue)、[舞台绘制](../packages/modules/depth-combat/components/fps/fps-stage-helpers.ts)、[枪械运动](../packages/modules/depth-combat/engine/firearm-motion.ts) | 举枪、收束、开火、换弹、切枪、暂停、镜头反馈、预警与 HUD 共用。保留原有键鼠操作 |
+| 输入、镜头、战斗界面 | [SpectrumRunView](../packages/modules/depth-combat/components/fps/SpectrumRunView.vue)、[舞台绘制](../packages/modules/depth-combat/components/fps/fps-stage-helpers.ts)、[枪械运动](../packages/modules/depth-combat/engine/firearm-motion.ts) | 举枪、收束、开火、换弹、切枪、暂停、镜头反馈、预警与 HUD 共用。全项目走廊 FPS 统一使用锁定鼠标、中央准星和 45° 分区移动，详见下方约定 |
 | 攻击、防御与敌人 | [弹道](../packages/modules/depth-combat/engine/fps-ballistics.ts)、[武器目录](../packages/modules/depth-combat/engine/fps-weapons.ts)、[战斗引擎](../packages/modules/depth-combat/engine/fps-arena-engine.ts) | 命中部位、遮挡、伤害、破势、刀拳、格挡、精防、踢击、处决、飞斧、抓抱、敌人行为与死亡判定 |
 | 空间与移动 | [移动碰撞](../packages/combat-core/corridor-movement.ts)、[房型](../packages/combat-core/corridor-rooms.ts)、[走廊战斗](../packages/modules/depth-combat/engine/drill-corridor.ts)、[投影](../packages/combat-space/tactical-projection.ts)、[显示](../packages/combat-view/) | WASD、闪避、蹲避、掩体、前排限制、追击、撤退和通过线使用已有空间与时钟 |
 | 背包与整备 | [AttacheCaseBoard](../packages/shared/case/engine/case-board.ts)、[FieldKit](../packages/modules/depth-combat/components/fps/FieldKit.vue)、[装备操作](../packages/modules/depth-combat/engine/field-kit.ts)、[换位](../packages/modules/depth-combat/engine/kit-swap.ts) | 物品实例、装备栏、主背包、旋转、拖放、拆堆、换位、锁定、撤销、合成、配件星标和包内加成。独立入口需要解耦时从现有界面抽取 |
@@ -28,6 +28,14 @@
 | 局内流程 | [FpsRunController](../packages/modules/depth-combat/engine/fps-run.ts)、[三战目录](../packages/modules/depth-combat/engine/fps-run-catalog.ts) | 先复用现有整备、种子、战报、奖励和重开能力。不同流程可有自己的控制器，但不另算命中、伤害或库存 |
 | 探索、剧情与存档 | [无头内核](../packages/core/engine/)、[Ink](../packages/core/engine/ink-runtime.ts)、[存档](../packages/core/engine/save.ts)、[走廊接入](../packages/modules/corridor-fps/hooks.ts) | 探索在纯 TS 内核运行，地图与数据用 YAML，剧情用 Ink。通过模块挂载战斗，统一回写胜利、撤离、死亡和残敌 |
 | 内容与工具 | [共享 Schema](../packages/schema/)、[架构规格](architecture-spec.md)、[模块规格](module-spec.md)、[开发约定](../AGENTS.md) | Zod 为配置契约来源，JSON Schema 同步导出。游戏内容隔离，模块按需打包，校验、路径分析和通关脚本沿用现有工具链 |
+
+### 走廊 FPS 唯一操作方案
+
+- 正式三战、战斗练习、生存模式、《余烬行动》、探索遭遇和战斗实验室的走廊模式共用 [SpectrumRunView](../packages/modules/depth-combat/components/fps/SpectrumRunView.vue)。移动训练共用 [鼠标锁定](../packages/modules/depth-combat/components/fps/use-relative-mouse.ts)、[方向与锁定提示](../packages/modules/depth-combat/components/fps/CorridorLookHud.vue) 和 CorridorMovement。旧链接中的 camera、wasd、aim 参数不再切换方案。
+- 玩家点击后，确认当前战斗区持有 Pointer Lock 才接受操作。鼠标相对位移控制左右各 90° 的视角，停鼠保持朝向，Q 水平回正。举枪降低灵敏度，准星固定在画面中央，晃动和后坐由镜头表现。武器散布、伤害和命中判定继续走原弹道。
+- 水平转角绝对值不超过 45° 时，W 沿走廊推进。超过 45° 时 WASD 随视角转向 90°，面向左侧时 D 推进，面向右侧时 A 推进。按住的方向键立即生效，闪避保持起步方向。箭头始终指向走廊前方。
+- 暂停、失焦和可操作的结算界面释放鼠标。失锁清空输入并暂停，主动恢复后继续。练习自动重开时保留锁定。整备、探索和菜单沿用可见光标。
+- 回归覆盖[统一瞄准与失锁恢复](../tests/e2e/spectrum-center-aim.mjs)、[分区移动与闪避](../tests/corridor-movement.test.ts)和[正式三战](../tests/e2e/spectrum-victory.mjs)。
 
 ### 三条最容易被重复实现的规则
 

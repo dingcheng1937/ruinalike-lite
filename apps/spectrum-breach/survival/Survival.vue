@@ -168,7 +168,8 @@ onUnmounted(() => window.removeEventListener('keydown', keys));
     <footer v-if="run.phase === 'title'" class="controls">
       <span
         v-for="[key, label] in [
-          ['WASD', '移动'],
+          ['鼠标 / Q', '转头 / 回正'],
+          ['WASD', '超过 45° 随视角转向'],
           ['右键', '按住举枪'],
           ['左键', '射击'],
           ['R', '换弹'],

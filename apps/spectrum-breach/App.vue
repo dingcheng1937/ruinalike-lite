@@ -250,9 +250,10 @@ function exitToTitle(): void {
           <div class="sb-modal-block">
             <h4>键鼠操作速查</h4>
             <ul class="sb-keymap">
+              <li><kbd>鼠标 / Q</kbd><span>锁定鼠标后转头，准星居中。Q 回正</span></li>
               <li><kbd>鼠标左键</kbd><span>准星出现后射击 / 击落飞斧 / 引爆机关</span></li>
               <li><kbd>鼠标右键</kbd><span>按住举枪，松开立即停火</span></li>
-              <li><kbd>WASD</kbd><span>四向行走，贴箱半速绕行</span></li>
+              <li><kbd>WASD</kbd><span>转头超过 45° 时方向随之转动 90°，贴箱半速绕行</span></li>
               <li><kbd>Shift + WASD</kbd><span>向指定方向闪避一次</span></li>
               <li><kbd>SPACE</kbd><span>格挡 / 闪光时精防，徒手防御会扣血</span></li>
               <li><kbd>V</kbd><span>轻按快攻，长按松开重击。武器损坏后出拳</span></li>
@@ -262,7 +263,7 @@ function exitToTitle(): void {
               <li><kbd>C</kbd><span>狙击开镜屏息稳枪</span></li>
               <li><kbd>R</kbd><span>整备旋转物品 / 战斗换弹散热</span></li>
               <li><kbd>1 – 8</kbd><span>切换武器、闪光弹与草药槽位</span></li>
-              <li><kbd>TAB / ESC</kbd><span>战术暂停并查看星标连线</span></li>
+              <li><kbd>TAB / ESC</kbd><span>释放鼠标，战术暂停并查看星标连线</span></li>
             </ul>
           </div>
         </div>

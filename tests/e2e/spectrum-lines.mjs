@@ -1,3 +1,4 @@
+import { lockMouse, aimAt } from './corridor-controls.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 
@@ -15,6 +16,7 @@ export async function checkCorridorLines(page, url, runDir) {
     await page.waitForFunction(() => window.__fpsRunDebug?.().assetsReady, undefined, {
       timeout: 8000,
     });
+    await lockMouse(page);
     const c = await step(50);
     assert.equal(c.movement.lines.roomId, room);
     return c;
@@ -54,7 +56,6 @@ export async function checkCorridorLines(page, url, runDir) {
   }
   async function clear(room, front) {
     let c = await visit(room, 'melee');
-    await page.mouse.move(640, 360);
     await page.mouse.down({ button: 'right' });
     c = await step(650);
     for (let i = 0; i < 9 && c.enemies.length; i++) {
@@ -63,7 +64,7 @@ export async function checkCorridorLines(page, url, runDir) {
         return c.partPoint(c.enemies[0].uid, 'head');
       });
       if (pt) {
-        await page.mouse.move(pt.x, pt.y);
+        await aimAt(page, pt);
         await step(160);
         await page.mouse.down();
         await step(48);

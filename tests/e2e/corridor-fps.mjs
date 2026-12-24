@@ -1,3 +1,4 @@
+import { lockMouse, fireMouse, aimAt } from './corridor-controls.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -47,6 +48,7 @@ try {
     await click('iso-scene-pin-fight');
     await p.getByTestId('run-combat').waitFor();
     await p.waitForTimeout(350);
+    await lockMouse(p);
   };
   const leave = async (ms) => {
     await p.keyboard.down('s');
@@ -55,7 +57,12 @@ try {
     assert.equal((await state()).movement.lines.side, 'rear');
     await advance(200);
     await snap(ms === 5000 ? 'retreat' : 'departure');
-    await advance(ms);
+    for (let t = 0; t < ms; t += 100) {
+      const c = await state();
+      if (c.outcome) break;
+      if (c.enemies.some(e => e.attack?.isGrab) && !c.tactical.crouching) await p.keyboard.press('e');
+      await advance(100);
+    }
     await p.keyboard.up('s');
     await p.getByTestId('run-combat').waitFor({ state: 'hidden' });
     return p.evaluate(() => window.__ruinalikeLite.getState());
@@ -63,10 +70,17 @@ try {
   const advance = (ms) => p.evaluate((ms) => window.advanceTime(ms), ms);
   const state = () => p.evaluate(() => window.__fpsRunDebug().combat);
   const fire = async () => {
-    await p.mouse.move(576, 360);
     await p.mouse.down({ button: 'right' });
-    await advance(600);
-    await p.mouse.click(576, 360);
+    await advance(500);
+    for (let i = 0; i < 2; i++) {
+      const target = await p.evaluate(() => {
+        const c = window.__fpsRunDebug().combat;
+        return c.partPoint(c.enemies[0].uid, c.firearm.model === 'm870' ? 'body' : 'head');
+      });
+      await aimAt(p, target);
+      await advance(50);
+    }
+    await fireMouse(p);
     await p.mouse.up({ button: 'right' });
     await advance(120);
   };

@@ -24,19 +24,10 @@ export function rotateDirection(key: Direction, turns: number): Direction {
 }
 
 const clamp = (x: number, limit: number) => Math.max(-limit, Math.min(limit, x));
-const NORMAL_YAW = 42;
-const WIDE_YAW = 90;
-// Keep the extremes reachable at the last addressable pixel on either side.
-const WIDE_EDGE = .485;
+export const LOOK_SENSITIVITY = .12;
 
-export function raisedCorridorYaw(x: number, origin: { x: number; yaw: number }) {
-  // Leave the middle free for precise aiming. Only additional outward motion
-  // since raising the weapon turns the camera, never time spent near an edge.
-  const side = x < .5 ? -1 : 1;
-  const start = Math.max(.34, side * (origin.x - .5));
-  const travel = Math.max(0, side * (x - .5) - start);
-  const turn = Math.min(1, travel / Math.max(.01, WIDE_EDGE - start));
-  return origin.yaw + (side * WIDE_YAW - origin.yaw) * turn ** 2;
+export function corridorTurn(yaw: number) {
+  return yaw > 45 ? 1 : yaw < -45 ? -1 : 0;
 }
 
 /** World metres. One box strictly inside each bay leaves both ends clear for crossing. */
@@ -87,7 +78,6 @@ export class CorridorMovement {
   x = 0;
   z = 0;
   yaw = 0;
-  turnControlsWithView = false;
   pitch = -7;
   private relativePitch = -7;
   cooldown = 0;
@@ -120,8 +110,7 @@ export class CorridorMovement {
   }
 
   get controlTurn() {
-    if (!this.turnControlsWithView) return 0;
-    return this.yaw > 45 ? 1 : this.yaw < -45 ? -1 : 0;
+    return corridorTurn(this.yaw);
   }
 
   get direction(): Direction | undefined {
@@ -152,14 +141,8 @@ export class CorridorMovement {
     return crateAt(this.seed, bay);
   }
 
-  lookAtPointer(x: number, y: number, wideLook = false) {
-    const axis = (n: number) => (Math.sign(n) * Math.max(0, Math.abs(n) - 0.05)) / 0.95;
-    const horizontal = (x - .5) / (wideLook ? WIDE_EDGE : .5);
-    this.look(axis(horizontal), axis(y * 2 - 1), wideLook);
-  }
-
-  lookRelative(dx: number, dy: number, degreesPerPixel: number) {
-    this.yaw = clamp(this.yaw + dx * degreesPerPixel, WIDE_YAW);
+  lookRelative(dx: number, dy: number, degreesPerPixel = LOOK_SENSITIVITY) {
+    this.yaw = clamp(this.yaw + dx * degreesPerPixel, 90);
     // The view may lift the camera behind cover. Never integrate that lift into mouse input.
     this.relativePitch = Math.max(-42, Math.min(28, this.relativePitch - dy * degreesPerPixel));
     this.pitch = this.relativePitch;
@@ -191,13 +174,6 @@ export class CorridorMovement {
     this.blocked = false;
     this.sliding = null;
     this.lastDodge = null;
-  }
-
-  look(horizontal: number, vertical: number, wideLook = false) {
-    const h = clamp(horizontal, 1);
-    // The cubic term adds the extra range gradually without doubling central sensitivity.
-    this.yaw = NORMAL_YAW * h + (wideLook ? (WIDE_YAW - NORMAL_YAW) * h ** 3 : 0);
-    this.pitch = -7 - clamp(vertical, 1) * 35;
   }
 
   protected forwardLimit = Infinity;

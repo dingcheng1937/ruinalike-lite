@@ -1,3 +1,4 @@
+import { lockMouse, turnMouse, aimAt, fireMouse } from './corridor-controls.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -435,6 +436,7 @@ try {
   // Enter Stage 1 real-time 2D FPS combat
   await page.getByTestId('run-start-combat').click();
   await page.getByTestId('run-combat').waitFor({ state: 'visible', timeout: 5000 });
+  await lockMouse(page);
   await page.waitForFunction(() => window.__fpsRunDebug?.().assetsReady === true, { timeout: 5000 });
   await page.waitForTimeout(220);
   const runStyleCheck = await page.evaluate(() => window.__fpsRunDebug());
@@ -456,8 +458,9 @@ try {
   // Verify true miss on empty corridor wall
   await page.mouse.down({ button: 'right' });
   await page.waitForFunction(() => window.__fpsRunDebug().combat.reticle !== null);
-  await page.mouse.move(80, 120);
-  await page.mouse.click(80, 120);
+  await turnMouse(page, -280, -180);
+  await page.waitForTimeout(80);
+  await fireMouse(page);
   await page.waitForTimeout(90);
   const runAfterMiss = await page.evaluate(() => window.__fpsRunDebug());
   assert.ok(runAfterMiss.combat && runAfterMiss.combat.stats.misses >= 1, 'fps-run true miss recorded');
@@ -472,14 +475,14 @@ try {
     if (!target) break;
     const pt = await page.evaluate((uid) => window.__fpsRunDebug().combat?.partPoint(uid, 'head') ?? null, target.uid);
     if (!pt) break;
-    await page.mouse.move(pt.x, pt.y);
+    await aimAt(page, pt);
     await page.waitForTimeout(90);
     const refined = await page.evaluate((uid) => window.__fpsRunDebug().combat?.partPoint(uid, 'head') ?? null, target.uid);
     if (refined) {
-      await page.mouse.move(refined.x, refined.y);
+      await aimAt(page, refined);
       await page.waitForTimeout(45);
     }
-    await page.mouse.click(refined?.x ?? pt.x, refined?.y ?? pt.y);
+    await fireMouse(page);
     await page.waitForTimeout(95);
     if (cur.combat?.ammo?.mag === 0) {
       await page.keyboard.press('KeyR');
@@ -493,9 +496,9 @@ try {
     if (cur.combat && cur.combat.stats.propsTriggered >= 1) break;
     const barrel = cur.combat?.props?.find((p) => p.kind === 'barrel');
     if (!barrel) break;
-    await page.mouse.move(barrel.x, barrel.y);
+    await aimAt(page, barrel);
     await page.waitForTimeout(120);
-    await page.mouse.click(barrel.x, barrel.y);
+    await fireMouse(page);
     await page.waitForTimeout(110);
   }
   await page.screenshot({ path: path.join(runDir, 'fps-run-combat.png') });
@@ -514,9 +517,9 @@ try {
     if (!target) break;
     const pt = await page.evaluate((uid) => window.__fpsRunDebug().combat.partPoint(uid, 'head'), target.uid);
     if (pt) {
-      await page.mouse.move(pt.x, pt.y);
+      await aimAt(page, pt);
       await page.waitForTimeout(90);
-      await page.mouse.click(pt.x, pt.y);
+      await fireMouse(page);
       await page.waitForTimeout(95);
       if (st.combat?.ammo?.mag === 0) {
         await page.keyboard.press('KeyR');

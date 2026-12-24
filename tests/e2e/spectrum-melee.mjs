@@ -1,3 +1,4 @@
+import { lockMouse, fireMouse } from './corridor-controls.mjs';
 // Run after pnpm build:spectrum. Exercise public controls only, in a fresh context.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -31,7 +32,7 @@ try {
     await open('?drill=melee&kit=melee&room=wide_hall');
     await ready();
     await step(16);
-    await page.mouse.move(550, 330);
+    await lockMouse(page);
     await press('3');
     await page.keyboard.down('w');
     for (let i = 0; i < 16; i++) {
@@ -74,7 +75,7 @@ try {
   for (let stage = 0; stage < 3; stage++) {
     await click('run-start-combat');
     await ready();
-    await page.mouse.move(550, 330);
+    await lockMouse(page);
     let state = await step(20);
     await page.keyboard.down('w');
     for (let i = 0; i < 80 && state.combat && !state.combat.outcome; i++) {
@@ -82,7 +83,7 @@ try {
       if (c.grabbed) for (let k = 0; k < 5; k++) await press('f');
       if (!c.tactical.moving) await page.keyboard.down('w');
       if (c.knife < 3) await press(c.activeWeaponId === 'hand_axe' ? '2' : '3');
-      await page.mouse.click(550, 330);
+      await fireMouse(page);
       state = await step(450);
     }
     await page.keyboard.up('w');

@@ -13,6 +13,9 @@ import { CORRIDOR_TEXTURES } from '../../packages/modules/depth-combat/component
 import { SPECTRUM_ENEMY_ART } from '../../packages/modules/depth-combat/components/hud/combat-art/spectrum';
 import MovementRadar from './MovementRadar.vue';
 
+import { useRelativeMouse } from '../../packages/modules/depth-combat/components/fps/use-relative-mouse';
+import CorridorLookHud from '../../packages/modules/depth-combat/components/fps/CorridorLookHud.vue';
+
 const emit = defineEmits<{ exit: [] }>();
 const canvas = ref<HTMLCanvasElement>();
 const ready = ref(1);
@@ -20,6 +23,7 @@ const blocked = ref(false);
 const params = new URLSearchParams(location.search);
 const seed = params.has('seed') ? Number(params.get('seed')) | 0 : Math.floor(Math.random() * 2 ** 31);
 const player = new CorridorMovement(seed);
+const pointer = useRelativeMouse(canvas, blur);
 const boxes = shallowRef(nearbyBoxes(seed, player.z));
 const position = shallowRef({ x: 0, z: 0, yaw: 0 });
 const targets = computed(() => boxes.value.map(targetAt));
@@ -53,7 +57,7 @@ function resize() {
 
 function update(dt: number) {
   const { x, z } = player;
-  player.step(dt);
+  if (pointer.ready()) player.step(dt);
   if (Math.floor(z / BAY) !== Math.floor(player.z / BAY)) boxes.value = nearbyBoxes(seed, player.z);
   // Trigger from the accepted input, even if the dash ended against a crate in this frame.
   const age = DODGE.cooldown - player.cooldown;
@@ -77,11 +81,23 @@ function tick(now: number) {
 }
 
 function key(e: KeyboardEvent) {
-  if (e.code === 'Escape' && e.type === 'keydown') {
-    emit('exit');
+  if (e.repeat) return;
+  if (e.type === 'keydown' && (e.code === 'Escape' || e.code === 'Tab')) {
+    e.preventDefault();
+    if (pointer.ready()) {
+      pointer.release();
+      blur();
+    } else if (e.code === 'Escape') emit('exit');
+    else void pointer.capture();
     return;
   }
-  if (e.type === 'keydown' && (e.repeat || e.metaKey || e.ctrlKey || e.altKey)) return;
+  if (!pointer.ready()) return;
+  if (e.type === 'keydown' && e.code === 'KeyQ') {
+    player.yaw = 0;
+    dirty = true;
+    return;
+  }
+  if (e.type === 'keydown' && (e.metaKey || e.ctrlKey || e.altKey)) return;
   if (player.key(e.code, e.type === 'keydown')) e.preventDefault();
 }
 
@@ -91,13 +107,8 @@ function blur() {
 }
 
 function look(e: MouseEvent) {
-  const bounds = canvas.value!.getBoundingClientRect();
-  // A small neutral zone makes it easy to look straight down the corridor again.
-  const axis = (n: number) => (Math.sign(n) * Math.max(0, Math.abs(n) - 0.05)) / 0.95;
-  player.look(
-    axis((2 * (e.clientX - bounds.left)) / bounds.width - 1),
-    axis((2 * (e.clientY - bounds.top)) / bounds.height - 1),
-  );
+  if (!pointer.ready()) return;
+  player.lookRelative(e.movementX, e.movementY);
   dirty = true;
 }
 
@@ -105,6 +116,7 @@ function snapshot() {
   const bay = Math.floor(player.z / BAY);
   return JSON.stringify({
     mode: 'movement',
+    mouseMode: pointer.mode.value,
     seed,
     axes: 'metres: +x right, +z forward; angles in degrees',
     x: player.x,
@@ -140,7 +152,6 @@ onMounted(async () => {
   window.addEventListener('resize', resize);
   window.addEventListener('keydown', key);
   window.addEventListener('keyup', key);
-  window.addEventListener('blur', blur);
   if (__RUINALIKE_TEST_HOOK__) {
     host.render_game_to_text = snapshot;
     host.advanceTime = (ms) => {
@@ -157,7 +168,6 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', resize);
   window.removeEventListener('keydown', key);
   window.removeEventListener('keyup', key);
-  window.removeEventListener('blur', blur);
   delete host.render_game_to_text;
   delete host.advanceTime;
 });
@@ -166,6 +176,7 @@ onBeforeUnmount(() => {
 <template>
   <main class="movement" data-testid="movement-drill">
     <canvas ref="canvas" aria-label="无限走廊移动训练" @mousemove="look" />
+    <CorridorLookHud training :mode="pointer.mode.value" :yaw="position.yaw" @capture="pointer.capture" />
     <div class="overlay">
       <div
         v-if="pulse"
@@ -194,7 +205,7 @@ onBeforeUnmount(() => {
       </div>
       <header>
         <strong>移动训练</strong><span class="distance">{{ position.z.toFixed(1) }} m</span>
-        <button @click="emit('exit')"><kbd>Esc</kbd> 退出</button>
+        <button @click="emit('exit')"><kbd>Esc</kbd> 释放 / 退出</button>
       </header>
       <MovementRadar v-bind="position" :boxes="boxes" :enemies="enemies" />
       <div class="dot" />
@@ -204,7 +215,7 @@ onBeforeUnmount(() => {
         <div class="keys">
           <span><kbd>W A S D</kbd> 行走</span>
           <span><kbd>Shift + WASD</kbd> 闪避</span>
-          <span>移动鼠标观察</span>
+          <span>鼠标转头 · Q 回正</span>
         </div>
         <div class="dash" :class="{ cooling: ready < 1, flash: pulse > 0 }">
           {{ pulse ? '闪避触发' : ready < 1 ? '闪避冷却' : '闪避就绪' }}

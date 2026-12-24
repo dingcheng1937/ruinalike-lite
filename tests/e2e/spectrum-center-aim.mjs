@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 export async function checkCenterAim(page, url) {
-  const base = url + '?drill=parts&room=wide_hall&camera=90&wasd=turn';
+  const base = url + '?drill=parts&room=wide_hall';
   const step = (ms) => page.evaluate((dt) => {
     window.advanceTime(dt);
     return window.__fpsRunDebug().combat;
@@ -16,7 +16,7 @@ export async function checkCenterAim(page, url) {
     return step(34);
   };
 
-  await page.goto(base + '&aim=center');
+  await page.goto(base);
   await page.waitForFunction(() => window.__fpsRunDebug?.().assetsReady);
   const before = await step(50);
   assert.equal(before.mouseMode, 'idle');
@@ -77,7 +77,7 @@ export async function checkCenterAim(page, url) {
   await waitMode('lost');
   await page.waitForFunction(() => !document.pointerLockElement);
 
-  await page.goto(base.replace('drill=parts', 'drill=firearms') + '&aim=center');
+  await page.goto(base.replace('drill=parts', 'drill=firearms'));
   await page.waitForFunction(() => window.__fpsRunDebug?.().assetsReady);
   const fresh = await step(50);
   await capture.click();
@@ -95,12 +95,12 @@ export async function checkCenterAim(page, url) {
   assert.equal(retry.mouseMode, 'locked');
   assert.ok(await stage.evaluate((el) => el === document.pointerLockElement));
 
-  await page.goto(base);
-  await waitMode('absolute');
-  await page.mouse.move(width * .7, height / 2);
-  const original = await step(50);
-  assert.ok(original.movement.position.yaw > 15);
-  await page.mouse.down({button: 'right'});
-  assert.ok((await step(350)).reticle.x > width * .6);
-  await page.mouse.up({button: 'right'});
+  // Old comparison URLs cannot switch the controls back.
+  await page.goto(base + '&camera=42&wasd=fixed&aim=free');
+  await waitMode('idle');
+  await capture.click();
+  await waitMode('locked');
+  assert.equal((await move(-900)).movement.position.controlTurn, -1);
+  await page.keyboard.press('q');
+  assert.equal((await step(34)).movement.position.yaw, 0);
 }

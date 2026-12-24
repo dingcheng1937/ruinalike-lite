@@ -145,35 +145,19 @@ export abstract class FirearmMotion {
       y: Math.max(padY, Math.min(this.viewport.height - padY, point.y)),
     };
   }
-  // Edge tracking is independent of attack state. It never moves the player.
-  followLimited(dt: number, origin?: { x: number; y: number }) {
+  // The reticle stays centred. Only recoil offsets the camera during magnification.
+  followRecoil(dt: number) {
     const { width, height, worldW, worldH, baseScale } = this.viewport;
     const a = this.aim;
     const scale = baseScale * Math.min(1.16, this.cam.zoom);
     if (scale <= 0) return;
-    const track = (
-      current: number,
-      size: number,
-      world: number,
-      pixel: number,
-      recoil: number,
-      limit: number,
-      start: number,
-      vertical = false,
-    ) => {
-      const bound = Math.min(world * .38, (size * limit) / scale);
-      // Free look has already framed the target. Pan only for movement since raising.
-      const response = (n: number) => {
-        const axis = Math.max(-1, Math.min(1, n * 2 - 1));
-        const edge = Math.max(0, (Math.abs(axis) - .35) / .65);
-        return vertical ? Math.sign(axis) * edge ** 1.6 : axis;
-      };
-      const fraction = (response(pixel / size) - response(start)) * (vertical && !origin ? 1 : a.adsProgress);
-      const target = world / 2 + Math.max(-bound, Math.min(bound, bound * fraction + recoil));
+    const follow = (current: number, world: number, recoil: number, pixels: number) => {
+      const bound = Math.min(world * .38, pixels / scale);
+      const target = world / 2 + Math.max(-bound, Math.min(bound, recoil));
       return current + (target - current) * (1 - Math.exp(-18 * dt));
     };
-    a.camX = track(a.camX, width, worldW, this.pointer.x, a.recoilYaw, 0.05, origin?.x ?? .5);
-    a.camY = track(a.camY, height, worldH, this.pointer.y, a.recoilPitch, .36, origin?.y ?? .5, true);
+    a.camX = follow(a.camX, worldW, a.recoilYaw, width * .05);
+    a.camY = follow(a.camY, worldH, a.recoilPitch, height * .36);
   }
   get spreadMultiplier() {
     return 1;
