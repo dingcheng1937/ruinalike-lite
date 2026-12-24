@@ -535,6 +535,11 @@ function exitToTitle(): void {
 }
 
 // ---------- Combat Fire & Simulation ----------
+function interruptReload(){
+  const c=currentCombat();
+  if(c && aim.reloading && c.activeWeapon.linkedPart==='ratchet' && aim.reloadTimer<=c.activeWeapon.reloadTime/2)c.halfReload.add(c.activeSlot.key);
+  cancelReload(aim);
+}
 function startReload(): void {
   const c = currentCombat();
   if (!c) return;
@@ -554,7 +559,7 @@ function startReload(): void {
   cancelTrigger();
   aim.reloading = true;
   aim.reloadDuration = w.reloadTime;
-  aim.reloadTimer = w.reloadTime;
+  aim.reloadTimer = c.halfReload.delete(c.activeSlot.key)?w.reloadTime/2:w.reloadTime;
   uiTick.value++;
 }
 
@@ -624,7 +629,7 @@ function selectCombatSlot(index: number): void {
   const c = currentCombat();
   if (!c || c.interaction || c.outcome || !c.slots[index] || index === c.activeSlotIndex) return;
   cancelTrigger();
-  cancelReload(aim);
+  interruptReload();
   aim.adsProgress = aim.focusProgress = 0;
   raisedView = undefined;
   gun.resetStability();
@@ -939,6 +944,10 @@ function tickFrame(now: number): void {
   const c = currentCombat();
   if (run.phase === 'combat' && c) {
     const w = c.activeWeapon;
+    if(w.linkedPart==='scope'){
+      w.adsSpeed=c.preAiming?13:8.6;
+      if(weaponRaised(c))c.firstAimSpent=true;
+    }
     const priorHeat = Math.round(aim.heat);
     const priorMana = Math.round(aim.mana);
     const noSway = !juice.sway;
@@ -1165,7 +1174,7 @@ function tickFrame(now: number): void {
         impact = undefined;
       } else if (heldBy !== c.grabbedByUid) {
         releaseCombatInputs();
-        cancelReload(aim);
+        interruptReload();
       }
       if (heldBy || c.grabbedByUid) uiTick.value++;
       if (simEvents.length > 0) {
@@ -1458,7 +1467,7 @@ function onKeyDown(e: KeyboardEvent): void {
     }
   } else if (e.code === 'KeyV') {
     e.preventDefault();
-    cancelReload(aim);
+    interruptReload();
     cancelTrigger();
     knifeHeldSinceMs = performance.now();
   } else if (e.code === 'KeyE') {
@@ -1474,7 +1483,7 @@ function onKeyDown(e: KeyboardEvent): void {
     e.preventDefault();
     cancelTrigger();
     // Interrupt immediately without resetting the weapon's mechanical fire interval.
-    cancelReload(aim);
+    interruptReload();
     gun.resetStability();
     const ev = c.triggerGuard();
     if (ev) emitFeedback(c, [ev], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
@@ -1488,7 +1497,7 @@ function onKeyDown(e: KeyboardEvent): void {
       impact = undefined;
     } else if (ev && ev.kind !== 'block') {
       cancelTrigger();
-      cancelReload(aim);
+      interruptReload();
       if (ev.isProneFinish) {
         knifeSlashTimer = 0.22;
       } else {
@@ -1533,7 +1542,7 @@ function releaseCombatInputs(): void {
   held.clear();
   breathDown = false;
   knifeHeldSinceMs = 0;
-  if(currentCombat()?.fieldEquipment)cancelReload(aim);
+  if(currentCombat()?.fieldEquipment)interruptReload();
   currentCombat()?.releaseGuard();
 }
 
@@ -1942,6 +1951,7 @@ onUnmounted(() => {
       <div v-if="pauseCaseOpen" class="fr-modal-backdrop" @mousedown.stop>
         <div class="fr-modal">
           <h3>战术暂停 · {{ drill ? drillModes[drillMode] : runNextWave.label }}</h3>
+          <p v-if="runActiveCombat.fieldEquipment" class="fr-desc">弓按住左键蓄力，松开发射。弩按 R 上弦。匕首精防后左键反刺。数字键按本页顺序换装备。</p>
           <p class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
           <p class="fr-desc">鼠标观察，WASD 四向行走，Shift + WASD 闪避。撞箱后按住方向半速绕行。E 蹲伏，空格格挡或弹反，V 挥刀，F 踢击或处决。刀损坏后改用双拳，格挡和精防都会扣血。红线标记最前排活敌，击退后可追击。</p>
           <p v-if="practiceRoom" class="fr-desc">普通格挡后踉跄 0.8 秒，松开空格再按才能恢复防御。蹲躲抓抱可让敌人原地硬直 1 秒，不能踢飞。被抓后撤退计时暂停，挣脱后继续。</p>

@@ -327,7 +327,7 @@ export class FpsArenaEngine {
     if (!this.tactical) return;
     const foe = this.enemies.find((e) => e.uid === enemyUid && e.hp > 0);
     if (foe) {
-      foe.counterWindowMs = Math.max(foe.counterWindowMs ?? 0, this.counterWindowDurationMs);
+      foe.counterWindowMs = Math.max(foe.counterWindowMs ?? 0, this.counterWindowDurationMs+(this.bladePart==='guard'?500:0));
     }
   }
 
@@ -787,7 +787,14 @@ export class FpsArenaEngine {
   }
 
   private delayed=new WeakSet<object>();
+  firstGuardSpent=false;
+  firstAimSpent=false;
+  firstAction='';
+  halfReload=new Set<string>();
   drawTime=0;
+  get bladePart(){return this.blade?this.activeSpecs[this.blade.uid]?.linkedPart:undefined}
+  get preAiming(){return !this.firstAimSpent && this.activeWeapon.linkedPart==='scope' && !!this.activeItem?.loaded && !!this.activeAmmo?.mag}
+
   bladeUid?:string;
   get blade(){
     return this.board.placed.find(i=>this.bladeUid?i.uid===this.bladeUid:i.id==='combat_knife');
@@ -1026,6 +1033,7 @@ export class FpsArenaEngine {
   triggerQuickKnife(mode: 'light' | 'thrust' = 'light'): ArenaEvent[] {
     if (this.paused || this.outcome || !this.tactical) return [];
     if (this.grabbedByUid || this.interaction) return [];
+    if(this.fieldEquipment&&!this.firstAction)this.firstAction=this.knife?'挥刀':'拳击';
     const knifeCost = this.fieldEquipment?1:mode === 'thrust' ? 4 : 2;
     const weak = mode === 'light' && this.knife < knifeCost;
     if (weak) {
@@ -1074,6 +1082,8 @@ export class FpsArenaEngine {
     let rawDmg = mode === 'thrust' ? 38 : 18;
     if (mode === 'thrust' && inOpening) rawDmg = Math.round(rawDmg * 1.35);
     if (finisher) rawDmg = Math.max(rawDmg, mode === 'thrust' ? 58 : 42);
+    const counter=this.fieldEquipment&&this.activeWeapon.id==='combat_knife'&&(target.counterWindowMs??0)>0;
+    if(counter){target.counterWindowMs=0;this.stats.counterHits++;rawDmg=Math.max(rawDmg,65);this.pushLog('精防反刺')}
     rawDmg = this.healthDamage(rawDmg,target);
     const dealt = Math.min(target.hp, rawDmg);
     target.hp = Math.max(0, target.hp - rawDmg);
@@ -1205,7 +1215,7 @@ export class FpsArenaEngine {
   }
 
   private getGuardKnifeCost(perfect = false): number {
-    if(this.fieldEquipment)return perfect?0:2;
+    if(this.fieldEquipment)return perfect?0:this.blade?.upgrade==='tactical'||(this.bladePart==='grip'&&!this.firstGuardSpent)?1:2;
     const durable = this.hasCore('combat_knife', 'durable_grip');
     const cost = this.tactical && !perfect ? 10 : 2;
     const blade = this.board.placed.find(i=>this.catalog?.weapons[i.id]?.resType==='durability');
@@ -1557,6 +1567,7 @@ export class FpsArenaEngine {
     if (this.interaction || (consume && this.grabbedByUid)) return [];
     if (consume) {
       if (!this.consumeResourceForWeapon(weapon)) return [];
+      if(!this.firstAction)this.firstAction=weapon.short;
       this.stats.shotsFired++;
     }
 
@@ -2903,6 +2914,7 @@ export class FpsArenaEngine {
     }
     if (def === 'normal') {
       this.staggerGuard();
+      if(this.fieldEquipment&&!this.unarmed)this.firstGuardSpent=true;
       if (this.unarmed) return this.blockUnarmed(axe.enemyUid, damage, `${axe.enemyUid} 飞斧`, laneSide);
       const hasDurable = this.hasCore('combat_knife', 'durable_grip');
       if (hasDurable) this.recordModTrigger('耐用刀柄');
@@ -3028,6 +3040,7 @@ export class FpsArenaEngine {
 
     if (def === 'normal') {
       this.staggerGuard();
+      if(this.fieldEquipment&&!this.unarmed)this.firstGuardSpent=true;
       if (this.unarmed) return this.blockUnarmed(foe.uid, damage, `${foe.uid} ${foe.spec.name}`, laneSide);
       const hasDurable = this.hasCore('combat_knife', 'durable_grip');
       if (hasDurable) this.recordModTrigger('耐用刀柄');

@@ -5,7 +5,7 @@ import FieldKit from '../../../packages/modules/depth-combat/components/fps/Fiel
 import {resolveSpectrumItemArt,SPECTRUM_ROUTE_ART} from '../../../packages/modules/depth-combat/components/hud/combat-art/spectrum';
 import type { Formula } from '../../../packages/modules/depth-combat/engine/field-kit';
 import {parseMode} from './workshop';
-import {Expedition,defaults,saveKey} from './expedition';
+import {Expedition,defaults,saveKey,benchmark,builds,type Build} from './expedition';
 import source from './mode.yaml?raw';
 import './field.css';
 import {itemArt} from './item-art';
@@ -28,16 +28,19 @@ function sync(){
  try{if(r.result){saved.value='';localStorage.removeItem(saveKey)}
  else if(!r.battle){saved.value=r.checkpoint();localStorage.setItem(saveKey,saved.value)}}catch{warn.value='本次会话无法存档'}
 }
-function begin(resume=false){
+function begin(resume=false,build?:Build){
  const s=Math.max(1,Math.trunc(seed.value)||211);
  try{
- const r=resume?Expedition.resume(content,saved.value):new Expedition(content,s,{...settings.value});
+ const r=resume?Expedition.resume(content,saved.value):build?benchmark(content,s,{...settings.value},build):new Expedition(content,s,{...settings.value});
  seed.value=r.seed;settings.value={...r.settings};
  for(const i of Object.values(r.catalog.items)) i.icon=itemArt(i.id)??resolveSpectrumItemArt(i.id,i.name);
  run.value=r;title.value=false;sync();
  }catch(e){warn.value='读取失败 · '+String(e)}
 }
-function start(){sync();run.value.start();triggerRef(run)}
+function start(){
+ const r=run.value;
+ if(!r.gear.some(i=>r.catalog.items[i.id].type==='weapon'&&i.durability!==0)&&!confirm(r.attacks+'，仍要冒险出战吗？'))return;
+ sync();run.value.start();triggerRef(run)}
 function settle(){run.value.settle();sync();nextTick(expose)}
 function exit(){title.value=true;nextTick(expose)}
 function craft(f:Formula){
@@ -72,12 +75,15 @@ const supply:Record<string,string>={parts:'组件包 · 可制 3 发',sticks:'�
 <p><label><input type="checkbox" v-model="settings.fast"> B 波高速幼体</label>　<label><input type="checkbox" v-model="settings.alternative"> 末波替代维修</label></p>
 <button class="hot" data-testid="empty-start" @click="begin()">空手进入　→</button>
 <button v-if="saved" @click="begin(true)">继续整备</button>
+<div class="quick"><small>第二房后快照　 /　 80 HP　·　3 发枪弹</small><div>
+<button v-for="(spec,id) in builds" :key="id" :data-testid="'build-'+id" @click="begin(false,id)">{{spec[0]}}</button>
+</div></div>
 <p v-if="legacy">已保留旧原型存档，新行动使用独立进度。</p>
 </section>
 <section v-else>
 <small>行动报告　 /　 #{{run.seed}}</small><h1>{{run.result}}</h1>
 <div class="result-line" v-for="(row,j) in run.log" :key="j"><b>{{row.label}} · {{row.result==='victory'?'通过':row.result==='evacuated'?'撤退':'阵亡'}}　{{row.hp}} HP</b>　击杀 {{row.kills}}　发射 {{row.shots}}　承伤 {{row.damage}}　{{row.cause}}
-<div>{{row.loadout}}　{{row.aid}}</div></div>
+<div>首招 {{row.first}}　打断 {{row.interrupts}}　{{row.loadout}}　{{row.aid}}</div></div>
 <button class="hot" @click="begin()">同种子重试</button><button @click="seed=Math.floor(Math.random()*99999)+1;begin()">随机新局</button><button @click="exit">返回标题</button>
 </section>
 <p v-if="warn">{{warn}}</p>
@@ -88,10 +94,24 @@ const supply:Record<string,string>={parts:'组件包 · 可制 3 发',sticks:'�
 <div><b>{{run.remaining?'撤退重整':run.nextWave.enemies.map(e=>e.spec.name).join(' · ')}}</b>
 　{{['铁片贴布条做刀，木板贴绳子做弓，木条束做 4 箭。双击装备武器和箭。','已学弩图纸 · 弩机贴木板制弩，木条束制短矢。也可修弓或留料。'][run.stageIndex]??('随机物 · '+(run.state.drop==='empty'?'无':run.name(run.state.drop))+'　补给 · '+(supply[run.state.picked]??'四选一'))}}
 <span v-if="warn">{{warn}}</span></div>
-<div v-if="run.needsSupply" class="ember-row"><button v-for="(label,id) in supply" :key="id" :data-pick="id" @click="run.pick(String(id));refresh('补给已入包')">{{label}} · 现有 {{run.count(id==='repair'?'scrap':String(id))}}</button></div>
+<div>{{run.attacks}}　<span v-if="run.stageIndex===0">右键举弓，左键按住蓄力、松开发射。数字键切换，Tab 查看操作。</span></div>
+<div v-if="run.needsSupply" class="ember-row"><button v-for="(label,id) in supply" :key="id" :data-pick="id" @click="run.pick(String(id));refresh('补给已入包')">{{label}} · {{run.supplyHint(String(id))}}</button></div>
 <div class="ember-row">
 <button v-for="(n,id) in run.state.pending" :key="id" @click="refresh(run.claim(String(id)))">领取 {{run.name(String(id))}} ×{{n}}</button>
+<template v-if="run.suppliesReady">
+<select v-if="!run.state.swapped" value="" @change="refresh(run.accessory(($event.target as HTMLSelectElement).value))">
+<option value="" disabled>{{run.state.accessory?'交换配件':'选择配件'}} · 本波一次</option>
+<option v-for="([target,note,desc],id) in content.accessories" :key="id" :value="id" :disabled="run.state.accessory===id">{{note}} · {{run.name(target)}} · {{desc}}</option></select>
+<span v-else>{{run.name(run.state.accessory)}} · {{run.board.beltLinks().length?'已连接':'星标需指向对应武器'}}</span>
+<span v-if="!run.state.modified">选中武器可改装一次</span>
+<button v-for="opt in run.aidOptions" :key="opt" @click="refresh(run.rescue(opt))">{{opt==='heal'?'救急到 45 HP':'救急 2 发'}} · 每局一次</button>
+</template>
 <template v-if="i">
+<b v-if="i.upgrade">{{content.modifications[i.upgrade][1]}}</b>
+<template v-if="run.suppliesReady&&!run.state.modified">
+<template v-for="([target,name,desc],id) in content.modifications" :key="id">
+<button v-if="target===i.id" :title="desc" @click="refresh(run.modify(i.uid,String(id)))">{{name}} · {{desc}}</button>
+</template></template>
 <button v-if="content.healing[i.id]" @click="refresh(run.use(i.uid,'heal'))">治疗 +{{Math.min(100-run.hp,content.healing[i.id])}}</button>
 <template v-if="i.id==='crossbow'">
 <button v-for="id in ['bolt','piercer','']" :key="id" @click="refresh(run.preload(i.uid,id))">{{id?'预装'+run.name(id):'卸矢'}}</button>
@@ -100,6 +120,7 @@ const supply:Record<string,string>={parts:'组件包 · 可制 3 发',sticks:'�
 <template v-if="content.tools[i.id]">
 <b>耐久 {{i.durability}} / {{run.max(i)}}</b>
 <button @click="refresh(run.use(i.uid,'repair'))">用{{run.name(content.tools[i.id][1])}}修理</button>
+<button v-if="run.settings.alternative&&run.stageIndex===4&&i.upgrade&&!run.state.alternate&&!run.count(content.tools[i.id][1])" @click="refresh(run.use(i.uid,'repair',true))">替代维修一次</button>
 <button @click="refresh(dismantle(i.uid))">拆解</button>
 </template>
 </template>

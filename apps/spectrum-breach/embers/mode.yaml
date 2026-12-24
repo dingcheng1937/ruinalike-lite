@@ -52,3 +52,21 @@ supply:
   sticks: {sticks: 1}
   repair: {scrap: 1, string: 1}
   green_herb: {green_herb: 1}
+modifications:
+  reinforce: [combat_knife, 加固匕首, 耐久上限加 4]
+  tactical: [combat_knife, 战术匕首, 普挡消耗降为 1]
+  strengthen: [bow, 强化弓, 耐久上限加 4]
+  draw: [bow, 快拉弓, 满蓄 0.60 秒]
+  heavy: [crossbow, 重型弩, 破势提高 40%]
+  crank: [crossbow, 快装弩, 上弦 1.35 秒]
+  stable: [sls_pistol, 稳定枪托, 射速提升 35%]
+  quick: [sls_pistol, 快拔机构, 加快举枪]
+accessories:
+  grip: [combat_knife, 耐用刀柄, 每波首次普挡少耗 1]
+  guard: [combat_knife, 护手, 延长反刺机会半秒]
+  rest: [bow, 箭托, 缩短搭箭时间]
+  sling: [bow, 轻弓带, 降低拉弓移动惩罚]
+  ratchet: [crossbow, 棘轮扣, 上弦过半中断保留半程]
+  scope: [crossbow, 轻型瞄具, 每波首次预装举弩加快]
+  laser: [sls_pistol, 激光瞄具, 缩短收束时间]
+  clip: [sls_pistol, 快装弹夹, 缩短换弹时间]

@@ -11,3 +11,9 @@
 .ember-kit .station{width:min(100%,max(915px,calc((100vh - 354px)*3.5)))}
 .ember-kit .item .caption{white-space:nowrap}
 .result-line{font-size:14px;border-bottom:1px solid #40505b;margin:8px 0}.result-line b{color:#fff}
+
+.quick{margin-top:32px;border-top:1px solid #ffffff24;padding-top:18px}
+.quick div{margin-top:8px}.quick button{font-size:14px;padding:10px 15px;min-width:98px}
+.ember-controls select{padding:7px 10px;max-width:260px;background:#0a1522;color:#b9ead9;border:1px solid #516675}
+.ember-controls button{font-size:13px}.ember-controls span{color:#a6bfce}
+.ember-kit .station:has(.ember-row button){width:min(100%,max(900px,calc((100vh - 400px)*3.5)))}

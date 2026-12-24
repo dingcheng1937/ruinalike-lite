@@ -229,3 +229,123 @@ test('预装换矢、上弦、移走弹药、撤退不复制弹药', () => {
   assert.equal(s.gear[0].loaded, 0);
   assert.equal(s.count('bolt'), 2);
 });
+
+import {
+  benchmark,
+  builds,
+  defaults,
+  type Build,
+} from '../apps/spectrum-breach/embers/expedition.ts';
+import { moveKit } from '../packages/modules/depth-combat/engine/field-kit.ts';
+test('四构筑三掉落共享快照，配件星标旋转和换件，读档不重抽', () => {
+  for (const drop of ['random', 'fixed', 'empty'] as const)
+    for (const id of Object.keys(builds) as Build[]) {
+      const r = benchmark(content, 211, { ...defaults, drop }, id);
+      assert.equal(r.hp, 80);
+      assert.equal(r.count('pistol_round'), 3 + (r.state.drop === 'pistol_round' ? 2 : 0));
+      assert.equal(r.board.beltLinks().length, 1);
+      const part = r.gear.find((i) => i.id === r.state.accessory)!;
+      assert.equal(moveKit(r.board, part.uid, 'gear', part.x, part.y, (part.rotation + 2) % 4), '');
+      assert.equal(r.board.beltLinks().length, 0);
+      r.board.undo();
+      const s = Expedition.resume(content, r.checkpoint());
+      s.start();
+      const a = s.battle!.arena;
+      assert.equal(a.activeWeapon.linkedPart, part.id);
+      assert.equal(a.activeItem!.upgrade, builds[id][1]);
+      if (id === 'bow') assert.equal(a.activeWeapon.drawSeconds, 0.6);
+      if (id === 'crossbow') assert.equal(a.activeWeapon.reloadTime, 1.35);
+      if (id === 'pistol') assert.equal(a.activeAmmo!.mag, 3);
+      a.outcome = 'evacuated';
+      s.settle();
+      assert.ok(s.accessory('grip'));
+      assert.equal(s.state.drop, r.state.drop);
+      s.stageIndex++;
+      s.state.swapped = false;
+      assert.equal(s.accessory('grip'), '');
+      assert.equal(s.count(part.id), 0);
+      assert.ok(s.accessory(part.id));
+      assert.ok(s.board.undo());
+      assert.equal(s.count(part.id), 1);
+      assert.equal(s.state.swapped, false);
+    }
+});
+test('救急 44/45、材料可恢复性、手动拆解与替代维修', () => {
+  const r = new Expedition(content, 211, { ...defaults, drop: 'empty', alternative: true });
+  r.stageIndex = 4;
+  r.unlock();
+  r.grant(content.grants[2]);
+  r.pick('repair');
+  r.hp = 45;
+  assert.deepEqual(r.aidOptions, []);
+  r.hp = 44;
+  assert.deepEqual(r.aidOptions, ['heal']);
+  r.board.tray = r.all.filter((i) => i.id === 'sls_pistol');
+  r.board.rebuildOccupancy();
+  assert.deepEqual(r.aidOptions, ['heal', 'ammo']);
+  assert.equal(r.rescue('ammo'), '');
+  assert.equal(r.count('pistol_round'), 2);
+  assert.ok(r.rescue('heal'));
+  r.board.undo();
+  r.grant({ bow: 1, scrap: 1, arrow: 1 });
+  const bow = r.all.find((i) => i.id === 'bow')!;
+  assert.equal(r.modify(bow.uid, 'strengthen'), '');
+  assert.equal(bow.durability, 8);
+  bow.durability = 0;
+  assert.ok(!Array.from<string>(r.aidOptions).includes('ammo'));
+  assert.equal(r.use(bow.uid, 'repair', true), '');
+  assert.equal(r.count('scrap'), 0);
+  assert.equal(r.use(bow.uid, 'scrap'), '');
+  assert.deepEqual(r.aidOptions, []);
+});
+test('八条改装与八件配件各自生效，未链接或未改装保留原值', () => {
+  for (const [key, [id]] of Object.entries(content.modifications)) {
+    const r = new Expedition(content, 211);
+    r.stageIndex = 2;
+    r.state.picked = 'repair';
+    r.grant({ [id]: 1 });
+    const uid = equip(r, id);
+    const i = r.gear[0];
+    if (i.durability) i.durability--;
+    const before = i.durability;
+    r.start();
+    const base = r.battle!.arena.activeWeapon;
+    r.battle = undefined;
+    assert.equal(r.modify(uid, key), '');
+    assert.ok(r.modify(uid, key));
+    r.start();
+    const a = r.battle!.arena,
+      w = a.activeWeapon;
+    if (key === 'strengthen' || key === 'reinforce') assert.equal(i.durability, before! + 4);
+    if (key === 'quick') assert.ok(w.adsSpeed > base.adsSpeed);
+    if (key === 'stable') assert.ok(w.rpm > base.rpm);
+    if (key === 'draw') assert.ok(w.drawSeconds! < base.drawSeconds!);
+    if (key === 'heavy') assert.equal(w.stanceMultiplier, 1.4);
+    if (key === 'crank') assert.ok(w.reloadTime < base.reloadTime);
+    if (key === 'tactical') assert.equal(a['getGuardKnifeCost'](false), 1);
+  }
+  for (const [key, [id]] of Object.entries(content.accessories)) {
+    const r = new Expedition(content, 211);
+    r.stageIndex = 2;
+    r.state.picked = 'repair';
+    r.grant({ [id]: 1 });
+    equip(r, id);
+    assert.equal(r.accessory(key), '');
+    equip(r, key);
+    r.start();
+    const a = r.battle!.arena;
+    assert.equal(a.activeWeapon.linkedPart, key);
+    if (key === 'grip') {
+      assert.equal(a['getGuardKnifeCost'](), 1);
+      a.firstGuardSpent = true;
+      assert.equal(a['getGuardKnifeCost'](), 2);
+    }
+    if (key === 'guard') {
+      a['grantCounterReward'](a.enemies[0].uid);
+      assert.equal(a.enemies[0].counterWindowMs, 2000);
+    }
+    if (key === 'rest') assert.equal(a.activeWeapon.rpm, 200);
+    if (key === 'clip') assert.ok(a.activeWeapon.reloadTime < 1.55);
+    if (key === 'laser') assert.ok(a.activeWeapon.focusDuration < 0.65);
+  }
+});

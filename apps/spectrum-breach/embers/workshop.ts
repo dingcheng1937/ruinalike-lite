@@ -30,6 +30,8 @@ export const contentSchema = z.object({
   drops: z.array(id).length(10),
   fixed: z.array(id).length(3),
   supply: z.record(id, grant),
+  modifications: z.record(id, z.tuple([id, id, id])),
+  accessories: z.record(id, z.tuple([id, id, id])),
   healing: grant,
   tools: z.record(id, z.tuple([n, id, n, id])),
   recipes: z.record(id, z.tuple([n, id, id.optional()])),
@@ -40,32 +42,43 @@ export function parseMode(source: string) {
 }
 export type Content = ReturnType<typeof parseMode>;
 export function catalogFor(c: Content) {
-  const items = Object.fromEntries(
-    Object.entries(c.items).map(([id, [name, type, w, h, stackLimit]]) => {
-      const recipe = c.recipes[id];
-      const description = recipe
-        ? '制作 ' +
-          recipe[0] +
-          ' 份 · ' +
-          recipe
-            .slice(1)
-            .map((k) => c.items[String(k)][0])
-            .join(' + ')
-        : name;
-      return [
-        id,
-        {
+  const items: Record<string, import('../../../packages/schema/grid-case.ts').CaseItemDef> =
+    Object.fromEntries(
+      Object.entries(c.items).map(([id, [name, type, w, h, stackLimit]]) => {
+        const recipe = c.recipes[id];
+        const description = recipe
+          ? '制作 ' +
+            recipe[0] +
+            ' 份 · ' +
+            recipe
+              .slice(1)
+              .map((k) => c.items[String(k)][0])
+              .join(' + ')
+          : name;
+        return [
           id,
-          name,
-          type,
-          stackLimit,
-          description,
-          shapePattern: Array(h).fill('▣'.repeat(w)).join('\n'),
-          healAmount: c.healing[id],
-        },
-      ];
-    }),
-  );
+          {
+            id,
+            name,
+            type,
+            stackLimit,
+            description,
+            shapePattern: Array(h).fill('▣'.repeat(w)).join('\n'),
+            healAmount: c.healing[id],
+          },
+        ];
+      }),
+    );
+  for (const [id, [target, name, effect]] of Object.entries(c.accessories)) {
+    items[id] = {
+      id,
+      name,
+      type: 'attachment',
+      description: c.items[target][0] + ' · ' + effect,
+      shapePattern: '▣☆',
+      adjacencyMod: { targetIds: [target] },
+    };
+  }
   const recipes = Object.entries(c.recipes).map(([resultId, r]) => ({
     id: resultId,
     resultId,
@@ -201,7 +214,10 @@ export class Workshop {
     return f ? this.craft(f) : '同页材料需贴边并解锁';
   }
   max(i: CaseInstance) {
-    return (this.content.tools[i.id]?.[0] ?? 0) + (i.upgrade === 'reinforce' ? 4 : 0);
+    return (
+      (this.content.tools[i.id]?.[0] ?? 0) +
+      (i.upgrade === 'reinforce' || i.upgrade === 'strengthen' ? 4 : 0)
+    );
   }
   use(uid: string, verb: 'heal' | 'repair' | 'scrap', substitute = false) {
     const i = this.all.find((i) => i.uid === uid);
