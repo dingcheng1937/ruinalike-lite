@@ -1545,6 +1545,8 @@ function toggleTacticalPause(): void {
 }
 
 const debugHost = window as unknown as Record<string, unknown>;
+const previousText = debugHost.render_game_to_text;
+const previousAdvance = debugHost.advanceTime;
 const enableTestHook = typeof __RUINALIKE_TEST_HOOK__ === 'undefined' || __RUINALIKE_TEST_HOOK__;
 
 onMounted(() => {
@@ -1768,8 +1770,10 @@ onUnmounted(() => {
   window.removeEventListener('blur', releaseCombatInputs);
   if (enableTestHook) {
     delete debugHost.__fpsRunDebug;
-    delete debugHost.render_game_to_text;
-    delete debugHost.advanceTime;
+    if (previousText) debugHost.render_game_to_text = previousText;
+    else delete debugHost.render_game_to_text;
+    if (previousAdvance) debugHost.advanceTime = previousAdvance;
+    else delete debugHost.advanceTime;
   }
 });
 </script>
