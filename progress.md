@@ -3,7 +3,8 @@ Original prompt: 用 TODO / DONE / GOAL 清单管理任务。继续开发，使�
 ## GOAL · 走廊左右各 90° 视角试玩
 - **已定**　玩家偏好 B 版 45° 分区移动。保留 B 版原操作，另加 `aim=center` 对比中央瞄准与相对鼠标输入，尚未决定默认瞄准方式。
 - **DONE**　复用 CorridorMovement、SpectrumRunView、FirearmMotion 和原弹道。点击锁定后开始，准星保持中央，晃动和后坐体现在镜头。110 项定向测试、类型检查、定向 lint、浏览器中央命中与 B 版对照通过。实测四枪、近战、锁定失败降级和暂停恢复。
-- **TODO · 真人试玩**　[中央瞄准](http://127.0.0.1:5176/?drill=firearms&room=wide_hall&camera=90&wasd=turn&aim=center) 与 [原 B 版](http://127.0.0.1:5176/?drill=firearms&room=wide_hall&camera=90&wasd=turn)。对比预瞄、跟枪、放枪和转向灵敏度，反馈后由 Codex 高推理档调整。
+- **DONE · 鼠标锁定**　中央瞄准只在战斗区持有 Pointer Lock 时运行，移除未锁定的窗口试玩。倒下自动重开保留锁定，失焦或脱锁清空输入并暂停。Chromium 验证跨窗口边界甩枪、拒绝后重试、失焦恢复、倒下重开和原 B 版对照，110 项定向测试、类型检查与定向 lint 通过。
+- **TODO · 真人试玩**　[中央瞄准](http://127.0.0.1:5176/?drill=firearms&room=wide_hall&camera=90&wasd=turn&aim=center) 与 [原 B 版](http://127.0.0.1:5176/?drill=firearms&room=wide_hall&camera=90&wasd=turn)。在内嵌窗口确认连续甩枪与重开时鼠标不脱出，对比预瞄、跟枪、放枪和转向灵敏度，反馈后由 Codex 高推理档调整。
 - **已定**　Spectrum 原入口仍为 ±42°。`camera=90` 保留固定 WASD，另加 `wasd=turn` 对比分区移动。箭头始终指向走廊推进方向。
 - **DONE**　分区版水平转角超过 45° 时，按住的方向键也随即旋转 90°。闪避起步锁向。复用 CorridorMovement、SpectrumRunView 和 MovementHud。88 项定向测试、类型检查及定向 lint 通过。浏览器对比 44.2° 和 46.6°、左右极限、按键提示、闪避、举枪、暂停与 Q 回正通过。
 - **DONE**　修复边缘持续转头造成的中间 68% 横向无响应。复用 CorridorMovement 和 SpectrumRunView，按鼠标位置渐进转到 ±90°，移回中央回正。Q 立即回正，指针移回中央恢复跟随。举枪时保留微调，主动向边缘推才转头。

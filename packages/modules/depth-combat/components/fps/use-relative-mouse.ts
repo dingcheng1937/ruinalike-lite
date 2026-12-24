@@ -1,49 +1,67 @@
 import { computed, onBeforeUnmount, onMounted, ref, type Ref } from 'vue';
 
-/** Pointer capture belongs to this combat stage, never to menus or other games. */
+/** Only the combat stage may own pointer lock. A hidden cursor alone can still leave the window. */
 export function useRelativeMouse(
   stage: Ref<HTMLElement | null>,
   enabled: boolean,
   releaseInputs: () => void,
 ) {
-  const mode = ref<'idle' | 'requesting' | 'locked' | 'failed' | 'windowed'>('idle');
-  const waiting = computed(() => enabled && mode.value !== 'locked' && mode.value !== 'windowed');
+  const mode = ref<'idle' | 'requesting' | 'locked' | 'failed' | 'lost'>('idle');
+  const waiting = computed(() => enabled && mode.value !== 'locked');
   const ownsLock = () => !!stage.value && document.pointerLockElement === stage.value;
+  let timeout: number | undefined;
 
   function release() {
     if (!enabled) return;
+    window.clearTimeout(timeout);
     mode.value = 'idle';
     if (ownsLock()) document.exitPointerLock();
   }
 
+  function suspend() {
+    if (mode.value !== 'locked' && mode.value !== 'requesting') return;
+    release();
+    mode.value = 'lost';
+    releaseInputs();
+  }
+
+  function visibilityChanged() {
+    if (document.hidden) suspend();
+  }
+
   function changed() {
     if (ownsLock()) {
+      window.clearTimeout(timeout);
       if (mode.value === 'requesting') mode.value = 'locked';
       else if (mode.value !== 'locked') document.exitPointerLock();
     } else if (mode.value === 'locked') {
-      mode.value = 'idle';
-      releaseInputs();
+      suspend();
     }
+  }
+
+  // A frame or an input event can arrive before the queued pointerlockchange.
+  function ready() {
+    if (mode.value === 'locked' && !ownsLock()) suspend();
+    return !waiting.value;
   }
 
   function failed() {
-    if (mode.value === 'requesting') mode.value = 'failed';
+    if (mode.value !== 'requesting') return;
+    window.clearTimeout(timeout);
+    if (ownsLock()) changed();
+    else mode.value = 'failed';
   }
 
   async function capture() {
-    if (!enabled || !stage.value || mode.value === 'requesting') return;
+    if (!enabled || !stage.value || mode.value === 'requesting' || mode.value === 'locked') return;
     mode.value = 'requesting';
+    // Some embedded browsers return void and never send an error event.
+    timeout = window.setTimeout(failed, 10000);
     try {
       await stage.value.requestPointerLock();
+      if (ownsLock()) changed();
     } catch {
       failed();
-    }
-  }
-
-  function leaveWindow() {
-    if (mode.value === 'windowed') {
-      release();
-      releaseInputs();
     }
   }
 
@@ -51,14 +69,16 @@ export function useRelativeMouse(
     onMounted(() => {
       document.addEventListener('pointerlockchange', changed);
       document.addEventListener('pointerlockerror', failed);
-      window.addEventListener('blur', release);
+      document.addEventListener('visibilitychange', visibilityChanged);
+      window.addEventListener('blur', suspend);
     });
     onBeforeUnmount(() => {
       release();
       document.removeEventListener('pointerlockchange', changed);
       document.removeEventListener('pointerlockerror', failed);
-      window.removeEventListener('blur', release);
+      document.removeEventListener('visibilitychange', visibilityChanged);
+      window.removeEventListener('blur', suspend);
     });
   }
-  return { mode, waiting, capture, release, leaveWindow };
+  return { mode, waiting, capture, release, ready };
 }

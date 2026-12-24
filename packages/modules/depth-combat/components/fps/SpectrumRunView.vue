@@ -140,6 +140,7 @@ const turnControls = wideLook && new URLSearchParams(location.search).get('wasd'
 const centerAim = turnControls && new URLSearchParams(location.search).get('aim') === 'center';
 const pointer = useRelativeMouse(stageEl, centerAim, releaseCombatInputs);
 const { waiting: waitingForMouse, mode: mouseMode } = pointer;
+const trialUrl = location.href;
 let deltaX = 0, deltaY = 0;
 let travelX = 0, travelY = 0;
 if (meleeKit && !props.drill && !props.battle) run.applyPreset('melee');
@@ -932,21 +933,24 @@ function fireRailgun(c: FpsArenaEngine, charge: number): void {
 }
 
 function checkCombatEnd(c: FpsArenaEngine): void {
-  if (c.outcome) pointer.release();
   if (props.battle) {
     if (props.battle.more && c.corridor?.cleared && !c.outcome) c.outcome = 'victory';
     if (c.outcome && !pendingCompleteTimer) {
+      pointer.release();
       releaseCombatInputs();
       pendingCompleteTimer = window.setTimeout(() => emit('settle'), 450);
     }
     return;
   }
   if (practiceRoom && (c.outcome === 'evacuated' || c.outcome === 'victory')) {
+    pointer.release();
     roomResult.value = c.outcome === 'victory' ? '已通过房间'
       : '已撤退 · 残敌 ' + (c.buildBattleReport().remainingEnemies?.length ?? 0) + ' 人';
     return;
   }
   if (c.outcome && !pendingCompleteTimer) {
+    // A drill that restarts automatically keeps the same stage and pointer lock.
+    if (!props.drill || drillMode.value === PARTS_DRILL) pointer.release();
     if (props.drill && drillMode.value === PARTS_DRILL) {
       const result = c.outcome === 'victory' ? '击杀' : '倒下';
       partsResult.value = `${result} · ${c.stats.shotsFired} 发 · 失血 ${c.stats.damageTaken} · ${(c.elapsedMs / 1000).toFixed(1)} 秒`;
@@ -992,7 +996,7 @@ function tickFrame(now: number): void {
   const frameDt = lastFrameTs > 0 ? Math.min(0.05, (now - lastFrameTs) / 1000) : 0.016;
   lastFrameTs = now;
   const locked = !!currentCombat()?.interaction;
-  const rawDt = locked ? 0 : frameDt;
+  const rawDt = !pointer.ready() || locked ? 0 : frameDt;
   if (impact && !pauseCaseOpen.value) impact.timer = Math.max(0, impact.timer - rawDt);
   if (kickTimer > 0 && !pauseCaseOpen.value) kickTimer = Math.max(0, kickTimer - rawDt);
   if (!pauseCaseOpen.value) {
@@ -1443,7 +1447,7 @@ function slotArt(key: string, label: string): string {
 function onMouseMove(e: MouseEvent): void {
   if (currentCombat()?.interaction) return;
   if (centerAim) {
-    if (waitingForMouse.value || pauseCaseOpen.value || currentCombat()?.outcome) return;
+    if (!pointer.ready() || pauseCaseOpen.value || currentCombat()?.outcome) return;
     deltaX += e.movementX;
     deltaY += e.movementY;
     travelX += e.movementX;
@@ -1464,7 +1468,7 @@ function onMouseMove(e: MouseEvent): void {
 }
 
 function onMouseDown(e: MouseEvent): void {
-  if (run.phase !== 'combat' || pauseCaseOpen.value || waitingForMouse.value) return;
+  if (run.phase !== 'combat' || pauseCaseOpen.value || !pointer.ready()) return;
   const c = currentCombat();
   if (!c || c.paused || c.outcome || c.grabbedByUid || c.interaction) return;
   if (!centerAim) onMouseMove(e);
@@ -1510,6 +1514,7 @@ function onMouseDown(e: MouseEvent): void {
 }
 
 function onMouseUp(e: MouseEvent): void {
+  if (!pointer.ready()) return;
   if (e.button === 0) {
     const c=currentCombat();
     if(c?.activeWeapon.drawSeconds&&mouseDown&&weaponRaised(c))firePrimary(c.drawFraction);
@@ -1533,7 +1538,7 @@ function onKeyDown(e: KeyboardEvent): void {
     toggleTacticalPause();
     return;
   }
-  if (pauseCaseOpen.value || waitingForMouse.value || c.outcome) return;
+  if (pauseCaseOpen.value || !pointer.ready() || c.outcome) return;
   if (c.interaction && !c.canStruggle) return;
   if (wideLook && c.corridor && !c.interaction && e.code === 'KeyQ') {
     deltaX = 0;
@@ -1623,6 +1628,7 @@ function onKeyDown(e: KeyboardEvent): void {
 }
 
 function onKeyUp(e: KeyboardEvent): void {
+  if (!pointer.ready()) return;
   currentCombat()?.corridor?.key(e.code, false);
   held.delete(e.code);
   if (e.code === 'KeyC') breathDown = false;
@@ -1719,7 +1725,7 @@ onMounted(() => {
   window.addEventListener('mouseup', onMouseUp);
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
-  window.addEventListener('blur', releaseCombatInputs);
+  if (!centerAim) window.addEventListener('blur', releaseCombatInputs);
   if (enableTestHook) {
     debugHost.__fpsRunDebug = () => {
       const kit = packView.value?.displayBoard() ?? run.board;
@@ -1955,7 +1961,6 @@ onUnmounted(() => {
       :class="{ 'is-paused': pauseCaseOpen || waitingForMouse }"
       data-testid="run-combat"
       @mousemove="onMouseMove"
-      @mouseleave="pointer.leaveWindow"
       @mousedown="onMouseDown"
       @contextmenu.prevent
     >
@@ -1966,17 +1971,18 @@ onUnmounted(() => {
       <template v-if="centerAim && !pauseCaseOpen && !runActiveCombat.outcome">
         <div v-if="waitingForMouse" class="fr-mouse-gate" @mousedown.stop>
           <div>
-            <strong>中央瞄准</strong>
-            <p>移动鼠标转头，按住右键精瞄。超过 45° 时 WASD 随视角转向。</p>
+            <strong>{{ mouseMode === 'lost' ? '鼠标已释放 · 战斗暂停' : '中央瞄准' }}</strong>
+            <template v-if="mouseMode === 'failed'">
+              <p role="alert">未能锁定鼠标，战斗已暂停。请重试，或复制下方链接到 Edge 或 Chrome 打开。</p>
+              <input aria-label="试玩链接" readonly :value="trialUrl" @click="($event.target as HTMLInputElement).select()" />
+            </template>
+            <p v-else>移动鼠标转头，按住右键精瞄。超过 45° 时 WASD 随视角转向。</p>
             <button type="button" class="fr-primary-btn" data-testid="capture-mouse"
               :disabled="mouseMode === 'requesting'" @click="pointer.capture">
-              {{ mouseMode === 'requesting' ? '正在锁定鼠标…' : '点击锁定鼠标并进入战斗' }}
+              {{ mouseMode === 'requesting' ? '正在锁定鼠标…' : mouseMode === 'failed' ? '重试锁定'
+                : mouseMode === 'lost' ? '重新锁定并继续' : '点击锁定鼠标并进入战斗' }}
             </button>
             <small>Q 回正　·　Tab 暂停　·　Esc 释放鼠标</small>
-            <template v-if="mouseMode === 'failed'">
-              <p role="alert">浏览器未锁定鼠标。可重试，或在窗口内移动鼠标试玩。</p>
-              <button class="fr-btn" type="button" @click="mouseMode = 'windowed'">窗口内试玩</button>
-            </template>
           </div>
         </div>
         <i v-else class="fr-center-dot" aria-hidden="true" />
@@ -2528,6 +2534,10 @@ onUnmounted(() => {
 }
 .fr-mouse-gate strong { font-size: 20px; letter-spacing: .12em; }
 .fr-mouse-gate p { margin: 10px 0 18px; font-size: 14px; }
+.fr-mouse-gate input {
+  display: block; box-sizing: border-box; width: 100%; margin-bottom: 16px; padding: 8px;
+  background: #040e14; color: #b2cdcf; border: 1px solid #84d7cc69; user-select: text;
+}
 .fr-mouse-gate small { display: block; margin-top: 16px; color: #b2cdcf; }
 .fr-mouse-gate button { margin: auto; }
 .fr-forward {
