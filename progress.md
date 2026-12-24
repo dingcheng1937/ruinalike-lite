@@ -2,11 +2,15 @@ Original prompt: 用 TODO / DONE / GOAL 清单管理任务。继续开发，使�
 
 ## GOAL · 走廊 FPS 合流与内容压测
 
-按[路线图](docs/corridor-fps-roadmap.md)推进。**1A** 新建独立 `corridor-fps` 模块，冻结 `depth-combat` 老战斗，Spectrum 作为战斗沙盒。**2A** 首轮装备 Schema 限现代枪械、刀拳体术、网格配件、消耗品和合成。**3A** 先合流，再集中真人试玩，按 G1–G4 分阶段放行。
+按[路线图](docs/corridor-fps-roadmap.md)推进。
+
+- **1A** 新建独立 `corridor-fps` 模块，冻结 `depth-combat` 老战斗，Spectrum 作为战斗沙盒。
+- **2A** 首轮装备 Schema 限现代枪械、刀拳体术、网格配件、消耗品和合成。
+- **3A** 先合流，再集中真人试玩，按 G1–G4 分阶段放行。
 
 ## TODO · Phase 1
 
-- [ ] 四种房型、后墙撤离、残敌快照和代表帧复核。
+- [ ] 1.3、1.4、1.6 四种房型渲染、独立对照、后墙提示和代表帧复核。
 - [ ] G1 真人各玩一局，判断后墙压力、撤离是否合理和需要重调的房型。放行后才进入 Phase 2。
 
 ## DONE · 基线与 Phase 1
@@ -14,6 +18,7 @@ Original prompt: 用 TODO / DONE / GOAL 清单管理任务。继续开发，使�
 - [x] 0.3 三游戏严格校验、8 份 Schema、图、类型、lint、275 项单测、3 份通关脚本与 Spectrum E2E 通过。4 条既有警告，见 `artifacts/reports/0.3/codebuddy.md`。
 - [x] 1.1–1.2 可选房型与固定掩体。移动测试 13/13，原 9 项断言不变，200 × 100 次随机输入通过。
 
+- [x] 1.5 走廊撤离判定与残敌快照，含末帧受击中断、离区、松键、失焦、禁撤。类型检查与移动测试 17/17 通过，待界面联验。
 - [x] 归档原计划，在 README 和模块规范登记冻结范围。
 
 ## 上一轮 · 《封锁异域》统一战斗版本

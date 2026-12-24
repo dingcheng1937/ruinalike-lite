@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CORRIDOR_ROOMS } from '../packages/combat-core/corridor-rooms.ts';
+import { FpsRunController } from '../packages/modules/depth-combat/engine/fps-run.ts';
+import { PART_DRILL_THROWER } from '../packages/modules/depth-combat/engine/fps-arena-types.ts';
+import { CORRIDOR_ROOMS, type CorridorRoomConfig } from '../packages/combat-core/corridor-rooms.ts';
 import {
   BAY,
   HALF,
@@ -290,4 +292,91 @@ test('200 seeds × 100 inputs stay between walls, solid boxes and a moving front
       }
     }
   }
+});
+
+function encounter(room: CorridorRoomConfig = CORRIDOR_ROOMS.narrow_corridor) {
+  const run = new FpsRunController(42);
+  run.nextWave = {
+    key: 'drill', label: '撤离测试', desc: '',
+    enemies: [6, 8].map(distance => ({ spec: PART_DRILL_THROWER, distance })),
+  };
+  const combat = run.startCombat('practice', room);
+  for (const e of combat.enemies) e.restMs = 60000;
+  return combat;
+}
+
+test('only an open rear door permits escape, even if legacy retreat is set', () => {
+  for (const room of [CORRIDOR_ROOMS.sealed_room, CORRIDOR_ROOMS.narrow_corridor]) {
+    const c = encounter(room);
+    const p = c.corridor!;
+    c.withdrawing = true;
+    p.key('KeyG', true);
+    c.step(3);
+    assert.equal(c.outcome, null);
+    p.z = room.backwardLimit;
+    p.x = 1.2;
+    c.step(3);
+    assert.equal(c.outcome, null);
+    p.x = 0;
+    c.step(3);
+    assert.equal(c.outcome, room.canEvacuate ? 'evacuated' : null);
+  }
+});
+
+test('release, movement, losing focus and a hit on the final frame cancel retreat', () => {
+  const c = encounter();
+  const p = c.corridor!;
+  p.z = p.backwardLimit;
+  for (const interrupt of [() => p.key('KeyG', false), () => p.release(), () => { p.z = 0; }]) {
+    p.key('KeyG', true);
+    c.step(1);
+    assert.equal(p.exitProgressMs, 1000);
+    interrupt();
+    c.step(.01);
+    assert.equal(p.exitProgressMs, 0);
+    p.z = p.backwardLimit;
+  }
+  p.key('KeyG', true);
+  c.step(c.exitMs / 1000 - .01);
+  const hp = c.hp;
+  c.incomingAxes.push({ id: 'last', enemyUid: 'E1', startDist: 3, progress: .99,
+    durationMs: 100, damage: 10, xOffset: 0, defended: null });
+  c.step(.02);
+  assert.ok(c.hp < hp);
+  assert.equal(p.exitProgressMs, 0);
+  assert.equal(c.outcome, null);
+});
+
+test('exit report preserves only survivors and copies part damage and health', () => {
+  const c = encounter();
+  c.enemies[1].hp = 0;
+  const e = c.enemies[0];
+  e.hp = 27;
+  e.limbHits = { hand: 1, legs: 2 };
+  const p = c.corridor!;
+  p.key('KeyS', true);
+  c.step(1.5);
+  assert.ok(p.inExitZone && p.rearBlocked);
+  p.key('KeyG', true);
+  c.step(c.exitMs / 1000);
+  const report = c.buildBattleReport();
+  assert.equal(report.outcome, 'evacuated');
+  e.limbHits.hand = 2;
+  assert.deepEqual(report.remainingEnemies, [{
+    uid: e.uid, specId: e.spec.id, hp: 27, shieldHp: 0, limbHits: { hand: 1, legs: 2 },
+  }]);
+});
+
+test('fixed cover damage, front line and enemy bounds follow the active room', () => {
+  const c = encounter(CORRIDOR_ROOMS.wide_hall);
+  const p = c.corridor!;
+  p.key('KeyW', true);
+  p.advance(c.tactical!, 3, 2);
+  near(p.z, .45);
+  assert.ok(p.frontBlocked);
+  assert.equal(p.trace(2.8, 0, 2.8, 6)?.bay, 1);
+  p.damageBox(1, 100);
+  assert.equal(p.trace(2.8, 0, 2.8, 6), undefined);
+  p.push(c.enemies[0], 100);
+  near(p.z + c.enemies[0].distance, p.frontWallLimit);
 });

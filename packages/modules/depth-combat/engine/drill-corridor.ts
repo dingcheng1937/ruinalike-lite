@@ -1,15 +1,11 @@
 import {
   BAY,
   CorridorMovement,
-  HALF,
-  RADIUS,
   type Crate,
 } from '../../../combat-core/corridor-movement.ts';
 import { approachPosition, type TacticalPlayer } from '../../../combat-core/tactical.ts';
 import type { ArenaIncomingAxe, ArenaEnemy } from './fps-arena-types.ts';
-
-const limit = HALF - RADIUS;
-const clamp = (x: number) => Math.max(-limit, Math.min(limit, x));
+import type { CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
 
 /** The player and boxes use world metres. Arena distances stay relative to the player. */
 export class DrillCorridor extends CorridorMovement {
@@ -99,17 +95,19 @@ export class DrillCorridor extends CorridorMovement {
           b.z > this.z + e.distance &&
           b.z - b.half - 0.26 < this.z + distance,
       );
+    distance = Math.min(distance, this.frontWallLimit - this.z);
     e.distance = box ? Math.max(e.distance, box.z - box.half - 0.26 - this.z) : distance;
   }
   moved = false;
 
-  constructor(seed: number) {
-    super(seed);
+  constructor(seed: number, room?: CorridorRoomConfig) {
+    super(seed, room);
     this.refresh();
   }
 
   override boxAt(bay: number) {
     const box = super.boxAt(bay);
+    if (this.room) return box;
     // Keep the firing line and the right hand barrel clear in the opening formation.
     if (bay === 0) return { ...box, x: -1.62, z: 2.9 };
     if (bay === 1) return { ...box, x: -1.64, half: 0.5, z: 9.2 };
@@ -118,17 +116,17 @@ export class DrillCorridor extends CorridorMovement {
 
   private refresh() {
     const bay = Math.floor(this.z / BAY);
-    this.bays = Array.from({ length: 9 }, (_, i) => this.boxAt(bay + 6 - i));
+    this.bays = this.room ? [...this.room.covers].sort((a, b) => b.z - a.z) : Array.from({ length: 9 }, (_, i) => this.boxAt(bay + 6 - i));
     this.boxes = this.bays.filter((b) => this.solid(b));
   }
 
   advance(player: TacticalPlayer, dt: number, nearest = Infinity) {
     const { x, z } = this;
-    this.forwardLimit = z + Math.max(0, nearest - 1.55);
+    this.forwardLimit = Math.min(this.frontWallLimit, z + Math.max(0, nearest - 1.55));
     this.allowSlide = !player.crouching;
     const forward = (this.dodging || this.direction) === 'KeyW';
     this.step(dt);
-    const stopped = forward && this.blocked && this.z >= this.forwardLimit - 1e-6;
+    const stopped = this.forwardLimit < this.frontWallLimit && forward && this.blocked && this.z >= this.forwardLimit - 1e-6;
     this.frontFlash = stopped && !this.frontBlocked ? 1 : Math.max(0, this.frontFlash - dt * 3);
     this.frontBlocked = stopped;
     if (this.debris && (this.debris.age += dt) > 0.38) this.debris = undefined;
@@ -152,6 +150,22 @@ export class DrillCorridor extends CorridorMovement {
         : 1.56;
     player.crouchProgress = approachPosition(player.crouchProgress, (1.56 - eye) / 0.47, dt * 8);
     return this.z - z;
+  }
+
+  exitHeld = false;
+  exitProgressMs = 0;
+
+  override key(code: string, down: boolean) {
+    if (!this.room || code !== 'KeyG') return super.key(code, down);
+    this.exitHeld = down && this.room.canEvacuate;
+    if (!this.exitHeld) this.exitProgressMs = 0;
+    return true;
+  }
+
+  override release() {
+    super.release();
+    this.exitHeld = false;
+    this.exitProgressMs = 0;
   }
 
   private sinceContactMs = Infinity;
@@ -191,6 +205,7 @@ export class DrillCorridor extends CorridorMovement {
     for (let start = 0; start < melee.length; start += 3) {
       const row = melee.slice(start, start + 3).sort((a, b) => (a.lanePosition ?? 0) - (b.lanePosition ?? 0));
       const half = (row.length - 1) * .33;
+      const limit = this.limit;
       const center = Math.max(-limit + half, Math.min(limit - half, this.x));
       row.forEach((e, i) => this.rows.set(e, center - half + .66 * i));
     }
@@ -269,6 +284,7 @@ export class DrillCorridor extends CorridorMovement {
               ? -this.x * 0.4
               : this.x);
       const path = cover || smash ? target : this.steer(e, target);
+      const limit = this.limit;
       const next = approachPosition(x, path, dt * (ranged ? 1.9 : 1.72));
       const overlap = living.find(
         (o) =>
@@ -324,8 +340,13 @@ export class DrillCorridor extends CorridorMovement {
   // Move towards a clear edge before crossing a crate's depth, including after knockback.
   steer(e: ArenaEnemy, target: number) {
     const z = this.z + e.distance;
-    const box = this.boxAt(Math.floor(z / BAY));
-    if (!this.solid(box)) return clamp(target);
+    const limit = this.limit;
+    const clamp = (x: number) => Math.max(-limit, Math.min(limit, x));
+    const box = this.room
+      ? this.boxes.filter(b => z >= b.z - b.half - .28 && z <= b.z + b.half + 1.78)
+          .sort((a, b) => Math.abs(a.x - (e.lanePosition ?? 0)) - Math.abs(b.x - (e.lanePosition ?? 0)))[0]
+      : this.boxAt(Math.floor(z / BAY));
+    if (!box || !this.solid(box)) return clamp(target);
     const extent = box.half + 0.28;
     if (z < box.z - extent || z > box.z + extent + 1.5) return clamp(target);
     const left = box.x - extent,
@@ -337,10 +358,15 @@ export class DrillCorridor extends CorridorMovement {
   }
 
   resolveEnemy(e: ArenaEnemy, previousZ: number) {
+    if (this.room && this.z + e.distance > this.frontWallLimit) {
+      e.distance = e.visualDistance = this.frontWallLimit - this.z;
+    }
     const z = this.z + e.distance;
-    const x = (e.lanePosition = clamp(e.lanePosition ?? 0));
-    const box = this.boxAt(Math.floor(z / BAY));
-    if (!this.solid(box)) return;
+    const x = (e.lanePosition = Math.max(-this.limit, Math.min(this.limit, e.lanePosition ?? 0)));
+    const box = this.room
+      ? this.boxes.find(b => Math.max(Math.abs(x - b.x), Math.abs(z - b.z)) < b.half + .26)
+      : this.boxAt(Math.floor(z / BAY));
+    if (!box || !this.solid(box)) return;
     const extent = box.half + 0.26;
     if (Math.abs(x - box.x) >= extent || Math.abs(z - box.z) >= extent) return;
     if (Math.abs(previousZ - box.z) >= extent) {

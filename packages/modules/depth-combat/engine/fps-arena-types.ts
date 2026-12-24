@@ -316,7 +316,16 @@ export interface ArenaStats {
   injuries: ArenaInjuryEntry[];
 }
 
+export interface CorridorSurvivor {
+  uid: string;
+  specId: string;
+  hp: number;
+  shieldHp: number;
+  limbHits: { hand: number; legs: number };
+}
+
 export interface ArenaBattleReport {
+  remainingEnemies?: CorridorSurvivor[];
   outcome: 'victory' | 'defeated' | 'evacuated';
   durationSec: number;
   mutator?: CorridorMutatorDef;

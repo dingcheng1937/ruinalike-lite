@@ -1,4 +1,5 @@
 import { projectTacticalEnemy, TACTICAL_LANE_WIDTH, TACTICAL_ROOMS, type TacticalRoom } from '../../../combat-space/tactical-projection.ts';
+import type { CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
 import { DrillCorridor, axePoint } from './drill-corridor.ts';
 import { kitBonus } from './field-kit.ts';
 import type { GridCaseCatalog } from '../../../schema/grid-case.ts';
@@ -108,8 +109,8 @@ export class FpsArenaEngine {
     return !!this.grabbedByUid && (!this.interaction || this.interaction.ms >= GRAB.latchMs);
   }
 
-  enableCorridor(seed: number) {
-    this.corridor = new DrillCorridor(seed);
+  enableCorridor(seed: number, room?: CorridorRoomConfig) {
+    this.corridor = new DrillCorridor(seed, room);
     for (const e of this.enemies) {
       e.lanePosition = Math.max(-1.6, Math.min(1.6, e.lanePosition ?? 0));
       this.corridor.resolveEnemy(e, e.distance);
@@ -149,7 +150,7 @@ export class FpsArenaEngine {
   shieldReadyMs = 0;
   shieldConsumed = false;
   retreatMs = 0;
-  readonly exitMs = 4500;
+  get exitMs() { return this.corridor?.room ? 2200 : 4500; }
   withdrawing = false;
 
   enemies: ArenaEnemy[] = [];
@@ -2296,7 +2297,11 @@ export class FpsArenaEngine {
   step(dtSec: number): ArenaEvent[] {
     if (this.paused || this.outcome) return [];
     const dtMs = dtSec * 1000;
-    if (this.interaction) return this.advanceInteraction(dtMs);
+    if (this.interaction) {
+      if (this.corridor?.room) this.corridor.exitProgressMs = 0;
+      return this.advanceInteraction(dtMs);
+    }
+    const hpBefore = this.hp;
     this.elapsedMs += dtMs;
     const events: ArenaEvent[] = [];
 
@@ -2324,14 +2329,14 @@ export class FpsArenaEngine {
     this.blindMs = Math.max(0, this.blindMs - dtMs);
     this.shieldReadyMs = Math.max(0, this.shieldReadyMs - dtMs);
 
-    if (this.withdrawing) {
+    if (!corridor?.room && this.withdrawing) {
       this.retreatMs = Math.min(this.exitMs, this.retreatMs + dtMs);
       if (this.retreatMs >= this.exitMs) {
         this.outcome = 'evacuated';
         this.pushLog('成功撤离走廊');
         return events;
       }
-    } else {
+    } else if (!corridor?.room) {
       this.retreatMs = Math.max(0, this.retreatMs - dtMs * 0.6);
     }
 
@@ -2590,7 +2595,10 @@ export class FpsArenaEngine {
             }
             event.hitSource ??= locked?.windupKind === 'heavy' ? 'heavy' : 'slash';
             events.push(event);
-            if (this.interaction) return events;
+            if (this.interaction) {
+              if (corridor?.room) corridor.exitProgressMs = 0;
+              return events;
+            }
           }
         }
         continue;
@@ -2678,6 +2686,16 @@ export class FpsArenaEngine {
     }
 
     this.checkVictory();
+    if (corridor?.room) {
+      // Resolve hits and victory before granting an exit on the same tick.
+      const holding = corridor.exitHeld && corridor.inExitZone && !this.grabbedByUid &&
+        !this.interaction && !this.outcome && this.hp >= hpBefore;
+      corridor.exitProgressMs = holding ? Math.min(this.exitMs, corridor.exitProgressMs + dtMs) : 0;
+      if (corridor.exitProgressMs >= this.exitMs) {
+        this.outcome = 'evacuated';
+        this.pushLog('成功撤离走廊');
+      }
+    }
     return events;
   }
 
@@ -2988,7 +3006,7 @@ export class FpsArenaEngine {
       }
     }
 
-    return buildArenaBattleReport({
+    const report = buildArenaBattleReport({
       outcome: this.outcome,
       elapsedMs: this.elapsedMs,
       mutator: this.mutator,
@@ -3000,6 +3018,13 @@ export class FpsArenaEngine {
       knife: this.knife,
       shieldConsumed: this.shieldConsumed,
     });
+    if (this.corridor?.room && this.outcome === 'evacuated') {
+      report.remainingEnemies = this.livingEnemies.map(e => ({
+        uid: e.uid, specId: e.spec.id, hp: e.hp, shieldHp: e.shieldHp,
+        limbHits: { hand: e.limbHits?.hand ?? 0, legs: e.limbHits?.legs ?? 0 },
+      }));
+    }
+    return report;
   }
 
   private checkVictory(): void {

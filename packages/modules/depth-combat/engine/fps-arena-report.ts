@@ -84,7 +84,7 @@ export function buildArenaBattleReport(params: BuildArenaReportParams): ArenaBat
   } else if (stats.misses >= 4) {
     notes.push(`本战零受伤，但脱靶消耗了 ${stats.misses} 发资源。`);
   } else {
-    notes.push('本战零受伤完成清场。');
+    notes.push(params.outcome === 'evacuated' ? '本战零受伤撤离。' : '本战零受伤完成清场。');
   }
 
   return {

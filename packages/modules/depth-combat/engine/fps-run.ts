@@ -15,6 +15,8 @@ import {
   type FpsRunPresetId,
 } from './fps-run-catalog.ts';
 
+import type { CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
+
 export type FpsRunPhase = 'prep' | 'combat' | 'report' | 'draft' | 'route' | 'ended';
 
 export function loadingBayWave(front = 8, rear = 10): ArenaWaveDef {
@@ -597,7 +599,7 @@ export class FpsRunController {
     }
   }
 
-  startCombat(mode: 'run' | 'practice' = 'run'): FpsArenaEngine {
+  startCombat(mode: 'run' | 'practice' = 'run', practiceRoom?: CorridorRoomConfig): FpsArenaEngine {
     if (this.phase !== 'prep') throw new Error('必须先整备才能开战');
     this.ensurePlayableReserve();
     const combat = new FpsArenaEngine(this.catalog, {
@@ -614,7 +616,8 @@ export class FpsRunController {
     });
     // Practice fixes the layout only. Both modes use the same corridor combat rules.
     if (mode === 'practice') combat.room = 'corridor';
-    combat.enableCorridor(mode === 'practice' ? 42 : this.seed + this.stageIndex * 10007);
+    combat.enableCorridor(mode === 'practice' ? 42 : this.seed + this.stageIndex * 10007,
+      mode === 'practice' ? practiceRoom : undefined);
     this.activeCombat = combat;
     this.phase = 'combat';
     return combat;
