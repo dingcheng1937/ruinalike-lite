@@ -3,6 +3,8 @@ import path from 'node:path';
 import yaml from 'js-yaml';
 import type { z } from 'zod';
 import {
+  CorridorFpsCatalogSchema,
+  type CorridorFpsCatalog,
   DepthCombatCatalogSchema,
   FilesCatalogSchema,
   GameManifestSchema,
@@ -16,6 +18,7 @@ import {
   type GridCaseCatalog,
   type RegionDef,
 } from '../../packages/schema/index.ts';
+import { analyzePuzzleGraph } from '../puzzle-graph/analyze-graph.ts';
 import { getRegionFloors } from '../../packages/core/engine/routes.ts';
 import { compileInkEntry } from '../shared/ink-loader.ts';
 import { readImageDimensions } from './image-dimensions.ts';
@@ -151,6 +154,8 @@ export function validateSingleGame(
   const questsDoc = loadYamlDoc(path.join(gameDir, 'quests.yaml'));
   const filesYamlPath = path.join(gameDir, 'files.yaml');
   const filesDoc = fs.existsSync(filesYamlPath) ? loadYamlDoc(filesYamlPath) : null;
+  const fpsPath = path.join(gameDir, 'corridor-fps.yaml');
+  const fpsDoc = fs.existsSync(fpsPath) ? loadYamlDoc(fpsPath) : null;
   const combatYamlPath = path.join(gameDir, 'combat.yaml');
   const combatDoc = fs.existsSync(combatYamlPath) ? loadYamlDoc(combatYamlPath) : null;
   const gridCaseYamlPath = path.join(gameDir, 'grid-case.yaml');
@@ -169,6 +174,7 @@ export function validateSingleGame(
   if (filesDoc) {
     yamlPairs.push(['files.yaml', filesDoc]);
   }
+  if (fpsDoc) yamlPairs.push(['corridor-fps.yaml',fpsDoc]);
   if (combatDoc) {
     yamlPairs.push(['combat.yaml', combatDoc]);
   }
@@ -214,6 +220,12 @@ export function validateSingleGame(
     }
   }
 
+  let fps: CorridorFpsCatalog | undefined;
+  if (fpsDoc) {
+    const parsed = CorridorFpsCatalogSchema.safeParse(fpsDoc.data);
+    if (!parsed.success) pushZodDiagnostics(diagnostics,'corridor-fps.yaml',parsed.error,fpsDoc);
+    else fps = parsed.data;
+  }
   let combatData: DepthCombatCatalog | null = null;
   if (combatDoc) {
     const combatRes = DepthCombatCatalogSchema.safeParse(combatDoc.data);
@@ -858,6 +870,11 @@ export function validateSingleGame(
           context: ctx,
         });
       }
+    } else if (tag.key === 'fpsCombat') {
+      if (!enabledModules.has('corridor-fps') || !fps || !Object.hasOwn(fps.encounters,tag.value)) {
+        addDiag({severity:'error',code:'FPS_UNKNOWN_ENCOUNTER',file:tagFile,line:tag.line,
+          column:tag.column,context:ctx,message:'未启用走廊模块或遭遇不存在 '+tag.value});
+      }
     } else if (tag.key === 'combat') {
       if (!enabledModules.has('depth-combat')) {
         addDiag({
@@ -1270,6 +1287,72 @@ export function validateSingleGame(
             ['files', fileId, 'pages', pageIdx, 'diagram'],
           );
         }
+      });
+    }
+  }
+
+  if (enabledModules.has('corridor-fps') && !fps) {
+    addDiag({
+      severity: 'error',
+      code: 'FPS_CATALOG_REQUIRED',
+      file: 'game.yaml',
+      message: '缺少 corridor-fps.yaml',
+    });
+  }
+  if (fps && fpsDoc) {
+    const fail = (code: string, field: (string | number)[], message: string) => {
+      const pos = fpsDoc.locate(field);
+      addDiag({
+        severity: 'error',
+        code,
+        file: 'corridor-fps.yaml',
+        line: pos?.line,
+        column: pos?.column,
+        message,
+      });
+    };
+    if (!enabledModules.has('corridor-fps') || !enabledModules.has('grid-case') || !gridCaseData)
+      fail('MODULE_REQUIRED', ['weapons'], '走廊战斗需要启用 corridor-fps、grid-case 和手提箱目录');
+    const hp = region.flags?.['status.hp'];
+    if (typeof hp !== 'number' || !Number.isInteger(hp) || hp <= 0 || hp > 100)
+      fail('FPS_HP_REQUIRED', ['encounters'], '须在 region.yaml 声明 1–100 的 status.hp');
+    const items = gridCaseData?.items ?? {};
+    for (const [id, w] of Object.entries(fps.weapons)) {
+      if (!Object.hasOwn(items, id))
+        fail('FPS_GRID_ITEM', ['weapons', id, 'caseItemId'], '缺少网格物品 ' + id);
+      // Spectrum uses stackable components for rounds; old grid catalogs use ammo.
+      if (w.caseAmmoId && !['ammo', 'component'].includes(items[w.caseAmmoId]?.type))
+        fail('FPS_GRID_AMMO', ['weapons', id, 'caseAmmoId'], '缺少网格弹药 ' + w.caseAmmoId);
+    }
+    for (const [id, enc] of Object.entries(fps.encounters)) {
+      const at = ['encounters', id];
+      for (const exit of ['victoryKnot', 'evacuatedKnot', 'defeatedKnot'] as const) {
+        referencedKnots.add(enc[exit]);
+        if (!hasKnot(enc[exit])) fail('UNKNOWN_KNOT', [...at, exit], '走廊出口不存在 ' + enc[exit]);
+      }
+      enc.supplies?.forEach((s, i) => {
+        if (!Object.hasOwn(items, s.item))
+          fail('FPS_GRID_ITEM', [...at, 'supplies', i, 'item'], '补给不存在 ' + s.item);
+      });
+      if (!enc.clueRules?.length || !story) continue;
+      // A clue behind this very victory cannot help the player win it. Retreat remains possible.
+      const reachable = new Set(
+        analyzePuzzleGraph(gamesRoot, gameDirName, id, region)
+          .nodes.filter((n) => n.reachable)
+          .map((n) => n.id),
+      );
+      enc.clueRules.forEach(({ when }, i) => {
+        const [field, ref] = Object.entries(when)[0];
+        const [kind, defined] =
+          field === 'requireFile'
+            ? ['file', declaredFiles.has(ref)]
+            : field === 'requireFlag'
+              ? ['flag', declaredFlags.has(ref)]
+              : ['item', declaredItems.has(ref)];
+        const loc = [...at, 'clueRules', i, 'when', field];
+        if (!defined) fail('FPS_UNKNOWN_CLUE', loc, '线索未声明 ' + ref);
+        else if (!reachable.has(kind + ':' + ref))
+          fail('FPS_UNREACHABLE_CLUE', loc, '胜利前不可达的线索 ' + ref);
       });
     }
   }

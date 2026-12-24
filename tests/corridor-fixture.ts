@@ -9,11 +9,13 @@ export function corridorFixture(gamesRoot: string, gameId = 'fps-test') {
     gamesRoot,
     gameId,
     rooms: 2,
-    modules: ['grid-case', 'corridor-fps'],
+    modules: ['grid-case'],
     title: '走廊联调',
   });
   const file = (f: string) => path.join(gameDir, f);
   const save = (f: string, v: unknown) => fs.writeFileSync(file(f), yaml.dump(v, { noRefs: true }));
+  const manifest = yaml.load(fs.readFileSync(file('game.yaml'), 'utf8')) as object;
+  save('game.yaml', { ...manifest, modules: ['grid-case', 'corridor-fps'] });
   const base = 'games/_corridor-fixture/';
   fs.copyFileSync(base + 'grid-case.yaml', file('grid-case.yaml'));
   const fps = CorridorFpsCatalogSchema.parse(

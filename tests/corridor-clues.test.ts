@@ -66,3 +66,42 @@ test('持有道具才可击断投掷手', () => {
     assert.equal(e.limbHits?.hand, evidence ? 2 : undefined);
   }
 });
+
+test('网格词条实际改变破势、部位破坏与精防刀耗', () => {
+  const modified = structuredClone(grid);
+  for (const [id, adjacencyMod] of Object.entries({
+    muzzle: { targetIds: ['sls_pistol'], staggerMult: 2, partBreakBonus: 1 },
+    handle: { targetIds: ['combat_knife'], guardCostMult: 0.5 },
+  })) {
+    modified.items[id] = { ...modified.items.laser_sight, id, adjacencyMod };
+  }
+  modified.initialLoadout.placed.push(
+    { id: 'muzzle', x: 2, y: 0, rotation: 2 },
+    { id: 'handle', x: 5, y: 0 },
+  );
+  const enc = catalog.encounters.mixed;
+  const arena = startArena({
+    catalog,
+    grid: modified,
+    board: new AttacheCaseBoard(modified),
+    wave: configuredWave(catalog, 'mixed', enc.waves[0]),
+    room: catalog.rooms[enc.room],
+    hp: 100,
+    maxHp: 100,
+    knife: 1,
+    seed: 42,
+  });
+  applyClues(arena, enc.clueRules!, { hasFlag: () => false, hasItem: () => true });
+  assert.equal(arena.activeModLinks.length, 2);
+  const baseline = setup('mixed', 'tool');
+  baseline.knife = 1;
+  for (const a of [baseline, arena]) {
+    a.fireWeapon(a.activeWeapon, [{ enemyUid: 'E1', part: 'body' }], { consumeResource: false });
+    a.fireWeapon(a.activeWeapon, [{ enemyUid: 'E2', part: 'hand' }], { consumeResource: false });
+  }
+  assert.equal(arena.canAffordParry, true);
+  assert.equal(baseline.canAffordParry, false);
+  assert.ok(arena.enemies[0].stance < baseline.enemies[0].stance);
+  assert.equal(arena.enemies[1].spec.ranged, false);
+  assert.equal(baseline.enemies[1].spec.ranged, true);
+});

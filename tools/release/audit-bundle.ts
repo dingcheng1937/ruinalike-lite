@@ -37,6 +37,7 @@ const MODULE_MARKERS: Record<string, string[]> = {
   'item-combine': ['field-inventory-drawer', 'EVIDENCE CASE'],
   'status-resource': ['status-resource-hud', 'BIOMETRIC STATUS'],
   'grid-case': ['grid-case-modal', 'TACTICAL ATTACHE CASE'],
+  'corridor-fps': ['fpsCombat', 'fps-intel', 'corridor-fps', 'corridorFps', 'enable_part_break'],
   'depth-combat': ['track-report', 'depth-combat-hud-slot', 'hud-shell'],
 };
 

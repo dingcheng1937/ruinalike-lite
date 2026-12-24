@@ -1,4 +1,4 @@
-import { SaveSnapshotSchema } from '../../schema/index.ts';
+import { SaveSnapshotSchema } from '../../schema/save.ts';
 import { buildFlagTree } from './conditions.ts';
 import type { FlagTree, GameBundle, SaveSlotSummary, SaveSnapshot, SaveStateData } from './types.ts';
 

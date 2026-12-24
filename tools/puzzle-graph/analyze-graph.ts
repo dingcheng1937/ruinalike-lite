@@ -3,6 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
 import {
+  CorridorFpsCatalogSchema,
+  type CorridorFpsCatalog,
   DepthCombatCatalogSchema,
   ItemsCatalogSchema,
   QuestsCatalogSchema,
@@ -27,8 +29,8 @@ import {
 } from '../../packages/core/engine/routes.ts';
 import { collectInkSources, stripInkCommentsPreserveLines } from '../shared/ink-loader.ts';
 
-export type GraphNodeKind = 'room' | 'hotspot' | 'combine' | 'item' | 'flag' | 'road' | 'quest';
-export type GraphEdgeKind = 'contains' | 'produces' | 'requires' | 'unlocks' | 'connects' | 'completes';
+export type GraphNodeKind = 'battle' | 'file' | 'room' | 'hotspot' | 'combine' | 'item' | 'flag' | 'road' | 'quest';
+export type GraphEdgeKind = 'evacuates' | 'engages' | 'contains' | 'produces' | 'requires' | 'unlocks' | 'connects' | 'completes';
 
 export interface PuzzleGraphNode {
   id: string;
@@ -69,7 +71,10 @@ export interface PuzzleGraphReport {
 }
 
 interface ProductionEffect {
-  kind: 'item' | 'flag' | 'flagAdd' | 'quest';
+  kind: 'item' | 'flag' | 'flagAdd' | 'quest' | 'file' | 'battle';
+  battle?: string;
+  exits?: string[];
+  retreat?: boolean;
   target: string;
   value?: boolean | number | string | null;
   reqItems: Set<string>;
@@ -123,6 +128,8 @@ function parseKnotFlows(
   inkSources: string[],
   puzzles?: RegionDef['puzzles'],
   combat?: DepthCombatCatalog,
+  fps?: CorridorFpsCatalog,
+  blockedVictory?: string,
 ): Map<string, KnotFlowInfo> {
   const result = new Map<string, KnotFlowInfo>();
 
@@ -178,6 +185,19 @@ function parseKnotFlows(
       }
       return { reqItems, reqFlags };
     };
+
+    const fileMatch = line.match(/~\s*unlock_file\(\s*"([^"]+)"/);
+    if (fps && fileMatch)
+      flow.effects.push({ kind: 'file', target: fileMatch[1], ...collectReqs() });
+    const battle = line.match(/^#\s*fpsCombat:\s*(\S+)/)?.[1];
+    if (battle && fps && Object.hasOwn(fps.encounters, battle)) {
+      const enc = fps.encounters[battle];
+      const retreat = fps.rooms[enc.room].canEvacuate;
+      const exits = battle === blockedVictory ? [] : [enc.victoryKnot];
+      if (retreat) exits.push(enc.evacuatedKnot);
+      // Death is not a path to successful progression.
+      flow.effects.push({ kind: 'battle', target: battle, exits, retreat, ...collectReqs() });
+    }
 
     const addItemMatch = line.match(/~\s*add_item\(\s*"([^"]+)"/);
     if (addItemMatch) {
@@ -270,18 +290,31 @@ function collectKnotClosureEffects(
   flows: Map<string, KnotFlowInfo>,
 ): ProductionEffect[] {
   const visited = new Set<string>();
-  const queue = [rootKnot];
+  const queue: { knot: string; gate?: ProductionEffect }[] = [{ knot: rootKnot }];
   const allEffects: ProductionEffect[] = [];
 
   while (queue.length > 0) {
-    const k = queue.shift()!;
-    if (visited.has(k)) continue;
-    visited.add(k);
+    const { knot: k, gate } = queue.shift()!;
+    const visit = gate
+      ? JSON.stringify([k, gate.target, [...gate.reqFlags], [...gate.reqItems]])
+      : k;
+    if (visited.has(visit)) continue;
+    visited.add(visit);
     const info = flows.get(k);
     if (!info) continue;
-    allEffects.push(...info.effects);
-    for (const okKnot of info.puzzleOkKnots) queue.push(okKnot);
-    for (const d of info.diverts) queue.push(d);
+    for (const effect of info.effects) {
+      const eff = gate
+        ? {
+            ...effect,
+            battle: gate.target,
+            reqFlags: new Set([...gate.reqFlags, ...effect.reqFlags]),
+            reqItems: new Set([...gate.reqItems, ...effect.reqItems]),
+          }
+        : effect;
+      allEffects.push(eff);
+      for (const knot of eff.exits ?? []) queue.push({ knot, gate: eff });
+    }
+    for (const knot of [...info.puzzleOkKnots, ...info.diverts]) queue.push({ knot, gate });
   }
 
   // Filter out self-guard flags (e.g., `has_flag(F)` inside a knot that sets `F`)
@@ -297,9 +330,9 @@ function collectKnotClosureEffects(
   }));
 }
 
-export function analyzePuzzleGraph(gamesRoot: string, gameDirName: string): PuzzleGraphReport {
+export function analyzePuzzleGraph(gamesRoot: string, gameDirName: string, blockedVictory?: string, regionOverride?: RegionDef): PuzzleGraphReport {
   const gameDir = path.join(gamesRoot, gameDirName);
-  const region: RegionDef = RegionDefSchema.parse(
+  const region: RegionDef = regionOverride ?? RegionDefSchema.parse(
     yaml.load(fs.readFileSync(path.join(gameDir, 'region.yaml'), 'utf8')),
   );
   const items: ItemsCatalog = ItemsCatalogSchema.parse(
@@ -313,7 +346,10 @@ export function analyzePuzzleGraph(gamesRoot: string, gameDirName: string): Puzz
     ? DepthCombatCatalogSchema.parse(yaml.load(fs.readFileSync(combatPath, 'utf8')))
     : undefined;
   const { files: inkFiles } = collectInkSources(path.join(gameDir, 'story.ink'));
-  const knotFlows = parseKnotFlows(inkFiles.map((f) => f.source), region.puzzles, combat);
+  const fpsPath = path.join(gameDir, 'corridor-fps.yaml');
+  const fps = fs.existsSync(fpsPath)
+    ? CorridorFpsCatalogSchema.parse(yaml.load(fs.readFileSync(fpsPath, 'utf8'))) : undefined;
+  const knotFlows = parseKnotFlows(inkFiles.map((f) => f.source), region.puzzles, combat, fps, blockedVictory);
   const floors = getRegionFloors(region);
 
   const nodeMap = new Map<string, PuzzleGraphNode>();
@@ -385,14 +421,35 @@ export function analyzePuzzleGraph(gamesRoot: string, gameDirName: string): Puzz
     }
   }
 
+  function registerEffects(source: string, effects: ProductionEffect[]) {
+    for (const eff of effects) {
+      const origin = eff.battle ? 'battle:' + eff.battle : source;
+      if (eff.kind === 'battle') {
+        const id = 'battle:' + eff.target;
+        addNode(id, 'battle', eff.target);
+        addEdge(origin, id, 'engages');
+        if (eff.retreat) addEdge(id, source, 'evacuates');
+      } else if (eff.kind === 'file') {
+        addNode('file:' + eff.target, 'file', eff.target);
+        addEdge(origin, 'file:' + eff.target, 'produces');
+      } else if (eff.battle) {
+        const kind = eff.kind === 'flagAdd' ? 'flag' : eff.kind;
+        addNode(kind + ':' + eff.target, kind, eff.target);
+        addEdge(origin, kind + ':' + eff.target, kind === 'quest' ? 'completes' : 'produces');
+      }
+    }
+  }
+
   // Extract onEnter, hotspot & combine effects + prerequisites
   const onEnterEffects = new Map<string, ProductionEffect[]>();
   const hotspotEffects = new Map<string, { yamlFlags: Set<string>; yamlItems: Set<string>; effects: ProductionEffect[] }>();
   for (const loc of region.locations) {
     if (loc.onEnter) {
       const enterEffects = collectKnotClosureEffects(loc.onEnter, knotFlows);
+      registerEffects('room:'+loc.id,enterEffects);
       onEnterEffects.set(loc.id, enterEffects);
       for (const eff of enterEffects) {
+        if (eff.battle) continue;
         if (eff.kind === 'item') {
           addEdge(`room:${loc.id}`, `item:${eff.target}`, 'produces');
         } else if (eff.kind === 'flag' || eff.kind === 'flagAdd') {
@@ -416,6 +473,7 @@ export function analyzePuzzleGraph(gamesRoot: string, gameDirName: string): Puzz
       }
 
       const effects = collectKnotClosureEffects(spot.action, knotFlows);
+      registerEffects('spot:'+spot.id,effects);
       hotspotEffects.set(spot.id, { yamlFlags, yamlItems, effects });
 
       for (const eff of effects) {
@@ -426,6 +484,7 @@ export function analyzePuzzleGraph(gamesRoot: string, gameDirName: string): Puzz
           addNode(`flag:${reqFlag}`, 'flag', reqFlag, false);
           addEdge(`flag:${reqFlag}`, `spot:${spot.id}`, 'requires');
         }
+        if (eff.battle) continue;
         if (eff.kind === 'item') {
           addEdge(`spot:${spot.id}`, `item:${eff.target}`, 'produces');
         } else if (eff.kind === 'flag' || eff.kind === 'flagAdd') {
@@ -441,8 +500,10 @@ export function analyzePuzzleGraph(gamesRoot: string, gameDirName: string): Puzz
   const combineEffects = new Map<string, ProductionEffect[]>();
   for (const combine of items.combines ?? []) {
     const effects = collectKnotClosureEffects(combine.action, knotFlows);
+    registerEffects('combine:'+combine.id,effects);
     combineEffects.set(combine.id, effects);
     for (const eff of effects) {
+      if (eff.battle) continue;
       if (eff.kind === 'item') {
         addEdge(`combine:${combine.id}`, `item:${eff.target}`, 'produces');
       } else if (eff.kind === 'flag' || eff.kind === 'flagAdd') {
@@ -467,7 +528,10 @@ export function analyzePuzzleGraph(gamesRoot: string, gameDirName: string): Puzz
   const completableQuests = new Set<string>();
 
   if (region.onStart) {
-    for (const eff of collectKnotClosureEffects(region.onStart, knotFlows)) {
+    const start = collectKnotClosureEffects(region.onStart, knotFlows);
+    registerEffects('room:'+region.startLocation,start);
+    for (const eff of start) {
+      if(eff.kind==='battle'||eff.kind==='file') addNode(eff.kind+':'+eff.target,eff.kind,eff.target,true);
       if (eff.kind === 'item') {
         obtainableItems.add(eff.target);
         inventorySim[eff.target] = (inventorySim[eff.target] ?? 0) + 1;
@@ -485,6 +549,11 @@ export function analyzePuzzleGraph(gamesRoot: string, gameDirName: string): Puzz
     for (const reqF of eff.reqFlags) {
       if (!activeTrueFlags.has(reqF)) return false;
     }
+    if (eff.kind === 'battle' || eff.kind === 'file') {
+      addNode(eff.kind + ':' + eff.target, eff.kind, eff.target, true);
+      return false;
+    }
+
     let changed = false;
     if (eff.kind === 'item' && !obtainableItems.has(eff.target)) {
       obtainableItems.add(eff.target);
@@ -563,7 +632,7 @@ export function analyzePuzzleGraph(gamesRoot: string, gameDirName: string): Puzz
   for (const r of reachableRooms) addNode(`room:${r}`, 'room', r, true);
   for (const itemId of obtainableItems) addNode(`item:${itemId}`, 'item', itemId, true);
   for (const f of activeTrueFlags) {
-    if (nodeMap.has(`flag:${f}`)) nodeMap.get(`flag:${f}`)!.reachable = true;
+    if (nodeMap.has('flag:'+f) || fps) addNode('flag:'+f,'flag',f,true);
   }
   for (const q of completableQuests) addNode(`quest:${q}`, 'quest', q, true);
 
@@ -601,7 +670,7 @@ export function analyzePuzzleGraph(gamesRoot: string, gameDirName: string): Puzz
   // Specifically: room -> spot is only an obstacle if the room itself is gated by a road, so include `connects` & `unlocks` & `requires` & `produces`!
   const adj = new Map<string, string[]>();
   for (const e of edges) {
-    if (e.kind === 'completes') continue;
+    if (e.kind === 'completes' || e.kind === 'evacuates') continue;
     // Skip bidirectional open roads from cycle search to avoid trivial room<->room back-edges
     if (e.kind === 'connects') {
       const roadId = e.from.slice('road:'.length);
