@@ -1086,6 +1086,12 @@ export class FpsArenaEngine {
     return windup - e.chargeMs <= perfectMs;
   }
 
+  meleeGlint(e: ArenaEnemy): number {
+    if (e.spec.ranged || !this.isEnemyInYellowWindow(e)) return 0;
+    const elapsed = this.perfectWindowMs - (attackWindupMs(e) - e.chargeMs);
+    return elapsed >= 0 && elapsed < 120 ? Math.sin(Math.PI * elapsed / 120) : 0;
+  }
+
   isAxeInYellowWindow(axe: ArenaIncomingAxe): boolean {
     const f = axe.flight;
     const reach = this.corridor && f ? (f.z - this.corridor.z) / (f.z - f.tz) : 1;
@@ -2512,6 +2518,8 @@ export class FpsArenaEngine {
             };
             if (corridor && axe.tacticalAttack) {
               foe.hasThrown = true;
+              foe.contactMs = 180;
+              foe.contactSwing = foe.tacticalAttack;
               const b = corridor.boxes.find(b => b.bay === foe.coverBay);
               axe.flight = { x: foe.lanePosition ?? 0, z: corridor.z + foe.distance,
                 y: Math.max(1.52,(b?.height ?? 0)+.24), tx: axe.tacticalAttack.center,
@@ -2545,7 +2553,7 @@ export class FpsArenaEngine {
               : this.resolveEnemyAttack(foe);
             if (corridor) {
               corridor.contact(event.kind === 'parry');
-              foe.contactSwing = !box && foe.smashBay === undefined && !locked?.isGrab ? locked : undefined;
+              foe.contactSwing = !box && foe.smashBay === undefined ? locked : undefined;
             }
             foe.smashBay = undefined;
             foe.tacticalAttack = undefined;

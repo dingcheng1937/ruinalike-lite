@@ -1,3 +1,4 @@
+import { actionGeometry, BEND } from './action-frames.ts';
 import { headAnchors } from '@combat-art';
 import type { HudSnapshot } from '../../hud';
 import type { Part } from '../../engine/track';
@@ -439,7 +440,8 @@ export function enemyPartBoxes(
   pose: number,
   parts: readonly HudEnemy['parts'][number][],
 ): EnemyPartRegion[] {
-  const safePose = clamp(pose, 0, 4);
+  const action = pose >= BEND ? actionGeometry(sheet, pose) : undefined;
+  const safePose = action?.frame ?? clamp(pose, 0, 4);
   if (safePose === 4) {
     // Dedicated prone ground-struggle hitboxes matching the 5th sprite frame.
     const proneBoxes: Record<Part, EnemyPartRegion> = {
@@ -454,7 +456,7 @@ export function enemyPartBoxes(
     const present = new Set(parts.map((p) => p.part));
     return order.filter((p) => present.has(p)).map((p) => proneBoxes[p]);
   }
-  const head =
+  const head = action?.head ?? (
     sheet === 'latcher'
       ? ([
           [82, 118],
@@ -462,7 +464,7 @@ export function enemyPartBoxes(
           [84, 128],
           [80, 186],
         ][safePose] ?? [80, 118])
-      : (headAnchors[sheet]?.[safePose] ?? [80, 92]);
+      : (headAnchors[sheet]?.[safePose] ?? [80, 92]));
   const kneel = safePose === 3;
   const special = sheet === 'brute';
   const lowSlung = sheet === 'latcher';
@@ -485,6 +487,11 @@ export function enemyPartBoxes(
         return { part, x: 80, y: (300 + top) / 2, w: 94, h: 300 - top - 6 };
       }
       case 'hand': {
+        if (action?.follow && sheet === 'default') {
+          return { part, x: 40 + 72 * action.t, y: 190, w: 44, h: 44 };
+        }
+        if (action?.fold) return {part,x:head[0]-15,y:head[1]+25,w:40,h:43};
+        if (action?.grab) return {part,x:34,y:150-65*action.t+action.dy,w:44,h:48};
         const [x, y] = (special
           ? [
               [70, 170],

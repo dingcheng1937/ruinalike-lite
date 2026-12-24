@@ -1,3 +1,4 @@
+import { BEND, FOLLOW, LIFT, REACH } from '../hud/action-frames.ts';
 import type { ArenaEnemy } from '../../engine/fps-arena-types.ts';
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
@@ -16,13 +17,14 @@ export function enemyMotion(e: ArenaEnemy, fallAge?: number) {
   const attack = e.tacticalAttack;
   const duration = attack?.windupMs ?? e.spec.windupMs;
   const kind = attack?.windupKind;
-  const grab = kind === 'grab';
+  const grab = kind === 'grab' || attack?.isGrab;
   const heavy = kind === 'heavy';
   const impact = (e.contactMs ?? 0) / 180;
   const recovery = clamp((e.recoveryMs ?? 0) / 520);
   const prone = (e.proneMs ?? 0) > 0 || (e.downMs > 0 && e.staggerKind === 'knockdown');
   const knee = e.downMs > 0 && e.staggerKind === 'knee';
   let pose = 0;
+  let actionPose: number | undefined;
   let angle = e.swayAngle;
   let height = 1;
   let width = 1;
@@ -46,19 +48,43 @@ export function enemyMotion(e: ArenaEnemy, fallAge?: number) {
   } else if (e.downMs > 0 || e.parriedMs) {
     pose = 2;
     angle += direction * .8 * Math.sin(Math.PI * (e.parriedMs ?? 0) / 320);
+    if (e.downMs > 0) {
+      const settle = clamp(1 - Math.max(e.parriedMs ?? 0, e.recentHitMs) / 320);
+      const fold = Math.min(settle, clamp(e.downMs / 180));
+      actionPose = BEND + Math.round(7 * fold);
+      angle += .27 * Math.sin(e.downMs * .009);
+      height -= .035 * fold * (1 + Math.sin(e.downMs * .009));
+    }
   } else if (charge) {
     // Telegraph the strike with the pose and lean, keeping the same silhouette scale.
     const prep = clamp(e.chargeMs / (duration - 140));
     const release = clamp(1 - (duration - e.chargeMs) / 140) ** 2;
     const tension = Math.sin(prep * Math.PI / 2) * (1 - release);
     // Switch to the low weapon frame on the downswing, before contact is resolved.
-    const descending = !e.spec.ranged && duration - e.chargeMs <= 65;
+    const descending = duration - e.chargeMs <= 65;
+    if (grab) {
+      actionPose = REACH + Math.round(7 * (.55 * prep + .45 * release));
+      drift -= .06 * tension;
+    } else if (descending) {
+      actionPose = FOLLOW + Math.round(7 * release);
+    } else {
+      actionPose = LIFT + Math.round(7 * tension);
+      drift += (heavy ? .08 : -.07) * tension;
+    }
     pose = grab || descending ? 0 : 1;
     angle += (heavy ? .85 : grab ? .48 : -1.18) * tension + 1.42 * release;
   } else if (e.aiState === 'grabbing') {
+    actionPose = REACH + 7;
     angle = 0;
   } else if (impact || recovery) {
-    angle += 1.4 * impact + .55 * recovery;
+    const follow = clamp((e.recoveryMs ?? 0) / (e.spec.ranged ? 360 : 340));
+    const sweep = Math.sin(follow * Math.PI);
+    if (e.contactSwing?.isGrab && impact) actionPose = REACH + Math.round(7 * impact);
+    else if (!e.contactSwing?.isGrab && e.contactSwing && impact) {
+      actionPose = FOLLOW + Math.round(7 * impact);
+    }
+    drift += .08 * sweep;
+    angle += 1.4 * impact + .55 * recovery + sweep * .57;
   } else if (e.winceMs && (head || hand)) {
     pose = 2;
   } else if (e.aiState === 'approach' && !e.waiting && e.restMs <= 0) {
@@ -75,5 +101,5 @@ export function enemyMotion(e: ArenaEnemy, fallAge?: number) {
     const force = impulse * (charge ? .58 : 1);
     angle += direction * force * (hand ? 1.45 : head ? 1.1 : leg ? .32 : .56);
   }
-  return { pose, swayAngle: angle, width, height, drift, stride };
+  return { pose, actionPose, swayAngle: angle, width, height, drift, stride };
 }

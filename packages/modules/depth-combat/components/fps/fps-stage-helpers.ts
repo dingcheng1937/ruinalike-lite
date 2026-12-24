@@ -94,6 +94,7 @@ export interface FpsEventFeedbackOptions {
 
 export interface FpsRenderCanvasContext {
   drillView?: DrillView;
+  reducedMotion?: boolean;
   canvas: HTMLCanvasElement;
   worldSpriteCanvas: HTMLCanvasElement | null;
   propScratchCanvas: HTMLCanvasElement | null;
@@ -187,6 +188,7 @@ function tacticalLayout(
   const hud = enemyToHudShape(e, engine);
   const { sheet } = resolveEnemyVisual(hud, false);
   const motion = enemyMotion(e, age);
+  if (motion.actionPose !== undefined) motion.pose = motion.actionPose;
   const p = projectTacticalEnemy(
     (e.lanePosition ?? 0) - player.position, e.visualDistance, worldW, worldH, player.crouchProgress, engine.corridor ? .85 : 1.2,
   );
@@ -206,7 +208,7 @@ function tacticalLayout(
       crouchDrop = (e.duck ?? 0) * Math.min(.5, Math.max(0, 1 - (box.height - .16) / standing));
     }
     const a = engine.interaction;
-    if (e.stunMs > 0 && !e.proneMs && !e.getupMs) {
+    if (age === undefined && e.stunMs > 0 && !e.downMs && !e.proneMs && !e.getupMs) {
       motion.pose = 2;
       motion.swayAngle += .45 * Math.sin(e.stunMs * .008);
     }
@@ -312,11 +314,16 @@ export function getAxeWorldState(
 ): { x: number; y: number; r: number } {
   if (engine.tactical && engine.corridor && axe.flight) {
     const p = engine.corridor;
-    const point = axePoint(axe.flight,axe.progress);
+    // Clip the whole flight segment at the near plane. Clamping depth alone
+    // lets the lateral component slide back across the screen on the final frames.
+    const flight = axe.flight;
+    const nearT = Math.max(0, (flight.z - p.z - .58) / (flight.z - flight.tz));
+    const point = axePoint(flight, Math.min(axe.progress, nearT));
     const depth = point.z-p.z;
     const ground = projectTacticalGround(point.x-p.x,depth,worldW,worldH,engine.tactical.crouchProgress,.58);
     const pos = rotateAnchor(p,ground.x,ground.y-point.y*ground.scale);
-    return {x:pos.x,y:pos.y,r:Math.max(12,Math.min(84,ground.scale*.13))};
+    const closing = Math.max(0, .58 - (axePoint(flight, axe.progress).z - p.z));
+    return {x:pos.x,y:pos.y,r:Math.max(12,Math.min(84,ground.scale*.13)) * (1 + closing)};
   }
   if (engine.tactical && axe.tacticalAttack) {
     const from = projectTacticalGround((axe.sourceLane ?? 0) - engine.tactical.position, axe.startDist, worldW, worldH, engine.tactical.crouchProgress);
@@ -951,7 +958,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     if (engine.interaction) {
       const actor = layouts.find(l=>l.enemy===engine.interaction?.foe);
       const shoulder = actor && worldToScreen(actor.x, actor.y - actor.height * .63, vp, cam);
-      drawInteraction(overlayCtx, engine, width, height, shoulder);
+      drawInteraction(overlayCtx, engine, width, height, shoulder, ctx.reducedMotion);
       return nextMuzzle;
     }
     if (ctx.firearm) {
@@ -998,56 +1005,25 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
         overlayCtx.fill();
         overlayCtx.restore();
       }
-      const yellow = engine.isEnemyInYellowWindow(e);
-      if (e.chargeMs > 0 && !e.defended) {
-        const effWindup = Math.max(1, e.tacticalAttack?.windupMs ?? e.spec.windupMs * (e.enraged ? 0.72 : 1));
-        const prog = Math.min(1, e.chargeMs / effWindup);
-        const lift = l.height * (e.tacticalAttack?.isGrab ? .53 : l.height > worldH ? .62 : .84);
-        const visibleX = Math.max(0, width / (2 * scale) - 60);
-        const visibleY = Math.max(0, height / (2 * scale) - 64);
-        const starX = Math.max(cam.camX - visibleX, Math.min(cam.camX + visibleX,
-          l.x - l.width * .28 + Math.sin(l.swayAngle * .08) * lift));
-        const starY = Math.max(cam.camY - visibleY, Math.min(cam.camY + visibleY, l.y - lift));
-        const r = yellow ? 26 + Math.sin(now * 0.04) * 5 : 8 + prog * 10;
+      const flash = engine.meleeGlint(e);
+      if (flash > 0) {
+        const x = l.x - l.width * .18;
+        const y = Math.max(cam.camY - height / (2 * scale) + 36, l.y - l.height * .73);
         overlayCtx.save();
-        overlayCtx.translate(starX, starY);
-        if (yellow) {
-          // RE4R platinum cross-star parry glint
-          const g = overlayCtx.createRadialGradient(0, 0, 1, 0, 0, r * 1.45);
-          g.addColorStop(0, '#ffffff');
-          g.addColorStop(0.35, 'rgba(254, 240, 138, 0.88)');
-          g.addColorStop(1, 'rgba(254, 240, 138, 0)');
-          overlayCtx.fillStyle = g;
-          overlayCtx.beginPath();
-          overlayCtx.arc(0, 0, r * 1.45, 0, Math.PI * 2);
-          overlayCtx.fill();
-          overlayCtx.strokeStyle = '#ffffff';
-          overlayCtx.lineWidth = 2.6;
-          overlayCtx.beginPath();
-          overlayCtx.moveTo(-r * 1.2, 0);
-          overlayCtx.lineTo(r * 1.2, 0);
-          overlayCtx.moveTo(0, -r * 1.2);
-          overlayCtx.lineTo(0, r * 1.2);
-          overlayCtx.stroke();
-        } else {
-          overlayCtx.fillStyle = e.tacticalAttack?.isGrab
-            ? `rgba(249, 115, 22, ${(0.3 + 0.45 * prog).toFixed(2)})`
-            : `rgba(253, 224, 71, ${(0.2 + 0.45 * prog).toFixed(2)})`;
-          overlayCtx.beginPath();
-          overlayCtx.arc(0, 0, r, 0, Math.PI * 2);
-          overlayCtx.fill();
+        overlayCtx.translate(x, y);
+        overlayCtx.globalAlpha = flash;
+        overlayCtx.fillStyle = '#fffbe6';
+        overlayCtx.shadowColor = '#ffcd59';
+        overlayCtx.shadowBlur = 14;
+        const r = 12 + flash * 16;
+        overlayCtx.beginPath();
+        for (let i = 0; i < 8; i++) {
+          const length = i % 2 ? r * .18 : r;
+          overlayCtx.lineTo(Math.cos(i * Math.PI / 4) * length, Math.sin(i * Math.PI / 4) * length);
         }
+        overlayCtx.fill();
         overlayCtx.restore();
       }
-    }
-    for (const axe of engine.incomingAxes) {
-      if (!engine.isAxeInYellowWindow(axe)) continue;
-      const st = getAxeWorldState(engine, axe, noSway, worldW, worldH);
-      overlayCtx.strokeStyle = '#fef08a';
-      overlayCtx.lineWidth = 2;
-      overlayCtx.beginPath();
-      overlayCtx.arc(st.x, st.y, st.r + 5, 0, Math.PI * 2);
-      overlayCtx.stroke();
     }
     overlayCtx.restore();
     if (impact && impact.timer > 0) {

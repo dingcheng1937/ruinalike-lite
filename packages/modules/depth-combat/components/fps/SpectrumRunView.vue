@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { SPECTRUM_RUN_WEAPONS } from '../../engine/fps-weapons';
+import { strikeMotion } from './close-combat';
 import { FirearmMotion, firearmModel } from '../../engine/firearm-motion';
 import { MOVE_LIMIT } from '../../../../combat-core/tactical';
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
@@ -296,6 +297,7 @@ function sightFor(c: FpsArenaEngine) {
 }
 
 function getCam(): FpsCamera {
+  const motion = strikeMotion(currentCombat()?.interaction, reducedMotion.matches);
   const recoil = !reducedMotion.matches && currentCombat()?.corridor && impact?.kind === 'hurt'
     ? Math.sin((.32-impact.timer)*30)*Math.pow(impact.timer/.32,2) : 0;
   const weapon = currentWeapon();
@@ -308,9 +310,9 @@ function getCam(): FpsCamera {
   return {
     camX: aim.camX + (mouseX - vp.width / 2) * offset,
     camY: aim.camY + (mouseY - vp.height / 2) * offset,
-    zoom: (scope ? zoom : normal) * (reducedMotion.matches ? 1 : 1 - .074 * Math.sin((currentCombat()?.corridor?.pulse ?? 0) * Math.PI)),
-    shakeX: recoil * ((impact?.side === 'left' ? 1 : -1) * (impact?.source === 'heavy' ? 2 : 11)),
-    shakeY: recoil * (impact?.source === 'heavy' ? -16 : 6),
+    zoom: motion.zoom * (scope ? zoom : normal) * (reducedMotion.matches ? 1 : 1 - .074 * Math.sin((currentCombat()?.corridor?.pulse ?? 0) * Math.PI)),
+    shakeX: motion.x + recoil * ((impact?.side === 'left' ? 1 : -1) * (impact?.source === 'heavy' ? 2 : 11)),
+    shakeY: motion.y + recoil * (impact?.source === 'heavy' ? -16 : 6),
   };
 }
 
@@ -1291,6 +1293,7 @@ function tickFrame(now: number): void {
       const worldAim = screenToWorld(screenAim.x, screenAim.y, vp, cam);
       lastMuzzle = renderFpsCombatCanvas({
         canvas: cv,
+        reducedMotion: reducedMotion.matches,
         drillView,
         worldSpriteCanvas,
         propScratchCanvas,

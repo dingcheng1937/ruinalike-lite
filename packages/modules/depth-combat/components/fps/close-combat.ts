@@ -1,4 +1,4 @@
-import type { FpsArenaEngine } from '../../engine/fps-arena-engine';
+import type { FpsArenaEngine } from '../../engine/fps-arena-engine.ts';
 
 type Ink = CanvasRenderingContext2D;
 const unit = (v: number) => Math.min(1, Math.max(0, v));
@@ -94,12 +94,30 @@ function boot(c: Ink, x: number, y: number, k: number) {
   c.restore();
 }
 
+// Use the independent interaction clock: ordinary world time is frozen during contact.
+export function strikeMotion(action: FpsArenaEngine['interaction'], reduced = false) {
+  if (reduced || !action || (action.kind !== 'kick' && action.kind !== 'finish'))
+    return { rush: 0, zoom: 1, x: 0, y: 0 };
+  const kick = action.kind === 'kick';
+  const after = action.ms - (kick ? 220 : 410);
+  const wind = ease(1 + after / (kick ? 215 : 300));
+  const rush = wind * (1 - ease(after / 125));
+  const push = wind * (1 - ease(after / (kick ? 320 : 430)));
+  const shock = after < 0 ? 0 : (1 - unit(after / 190)) ** 2;
+  return {
+    rush, zoom: 1 + push * (kick ? .105 : .15),
+    x: shock * Math.sin(after * .132) * (kick ? 10 : 6),
+    y: shock * Math.cos(after * .102) * (kick ? -9 : 14),
+  };
+}
+
 export function drawInteraction(
   c: Ink,
   engine: FpsArenaEngine,
   w: number,
   h: number,
   shoulder?: { x: number; y: number },
+  reduced = false,
 ) {
   const a = engine.interaction!;
   const t = a.ms / a.duration;
@@ -109,7 +127,25 @@ export function drawInteraction(
   c.save();
   c.fillStyle = edge;
   c.fillRect(0, 0, w, h);
-  c.translate(shoulder?.x ?? w / 2, 0);
+  const motion = strikeMotion(a, reduced);
+  if (motion.rush > 0) {
+    c.save();
+    c.translate(shoulder?.x ?? w / 2, h * (a.kind === 'kick' ? .48 : .64));
+    c.scale(w, h);
+    // Peripheral streaks lengthen as the camera closes on the target.
+    for (let i = 0; i < 36; i++) {
+      c.rotate(Math.PI / 18);
+      const r = .49 + .074 * Math.sin(i * 91) + .04 * motion.rush;
+      c.fillStyle = 'rgba(255,235,202,' + (.11 + .11 * (i % 3)) * motion.rush + ')';
+      c.beginPath();
+      c.moveTo(r - (.09 + .028 * (i % 4)) * motion.rush, 0);
+      c.lineTo(r + .1, -.004);
+      c.lineTo(r + .1, .004);
+      c.fill();
+    }
+    c.restore();
+  }
+  c.translate((shoulder?.x ?? w / 2) - motion.x * .35, motion.y * .45);
   c.scale(h / 720, h / 720);
   if (a.kind === 'kick') {
     const k = ease(t / 0.4) * (1 - ease((t - 0.43) / 0.57));
@@ -179,15 +215,7 @@ export function drawStrike(
     arm(c, -305 - 100 * t, 534 - 318 * recoil, -1, -0.35 - 0.6 * recoil, 0.92);
   }
   if (source === 'axe') {
-    if (hurt && axe && t < 0.56) {
-      c.save();
-      c.globalAlpha = 1 - ease(t / 0.56);
-      c.translate(12 + 148 * t, 148 + 630 * t);
-      c.rotate(-0.7 + t * 2.8);
-      const r = 114 + 178 * t;
-      c.drawImage(axe, -r, -r, r * 2, r * 2);
-      c.restore();
-    }
+    // A normal hit ends the world projectile. Only a real deflection changes its path.
     if (guard) {
       c.translate(40 + 610 * t, -50 - 380 * t);
       c.rotate(t * 11);

@@ -1,3 +1,4 @@
+import { BEND, LAST_POSE, paintAction } from './action-frames.ts';
 import type { Part } from '../../engine/track.ts';
 import { enemyPartBoxes } from './hudProjection.ts';
 
@@ -114,6 +115,20 @@ type SpriteAssetKey =
 export class SpriteAssetBank {
   images: Partial<Record<SpriteAssetKey, HTMLImageElement>> = {};
   private loaded = new Set<string>();
+  private actions = new Map<string, HTMLCanvasElement>();
+  private frame(sheet: SpriteSheetKey, pose: number, image: HTMLImageElement) {
+    if (pose < BEND) {
+      const width = image.naturalWidth / POSE_COUNT;
+      return { image, start: width * pose, width, height: image.naturalHeight };
+    }
+    const key = sheet + ':' + pose;
+    let frame = this.actions.get(key);
+    if (!frame) {
+      frame = paintAction(sheet, pose, image, this.loaded.has('latcher') ? this.images.latcher : undefined);
+      this.actions.set(key, frame);
+    }
+    return { image: frame, start: 0, width: frame.width, height: frame.height };
+  }
   private maskCache = new Map<string, CachedMask>();
   private whiteCanvasCache = new Map<string, HTMLCanvasElement>();
   private iceCanvasCache = new Map<string, HTMLCanvasElement>();
@@ -129,6 +144,7 @@ export class SpriteAssetBank {
         this.images[key] = img;
         this.loaded.add(key);
         if (key === 'default' || key === 'brute' || key === 'latcher') {
+          this.actions.clear();
           this.maskCache.clear();
           this.whiteCanvasCache.clear();
           this.iceCanvasCache.clear();
@@ -186,7 +202,7 @@ export class SpriteAssetBank {
   ): CachedMask | null {
     const img = this.getSpriteImage(sheet);
     if (!img) return null;
-    const safePose = Math.max(0, Math.min(POSE_COUNT - 1, Math.floor(pose)));
+    const safePose = Math.max(0, Math.min(LAST_POSE, Math.floor(pose)));
     const key = `${sheet}:${safePose}:${parts.join(',')}`;
     const cached = this.maskCache.get(key);
     if (cached) return cached;
@@ -198,9 +214,9 @@ export class SpriteAssetBank {
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       if (!ctx) return null;
 
-      const fw = Math.max(1, img.naturalWidth / POSE_COUNT);
+      const frame = this.frame(sheet, safePose, img);
       ctx.clearRect(0, 0, FRAME_W, FRAME_H);
-      ctx.drawImage(img, fw * safePose, 0, fw, img.naturalHeight, 0, 0, FRAME_W, FRAME_H);
+      ctx.drawImage(frame.image, frame.start, 0, frame.width, frame.height, 0, 0, FRAME_W, FRAME_H);
       const pixels = ctx.getImageData(0, 0, FRAME_W, FRAME_H).data;
 
       const regions = enemyPartBoxes(
@@ -287,7 +303,7 @@ export class SpriteAssetBank {
   ): HTMLCanvasElement | null {
     const img = this.getSpriteImage(sheet);
     if (!img) return null;
-    const safePose = Math.max(0, Math.min(POSE_COUNT - 1, Math.floor(pose)));
+    const safePose = Math.max(0, Math.min(LAST_POSE, Math.floor(pose)));
     const key = `${sheet}:${safePose}:${color}`;
     const existing = cache.get(key);
     if (existing) return existing;
@@ -298,8 +314,8 @@ export class SpriteAssetBank {
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
 
-    const fw = Math.max(1, img.naturalWidth / POSE_COUNT);
-    ctx.drawImage(img, fw * safePose, 0, fw, img.naturalHeight, 0, 0, FRAME_W, FRAME_H);
+    const frame = this.frame(sheet, safePose, img);
+    ctx.drawImage(frame.image, frame.start, 0, frame.width, frame.height, 0, 0, FRAME_W, FRAME_H);
     ctx.globalCompositeOperation = 'source-in';
     ctx.fillStyle = color;
     ctx.fillRect(0, 0, FRAME_W, FRAME_H);
@@ -429,7 +445,7 @@ export class SpriteAssetBank {
   ): void {
     const { x, y, width, height, swayAngle, hitFlash, chill, frozen, burning, unknown } = transform;
     const nowMs = opts?.nowMs ?? performance.now();
-    const safePose = Math.max(0, Math.min(POSE_COUNT - 1, Math.floor(pose)));
+    const safePose = Math.max(0, Math.min(LAST_POSE, Math.floor(pose)));
 
     ctx.save();
 
@@ -457,7 +473,7 @@ export class SpriteAssetBank {
 
     const img = this.getSpriteImage(sheet);
     if (img) {
-      const fw = Math.max(1, img.naturalWidth / POSE_COUNT);
+      const frame = this.frame(sheet, safePose, img);
       ctx.save();
       if (unknown) {
         ctx.filter = 'brightness(0.45) contrast(1.25) saturate(0.2)';
@@ -478,7 +494,7 @@ export class SpriteAssetBank {
         strip(0, 1, drop ? HIP : 0, stride ? KNEE : 1);
         if (stride) for (const side of [0, .5]) strip(side, .5, KNEE, 1);
       };
-      drawFrame(img, fw*safePose, fw, img.naturalHeight);
+      drawFrame(frame.image, frame.start, frame.width, frame.height);
       ctx.restore();
 
       if (opts?.statusTint) {

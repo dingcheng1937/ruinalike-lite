@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { TacticalPlayer, createEnemyAttack } from '../packages/combat-core/tactical.ts';
+import { strikeMotion } from '../packages/modules/depth-combat/components/fps/close-combat.ts';
+import { actionGeometry, BEND, LIFT, REACH } from '../packages/modules/depth-combat/components/hud/action-frames.ts';
 import { enemyMotion } from '../packages/modules/depth-combat/components/fps/enemy-motion.ts';
 import { loadingBayWave } from '../packages/modules/depth-combat/engine/fps-run.ts';
 import { projectTacticalEnemy, projectTacticalGround, roomSurface } from '../packages/combat-space/tactical-projection.ts';
@@ -1175,4 +1177,58 @@ test('kick never interrupts an attacker in the second rank', () => {
   c.triggerExecute();
   c.step(.24);
   assert.deepEqual(rear,before);
+});
+
+test('melee glint pulses once while defense remains available, throwers never flash', () => {
+  const c = createEncounter();
+  const e = c.enemies[0];
+  const end = e.tacticalAttack!.windupMs!;
+  for (const left of [300,260,200,140,80,10]) {
+    e.chargeMs = end - left;
+    assert.equal(c.meleeGlint(e) > 0, left === 200);
+    assert.equal(c.isEnemyInYellowWindow(e), left <= 260);
+  }
+  const {c: ranged, foe} = partsEncounter();
+  foe.chargeMs = foe.spec.windupMs - 200;
+  assert.equal(ranged.meleeGlint(foe), 0);
+});
+
+test('grab and weapon windups separate early and the bent stagger has its own head anchor', () => {
+  const cut = createEncounter(), grab = createEncounter(3);
+  cut.step(.15);
+  grab.step(.15);
+  assert.ok(enemyMotion(cut.enemies[0]).actionPose! >= LIFT);
+  const reach = enemyMotion(grab.enemies[0]).actionPose!;
+  assert.ok(reach >= REACH && reach < LIFT);
+  const { e } = corridorFight();
+  e.recentHitPart = 'head';
+  e.winceMs = 260;
+  assert.equal(enemyMotion(e).pose, 2);
+  assert.equal(enemyMotion(e).actionPose, undefined);
+  e.downMs = 2400;
+  e.staggerKind = 'face';
+  const bend = enemyMotion(e).actionPose!;
+  assert.ok(bend >= BEND && bend < REACH);
+  for (const sheet of ['default','brute','latcher'] as const) {
+    assert.ok(actionGeometry(sheet,bend).head[1] > actionGeometry(sheet,BEND).head[1] + 15);
+  }
+  e.downMs = 0;
+  e.stunMs = 1000;
+  assert.equal(enemyMotion(e).actionPose, undefined);
+});
+
+test('interaction rush precedes a short impulse at contact and respects reduced motion', () => {
+  const { e } = corridorFight();
+  for (const kind of ['kick', 'finish'] as const) {
+    const contact = kind === 'kick' ? 220 : 410;
+    const action = {kind,foe:e,start:1.6,ms:contact-60,duration:kind === 'kick' ? 550 : 850};
+    const rush = strikeMotion(action);
+    assert.ok(rush.zoom > 1 && rush.rush > 0 && !rush.y);
+    action.ms = contact;
+    assert.ok(Math.abs(strikeMotion(action).y) >= 8);
+    assert.deepEqual(strikeMotion(action,true),strikeMotion(undefined));
+    action.ms = action.duration;
+    assert.equal(strikeMotion(action).zoom,1);
+    assert.equal(Math.abs(strikeMotion(action).y),0);
+  }
 });
