@@ -126,6 +126,7 @@ export interface FpsRenderCanvasContext {
   damageArc?: { side: 'left' | 'center' | 'right'; timer: number };
   kickTimer?: number;
   knifeSlashTimer?: number;
+  reactions?: import('./melee-feedback').MeleeFeedback['reactions'];
   meleePose?: { remaining:number; heavy:boolean; charging:boolean };
   fists?: boolean;
   firearm?: FirearmMotion;
@@ -787,17 +788,19 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
 
   const drawEnemy = (l: WorldEnemyLayout) => {
     const e = l.enemy;
+    const held = ctx.reactions?.get(e.uid);
+    const pose = held ? (held.pose ??= {pose:l.pose,swayAngle:l.swayAngle,stride:l.stride}) : l;
     const enemyFog = computeSpriteFogFactor(e.visualDistance, atmSpec.fogDensity, fxCfg.spriteFogMax);
     spriteBank.drawSpriteTarget(
       spriteCtx,
       l.sheet,
-      l.pose,
+      pose.pose,
       {
         x: l.x,
         y: l.y,
         width: l.width,
         height: l.height,
-        swayAngle: l.swayAngle, stride: l.stride, crouchDrop: l.crouchDrop,
+        swayAngle: pose.swayAngle, stride: pose.stride, crouchDrop: l.crouchDrop,
         hitFlash: engine.tactical
           ? Math.min(e.hitFlash, Math.max(0, 1 - (ctx.fallAge?.get(e.uid) ?? 0) * 8))
           : e.hitFlash,

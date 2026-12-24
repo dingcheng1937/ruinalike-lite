@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { SPECTRUM_RUN_WEAPONS } from '../../engine/fps-weapons';
+import { MeleeFeedback } from './melee-feedback';
 import { strikeMotion } from './close-combat';
 import { FirearmMotion, firearmModel } from '../../engine/firearm-motion';
 import { MOVE_LIMIT } from '../../../../combat-core/tactical';
@@ -144,6 +145,7 @@ let kickTimer = 0;
 let knifeSlashTimer = 0;
 let meleeDuration = .2;
 let heavySwing = false;
+const meleeFeedback = new MeleeFeedback();
 let knifeHeldSinceMs = 0;
 let knifeThrustProgress = 0;
 const roomNames: Record<CorridorRoomId, string> = {
@@ -351,6 +353,7 @@ function getCam(): FpsCamera {
 }
 
 function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: number, fy: number): void {
+  meleeFeedback.contact(events, reducedMotion.matches);
   for (const ev of events) {
     if (ev.sfx) sfx.play(ev.sfx);
     if (ev.focusBoost) {
@@ -456,6 +459,7 @@ function startDrill(mode: number) {
 function startRunCombat(): void {
   impact = undefined;
   fallAge.clear();
+  meleeFeedback.reset();
   kickTimer = 0;
   knifeSlashTimer = 0;
   knifeHeldSinceMs = 0;
@@ -598,6 +602,10 @@ function fireLockedMissiles(c: FpsArenaEngine): void {
 }
 
 function performKnifeAttack(c: FpsArenaEngine, mode: 'light' | 'thrust'): void {
+  if (meleeFeedback.weaponMs > 0) {
+    meleeFeedback.queued ??= mode;
+    return;
+  }
   const action = c.meleeAction(mode);
   const events = c.triggerQuickKnife(mode);
   if (!events.length) return;
@@ -646,6 +654,8 @@ function selectCombatSlot(index: number): void {
   aim.camX = FPS_WORLD_W / 2;
   aim.camY = FPS_WORLD_H / 2;
   aim.recoilPitch = aim.recoilYaw = 0;
+  meleeFeedback.cancel();
+  knifeHeldSinceMs = knifeThrustProgress = knifeSlashTimer = 0;
   c.selectSlot(index);
   uiTick.value++;
 }
@@ -944,9 +954,19 @@ function tickFrame(now: number): void {
   const rawDt = locked ? 0 : frameDt;
   if (impact && !pauseCaseOpen.value) impact.timer = Math.max(0, impact.timer - rawDt);
   if (kickTimer > 0 && !pauseCaseOpen.value) kickTimer = Math.max(0, kickTimer - rawDt);
-  if (knifeSlashTimer > 0 && !pauseCaseOpen.value) knifeSlashTimer = Math.max(0, knifeSlashTimer - rawDt);
+  if (!pauseCaseOpen.value) {
+    const freeMs = meleeFeedback.advance(rawDt*1000);
+    knifeSlashTimer = Math.max(0,knifeSlashTimer - freeMs/1000);
+    const arena = currentCombat();
+    if (meleeFeedback.queued && !meleeFeedback.weaponMs && arena && !arena.recoveringMelee) {
+      const next = meleeFeedback.queued;
+      meleeFeedback.queued = undefined;
+      if (!arena.outcome && !locked && !arena.grabbedByUid && !arena.tactical?.guardHeld)
+        performKnifeAttack(arena,next);
+    }
+  }
   if (knifeHeldSinceMs > 0 && !pauseCaseOpen.value && (currentCombat()?.knife ?? 0) >= (currentCombat()?.meleeAction('thrust').hitCost ?? 4)) {
-    knifeThrustProgress = Math.min(1, (now - knifeHeldSinceMs) / 220);
+    knifeThrustProgress = Math.min(1, ((currentCombat()?.elapsedMs ?? 0) + 1 - knifeHeldSinceMs) / 220);
   } else {
     knifeThrustProgress = Math.max(0, knifeThrustProgress - rawDt * 6);
   }
@@ -1250,6 +1270,7 @@ function tickFrame(now: number): void {
         fallAge,
         kickTimer,
         knifeSlashTimer,
+        reactions: meleeFeedback.reactions,
         meleePose: {remaining:knifeSlashTimer/meleeDuration,heavy:heavySwing,charging:!!knifeHeldSinceMs},
         fists: showFists(c),
         knifeThrustProgress,
@@ -1479,7 +1500,7 @@ function onKeyDown(e: KeyboardEvent): void {
     e.preventDefault();
     interruptReload();
     cancelTrigger();
-    knifeHeldSinceMs = performance.now();
+    knifeHeldSinceMs = c.elapsedMs + 1;
   } else if (e.code === 'KeyE') {
     if (c.toggleCrouch()) {
       uiTick.value++;
@@ -1496,6 +1517,10 @@ function onKeyDown(e: KeyboardEvent): void {
     interruptReload();
     gun.resetStability();
     const ev = c.triggerGuard();
+    if (c.tactical?.guardHeld) {
+      meleeFeedback.cancel();
+      knifeHeldSinceMs = knifeThrustProgress = knifeSlashTimer = 0;
+    }
     if (ev) emitFeedback(c, [ev], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
     uiTick.value++;
   } else if (e.code === 'KeyC') {
@@ -1526,7 +1551,7 @@ function onKeyUp(e: KeyboardEvent): void {
   if (e.code === 'KeyC') breathDown = false;
   if (e.code === 'Space') currentCombat()?.releaseGuard();
   if (e.code === 'KeyV' && knifeHeldSinceMs > 0) {
-    const heldMs = performance.now() - knifeHeldSinceMs;
+    const heldMs = (currentCombat()?.elapsedMs ?? 0) + 1 - knifeHeldSinceMs;
     knifeHeldSinceMs = 0;
     const c = currentCombat();
     if (c && run.phase === 'combat' && !pauseCaseOpen.value && !c.outcome) {
@@ -1536,6 +1561,7 @@ function onKeyUp(e: KeyboardEvent): void {
 }
 
 function releaseCombatInputs(): void {
+  meleeFeedback.cancel();
   const c = currentCombat();
   if (c?.corridor && c.tactical) {
     c.corridor.release();
@@ -1683,6 +1709,9 @@ onMounted(() => {
               fists: showFists(c),
               kickTimer,
               knifeSlashTimer,
+              meleeStopMs:meleeFeedback.weaponMs,
+              buffered:meleeFeedback.queued,
+              reacting:[...meleeFeedback.reactions.keys()],
               grabbed: Boolean(c.grabbedByUid),
               struggle: c.struggleCount, struggleProgress: c.struggleProgress,
               struggleGoal: CORRIDOR_GRAB.goal,

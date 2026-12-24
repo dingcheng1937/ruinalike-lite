@@ -1113,6 +1113,7 @@ export class FpsArenaEngine {
   }
 
   private heavyGearReadyMs = 0;
+  get recoveringMelee() { return this.elapsedMs < this.heavyGearReadyMs }
 
   private primaryStrike(target: ArenaEnemy, mode: 'light' | 'thrust', action: Strike, distance: number): ArenaEvent {
     const weak = action === FIST;
