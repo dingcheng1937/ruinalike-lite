@@ -935,6 +935,94 @@ test('drill grab decays between independent taps, two per second fails and five 
   assert.equal(c.grabbedByUid, null);
 });
 
+function incomingBlow(grab = false) {
+  const fight = frontRank(1);
+  const { e, c } = fight;
+  e.attackIndex = grab ? 3 : 0;
+  for (let i = 0; i < 100 && !e.chargeMs; i++) c.step(.01);
+  assert.ok(e.tacticalAttack);
+  assert.equal(!!e.tacticalAttack.isGrab, grab);
+  return fight;
+}
+
+test('corridor grabs ignore both guards, invulnerability and lane evasion at contact, but miss a duck', () => {
+  for (const knife of [0, 20]) {
+    for (const crouch of [false, true]) {
+      const { c, e, p } = incomingBlow(true);
+      const windup = e.tacticalAttack!.windupMs!;
+      c.knife = knife;
+      while (e.chargeMs && e.chargeMs < windup - 180) c.step(.01);
+      assert.equal(c.isEnemyInYellowWindow(e), false);
+      assert.equal(c.meleeGlint(e), 0);
+      c.triggerGuard();
+      assert.ok(!e.defended);
+      if (crouch) c.toggleCrouch();
+      c.playerInvulnMs = 400;
+      // Outside the locked lane, still inside actual arm's reach.
+      p.x = .59;
+      for (let i = 0; i < 25 && e.chargeMs; i++) c.step(.01);
+      assert.equal(!!c.grabbedByUid, !crouch);
+      assert.equal(c.stats.blocks + c.stats.parries + c.stats.dodges, 0);
+      assert.equal(c.knife, knife);
+    }
+  }
+  const { c, p, e } = incomingBlow(true);
+  p.key('KeyS', true);
+  for (let i = 0; i < 80 && e.chargeMs; i++) c.step(.01);
+  assert.ok(!c.grabbedByUid && e.recoveryMs);
+});
+
+test('fists reduce melee and axe damage, log injuries, allow counter kicks and never repair the blade', () => {
+  for (const axe of [false, true]) {
+    for (const perfect of [false, true]) {
+      const { c, e, player } = axe ? corridorFight() : incomingBlow();
+      c.knife = 0;
+      e.spec = { ...e.spec, damage: 25 };
+      if (axe) {
+        c.incomingAxes.push({
+          id: 'axe', enemyUid: e.uid, startDist: 5, progress: 0, durationMs: 600,
+          damage: 25, xOffset: 0, defended: null, tacticalAttack: createEnemyAttack(player, 'ranged', 0),
+        });
+      }
+      const ms = axe ? 600 : e.tacticalAttack!.windupMs!;
+      if (perfect) {
+        for (let i = 0; i < ms - 120; i += 10) c.step(.01);
+      }
+      c.triggerGuard();
+      assert.ok(player.guardHeld);
+      if (perfect) c.releaseGuard();
+      for (let i = 0; i < 100 && c.hp === 100; i++) c.step(.01);
+      const chip = perfect ? 3 : 10;
+      assert.equal(c.hp, 100 - chip);
+      assert.equal(c.stats.damageTaken, chip);
+      assert.equal(c.stats.injuries.at(-1)?.dmg, chip);
+      assert.equal(c.stats.parries, Number(perfect));
+      assert.equal(c.stats.blocks, Number(!perfect));
+      assert.equal(c.knife, 0);
+      if (perfect && !axe) assert.equal(c.getExecutionTarget()?.uid, e.uid);
+    }
+  }
+});
+
+test('a broken blade keeps held guard, limits punches and switches back after repair', () => {
+  const { c, player } = incomingBlow();
+  c.knife = 10;
+  c.triggerGuard();
+  for (let i = 0; i < 100 && c.knife; i++) c.step(.01);
+  c.step(.01);
+  assert.ok(c.unarmed && player.guardHeld);
+  c.releaseGuard();
+  assert.deepEqual(c.triggerQuickKnife('thrust'), []);
+  assert.equal(c.triggerQuickKnife()[0]?.label, '拳击 −5');
+  assert.deepEqual(c.triggerQuickKnife(), []);
+  c.step(.5);
+  assert.equal(c.triggerQuickKnife()[0]?.dmg, 5);
+  c.knife = 12;
+  assert.equal(c.unarmed, false);
+  c.triggerQuickKnife();
+  assert.equal(c.knife, 10);
+});
+
 test('dynamic front passes to the next living enemy on knockback, then clears on death', () => {
   const { c, p, e, player } = corridorFight(2);
   const next = c.enemies[1];

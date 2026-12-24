@@ -1,5 +1,5 @@
 import type { FirearmMotion } from '../../engine/firearm-motion';
-import { drawInteraction, drawStrike } from './close-combat';
+import { drawFists, drawInteraction, drawStrike } from './close-combat';
 import { axePoint } from '../../engine/drill-corridor';
 import { drawFirearm } from '../hud/firearm-view';
 import { enemyMotion, FALL_SECONDS } from './enemy-motion';
@@ -124,6 +124,7 @@ export interface FpsRenderCanvasContext {
   damageArc?: { side: 'left' | 'center' | 'right'; timer: number };
   kickTimer?: number;
   knifeSlashTimer?: number;
+  fists?: boolean;
   firearm?: FirearmMotion;
   knifeThrustProgress?: number;
   worldW?: number;
@@ -909,6 +910,9 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   }
   if (engine.grabbedByUid || engine.interaction) {
     // Both hands are pinned. Do not fall back to a different weapon sheet.
+    nextMuzzle = { x: width / 2, y: height };
+  } else if (ctx.fists) {
+    drawFists(spriteCtx, width, height, !!engine.tactical?.guardHeld, ctx.knifeSlashTimer ?? 0);
     nextMuzzle = { x: width / 2, y: height };
   } else if (ctx.firearm) {
     const { x, y } = ctx.firearm.gunPose;

@@ -74,6 +74,20 @@ function arm(
   c.restore();
 }
 
+export function drawFists(c: Ink, w: number, h: number, guarding: boolean, remaining: number) {
+  const jab = guarding ? 0 : Math.sin(Math.PI * unit(remaining / .2));
+  c.save();
+  c.translate(w / 2, 0);
+  c.scale(h / 720, h / 720);
+  for (const side of [-1, 1]) {
+    const reach = side === 1 ? jab : 0;
+    const x = guarding ? 128 : 258 - 190 * reach;
+    const y = guarding ? 420 : 582 + side * 19 - 237 * reach;
+    arm(c, side * x, y, side, guarding ? -.3 : -.57 + .2 * reach, 1.55 - .38 * reach);
+  }
+  c.restore();
+}
+
 function boot(c: Ink, x: number, y: number, k: number) {
   c.save();
   c.translate(x, y);

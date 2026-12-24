@@ -331,7 +331,8 @@ export class FpsArenaEngine {
 
   private resolveTacticalAvoidance(attack: TacticalAttack | undefined, enemyUid: string): ArenaEvent | null {
     if (!this.tactical || !attack) return null;
-    const avoidance = this.tactical.avoid(attack);
+    // A corridor grab has already passed reach and cover checks. Only ducking clears it.
+    const avoidance = this.tactical.avoid(attack, !!this.corridor && !!attack.isGrab);
     if (avoidance === 'hit') return null;
     const event = avoidance === 'dodge'
       ? { kind: 'dodge' as const, label: '横向避开!' }
@@ -739,6 +740,10 @@ export class FpsArenaEngine {
     return this.livingEnemies[0];
   }
 
+  get unarmed(): boolean {
+    return !!this.corridor && this.knife <= 0;
+  }
+
   get livingEnemies(): ArenaEnemy[] {
     return this.enemies
       .filter((e) => e.hp > 0)
@@ -969,7 +974,7 @@ export class FpsArenaEngine {
       target.hp -= dealt;
       target.hitFlash = 1;
       this.stats.damageDealt += dealt;
-      const label = `柄击 −${dealt}`;
+      const label = `${this.unarmed ? '拳击' : '柄击'} −${dealt}`;
       this.pushLog(`${label} (${target.uid})`);
       this.checkVictory();
       return [{ kind: 'hit', enemyUid: target.uid, dmg: dealt, label, color: '#e2e8f0', isQuickKnife: true }];
@@ -1078,7 +1083,7 @@ export class FpsArenaEngine {
   }
 
   isEnemyInYellowWindow(e: ArenaEnemy): boolean {
-    if (e.smashBay !== undefined) return false;
+    if (e.smashBay !== undefined || (this.corridor && e.tacticalAttack?.isGrab)) return false;
     if (e.hp <= 0 || e.downMs > 0 || (e.proneMs ?? 0) > 0 || e.chargeMs <= 0 || e.defended) return false;
     if (this.tactical && (e.spec.ranged || !this.canAffordParry)) return false;
     const windup = attackWindupMs(e);
@@ -1105,7 +1110,7 @@ export class FpsArenaEngine {
   }
 
   get canAffordParry(): boolean {
-    return this.knife >= this.getGuardKnifeCost(true);
+    return this.unarmed || this.knife >= this.getGuardKnifeCost(true);
   }
 
   private getGuardKnifeCost(perfect = false): number {
@@ -1188,7 +1193,7 @@ export class FpsArenaEngine {
     if (this.paused || this.outcome) return null;
     if (this.grabbedByUid || this.interaction) return null;
     if (this.tactical) {
-      if (this.knife <= 0) {
+      if (!this.corridor && this.knife <= 0) {
         return { kind: 'block', label: '短刀已损毁', color: '#f87171', sfx: 'dry_fire' };
       }
       this.tactical.guardHeld = true;
@@ -1213,7 +1218,7 @@ export class FpsArenaEngine {
     }
     return {
       kind: 'block',
-      label: markedPerfect ? '完美架刀' : '短刀格挡',
+      label: this.unarmed ? (markedPerfect ? '徒手精防' : '徒手格挡') : markedPerfect ? '完美架刀' : '短刀格挡',
       color: markedPerfect ? '#7dd3fc' : '#cbd5e1',
     };
   }
@@ -2283,7 +2288,7 @@ export class FpsArenaEngine {
     this.elapsedMs += dtMs;
     const events: ArenaEvent[] = [];
 
-    if (this.knife <= 0 && this.tactical?.guardHeld) this.releaseGuard();
+    if (!this.corridor && this.knife <= 0 && this.tactical?.guardHeld) this.releaseGuard();
     const priorPosition = this.tactical?.position;
     const corridor = this.corridor;
     const priorDepths = corridor && this.enemies.map(e => corridor.z + e.distance);
@@ -2477,7 +2482,7 @@ export class FpsArenaEngine {
         const remMs = effWindupMs - foe.chargeMs;
         if (this.tactical && !foe.spec.ranged) {
           foe.aiState = remMs <= 140 ? 'lunge' : 'windup';
-          if (remMs <= 260 && !foe.glintFired) {
+          if (remMs <= 260 && !foe.glintFired && !(corridor && foe.tacticalAttack?.isGrab)) {
             foe.glintFired = true;
             events.push({ kind: 'safe', enemyUid: foe.uid, label: '', color: '#fef08a', sfx: 'windup_glint' });
           }
@@ -2706,6 +2711,26 @@ export class FpsArenaEngine {
     return null;
   }
 
+  private defense(mark: ArenaEnemy['defended']) {
+    if (!this.tactical || mark === 'perfect') return mark;
+    return this.tactical.guardHeld && (this.knife > 0 || this.unarmed) ? 'normal' : null;
+  }
+
+  private blockUnarmed(enemyUid: string, damage: number, source: string, laneSide: ArenaEvent['laneSide']): ArenaEvent {
+    const dmg = this.takeGuardDamage(damage, source, laneSide);
+    this.stats.blocks++;
+    return { kind: 'block', enemyUid, dmg, label: `徒手格挡 −${dmg}`, color: '#fdba74', laneSide, sfx: 'block' };
+  }
+
+  private takeGuardDamage(damage: number, source: string, side: ArenaEvent['laneSide'], perfect = false) {
+    const chip = Math.ceil(damage * (perfect ? .15 : .5));
+    this.hp = Math.max(0, this.hp - chip);
+    this.stats.damageTaken += chip;
+    this.recordInjury(source, chip, perfect ? '徒手精防残伤' : '徒手格挡残伤', side);
+    if (!this.hp) this.outcome = 'defeated';
+    return chip;
+  }
+
   private resolveIncomingAxeHit(axe: ArenaIncomingAxe): ArenaEvent {
     // In cover the actual head height has already been tested, including low crates.
     const attack = this.corridor?.shelter && axe.flight && axe.tacticalAttack
@@ -2713,12 +2738,13 @@ export class FpsArenaEngine {
     const avoided = this.resolveTacticalAvoidance(attack, axe.enemyUid);
     if (avoided) return avoided;
     const damage = this.healthDamage(Math.ceil(axe.damage * (axe.tacticalAttack && this.tactical ? this.tactical.damageMultiplier(axe.tacticalAttack) : 1)));
-    const def = axe.defended === 'perfect' ? 'perfect' : this.tactical ? (this.tactical.guardHeld && this.knife > 0 ? 'normal' : null) : axe.defended;
+    const def = this.defense(axe.defended);
     const perfectCost = this.getGuardKnifeCost(true);
     const blockCost = this.getGuardKnifeCost(false);
     const laneSide = this.tactical && axe.sourceLane !== undefined
       ? relativeSide(axe.sourceLane - this.tactical.position) : this.getEnemyLaneSide(axe.enemyUid);
-    if (def === 'perfect' && this.knife >= perfectCost) {
+    if (def === 'perfect' && this.canAffordParry) {
+      const chip = this.unarmed ? this.takeGuardDamage(damage, `${axe.enemyUid} 飞斧`, laneSide, true) : 0;
       this.knife = Math.max(0, this.knife - perfectCost);
       this.stats.parries++;
       this.grantCounterReward(axe.enemyUid);
@@ -2726,7 +2752,8 @@ export class FpsArenaEngine {
       return {
         kind: 'parry',
         enemyUid: axe.enemyUid,
-        label: '弹开飞斧!',
+        label: chip ? `徒手精防 −${chip}` : '弹开飞斧!',
+        dmg: chip,
         color: '#fef08a',
         big: true,
         isCrit: true,
@@ -2734,6 +2761,7 @@ export class FpsArenaEngine {
         staminaDelta: this.perfectDefenseStaminaRefund,
       };
     }
+    if (def === 'normal' && this.unarmed) return this.blockUnarmed(axe.enemyUid, damage, `${axe.enemyUid} 飞斧`, laneSide);
     if (def === 'normal') {
       const hasDurable = this.hasCore('combat_knife', 'durable_grip');
       if (hasDurable) this.recordModTrigger('耐用刀柄');
@@ -2775,22 +2803,15 @@ export class FpsArenaEngine {
   }
 
   private resolveEnemyAttack(foe: ArenaEnemy): ArenaEvent {
-    if (this.tactical && this.playerInvulnMs > 0) {
+    const grabContact = !!this.corridor && foe.tacticalAttack?.isGrab;
+    if (!grabContact && this.tactical && this.playerInvulnMs > 0) {
       foe.tacticalAttack = undefined;
       foe.defended = null;
       return { kind: 'safe', label: '无敌闪过', enemyUid: foe.uid, color: '#a7e6d4' };
     }
     const attack = foe.tacticalAttack;
-    const rawDef =
-      foe.defended === 'perfect'
-        ? 'perfect'
-        : this.tactical
-          ? this.tactical.guardHeld && this.knife > 0
-            ? 'normal'
-            : null
-          : foe.defended;
-    // Grabs cannot be passively blocked in RE4R (must parry, crouch, sidestep, or interrupt).
-    const def = this.tactical && attack?.isGrab && rawDef === 'normal' ? null : rawDef;
+    const rawDef = this.defense(foe.defended);
+    const def = this.tactical && attack?.isGrab && (grabContact || rawDef === 'normal') ? null : rawDef;
     foe.defended = null;
     foe.tacticalAttack = undefined;
     const tooFar = this.corridor
@@ -2817,7 +2838,8 @@ export class FpsArenaEngine {
     const blockCost = this.getGuardKnifeCost(false);
     const laneSide = this.getEnemyLaneSide(foe.uid);
 
-    if (def === 'perfect' && this.knife >= perfectCost) {
+    if (def === 'perfect' && this.canAffordParry) {
+      const chip = this.unarmed ? this.takeGuardDamage(damage, `${foe.uid} ${foe.spec.name}`, laneSide, true) : 0;
       this.knife = Math.max(0, this.knife - perfectCost);
       this.stats.parries++;
       this.grantCounterReward(foe.uid);
@@ -2847,7 +2869,8 @@ export class FpsArenaEngine {
       return {
         kind: 'parry',
         enemyUid: foe.uid,
-        label: foe.spec.ranged ? '弹开飞斧!' : '完美弹反!',
+        label: chip ? `徒手精防 −${chip}` : foe.spec.ranged ? '弹开飞斧!' : '完美弹反!',
+        dmg: chip,
         color: '#fef08a',
         big: true,
         isCrit: true,
@@ -2857,6 +2880,7 @@ export class FpsArenaEngine {
       };
     }
 
+    if (def === 'normal' && this.unarmed) return this.blockUnarmed(foe.uid, damage, `${foe.uid} ${foe.spec.name}`, laneSide);
     if (def === 'normal') {
       const hasDurable = this.hasCore('combat_knife', 'durable_grip');
       if (hasDurable) this.recordModTrigger('耐用刀柄');

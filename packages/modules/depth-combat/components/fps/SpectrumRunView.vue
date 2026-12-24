@@ -155,6 +155,7 @@ function drillSnapshot(c: FpsArenaEngine) {
     position: movementSnapshot(player),
     front: c.frontEnemy?.uid,
     frontFlash: c.frontEnemy ? player.frontFlash : 0,
+    grabWarning: !c.interaction && !c.grabbedByUid && c.livingEnemies.some(e => e.chargeMs > 0 && e.tacticalAttack?.isGrab),
     boxes: player.boxes,
     notice: c.interaction ? '' : c.getExecutionTarget() ? 'F  踢开' :
       c.getProneFinishTarget() ? (c.knife >= 18 ? 'F  处决' : '刀耐久不足') :
@@ -729,6 +730,11 @@ function canRaise(c: FpsArenaEngine): boolean {
     !c.corridor?.dodging && !c.tactical?.dashRemaining && !c.tactical?.guardHeld && !knifeHeldSinceMs &&
     knifeSlashTimer <= 0 && kickTimer <= 0 && c.activeSlot.kind !== 'heal' &&
     c.activeWeapon.paradigm !== 'melee';
+}
+
+function showFists(c: FpsArenaEngine): boolean {
+  return c.unarmed && !!(c.activeWeapon.paradigm === 'melee' || c.tactical?.guardHeld ||
+    knifeHeldSinceMs || knifeSlashTimer > 0);
 }
 
 function weaponRaised(c: FpsArenaEngine): boolean {
@@ -1337,6 +1343,7 @@ function tickFrame(now: number): void {
         fallAge,
         kickTimer,
         knifeSlashTimer,
+        fists: showFists(c),
         knifeThrustProgress,
       });
     }
@@ -1766,6 +1773,7 @@ onMounted(() => {
               marker: aim.hitmarkerTimer > 0 && aim.hitmarkerType !== 'miss' ? aim.hitmarkerType : null,
               hp: c.hp,
               knife: c.knife,
+              fists: showFists(c),
               kickTimer,
               knifeSlashTimer,
               grabbed: Boolean(c.grabbedByUid),
@@ -2147,6 +2155,12 @@ onUnmounted(() => {
     >
       <canvas ref="fpsCanvasEl" class="fr-fps-canvas" />
       <MovementHud v-if="drillHud && !pauseCaseOpen && !partsResult" v-bind="drillHud" combat />
+      <div v-if="!pauseCaseOpen && drillHud?.grabWarning" class="fr-duck" data-testid="grab-warning">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 4h18M12 8v12m-6-6 6 6 6-6" />
+        </svg>
+        扑抓 · E 蹲下
+      </div>
       <div v-if="!pauseCaseOpen && drillHud?.frontFlash" class="fr-front-flash" :style="{opacity: drillHud.frontFlash}" />
       <aside v-if="partDrill && partsResult" class="fr-parts" data-testid="part-drill">
         <strong>投掷手 · 部位拆解</strong>
@@ -2175,8 +2189,12 @@ onUnmounted(() => {
         <div class="fr-grab-health">生命 {{ grabHud.hp }}<span v-if="!grabHud.escaped">　每 {{ GRAB.tickMs / 1000 }} 秒 −{{ grabHud.damage }}</span></div>
       </aside>
       <footer v-if="!pauseCaseOpen && !runActiveCombat.outcome" class="fr-bottom">
-        <span>生命 {{ runActiveCombat.hp }}　刀 {{ runActiveCombat.knife }}</span>
-        <span v-if="!isFirearm(runActiveCombat)" class="fr-ammo-num" :class="{ 'is-empty': activeAmmoReadout.empty }">
+        <span>生命 {{ runActiveCombat.hp }}　
+          <span v-if="runActiveCombat.unarmed" class="fr-unarmed">刀已损坏 · 徒手防御会扣血</span>
+          <template v-else>刀 {{ runActiveCombat.knife }}</template>
+        </span>
+        <span v-if="runActiveCombat.unarmed && runActiveCombat.activeWeapon.paradigm === 'melee'">双拳</span>
+        <span v-else-if="!isFirearm(runActiveCombat)" class="fr-ammo-num" :class="{ 'is-empty': activeAmmoReadout.empty }">
           {{ runActiveCombat.activeSlot.label }}
           <strong>{{ activeAmmoReadout.main }}</strong><span>{{ activeAmmoReadout.sub }}</span>
         </span>
@@ -2188,8 +2206,8 @@ onUnmounted(() => {
         <div class="fr-modal">
           <h3>战术暂停 · {{ drill ? drillModes[drillMode] : runNextWave.label }}</h3>
           <p class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
-          <p class="fr-desc">鼠标观察，WASD 四向行走，Shift + WASD 闪避。撞箱后按住方向半速绕行。E 蹲伏，空格格挡或弹反，V 挥刀，F 踢击或处决。</p>
-          <p class="fr-desc">精防后按敌人头顶的 F 踢开前方人群。蹲下或后撤可躲扑抓。被抓时快速连按 F 挣脱，停手后进度会回落，生命会持续减少。</p>
+          <p class="fr-desc">鼠标观察，WASD 四向行走，Shift + WASD 闪避。撞箱后按住方向半速绕行。E 蹲伏，空格格挡或弹反，V 挥刀，F 踢击或处决。刀损坏后改用双拳，格挡和精防都会扣血。红线标记最前排活敌，击退后可追击。</p>
+          <p class="fr-desc">精防后按敌人头顶的 F 踢开前方人群。扑抓只能按 E 蹲避，不能格挡或精防。被抓时快速连按 F 挣脱，停手后进度会回落，生命会持续减少。</p>
           <p v-if="!drill" class="fr-desc">举枪后按住左键给轨炮蓄力，松开左键发射。Shift + 左键使用冰矛、蓄力陨石或强化激光。星杖举起扫过敌人后按左键齐射。</p>
           <span v-if="hasShieldActive">护盾就绪</span>
           <span v-if="runActiveCombat.mutator">{{ runActiveCombat.mutator.name }}</span>
@@ -2232,9 +2250,12 @@ onUnmounted(() => {
               :class="{ 'is-active': idx === runActiveCombat.activeSlotIndex }"
               @click="selectCombatSlot(idx)"
             >
-              <img class="fr-slot-art" :src="slotArt(s.weaponId ?? s.key, s.label)" alt="" />
+              <svg v-if="s.key === 'combat_knife' && runActiveCombat.unarmed" class="fr-slot-art" viewBox="0 0 40 32" fill="#f9bc84" aria-hidden="true">
+                <path d="M9 13V6q3-4 5 0v6H9m6 0V4q3-4 5 0v8zm6 0V5q3-4 5 0v7zm6 0V7q3-4 5 0v7h-5zM8 14h14q1 5-7 5v2q10 0 9-7h2v2h6l-3 9H13l-6-6zM13 26h16v4H13z" />
+              </svg>
+              <img v-else class="fr-slot-art" :src="slotArt(s.weaponId ?? s.key, s.label)" alt="" />
               <kbd>{{ idx + 1 }}</kbd>
-              <span class="fr-slot-label">{{ s.label.slice(0, 4) }}</span>
+              <span class="fr-slot-label">{{ s.key === 'combat_knife' && runActiveCombat.unarmed ? '双拳' : s.label.slice(0, 4) }}</span>
               <em v-if="s.count !== undefined">{{ s.count }}</em>
             </button>
           </div>
@@ -2671,6 +2692,13 @@ onUnmounted(() => {
 .fr-grab-bar { background: #ffffff30; height: 12px; }
 .fr-grab-bar i { display: block; height: 100%; transform-origin: left; background: #ffbd72; box-shadow: 0 0 8px #ff8a4244; }
 .fr-grab-health { color: #ffa497; font-weight: 600; }
+.fr-duck {
+  position: absolute; top: 18%; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 7px; padding: 6px 13px;
+  color: #ffb05e; background: #231308eb; border-bottom: 2px solid #ff8529;
+  font-weight: 800; letter-spacing: 1px; pointer-events: none;
+}
+.fr-unarmed { color: #ffbb81; }
 .fr-front-flash {
   position: absolute; inset: auto 10% 0; height: 4px; pointer-events: none;
   background: linear-gradient(90deg, transparent, #ff4134 35%, #ff4134 65%, transparent);

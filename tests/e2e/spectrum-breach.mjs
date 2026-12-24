@@ -609,12 +609,28 @@ try {
   await page.screenshot({path:path.join(runDir,'finish.png')});
   assert.equal(afterFinish.knife, pStart - 20, 'prone finisher costs 18 durability');
 
+  await drill(2);
+  const grabWindup = await waitWindupStart();
+  assert.ok(grabWindup.movement.grabWarning);
+  await page.keyboard.press('e');
+  const duckedGrab = await advance(grabWindup.enemies[0].attack.windupMs + 50);
+  assert.equal(duckedGrab.grabbed, false);
+  assert.equal(duckedGrab.stats.crouchEvades, 1);
+
   // Neither guard nor knife can skip the QTE. Failure keeps draining through death.
   await drill(2);
   const gStart = (await advance(0)).knife;
   const gReady = await waitWindupStart();
   const gWind = gReady.enemies[0].attack?.windupMs ?? 680;
-  const grabContact = await advance(gWind - gReady.enemies[0].chargeMs + 40);
+  assert.equal(await page.getByTestId('grab-warning').count(), 1);
+  await advance(gWind - gReady.enemies[0].chargeMs - 150);
+  await page.keyboard.down('Space');
+  await page.screenshot({path:path.join(runDir, 'grab-warning.png')});
+  const grabContact = await advance(190);
+  await page.keyboard.up('Space');
+  assert.equal(grabContact.stats.parries, 0);
+  assert.equal(grabContact.knife, gStart);
+  assert.equal(await page.getByTestId('grab-warning').count(), 0);
   assert.equal(grabContact.interaction?.kind, 'grab');
   assert.equal(await page.getByTestId('grab-prompt').count(), 0);
   const gAfter = await advance(300);
@@ -691,6 +707,12 @@ try {
   const spent = await advance(210);
   assert.equal(spent.stats.parries, 1);
   assert.equal(spent.knife, 0);
+  assert.equal(spent.fists, true);
+  assert.match(await page.locator('.fr-bottom').innerText(), /徒手防御会扣血/);
+  await page.keyboard.down('Space');
+  assert.ok((await advance(20)).tactical.guardHeld);
+  await page.screenshot({path:path.join(runDir, 'fist-guard.png')});
+  await page.keyboard.up('Space');
   await page.keyboard.press('KeyV');
   const weakHit = await advance(40);
   assert.equal(weakHit.enemies[0].hp, spent.enemies[0].hp - 5);

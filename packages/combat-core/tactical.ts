@@ -101,11 +101,11 @@ export class TacticalPlayer {
     };
   }
 
-  avoid(attack: TacticalAttack): TacticalAvoidance {
+  avoid(attack: TacticalAttack, contactConfirmed = false): TacticalAvoidance {
     const initiallyCovered = attackCoversPosition(attack, attack.playerPositionAtLock);
     const initiallyExposed =
       initiallyCovered && !(attack.height === 'high' && attack.crouchAtLock >= CROUCH_CLEARANCE);
-    if (!attackCoversPosition(attack, this.position)) return initiallyExposed ? 'dodge' : 'safe';
+    if (!contactConfirmed && !attackCoversPosition(attack, this.position)) return initiallyExposed ? 'dodge' : 'safe';
     if (attack.height === 'high' && this.crouchProgress >= CROUCH_CLEARANCE) {
       return initiallyExposed ? 'crouch' : 'safe';
     }

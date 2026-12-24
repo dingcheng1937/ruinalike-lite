@@ -214,7 +214,7 @@ function exitToTitle(): void {
               <ul class="sb-tips">
                 <li><strong>举枪收束：</strong>按住右键，准星出现后左键射击。等准星收紧再打头或腿</li>
                 <li><strong>免费体术：</strong>踉跄后按 F 免费回旋踢，震退并撞晕周围敌人</li>
-                <li><strong>小刀生存：</strong>Space 弹反（黄窗几乎零耗刀），V 随时一键快刀</li>
+                <li><strong>小刀生存：</strong>空格格挡或精防，V 快刀。断刀后改用双拳</li>
               </ul>
             </div>
           </aside>
@@ -253,9 +253,9 @@ function exitToTitle(): void {
               <li><kbd>鼠标右键</kbd><span>按住举枪，松开立即停火</span></li>
               <li><kbd>WASD</kbd><span>四向行走，贴箱半速绕行</span></li>
               <li><kbd>Shift + WASD</kbd><span>向指定方向闪避一次</span></li>
-              <li><kbd>SPACE</kbd><span>一键小刀格挡 / 白金闪光完美弹反</span></li>
-              <li><kbd>V</kbd><span>一键快刀挥砍打断与近身补刀</span></li>
-              <li><kbd>E</kbd><span>蹲伏躲飞斧或扑抓，贴脸横移易引发扑抓</span></li>
+              <li><kbd>SPACE</kbd><span>格挡 / 闪光时精防，徒手防御会扣血</span></li>
+              <li><kbd>V</kbd><span>快刀挥砍，刀耐久归零后出拳</span></li>
+              <li><kbd>E</kbd><span>蹲下躲飞斧或扑抓，扑抓无法格挡或精防</span></li>
               <li><kbd>被抓</kbd><span>快速连按 F 挣脱，停手后进度会回落，生命会持续减少</span></li>
               <li><kbd>F</kbd><span>精防后回旋踢震退前方人群，靠近倒地目标可处决</span></li>
               <li><kbd>C</kbd><span>狙击开镜屏息稳枪</span></li>
