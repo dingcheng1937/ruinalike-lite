@@ -17,6 +17,9 @@ export const CaseAdjacencyModSchema = z.object({
   spreadMult: z.number().positive().optional(),
   reloadTimeMult: z.number().positive().optional(),
   magBonus: z.number().int().nonnegative().optional(),
+  staggerMult: z.number().positive().optional(),
+  partBreakBonus: z.int().nonnegative().optional(),
+  guardCostMult: z.number().positive().optional(),
   dmgMult: z.number().positive().optional(),
   description: z.string().min(1).optional(),
 });

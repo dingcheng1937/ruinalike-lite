@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CorridorFpsCatalogSchema } from './corridor-fps.ts';
 import { DepthCombatCatalogSchema } from './combat.ts';
 import { ConditionExprSchema, FlagPrimitiveSchema } from './conditions.ts';
 import { FilesCatalogSchema } from './files.ts';
@@ -241,6 +242,7 @@ export const GameBundleSchema = z.object({
   items: ItemsCatalogSchema,
   quests: QuestsCatalogSchema,
   files: FilesCatalogSchema.optional(),
+  corridorFps: CorridorFpsCatalogSchema.optional(),
   combat: DepthCombatCatalogSchema.optional(),
   gridCase: GridCaseCatalogSchema.optional(),
   story: z.record(z.string(), z.unknown()),

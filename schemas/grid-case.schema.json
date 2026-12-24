@@ -282,6 +282,19 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
+              "staggerMult": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "partBreakBonus": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "guardCostMult": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
               "dmgMult": {
                 "type": "number",
                 "exclusiveMinimum": 0

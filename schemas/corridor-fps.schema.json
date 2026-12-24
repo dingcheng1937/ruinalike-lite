@@ -1,0 +1,866 @@
+{
+  "title": "Ruinalike Lite Corridor FPS",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "rooms": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "halfWidth": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "backwardLimit": {
+            "type": "number",
+            "exclusiveMaximum": 0
+          },
+          "forwardWall": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "ceilingH": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "canEvacuate": {
+            "type": "boolean"
+          },
+          "crossPassageZ": {
+            "type": "number"
+          },
+          "covers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "bay": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "x": {
+                  "type": "number"
+                },
+                "z": {
+                  "type": "number"
+                },
+                "half": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "height": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "required": [
+                "bay",
+                "x",
+                "z",
+                "half",
+                "height"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "halfWidth",
+          "backwardLimit",
+          "forwardWall",
+          "ceilingH",
+          "canEvacuate",
+          "covers"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "weapons": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "short": {
+            "type": "string",
+            "minLength": 1
+          },
+          "badge": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tab": {
+            "anyOf": [
+              {
+                "type": "number",
+                "const": 0
+              },
+              {
+                "type": "number",
+                "const": 1
+              }
+            ]
+          },
+          "paradigm": {
+            "type": "string",
+            "enum": [
+              "hitscan",
+              "projectile",
+              "melee"
+            ]
+          },
+          "optic": {
+            "type": "string",
+            "enum": [
+              "iron",
+              "holo",
+              "ghost_ring",
+              "scope",
+              "ladder",
+              "knife",
+              "flashbang"
+            ]
+          },
+          "resType": {
+            "type": "string",
+            "enum": [
+              "ammo",
+              "durability",
+              "consumable"
+            ]
+          },
+          "magSize": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "reloadTime": {
+            "type": "number",
+            "minimum": 0
+          },
+          "rpm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "auto": {
+            "type": "boolean"
+          },
+          "damage": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "pellets": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "range": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "hipSpread": {
+            "type": "number",
+            "minimum": 0
+          },
+          "adsSpread": {
+            "type": "number",
+            "minimum": 0
+          },
+          "focusDuration": {
+            "type": "number",
+            "minimum": 0
+          },
+          "bloomPerShot": {
+            "type": "number",
+            "minimum": 0
+          },
+          "maxBloom": {
+            "type": "number",
+            "minimum": 0
+          },
+          "adsZoom": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "adsSpeed": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "recoilPitch": {
+            "type": "number"
+          },
+          "recoilYaw": {
+            "type": "number"
+          },
+          "shake": {
+            "type": "number",
+            "minimum": 0
+          },
+          "kickBack": {
+            "type": "number",
+            "minimum": 0
+          },
+          "swayAmp": {
+            "type": "number",
+            "minimum": 0
+          },
+          "ap": {
+            "type": "boolean"
+          },
+          "pierce": {
+            "type": "boolean"
+          },
+          "shell": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "338",
+                  "556",
+                  "brass",
+                  "12g"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hasLaser": {
+            "type": "boolean"
+          },
+          "flashColor": {
+            "type": "string",
+            "minLength": 1
+          },
+          "re4HandKind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "shot",
+                  "spread",
+                  "knife"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ammoPool": {
+            "type": "string",
+            "enum": [
+              "pistol",
+              "shotgun",
+              "smg",
+              "rifle",
+              "grenade"
+            ]
+          },
+          "element": {
+            "type": "string",
+            "enum": [
+              "physical",
+              "fire"
+            ]
+          },
+          "caseItemId": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+          },
+          "caseAmmoId": {
+            "type": "string",
+            "enum": [
+              "pistol_round",
+              "shell_round",
+              "heavy_round"
+            ]
+          },
+          "recoilRecoveryMult": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "aoeRadius": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "info": {
+            "type": "object",
+            "properties": {
+              "tag": {
+                "type": "string",
+                "minLength": 1
+              },
+              "paradigm": {
+                "type": "string",
+                "minLength": 1
+              },
+              "ballistics": {
+                "type": "string",
+                "minLength": 1
+              },
+              "alt": {
+                "type": "string",
+                "minLength": 1
+              },
+              "feel": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "tag",
+              "paradigm",
+              "ballistics",
+              "alt",
+              "feel"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "short",
+          "badge",
+          "tab",
+          "paradigm",
+          "optic",
+          "resType",
+          "magSize",
+          "reloadTime",
+          "rpm",
+          "auto",
+          "damage",
+          "pellets",
+          "range",
+          "hipSpread",
+          "adsSpread",
+          "focusDuration",
+          "bloomPerShot",
+          "maxBloom",
+          "adsZoom",
+          "adsSpeed",
+          "recoilPitch",
+          "recoilYaw",
+          "shake",
+          "kickBack",
+          "swayAmp",
+          "ap",
+          "shell",
+          "flashColor",
+          "caseItemId",
+          "info"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "enemies": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "maxHp": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "maxStance": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "speed": {
+            "type": "number",
+            "minimum": 0
+          },
+          "range": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "damage": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "windupMs": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "restMs": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "ranged": {
+            "type": "boolean"
+          },
+          "elite": {
+            "type": "boolean"
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "parts": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "body",
+                "legs",
+                "head",
+                "hand",
+                "weak",
+                "shell"
+              ]
+            }
+          },
+          "limbBreakHits": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "regenPerSec": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "maxShield": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "shieldRegenDelayMs": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "enrageAtRatio": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "maxHp",
+          "maxStance",
+          "speed",
+          "range",
+          "damage",
+          "windupMs",
+          "restMs",
+          "ranged",
+          "elite",
+          "hidden",
+          "parts"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "mutators": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "blackout",
+              "red_alert",
+              "wet_conduit",
+              "cryo_leak",
+              "crossfire_axes"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tag": {
+            "type": "string",
+            "minLength": 1
+          },
+          "desc": {
+            "type": "string",
+            "minLength": 1
+          },
+          "atmosphere": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "blackout",
+              "red_alert",
+              "cryo",
+              "storm"
+            ]
+          },
+          "headshotMult": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "enemySpeedMult": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "enemyStanceMult": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "overloadSplashMult": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "chillAddMult": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "shatterBonusMult": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "throwerRestMult": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "axeBonusAmmo": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "axeBonusMana": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "tag",
+          "desc",
+          "atmosphere"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "encounters": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "room": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+          },
+          "waves": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "desc": {
+                  "type": "string"
+                },
+                "mutator": {
+                  "type": "string",
+                  "enum": [
+                    "blackout",
+                    "red_alert",
+                    "wet_conduit",
+                    "cryo_leak",
+                    "crossfire_axes"
+                  ]
+                },
+                "enemies": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "enemy": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+                      },
+                      "distance": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      }
+                    },
+                    "required": [
+                      "enemy",
+                      "distance"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "props": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "barrel",
+                          "electric_box"
+                        ]
+                      },
+                      "distance": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "lane": {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "const": -1
+                          },
+                          {
+                            "type": "number",
+                            "const": 1
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "distance",
+                      "lane"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "label",
+                "enemies"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "clueRules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "when": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "requireFlag": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "requireFlag"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "requireFile": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+                        }
+                      },
+                      "required": [
+                        "requireFile"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "requireItem": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+                        }
+                      },
+                      "required": [
+                        "requireItem"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "enemy": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+                },
+                "effect": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "reveal_weakpoint"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "disable_shield"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "damage_mult"
+                        },
+                        "mult": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "mult"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "enable_part_break"
+                        },
+                        "hits": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "hits"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "when",
+                "enemy",
+                "effect"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "supplies": {
+            "description": "首次胜利后放入手提箱待整理区",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+                },
+                "count": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "item",
+                "count"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "victoryKnot": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+          },
+          "evacuatedKnot": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+          },
+          "defeatedKnot": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+          }
+        },
+        "required": [
+          "room",
+          "waves",
+          "victoryKnot",
+          "evacuatedKnot",
+          "defeatedKnot"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "rooms",
+    "weapons",
+    "enemies",
+    "encounters"
+  ],
+  "additionalProperties": false
+}

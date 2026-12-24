@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import {
+  CorridorFpsCatalogSchema,
   DepthCombatCatalogSchema,
   FilesCatalogSchema,
   GameManifestSchema,
@@ -19,6 +20,7 @@ const SCHEMA_TARGETS: Array<{ filename: string; title: string; schema: z.ZodType
   { filename: 'items.schema.json', title: 'Ruinalike Lite Items Catalog', schema: ItemsCatalogSchema },
   { filename: 'quests.schema.json', title: 'Ruinalike Lite Quests Catalog', schema: QuestsCatalogSchema },
   { filename: 'files.schema.json', title: 'Ruinalike Lite Files & Clues Catalog', schema: FilesCatalogSchema },
+  { filename: 'corridor-fps.schema.json', title: 'Ruinalike Lite Corridor FPS', schema: CorridorFpsCatalogSchema },
   { filename: 'combat.schema.json', title: 'Ruinalike Lite Depth Combat Catalog', schema: DepthCombatCatalogSchema },
   { filename: 'grid-case.schema.json', title: 'Ruinalike Lite Grid Case Catalog', schema: GridCaseCatalogSchema },
   {
