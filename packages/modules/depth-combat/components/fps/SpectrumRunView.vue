@@ -1266,8 +1266,8 @@ const activeAmmoReadout = computed(() => {
   if (w.resType === 'ammo') {
     const pool = c.activeAmmo;
     return {
-      main: pool ? String(pool.mag).padStart(2, '0') : '00',
-      sub:w.drawSeconds?'可射 '+Math.min(c.activeItem?.durability??0,(pool?.mag??0)+(pool?.reserve??0))+' · 蓄力 '+Math.round(c.drawFraction*100)+'%':w.id==='crossbow'?(aim.reloading?'上弦 '+Math.round((1-aim.reloadTimer/aim.reloadDuration)*100)+'%':pool?.mag?'已上弦':'R 上弦')+' · 耐 '+c.activeItem?.durability:pool ? `/ ${pool.reserve}` : '',
+      main: c.activeItem?.durability===0?'已损坏':pool ? String(pool.mag).padStart(2, '0') : '00',
+      sub:c.activeItem?.durability===0?'换武器或撤退修理':w.drawSeconds?'可射 '+Math.min(c.activeItem?.durability??0,(pool?.mag??0)+(pool?.reserve??0))+' · 蓄力 '+Math.round(c.drawFraction*100)+'%':w.id==='crossbow'?(aim.reloading?'上弦 '+Math.round((1-aim.reloadTimer/aim.reloadDuration)*100)+'%':pool?.mag?'已上弦':'R 上弦')+' · 耐 '+c.activeItem?.durability:pool ? `/ ${pool.reserve}` : '',
       empty: !!pool && pool.mag <= 0,
     };
   }
@@ -1688,7 +1688,7 @@ onMounted(() => {
               camera: cam,
               firearm: isFirearm(c) ? { model: gun.model, pose: gun.gunPose, fatigue: gun.fatigue, amplitude: gun.amplitude, spread: gun.spread } : null,
               lastShot,
-              draw:c.drawFraction, weapon:c.activeWeapon.id,durability:c.activeItem?.durability,
+              draw:c.drawFraction, durability:c.activeItem?.durability,
               railCharge: aim.railCharge,
               beamActive: aim.beamActive,
               projectiles: vfx.projectiles.length,
@@ -1936,7 +1936,7 @@ onUnmounted(() => {
       </aside>
       <footer v-if="!pauseCaseOpen && !runActiveCombat.outcome" class="fr-bottom">
         <span>生命 {{ runActiveCombat.hp }}　
-          <span v-if="runActiveCombat.unarmed" class="fr-unarmed">刀已损坏 · 徒手防御会扣血</span>
+          <span v-if="runActiveCombat.unarmed" class="fr-unarmed">{{runActiveCombat.fieldEquipment&&!runActiveCombat.blade?'未装备刀':'刀已损坏'}} · 徒手防御会扣血</span>
           <template v-else>刀 {{ runActiveCombat.knife }}</template>
         </span>
         <span v-if="runActiveCombat.unarmed && runActiveCombat.activeWeapon.paradigm === 'melee'">双拳</span>
@@ -2001,7 +2001,7 @@ onUnmounted(() => {
               <svg v-if="s.key === 'combat_knife' && runActiveCombat.unarmed" class="fr-slot-art" viewBox="0 0 40 32" fill="#f9bc84" aria-hidden="true">
                 <path d="M9 13V6q3-4 5 0v6H9m6 0V4q3-4 5 0v8zm6 0V5q3-4 5 0v7zm6 0V7q3-4 5 0v7h-5zM8 14h14q1 5-7 5v2q10 0 9-7h2v2h6l-3 9H13l-6-6zM13 26h16v4H13z" />
               </svg>
-              <img v-else class="fr-slot-art" :src="slotArt(s.weaponId ?? s.key, s.label)" alt="" />
+              <img v-else class="fr-slot-art" :src="(s.caseUid && runActiveCombat.board.getDef(s.weaponId??s.key)?.icon) || slotArt(s.weaponId ?? s.key, s.label)" alt="" />
               <kbd>{{ idx + 1 }}</kbd>
               <span class="fr-slot-label">{{ s.key === 'combat_knife' && runActiveCombat.unarmed ? '双拳' : s.label.slice(0, 4) }}</span>
               <em v-if="s.count !== undefined">{{ s.count }}</em>

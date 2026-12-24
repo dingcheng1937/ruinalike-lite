@@ -370,6 +370,7 @@ function key(e: KeyboardEvent) {
     message.value = '';
   }
   if (panel.value) return;
+  if(props.blocked)return;
   if (e.code === 'KeyR') rotate();
   if (e.code === 'KeyZ' && (e.metaKey || e.ctrlKey)) {
     e.preventDefault();
@@ -439,7 +440,7 @@ defineExpose({
         </button>
         <span class="push">#{{ run.seed }}</span>
       </nav>
-      <div class="boards">
+      <div class="boards" :inert="blocked">
         <article v-for="z in zones" :key="z" :class="z">
           <div class="label">
             <h3>{{ z === 'gear' ? '装备栏' : '主背包' }}</h3>
@@ -583,7 +584,7 @@ defineExpose({
           </div>
         </div>
       </div>
-      <div v-else class="inspect">
+      <div v-else class="inspect" :inert="blocked">
         <div class="summary">
           <b>{{ current ? name(current) : '整备提示' }}</b>
           <span v-if="focusRecipe" class="craft-note">可合成　{{ def(focusRecipe.result).name }}</span>
@@ -605,7 +606,7 @@ defineExpose({
           </template>
         </div>
       </div>
-      <footer>
+      <footer :inert="blocked">
         <button v-if="drag?.following" @click="cancel">取消换位 <small>Esc</small></button>
         <button v-else :disabled="carrying || !board.history.canUndo()" @click="undo">
           撤销 <small>Ctrl Z</small>

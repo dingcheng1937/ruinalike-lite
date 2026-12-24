@@ -1,6 +1,6 @@
-if (new URLSearchParams(location.search).has('shared')) {
-  void import('./main');
-} else {
-  // @ts-expect-error Historical prototype is intentionally isolated.
+if (import.meta.env.DEV && new URLSearchParams(location.search).has('legacy')) {
+  // @ts-expect-error The historical JS prototype stays outside the production graph.
   void import('./start.js');
+} else {
+  void import('./main');
 }

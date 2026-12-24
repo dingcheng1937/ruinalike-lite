@@ -1,6 +1,7 @@
+import { ControlRoom } from './embers-control.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ControlRoom, Expedition } from '../apps/spectrum-breach/embers/expedition.ts';
+import { Expedition } from '../apps/spectrum-breach/embers/expedition.ts';
 import { startArena } from '../packages/modules/depth-combat/engine/corridor-adapter.ts';
 import { CORRIDOR_ROOMS } from '../packages/combat-core/corridor-rooms.ts';
 
@@ -348,4 +349,71 @@ test('八条改装与八件配件各自生效，未链接或未改装保留原�
     if (key === 'clip') assert.ok(a.activeWeapon.reloadTime < 1.55);
     if (key === 'laser') assert.ok(a.activeWeapon.focusDuration < 0.65);
   }
+});
+
+test('8 发中装填 3 发，补至 5 发后开火只扣一次，撤退不补空匣', () => {
+  const r = new Expedition(content, 211);
+  r.grant({ sls_pistol: 1, pistol_round: 8 });
+  const uid = equip(r, 'sls_pistol');
+  equip(r, 'pistol_round');
+  const gun = r.gear.find((i) => i.uid === uid)!;
+  gun.loaded = 3;
+  r.start();
+  const a = r.battle!.arena;
+  assert.equal(a.activeAmmo!.mag, 3);
+  assert.equal(a.activeAmmo!.reserve, 5);
+  a.activeWeapon.magSize = 5;
+  assert.equal(a.completeReload(), 2);
+  assert.equal(a.countGridAmmo('pistol_round'), 8);
+  a.fireWeapon(a.activeWeapon, []);
+  assert.equal(a.countGridAmmo('pistol_round'), 7);
+  for (let j = 0; j < 4; j++) a.fireWeapon(a.activeWeapon, []);
+  a.outcome = 'evacuated';
+  r.settle();
+  const s = Expedition.resume(content, r.checkpoint());
+  s.start();
+  assert.deepEqual(s.battle!.arena.activeAmmo, { mag: 0, magMax: 10, reserve: 3 });
+});
+test('弩能打断未脱手的投掷，护盾先吸收，破甲矢额外削盾', () => {
+  const damage = (ap: boolean, shield: boolean) => {
+    const r = benchmark(content, 211, { ...defaults, drop: 'empty' }, 'crossbow');
+    if (ap) {
+      const bolts = r.gear.find((i) => i.id === 'bolt')!;
+      transferKit(r.board, bolts.uid);
+      r.grant({ piercer: 1 });
+      equip(r, 'piercer');
+      assert.equal(r.preload(r.gear[0].uid, 'piercer'), '');
+    }
+    if (shield) {
+      r.stageIndex = 4;
+      r.settings.elite = 'shield_guard';
+    }
+    r.start();
+    const a = r.battle!.arena,
+      foe = a.enemies[shield ? 2 : 1];
+    const before = foe.shieldHp;
+    foe.chargeMs = 800;
+    a.fireWeapon(a.activeWeapon, [{ enemyUid: foe.uid, part: 'body' }]);
+    if (!shield) {
+      assert.equal(a.stats.interrupts, 1);
+      assert.equal(foe.chargeMs, 0);
+    }
+    return before - foe.shieldHp;
+  };
+  damage(false, false);
+  assert.ok(damage(true, true) > damage(false, true));
+});
+test('弓按剩余耐久限制可用射次，耗尽后只能修理或改换武器', () => {
+  const r = new Expedition(content, 211);
+  r.make('bow');
+  r.grant({ arrow: 6 });
+  equip(r, 'bow');
+  equip(r, 'arrow');
+  r.gear[0].durability = 2;
+  assert.equal(r.readyWeapons[0].count, 2);
+  r.start();
+  const a = r.battle!.arena;
+  for (let i = 0; i < 5; i++) a.fireWeapon(a.activeWeapon, []);
+  assert.equal(a.countGridAmmo('arrow'), 4);
+  assert.equal(a.stats.shotsFired, 2);
 });

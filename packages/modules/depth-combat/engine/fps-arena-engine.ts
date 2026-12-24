@@ -636,15 +636,18 @@ export class FpsArenaEngine {
         const available = remaining.get(ammo) ?? this.countGridAmmo(ammo);
         const instance=w.instanceUid?this.board.placed.find(i=>i.uid===w.instanceUid):undefined;
         const pool = this.ammoPools[key(w)] ??= {mag:instance?(instance.loaded??0):w.magSize,magMax:w.magSize,reserve:0};
-        if(w.drawSeconds)pool.mag=1;
+        if(w.drawSeconds){
+          // Drawing a bow doesn't reserve a physical arrow. Two bows can
+          // both draw from the last stack until one actually fires.
+          pool.mag=available>0?1:0;pool.reserve=Math.max(0,available-pool.mag);continue;
+        }
         pool.magMax = w.magSize;
         pool.mag = Math.min(available, pool.mag, pool.magMax);
         remaining.set(ammo, available - pool.mag);
       }
       for (const w of weapons) {
         const p=this.ammoPools[key(w)];
-        p.reserve=remaining.get(w.caseAmmoId!)??0;
-        if(w.drawSeconds)p.reserve+=weapons.filter(o=>o!==w&&o.drawSeconds).reduce((s,o)=>s+this.ammoPools[key(o)].mag,0);
+        if(!w.drawSeconds)p.reserve=remaining.get(w.caseAmmoId!)??0;
       }
       return;
     }
@@ -1033,7 +1036,7 @@ export class FpsArenaEngine {
   triggerQuickKnife(mode: 'light' | 'thrust' = 'light'): ArenaEvent[] {
     if (this.paused || this.outcome || !this.tactical) return [];
     if (this.grabbedByUid || this.interaction) return [];
-    if(this.fieldEquipment&&!this.firstAction)this.firstAction=this.knife?'挥刀':'拳击';
+    if(this.fieldEquipment&&!this.firstAction)this.firstAction=this.knife?mode==='thrust'?'突刺':'挥刀':'拳击';
     const knifeCost = this.fieldEquipment?1:mode === 'thrust' ? 4 : 2;
     const weak = mode === 'light' && this.knife < knifeCost;
     if (weak) {

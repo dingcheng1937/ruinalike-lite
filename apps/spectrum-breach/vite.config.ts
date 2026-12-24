@@ -23,6 +23,9 @@ export default defineConfig({
     },
   },
   build: {
+    rollupOptions: {
+      input: ['index.html', 'embers.html', 'survival.html'].map((page) => path.resolve(appRoot, page)),
+    },
     outDir: path.resolve(repoRoot, 'artifacts/spectrum-breach/web'),
     emptyOutDir: true,
     sourcemap: !isRelease,
