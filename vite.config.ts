@@ -84,6 +84,9 @@ function activeGamePlugin(gameDirName: string, enableDevTools: boolean): Plugin 
         if (hasFiles) {
           this.addWatchFile(filesYamlPath);
         }
+        const fpsPath = path.join(gameDir, 'corridor-fps.yaml');
+        const hasFps = fs.existsSync(fpsPath);
+        if (hasFps) this.addWatchFile(fpsPath);
         const combatYamlPath = path.join(gameDir, 'combat.yaml');
         const hasCombat = fs.existsSync(combatYamlPath);
         if (hasCombat) {
@@ -102,6 +105,9 @@ function activeGamePlugin(gameDirName: string, enableDevTools: boolean): Plugin 
           hasFiles
             ? `import files from ${JSON.stringify(p('files.yaml'))};`
             : 'const files = { files: {} };',
+          hasFps
+            ? `import corridorFps from ${JSON.stringify(p('corridor-fps.yaml'))};`
+            : 'const corridorFps = undefined;',
           hasCombat
             ? `import combat from ${JSON.stringify(p('combat.yaml'))};`
             : 'const combat = undefined;',
@@ -109,7 +115,7 @@ function activeGamePlugin(gameDirName: string, enableDevTools: boolean): Plugin 
             ? `import gridCase from ${JSON.stringify(p('grid-case.yaml'))};`
             : 'const gridCase = undefined;',
           `import story from ${JSON.stringify(p('story.ink'))};`,
-          `export default { manifest, region, items, quests, files, combat, gridCase, story };`,
+          `export default { manifest, region, items, quests, files, combat, corridorFps, gridCase, story };`,
         ].join('\n');
       }
 

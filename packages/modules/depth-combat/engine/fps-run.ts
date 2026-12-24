@@ -222,10 +222,17 @@ export class FpsRunController {
   private draftPickedIds = new Set<string>();
   readonly lockedIngredients = new Set<string>();
 
-  constructor(seed = 42, catalog?: GridCaseCatalog) {
+  constructor(seed = 42, catalog?: GridCaseCatalog, battle?: {arena:FpsArenaEngine;wave:ArenaWaveDef}) {
     this.seed = seed;
     this.encounterRng = makeSeededRng(seed);
     this.catalog = catalog ?? createFpsRunCatalog();
+    if (battle) {
+      this.board = battle.arena.board;
+      this.nextWave = battle.wave;
+      this.activeCombat = battle.arena;
+      this.phase = 'combat';
+      return;
+    }
     this.board = new AttacheCaseBoard(this.catalog);
     applyFpsRunPresetToBoard(this.board, 'precision_exec');
     this.nextWave = this.buildStageOneWave();

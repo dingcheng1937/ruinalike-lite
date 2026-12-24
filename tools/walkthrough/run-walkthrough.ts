@@ -9,6 +9,7 @@ import {
   formatZodIssues,
   GameManifestSchema,
   GridCaseCatalogSchema,
+  CorridorFpsCatalogSchema,
   ItemsCatalogSchema,
   QuestsCatalogSchema,
   RegionDefSchema,
@@ -49,6 +50,10 @@ export function loadGameBundleFromDisk(gameDir: string): {
   const combat = fs.existsSync(combatPath)
     ? DepthCombatCatalogSchema.parse(yaml.load(fs.readFileSync(combatPath, 'utf8')))
     : undefined;
+  const fpsPath = path.join(gameDir, 'corridor-fps.yaml');
+  const corridorFps = fs.existsSync(fpsPath)
+    ? CorridorFpsCatalogSchema.parse(yaml.load(fs.readFileSync(fpsPath, 'utf8')))
+    : undefined;
   const gridCasePath = path.join(gameDir, 'grid-case.yaml');
   const gridCase = fs.existsSync(gridCasePath)
     ? GridCaseCatalogSchema.parse(yaml.load(fs.readFileSync(gridCasePath, 'utf8')))
@@ -72,7 +77,7 @@ export function loadGameBundleFromDisk(gameDir: string): {
   }
 
   return {
-    bundle: { manifest, region, items, quests, files, combat, gridCase, story },
+    bundle: { manifest, region, items, quests, files, combat, corridorFps, gridCase, story },
     walkthrough: wtRes.data,
   };
 }

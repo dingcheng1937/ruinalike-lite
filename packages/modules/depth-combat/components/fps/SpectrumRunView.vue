@@ -83,6 +83,7 @@ declare const __RUINALIKE_TEST_HOOK__: boolean | undefined;
 
 const props = withDefaults(
   defineProps<{
+    battle?: {arena:FpsArenaEngine; wave:import('../../engine/fps-arena-types').ArenaWaveDef; more:boolean};
     initialPreset?: FpsRunPresetId;
     initialSeed?: number;
     standalone?: boolean;
@@ -100,6 +101,7 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
+  (e: 'settle'): void;
   (e: 'exit-title'): void;
   (e: 'style-change', payload: { preset: CorridorStylePresetId; ps1Tier: Ps1ResolutionTier }): void;
   (e: 'record-updated', record: SavedRunRecord): void;
@@ -110,7 +112,7 @@ for (const item of Object.values(runCatalog.items)) {
   item.icon = resolveSpectrumItemArt(item.id, item.name);
 }
 
-const run = new FpsRunController(props.initialSeed, runCatalog);
+const run = new FpsRunController(props.initialSeed, runCatalog, props.battle);
 if (props.initialPreset && props.initialPreset !== 'precision_exec') {
   run.applyPreset(props.initialPreset);
 }
@@ -131,7 +133,7 @@ const caseRev = ref(0);
 const packView = ref<InstanceType<typeof FieldKit>>();
 const packKey = ref(0);
 const kitEntry = props.standalone && new URLSearchParams(location.search).has('kit');
-if (!props.drill) run.prepareKit(kitEntry);
+if (!props.drill && !props.battle) run.prepareKit(kitEntry);
 const stageSize = ref({ width: 960, height: 640 });
 const baseScale = ref(1);
 const record = ref<SavedRunRecord>(loadRecord());
@@ -146,7 +148,7 @@ const roomNames: Record<CorridorRoomId, string> = {
 const roomParam = new URLSearchParams(location.search).get('room');
 const roomId = props.drill && roomParam && Object.hasOwn(CORRIDOR_ROOMS, roomParam)
   ? roomParam as CorridorRoomId : undefined;
-const practiceRoom: CorridorRoomConfig | undefined = roomId && CORRIDOR_ROOMS[roomId];
+const practiceRoom: CorridorRoomConfig | undefined = props.battle?.arena.corridor?.room ?? (roomId && CORRIDOR_ROOMS[roomId]);
 const rearCanvas = ref<HTMLCanvasElement>();
 const roomResult = ref('');
 
@@ -868,6 +870,14 @@ function fireRailgun(c: FpsArenaEngine, charge: number): void {
 }
 
 function checkCombatEnd(c: FpsArenaEngine): void {
+  if (props.battle) {
+    if (props.battle.more && c.corridor?.cleared && !c.outcome) c.outcome = 'victory';
+    if (c.outcome && !pendingCompleteTimer) {
+      releaseCombatInputs();
+      pendingCompleteTimer = window.setTimeout(() => emit('settle'), 450);
+    }
+    return;
+  }
   if (practiceRoom && (c.outcome === 'evacuated' || c.outcome === 'victory')) {
     roomResult.value = c.outcome === 'victory' ? '已通过房间'
       : '已撤退 · 残敌 ' + (c.buildBattleReport().remainingEnemies?.length ?? 0) + ' 人';
@@ -1145,7 +1155,7 @@ function tickFrame(now: number): void {
       }
       const heldBy = c.grabbedByUid;
       const simEvents = c.step(dt, rawDt);
-      if (practiceRoom && c.outcome) checkCombatEnd(c);
+      if (practiceRoom && (c.outcome || c.corridor?.cleared)) checkCombatEnd(c);
       if (c.interaction) {
         releaseCombatInputs();
         impact = undefined;
@@ -1804,9 +1814,9 @@ onUnmounted(() => {
     >
       <canvas ref="fpsCanvasEl" class="fr-fps-canvas" />
       <MovementHud v-if="drillHud && !pauseCaseOpen && !partsResult" v-bind="drillHud" combat :class="{ bounded: practiceRoom }" />
-      <template v-if="practiceRoom && roomId && drillHud?.lines && !pauseCaseOpen && !partsResult">
+      <template v-if="practiceRoom && (roomId || battle) && drillHud?.lines && !pauseCaseOpen && !partsResult">
         <aside class="room-plan" aria-label="房间俯视图">
-          <strong>{{ roomNames[roomId] }}</strong>
+          <strong>{{ roomId ? roomNames[roomId] : runNextWave.label }}</strong>
           <svg :viewBox="[-practiceRoom.halfWidth - .65, -drillHud.lines.mapTop,
             practiceRoom.halfWidth * 2 + 1.3, drillHud.lines.mapTop - drillHud.lines.mapBottom].join(' ')">
             <rect :x="-practiceRoom.halfWidth" :y="-drillHud.lines.mapTop"
@@ -1918,7 +1928,7 @@ onUnmounted(() => {
           <p class="fr-desc">鼠标观察，WASD 四向行走，Shift + WASD 闪避。撞箱后按住方向半速绕行。E 蹲伏，空格格挡或弹反，V 挥刀，F 踢击或处决。刀损坏后改用双拳，格挡和精防都会扣血。红线标记最前排活敌，击退后可追击。</p>
           <p v-if="practiceRoom" class="fr-desc">普通格挡后踉跄 0.8 秒，松开空格再按才能恢复防御。蹲躲抓抱可让敌人原地硬直 1 秒，不能踢飞。被抓后撤退计时暂停，挣脱后继续。</p>
           <p class="fr-desc">精防后按敌人头顶的 F 踢开前方人群。扑抓只能按 E 蹲避，不能格挡或精防。被抓时快速连按 F 挣脱，停手后进度会回落，生命会持续减少。</p>
-          <p v-if="!drill" class="fr-desc">举枪后按住左键给轨炮蓄力，松开左键发射。Shift + 左键使用冰矛、蓄力陨石或强化激光。星杖举起扫过敌人后按左键齐射。</p>
+          <p v-if="!drill && !battle" class="fr-desc">举枪后按住左键给轨炮蓄力，松开左键发射。Shift + 左键使用冰矛、蓄力陨石或强化激光。星杖举起扫过敌人后按左键齐射。</p>
           <span v-if="hasShieldActive">护盾就绪</span>
           <span v-if="runActiveCombat.mutator">{{ runActiveCombat.mutator.name }}</span>
           <div class="fr-top-actions" @mousedown.stop>
