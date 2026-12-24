@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { CORRIDOR_ROOMS } from '../packages/combat-core/corridor-rooms.ts';
 import {
   BAY,
   HALF,
@@ -212,4 +213,81 @@ test('positive and negative bays have clear ends, a passable side and stable lay
     assert.ok(b.z + b.half + RADIUS < (i + 1) * BAY);
   }
   assert.notDeepEqual(crateAt(29, 1), crateAt(42, 1));
+});
+
+test('walking and dodging stop against the rear wall, then allow immediate escape', () => {
+  const room = CORRIDOR_ROOMS.narrow_corridor;
+  for (const dash of [true, false]) {
+    const p = new CorridorMovement(42, room);
+    p.z = room.backwardLimit + 0.3;
+    p.key('KeyS', true);
+    if (dash) p.key('ShiftLeft', true);
+    p.step(0.16);
+    near(p.z, room.backwardLimit);
+    assert.ok(p.blocked && p.rearBlocked && p.inExitZone);
+    assert.equal(p.dodging, null);
+    p.key('KeyW', true);
+    p.step(0.1);
+    near(p.z, room.backwardLimit + WALK_SPEED * 0.1);
+    assert.equal(p.rearBlocked, false);
+  }
+});
+
+test('narrow and wide rooms have distinct walls and fixed cover', () => {
+  for (const room of [CORRIDOR_ROOMS.narrow_corridor, CORRIDOR_ROOMS.wide_hall]) {
+    const p = new CorridorMovement(12, room);
+    for (const code of ['KeyA', 'KeyD']) {
+      p.key(code, true);
+      p.step(10);
+      near(p.x, (code === 'KeyD' ? 1 : -1) * (room.halfWidth - RADIUS));
+    }
+    p.x = 0;
+    p.key('KeyW', true);
+    p.step(10);
+    near(p.z, room.forwardWall - RADIUS);
+    assert.equal(p.boxAt(0), room.covers[0]);
+  }
+});
+
+test('fixed boxes stop a slide even when the nearest face comes last', () => {
+  const room = { ...CORRIDOR_ROOMS.wide_hall, covers: [
+    { bay: 9, x: 0, z: 4, half: .5, height: 1 },
+    { bay: 7, x: 1.1, z: 1.5, half: .5, height: 1 },
+    { bay: 8, x: 0, z: 2, half: .5, height: 1 },
+  ] };
+  const p = new CorridorMovement(1, room);
+  p.key('KeyW', true);
+  p.step(5);
+  near(p.z, 2 - .5 - RADIUS);
+  near(p.x, 1.1 - .5 - RADIUS);
+});
+
+test('200 seeds × 100 inputs stay between walls, solid boxes and a moving front line', () => {
+  class Walker extends CorridorMovement {
+    setFront(z: number) { this.forwardLimit = Math.min(this.frontWallLimit, z); }
+  }
+  const rooms = Object.values(CORRIDOR_ROOMS);
+  const keys = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
+  for (let seed = 0; seed < 200; seed++) {
+    let state = seed;
+    const rand = () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+    const room = rooms[seed % rooms.length];
+    const p = new Walker(seed, room);
+    for (let i = 0; i < 100; i++) {
+      const front = Math.min(p.frontWallLimit, p.z + rand() * 6);
+      p.setFront(front);
+      const key = keys[Math.floor(rand() * keys.length)];
+      p.key(key, true);
+      if (rand() < .35) p.key('ShiftLeft', true);
+      p.step(rand() * 1.6);
+      p.key(key, false);
+      p.key('ShiftLeft', false);
+      const trace = 'seed=' + seed + ', step=' + i;
+      assert.ok(p.z >= room.backwardLimit && p.z <= front + 1e-8, trace);
+      assert.ok(Math.abs(p.x) <= room.halfWidth - RADIUS + 1e-8, trace);
+      for (const b of room.covers) {
+        assert.ok(Math.max(Math.abs(p.x - b.x), Math.abs(p.z - b.z)) >= b.half + RADIUS - 1e-8, trace);
+      }
+    }
+  }
 });

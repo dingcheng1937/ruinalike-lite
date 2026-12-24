@@ -1,4 +1,5 @@
 import { CORRIDOR_CAMERA_SPEC } from '../combat-space/tactical-projection.ts';
+import { EXIT_DEPTH, EXIT_HALF_WIDTH, type CorridorRoomConfig } from './corridor-rooms.ts';
 
 export const BAY = 6;
 export const HALF = CORRIDOR_CAMERA_SPEC.halfWidth;
@@ -6,7 +7,6 @@ export const RADIUS = 0.22;
 export const WALK_SPEED = 2.25;
 export const SLIDE_SPEED = WALK_SPEED / 2;
 export const DODGE = { distance: 1.05, duration: 0.2, cooldown: 0.51 } as const;
-const LIMIT = HALF - RADIUS;
 const EPS = 1e-9;
 
 const directions = {
@@ -59,6 +59,11 @@ export function movementSnapshot(player: CorridorMovement) {
 
 export class CorridorMovement {
   readonly seed: number;
+  readonly room?: CorridorRoomConfig;
+  readonly limit: number;
+  readonly backwardLimit: number;
+  readonly frontWallLimit: number;
+  rearBlocked = false;
   x = 0;
   z = 0;
   yaw = 0;
@@ -71,8 +76,18 @@ export class CorridorMovement {
   private dash: Direction | null = null;
   private remaining = 0;
 
-  constructor(seed: number) {
+  constructor(seed: number, room?: CorridorRoomConfig) {
     this.seed = seed;
+    this.room = room;
+    this.limit = (room?.halfWidth ?? HALF) - RADIUS;
+    this.backwardLimit = room?.backwardLimit ?? -Infinity;
+    this.frontWallLimit = (room?.forwardWall ?? Infinity) - RADIUS;
+    this.forwardLimit = this.frontWallLimit;
+  }
+
+  get inExitZone() {
+    return !!this.room?.canEvacuate && Math.abs(this.x) <= EXIT_HALF_WIDTH &&
+      this.z >= this.backwardLimit && this.z <= this.backwardLimit + EXIT_DEPTH;
   }
 
   get direction(): Direction | undefined {
@@ -94,6 +109,11 @@ export class CorridorMovement {
   }
 
   boxAt(bay: number) {
+    if (this.room) {
+      const cover = this.room.covers.find(b => b.bay === bay);
+      if (!cover) throw new RangeError('Unknown fixed cover ' + bay);
+      return cover;
+    }
     return crateAt(this.seed, bay);
   }
 
@@ -121,6 +141,7 @@ export class CorridorMovement {
   }
 
   release() {
+    this.rearBlocked = false;
     this.held.clear();
     this.dash = null;
     this.remaining = 0;
@@ -140,6 +161,7 @@ export class CorridorMovement {
 
   step(seconds: number) {
     if (!Number.isFinite(seconds) || seconds <= 0) return;
+    this.rearBlocked = false;
     this.cooldown = this.cooldown - seconds < EPS ? 0 : this.cooldown - seconds;
     this.blocked = false;
     this.sliding = null;
@@ -164,16 +186,25 @@ export class CorridorMovement {
         high = box[cross] + extent;
       let positive = this[cross] >= box[cross];
       if (cross === 'x') {
-        if (low < -LIMIT) positive = true;
-        if (high > LIMIT) positive = false;
+        if (low < -this.limit) positive = true;
+        if (high > this.limit) positive = false;
+      } else if (this.room) {
+        if (low < this.backwardLimit) positive = true;
+        if (high > this.forwardLimit) positive = false;
       }
-      // Each expanded crate fits inside its bay, so the tangent path is clear.
       const corner = positive ? high : low;
-      if (cross === 'z' && corner > this.forwardLimit) break;
+      if (cross === 'z' && (corner > this.forwardLimit || corner < this.backwardLimit)) break;
+      if (cross === 'x' && Math.abs(corner) > this.limit) break;
       const time = Math.abs(corner - this[cross]) / SLIDE_SPEED;
+      const slide = cross === 'x' ? (positive ? 'KeyD' : 'KeyA') : positive ? 'KeyW' : 'KeyS';
+      // Fixed boxes can share a bay, so the tangent may hit another obstacle.
+      if (this.room) {
+        this.sweep(slide, Math.min(time, seconds), SLIDE_SPEED);
+        if (this.blocked) break;
+      }
       if (seconds + EPS < time) {
-        this[cross] += (positive ? 1 : -1) * seconds * SLIDE_SPEED;
-        this.sliding = cross === 'x' ? (positive ? 'KeyD' : 'KeyA') : positive ? 'KeyW' : 'KeyS';
+        if (!this.room) this[cross] += (positive ? 1 : -1) * seconds * SLIDE_SPEED;
+        this.sliding = slide;
         this.blocked = false;
         break;
       }
@@ -191,25 +222,26 @@ export class CorridorMovement {
     const sign = dx || dz;
     const start = this[axis];
     const goal = start + sign * seconds * speed;
-    let end = dx ? clamp(goal, LIMIT) : Math.min(goal, this.forwardLimit);
+    let end = dx ? clamp(goal, this.limit) : Math.max(this.backwardLimit, Math.min(goal, this.forwardLimit));
     let contact: Crate | undefined;
     const first = Math.floor(this.z / BAY);
     const last = dx ? first : Math.floor(end / BAY);
-    for (let i = first; ; i += sign) {
-      const box = this.boxAt(i);
+    const count = this.room?.covers.length ?? Math.abs(last - first) + 1;
+    for (let i = 0; i < count; i++) {
+      const box = this.room ? this.room.covers[i] : this.boxAt(first + i * sign);
       const extent = box.half + RADIUS;
       if (this.solid(box) && Math.abs(this[cross] - box[cross]) < extent - EPS) {
         const face = box[axis] - sign * extent;
         if ((face - start) * sign >= -EPS && (end - face) * sign >= -EPS) {
           end = face;
           contact = box;
-          break;
+          if (!this.room) break;
         }
       }
-      if (i === last) break;
     }
     this[axis] = end;
-    this.blocked = !!contact || end !== goal;
+    if (dz < 0 && end === this.backwardLimit) this.rearBlocked = true;
+    this.blocked = !!contact || end !== goal || (dz < 0 && this.rearBlocked);
     return { elapsed: this.blocked ? Math.abs(end - start) / speed : seconds, box: contact };
   }
 }
