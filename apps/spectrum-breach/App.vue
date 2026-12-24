@@ -103,7 +103,7 @@ function exitToTitle(): void {
             <h1 class="sb-heading">SPECTRUM BREACH</h1>
             <h2 class="sb-subheading">封锁异域 · 全谱系战术 2D FPS 构筑肉鸽</h2>
             <p class="sb-lead">
-              战前在 7×4 海绵手提箱中排布现代枪械、科幻重火、元素法器与方向星标；战中在湿冷暗廊里真实瞄准、开镜收束、打腿处决、凌空断斧并引爆环境机关。
+              在 7×4 手提箱中安排武器、补给与星标配件。用枪械或法器压制远处的敌人，也可以带上短斧、钢管和小刀，靠走位与精防突破封锁。
             </p>
 
             <div class="sb-section">
@@ -215,7 +215,7 @@ function exitToTitle(): void {
               <ul class="sb-tips">
                 <li><strong>举枪收束：</strong>按住右键，准星出现后左键射击。等准星收紧再打头或腿</li>
                 <li><strong>免费体术：</strong>踉跄后按 F 免费回旋踢，震退并撞晕周围敌人</li>
-                <li><strong>小刀生存：</strong>空格格挡或精防，V 快刀。断刀后改用双拳</li>
+                <li><strong>近战招式</strong>　轻按 V 快攻，长按松开重击。空格格挡或精防</li>
               </ul>
             </div>
           </aside>
@@ -255,10 +255,10 @@ function exitToTitle(): void {
               <li><kbd>WASD</kbd><span>四向行走，贴箱半速绕行</span></li>
               <li><kbd>Shift + WASD</kbd><span>向指定方向闪避一次</span></li>
               <li><kbd>SPACE</kbd><span>格挡 / 闪光时精防，徒手防御会扣血</span></li>
-              <li><kbd>V</kbd><span>快刀挥砍，刀耐久归零后出拳</span></li>
+              <li><kbd>V</kbd><span>轻按快攻，长按松开重击。武器损坏后出拳</span></li>
               <li><kbd>E</kbd><span>蹲下躲飞斧或扑抓，扑抓无法格挡或精防</span></li>
               <li><kbd>被抓</kbd><span>快速连按 F 挣脱，停手后进度会回落，生命会持续减少</span></li>
-              <li><kbd>F</kbd><span>精防后回旋踢震退前方人群，靠近倒地目标可处决</span></li>
+              <li><kbd>F</kbd><span>精防后回旋踢震退前方人群，持小刀靠近倒地目标可处决</span></li>
               <li><kbd>C</kbd><span>狙击开镜屏息稳枪</span></li>
               <li><kbd>R</kbd><span>整备旋转物品 / 战斗换弹散热</span></li>
               <li><kbd>1 – 8</kbd><span>切换武器、闪光弹与草药槽位</span></li>
@@ -457,7 +457,7 @@ function exitToTitle(): void {
 
 .sb-preset-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 
