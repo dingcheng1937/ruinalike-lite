@@ -13,6 +13,7 @@ import {
   targetAt,
   CorridorMovement,
   crateAt,
+  raisedCorridorYaw,
 } from '../packages/combat-core/corridor-movement.ts';
 
 function near(a: number, b: number) {
@@ -39,22 +40,36 @@ test('mouse look is bounded and last held direction wins independent of view', (
   near(p.z, 0.4 * WALK_SPEED);
 });
 
-test('edge look holds the chosen view, turns more slowly while aiming and leaves default look intact', () => {
+test('wide look follows the pointer throughout the frame, holds still and returns to centre', () => {
   const p = new CorridorMovement(4);
-  p.lookAtPointer(1, .5, { seconds: .25, aiming: false });
-  const turn = p.yaw;
-  assert.ok(turn > 0 && turn < 90);
-  p.lookAtPointer(.5, 0, { seconds: 1, aiming: false });
-  near(p.yaw, turn);
+  let previous = 0;
+  for (const x of [.55, .6, .7, .8, .9, .94, .99]) {
+    p.lookAtPointer(x, .5, true);
+    const angle = p.yaw;
+    assert.ok(angle > previous && angle <= 90);
+    previous = angle;
+    for (let i = 0; i < 60; i++) p.lookAtPointer(x, .5, true);
+    near(p.yaw, angle);
+    p.lookAtPointer(1 - x, .5, true);
+    near(p.yaw, -angle);
+  }
+  near(previous, 90);
+  p.lookAtPointer(.5, 0, true);
+  near(p.yaw, 0);
   near(p.pitch, 28);
-  p.lookAtPointer(0, .5, { seconds: .25, aiming: true });
-  assert.ok(p.yaw > 0 && p.yaw < turn);
-  p.lookAtPointer(0, .5, { seconds: 2, aiming: true });
-  near(p.yaw, -90);
-  p.lookAtPointer(1, .5, { seconds: 2, aiming: false });
-  near(p.yaw, 90);
   p.lookAtPointer(1, .5);
   near(p.yaw, 42);
+});
+
+test('wide aiming holds its starting ray and follows only further outward pushes', () => {
+  const origin = { x: .9, yaw: 60 };
+  near(raisedCorridorYaw(.9, origin), 60);
+  near(raisedCorridorYaw(.5, origin), 60);
+  const partial = raisedCorridorYaw(.94, origin);
+  assert.ok(partial > 60 && partial < 90);
+  near(raisedCorridorYaw(.99, origin), 90);
+  near(raisedCorridorYaw(.01, origin), -90);
+  near(raisedCorridorYaw(.99, { x: .99, yaw: 90 }), 90);
 });
 
 test('walking and dodging stay corridor-relative through a full side-to-side turn', () => {
@@ -64,14 +79,14 @@ test('walking and dodging stay corridor-relative through a full side-to-side tur
     const p = new CorridorMovement(4);
     p.key(key, true);
     for (const x of [0, 1]) {
-      p.lookAtPointer(x, .5, { seconds: 2, aiming: false });
+      p.lookAtPointer(x, .5, true);
       p.step(.1);
     }
     near(p.x, dx * WALK_SPEED * .2);
     near(p.z, dz * WALK_SPEED * .2);
     p.key('ShiftLeft', true);
     p.step(DODGE.duration / 2);
-    p.lookAtPointer(0, .5, { seconds: 2, aiming: false });
+    p.lookAtPointer(0, .5, true);
     p.step(DODGE.duration / 2);
     near(p.x, dx * (WALK_SPEED * .2 + DODGE.distance));
     near(p.z, dz * (WALK_SPEED * .2 + DODGE.distance));

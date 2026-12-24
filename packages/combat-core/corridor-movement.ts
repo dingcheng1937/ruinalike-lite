@@ -17,6 +17,20 @@ const directions = {
 } as const;
 type Direction = keyof typeof directions;
 const clamp = (x: number, limit: number) => Math.max(-limit, Math.min(limit, x));
+const NORMAL_YAW = 42;
+const WIDE_YAW = 90;
+// Keep the extremes reachable at the last addressable pixel on either side.
+const WIDE_EDGE = .485;
+
+export function raisedCorridorYaw(x: number, origin: { x: number; yaw: number }) {
+  // Leave the middle free for precise aiming. Only additional outward motion
+  // since raising the weapon turns the camera, never time spent near an edge.
+  const side = x < .5 ? -1 : 1;
+  const start = Math.max(.34, side * (origin.x - .5));
+  const travel = Math.max(0, side * (x - .5) - start);
+  const turn = Math.min(1, travel / Math.max(.01, WIDE_EDGE - start));
+  return origin.yaw + (side * WIDE_YAW - origin.yaw) * turn ** 2;
+}
 
 /** World metres. One box strictly inside each bay leaves both ends clear for crossing. */
 export function crateAt(seed: number, bay: number) {
@@ -123,16 +137,10 @@ export class CorridorMovement {
     return crateAt(this.seed, bay);
   }
 
-  lookAtPointer(x: number, y: number, pan?: { seconds: number; aiming: boolean }) {
+  lookAtPointer(x: number, y: number, wideLook = false) {
     const axis = (n: number) => (Math.sign(n) * Math.max(0, Math.abs(n) - 0.05)) / 0.95;
-    const vertical = axis(y * 2 - 1);
-    if (!pan) return this.look(axis(x * 2 - 1), vertical);
-
-    // Free aim inside the viewport. Ramp up in the outer 16% on either side.
-    const side = clamp(x * 2 - 1, 1);
-    const speed = Math.sign(side) * Math.max(0, Math.abs(side) - .68) / .32;
-    this.yaw = clamp(this.yaw + speed * (pan.aiming ? 85 : 165) * pan.seconds, 90);
-    this.lookVertical(vertical);
+    const horizontal = (x - .5) / (wideLook ? WIDE_EDGE : .5);
+    this.look(axis(horizontal), axis(y * 2 - 1), wideLook);
   }
 
   private get combo() {
@@ -163,12 +171,10 @@ export class CorridorMovement {
     this.lastDodge = null;
   }
 
-  look(horizontal: number, vertical: number) {
-    this.yaw = clamp(horizontal, 1) * 42;
-    this.lookVertical(vertical);
-  }
-
-  private lookVertical(vertical: number) {
+  look(horizontal: number, vertical: number, wideLook = false) {
+    const h = clamp(horizontal, 1);
+    // The cubic term adds the extra range gradually without doubling central sensitivity.
+    this.yaw = NORMAL_YAW * h + (wideLook ? (WIDE_YAW - NORMAL_YAW) * h ** 3 : 0);
     this.pitch = -7 - clamp(vertical, 1) * 35;
   }
 

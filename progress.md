@@ -2,7 +2,8 @@ Original prompt: 用 TODO / DONE / GOAL 清单管理任务。继续开发，使�
 
 ## GOAL · 走廊左右各 90° 视角试玩
 - **已定**　Spectrum 试玩链接加 `camera=90`。固定 WASD 和 Shift 闪避，箭头始终指向推进方向。此次不切换 45° 分区，原入口仍为 ±42°。
-- **DONE**　复用 CorridorMovement 和 SpectrumRunView，鼠标靠边转头，移回停转，Q 回正。类型检查、走廊移动与战术战斗 84 项通过。浏览器验证左右极限、箭头、转头推进与闪避、侧向挥斧、举枪射击、暂停及原入口。
+- **DONE**　修复边缘持续转头造成的中间 68% 横向无响应。复用 CorridorMovement 和 SpectrumRunView，按鼠标位置渐进转到 ±90°，移回中央回正。Q 立即回正，指针移回中央恢复跟随。举枪时保留微调，主动向边缘推才转头。
+- **DONE**　类型检查、定向 lint 与走廊移动和战术战斗 85 项通过。浏览器实测左右扫动、停鼠、回中、Q 防回跳、举枪、固定推进、侧向挥斧与方向箭头，默认入口仍为 ±42°。
 - **TODO · 真人试玩**　[宽厅近战](http://127.0.0.1:5176/?drill=squad&kit=melee&room=wide_hall&camera=90) 与 [枪械](http://127.0.0.1:5176/?drill=firearms&room=wide_hall&camera=90)。体验侧视进退、转向速度和方向提示后，由 Codex 高推理档根据反馈调整。
 
 ## GOAL · 近战与枪械并列主战
