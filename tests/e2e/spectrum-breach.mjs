@@ -115,6 +115,9 @@ try {
   await page.getByTestId('spectrum-open-settings').click();
   await page.getByTestId('spectrum-settings-modal').waitFor({ state: 'visible', timeout: 3000 });
   await page.getByTestId('settings-style-comic_ink').click();
+  await page.reload();
+  assert.match(await page.getByTestId('spectrum-style-badge').innerText(), /美漫描边/);
+  await page.getByTestId('spectrum-open-settings').click();
   await page.getByTestId('settings-style-realistic').click();
   await page.getByRole('button', { name: '关闭' }).click();
 

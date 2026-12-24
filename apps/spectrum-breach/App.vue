@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref } from 'vue';
-import SpectrumRunView, {
-  type SavedRunRecord,
-} from '../../packages/modules/depth-combat/components/fps/SpectrumRunView.vue';
+import SpectrumRunView from '../../packages/modules/depth-combat/components/fps/SpectrumRunView.vue';
+import {
+  loadRecord, loadSpectrumStyle, STYLE_OPTIONS, type SavedRunRecord,
+} from '../../packages/modules/depth-combat/components/fps/spectrum-profile';
 import {
   CORRIDOR_STYLE_LABELS,
-  loadSavedCorridorStyle,
   saveCorridorStyle,
   type CorridorStylePresetId,
   type Ps1ResolutionTier,
@@ -17,25 +17,7 @@ import {
 import { BENCHMARK_SEEDS } from '../../packages/modules/depth-combat/engine/fps-run';
 import { SPECTRUM_ROUTE_ART } from '../../packages/modules/depth-combat/components/hud/combat-art/spectrum';
 
-const RECORD_KEY = 'ruinalike_fps_run_record_v1';
-const GRADE_RANK: Record<SavedRunRecord['bestGrade'], number> = { C: 1, B: 2, A: 3, S: 4 };
-
-function loadLocalRecord(): SavedRunRecord {
-  try {
-    const raw = localStorage.getItem(RECORD_KEY);
-    if (!raw) return { bestGrade: 'C', wins: 0, runs: 0 };
-    const parsed = JSON.parse(raw) as Partial<SavedRunRecord>;
-    return {
-      bestGrade: parsed.bestGrade && parsed.bestGrade in GRADE_RANK ? parsed.bestGrade : 'C',
-      wins: Number(parsed.wins) || 0,
-      runs: Number(parsed.runs) || 0,
-    };
-  } catch {
-    return { bestGrade: 'C', wins: 0, runs: 0 };
-  }
-}
-
-const savedStyle = loadSavedCorridorStyle();
+const savedStyle = loadSpectrumStyle();
 const MovementDrill = defineAsyncComponent(() => import('./MovementDrill.vue'));
 const movement = ref(new URLSearchParams(location.search).get('drill') === 'movement');
 const drill = ref(new URLSearchParams(location.search).has('drill'));
@@ -43,12 +25,11 @@ const mode = ref<'title' | 'run'>(drill.value ? 'run' : 'title');
 const runInstanceKey = ref(0);
 const selectedPreset = ref<FpsRunPresetId>('precision_exec');
 const selectedSeed = ref<number>(BENCHMARK_SEEDS[0]);
-const renderStyle = ref<CorridorStylePresetId>(savedStyle.preset === 'comic_ink' ? 'comic_ink' : 'realistic');
+const renderStyle = ref<CorridorStylePresetId>(savedStyle.preset);
 const ps1Tier = ref<Ps1ResolutionTier>(savedStyle.ps1Tier);
 const settingsOpen = ref(false);
-const localRecord = ref<SavedRunRecord>(loadLocalRecord());
+const localRecord = ref<SavedRunRecord>(loadRecord());
 
-const STYLE_OPTIONS: readonly CorridorStylePresetId[] = ['realistic', 'comic_ink'];
 
 const styleBadgeText = computed(() => CORRIDOR_STYLE_LABELS[renderStyle.value] + ' · 720p');
 
@@ -89,7 +70,7 @@ function exitToTitle(): void {
     url.searchParams.delete('drill');
     history.replaceState(null, '', url);
   }
-  localRecord.value = loadLocalRecord();
+  localRecord.value = loadRecord();
   mode.value = 'title';
 }
 </script>
@@ -329,10 +310,6 @@ function exitToTitle(): void {
   opacity: 0.28;
   filter: contrast(1.22) saturate(0.75) brightness(0.65);
   pointer-events: none;
-}
-
-.sb-root.style-ps1_retro .sb-bg {
-  filter: contrast(1.3) saturate(0.7) brightness(0.58);
 }
 
 .sb-scanlines {

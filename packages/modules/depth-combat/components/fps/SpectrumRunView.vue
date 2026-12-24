@@ -6,12 +6,12 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { movementSnapshot } from '../../../../combat-core/corridor-movement';
 import { aimPitch, DrillView } from './drill-view';
 import MovementHud from './MovementHud.vue';
+import { loadRecord, saveRunResult, loadSpectrumStyle, STYLE_OPTIONS, type SavedRunRecord } from './spectrum-profile';
 import art from '@combat-art';
 import type { CaseInstance } from '../../../../shared/case/engine/case-board';
 import CaseCanvas from '../../../../shared/case/components/CaseCanvas.vue';
 import {
   CORRIDOR_STYLE_LABELS,
-  loadSavedCorridorStyle,
   saveCorridorStyle,
   type CorridorStylePresetId,
   type Ps1ResolutionTier,
@@ -82,12 +82,6 @@ import {
 
 declare const __RUINALIKE_TEST_HOOK__: boolean | undefined;
 
-export interface SavedRunRecord {
-  bestGrade: 'S' | 'A' | 'B' | 'C';
-  wins: number;
-  runs: number;
-}
-
 const props = withDefaults(
   defineProps<{
     initialPreset?: FpsRunPresetId;
@@ -111,39 +105,6 @@ const emit = defineEmits<{
   (e: 'style-change', payload: { preset: CorridorStylePresetId; ps1Tier: Ps1ResolutionTier }): void;
   (e: 'record-updated', record: SavedRunRecord): void;
 }>();
-
-const RECORD_KEY = 'ruinalike_fps_run_record_v1';
-const GRADE_RANK: Record<SavedRunRecord['bestGrade'], number> = { C: 1, B: 2, A: 3, S: 4 };
-
-function loadRecord(): SavedRunRecord {
-  try {
-    const raw = localStorage.getItem(RECORD_KEY);
-    if (!raw) return { bestGrade: 'C', wins: 0, runs: 0 };
-    const parsed = JSON.parse(raw) as Partial<SavedRunRecord>;
-    return {
-      bestGrade: parsed.bestGrade && parsed.bestGrade in GRADE_RANK ? parsed.bestGrade : 'C',
-      wins: Number(parsed.wins) || 0,
-      runs: Number(parsed.runs) || 0,
-    };
-  } catch {
-    return { bestGrade: 'C', wins: 0, runs: 0 };
-  }
-}
-
-function saveRunResult(grade: SavedRunRecord['bestGrade'], won: boolean): SavedRunRecord {
-  const cur = loadRecord();
-  const next: SavedRunRecord = {
-    bestGrade: GRADE_RANK[grade] > GRADE_RANK[cur.bestGrade] ? grade : cur.bestGrade,
-    wins: cur.wins + (won ? 1 : 0),
-    runs: cur.runs + 1,
-  };
-  try {
-    localStorage.setItem(RECORD_KEY, JSON.stringify(next));
-  } catch {
-    /* ignore storage errors */
-  }
-  return next;
-}
 
 const runCatalog = createFpsRunCatalog();
 for (const item of Object.values(runCatalog.items)) {
@@ -208,10 +169,9 @@ const previousPartsResult = ref('');
 function togglePlaceholderSfx(): void {
   sfxEnabled.value = sfx.toggle();
 }
-const savedStyle = loadSavedCorridorStyle();
-const renderStyle = ref<CorridorStylePresetId>(props.renderStyle ?? 'realistic');
+const savedStyle = loadSpectrumStyle();
+const renderStyle = ref<CorridorStylePresetId>(props.renderStyle ?? savedStyle.preset);
 const ps1Tier = ref<Ps1ResolutionTier>(props.ps1Tier ?? savedStyle.ps1Tier);
-const STYLE_OPTIONS: readonly CorridorStylePresetId[] = ['realistic', 'comic_ink'];
 
 watch(
   () => props.renderStyle,
