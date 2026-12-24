@@ -9,7 +9,6 @@ const props = defineProps<{
   training?: boolean;
 }>();
 defineEmits<{ capture: [] }>();
-const trialUrl = location.href;
 const corridorKeys = computed(() => {
   const toKeys = -corridorTurn(props.yaw);
   return (
@@ -22,19 +21,10 @@ const corridorKeys = computed(() => {
 </script>
 
 <template>
-  <div v-if="mode !== 'locked'" class="fr-mouse-gate" @mousedown.stop>
+  <div v-if="mode !== 'locked' && mode !== 'drag'" class="fr-mouse-gate" @mousedown.stop>
     <div>
       <strong>{{ mode === 'lost' ? '鼠标已释放 · 已暂停' : '中央瞄准' }}</strong>
-      <template v-if="mode === 'failed'">
-        <p role="alert">未能锁定鼠标，已暂停。请重试，或复制下方链接到 Edge 或 Chrome 打开。</p>
-        <input
-          aria-label="试玩链接"
-          readonly
-          :value="trialUrl"
-          @click="($event.target as HTMLInputElement).select()"
-        />
-      </template>
-      <p v-else>
+      <p>
         移动鼠标转头，<template v-if="!training">按住右键精瞄，</template>超过 45° 时 WASD
         随视角转向。
       </p>
@@ -46,18 +36,11 @@ const corridorKeys = computed(() => {
         @click="$emit('capture')"
       >
         {{
-          mode === 'requesting'
-            ? '正在锁定鼠标…'
-            : mode === 'failed'
-              ? '重试锁定'
-              : mode === 'lost'
-                ? '重新锁定并继续'
-                : training
-                  ? '点击锁定鼠标并开始训练'
-                  : '点击锁定鼠标并进入战斗'
+          mode === 'requesting' ? '正在进入…' : mode === 'lost' ? '点击继续'
+            : training ? '开始训练' : '进入战斗'
         }}
       </button>
-      <small>Q 回正　·　Tab 暂停　·　Esc 释放鼠标</small>
+      <small>进入后尝试锁定鼠标　·　Esc 释放　·　Tab 暂停　·　Q 回正</small>
     </div>
   </div>
   <i v-else-if="!training" class="fr-center-dot" aria-hidden="true" />
@@ -71,6 +54,9 @@ const corridorKeys = computed(() => {
       </g>
     </svg>
     <span>{{ corridorKeys }}</span>
+    <span v-if="mode === 'drag'" class="drag-hint" role="status">
+      {{ training ? '按住右键或中键拖动转头' : '右键拖动瞄准 · 中键拖动转头' }}
+    </span>
   </div>
 </template>
 
@@ -125,16 +111,12 @@ const corridorKeys = computed(() => {
   margin: 10px 0 18px;
   font-size: 14px;
 }
-.fr-mouse-gate input {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  margin-bottom: 16px;
-  padding: 8px;
-  background: #040e14;
-  color: #b2cdcf;
-  border: 1px solid #84d7cc69;
-  user-select: text;
+.drag-hint {
+  padding: 4px 9px;
+  margin-top: 4px;
+  background: #061318df;
+  border-radius: 4px;
+  white-space: nowrap;
 }
 .fr-mouse-gate small {
   display: block;

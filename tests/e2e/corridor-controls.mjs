@@ -1,12 +1,34 @@
-// Keep native lock acquisition in the tests, including when the simulation clock is paused.
+// Only the test page owns this virtual lock. Never call the browser's native capture API.
+export async function virtualMouse(page) {
+  await page.evaluate(() => {
+    if (window.__fpsVirtualLock) return;
+    if (!navigator.webdriver) throw new Error('Mouse tests require an isolated automation page');
+    Element.prototype.requestPointerLock = () => {
+      throw new Error('Native pointer lock is forbidden during automation');
+    };
+    window.__fpsVirtualLock = {
+      element: null,
+      async request(el) {
+        this.element = el;
+        document.dispatchEvent(new Event('pointerlockchange'));
+      },
+      exit() {
+        this.element = null;
+        document.dispatchEvent(new Event('pointerlockchange'));
+      },
+    };
+  });
+}
+
 export async function lockMouse(page) {
+  await virtualMouse(page);
   await page.getByTestId('capture-mouse').click({force: true, timeout: 5000});
-  await page.waitForFunction(() => !!document.pointerLockElement, null, {polling: 20, timeout: 5000});
+  await page.waitForFunction(() => !!window.__fpsVirtualLock.element, null, {polling: 20, timeout: 5000});
 }
 
 export function turnMouse(page, dx, dy = 0) {
   return page.evaluate(([movementX, movementY]) => {
-    document.pointerLockElement.dispatchEvent(new MouseEvent('mousemove', {movementX, movementY}));
+    window.__fpsVirtualLock.element.dispatchEvent(new MouseEvent('mousemove', {movementX, movementY}));
   }, [Math.round(dx), Math.round(dy)]);
 }
 
@@ -15,7 +37,7 @@ export function turnMouse(page, dx, dy = 0) {
 export async function aimAt(page, point) {
   const delta = await page.evaluate(({x, y}) => {
     const c = window.__fpsRunDebug().combat;
-    const rect = document.pointerLockElement.getBoundingClientRect();
+    const rect = window.__fpsVirtualLock.element.getBoundingClientRect();
     const scale = Math.min(rect.width / 1280, rect.height / 720) * c.camera.zoom;
     const focal = scale * 360 / Math.tan(29 * Math.PI / 180);
     const perPixel = c.lookSensitivity * Math.PI / 180;

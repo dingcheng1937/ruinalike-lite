@@ -32,9 +32,11 @@
 ### 走廊 FPS 唯一操作方案
 
 - 正式三战、战斗练习、生存模式、《余烬行动》、探索遭遇和战斗实验室的走廊模式共用 [SpectrumRunView](../packages/modules/depth-combat/components/fps/SpectrumRunView.vue)。移动训练共用 [鼠标锁定](../packages/modules/depth-combat/components/fps/use-relative-mouse.ts)、[方向与锁定提示](../packages/modules/depth-combat/components/fps/CorridorLookHud.vue) 和 CorridorMovement。旧链接中的 camera、wasd、aim 参数不再切换方案。
-- 玩家点击后，确认当前战斗区持有 Pointer Lock 才接受操作。鼠标相对位移控制左右各 90° 的视角，停鼠保持朝向，Q 水平回正。举枪降低灵敏度，准星固定在画面中央，晃动和后坐由镜头表现。武器散布、伤害和命中判定继续走原弹道。
+- 玩家点击进入后，在当前窗口请求 Pointer Lock。鼠标相对位移控制左右各 90° 的视角，停鼠保持朝向，Q 水平回正。举枪降低灵敏度，准星固定在画面中央，晃动和后坐由镜头表现。武器散布、伤害和命中判定继续走原弹道。
+- 当前窗口不支持或拒绝锁定时，直接显示系统光标，按住右键拖动瞄准或中键拖动转头，松开可重新摆放鼠标。继续使用同一中央准星、相对位移和分区规则。无须复制链接或切换浏览器。
 - 水平转角绝对值不超过 45° 时，W 沿走廊推进。超过 45° 时 WASD 随视角转向 90°，面向左侧时 D 推进，面向右侧时 A 推进。按住的方向键立即生效，闪避保持起步方向。箭头始终指向走廊前方。
 - 暂停、失焦和可操作的结算界面释放鼠标。失锁清空输入并暂停，主动恢复后继续。练习自动重开时保留锁定。整备、探索和菜单沿用可见光标。
+- 自动化验证不得锁定用户的系统鼠标。在隔离的无头浏览器中使用[虚拟鼠标锁定](../tests/e2e/corridor-controls.mjs)，未注入模拟器时走拖动输入。原生锁定手感仅由玩家手动验证。
 - 回归覆盖[统一瞄准与失锁恢复](../tests/e2e/spectrum-center-aim.mjs)、[分区移动与闪避](../tests/corridor-movement.test.ts)和[正式三战](../tests/e2e/spectrum-victory.mjs)。
 
 ### 三条最容易被重复实现的规则

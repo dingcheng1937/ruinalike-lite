@@ -1412,7 +1412,7 @@ function slotArt(key: string, label: string): string {
 
 function onMouseMove(e: MouseEvent): void {
   if (currentCombat()?.interaction) return;
-  if (!pointer.ready() || pauseCaseOpen.value || currentCombat()?.outcome) return;
+  if (!pointer.canLook(e) || pauseCaseOpen.value || currentCombat()?.outcome) return;
   deltaX += e.movementX;
   deltaY += e.movementY;
   travelX += e.movementX;
@@ -1486,6 +1486,7 @@ function onKeyDown(e: KeyboardEvent): void {
   if (e.repeat) return;
   if (e.code === 'Tab' || e.code === 'Escape') {
     e.preventDefault();
+    if (e.code === 'Escape' && (pauseCaseOpen.value || waitingForMouse.value)) return;
     toggleTacticalPause();
     return;
   }
@@ -1904,9 +1905,12 @@ onUnmounted(() => {
       v-else-if="runPhase === 'combat' && runActiveCombat"
       ref="stageEl"
       class="fr-stage"
-      :class="{ 'is-paused': pauseCaseOpen || waitingForMouse }"
+      :class="{ 'is-paused': pauseCaseOpen || mouseMode !== 'locked' }"
       data-testid="run-combat"
+      @pointerdown="pointer.startDrag"
+      @pointercancel="pointer.cancelDrag"
       @mousemove="onMouseMove"
+      @mousedown.middle.prevent
       @mousedown="onMouseDown"
       @contextmenu.prevent
     >

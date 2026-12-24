@@ -107,7 +107,7 @@ function blur() {
 }
 
 function look(e: MouseEvent) {
-  if (!pointer.ready()) return;
+  if (!pointer.canLook(e)) return;
   player.lookRelative(e.movementX, e.movementY);
   dirty = true;
 }
@@ -175,7 +175,8 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="movement" data-testid="movement-drill">
-    <canvas ref="canvas" aria-label="无限走廊移动训练" @mousemove="look" />
+    <canvas ref="canvas" aria-label="无限走廊移动训练" @mousemove="look"
+      @pointerdown="pointer.startDrag" @pointercancel="pointer.cancelDrag" @mousedown.middle.prevent @contextmenu.prevent />
     <CorridorLookHud training :mode="pointer.mode.value" :yaw="position.yaw" @capture="pointer.capture" />
     <div class="overlay">
       <div
@@ -234,9 +235,6 @@ canvas,
   inset: 0;
   width: 100%;
   height: 100%;
-}
-canvas {
-  cursor: none;
 }
 .overlay {
   pointer-events: none;

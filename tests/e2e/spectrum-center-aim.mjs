@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { lockMouse, turnMouse, virtualMouse } from './corridor-controls.mjs';
 
 export async function checkCenterAim(page, url) {
   const base = url + '?drill=parts&room=wide_hall';
@@ -10,9 +11,7 @@ export async function checkCenterAim(page, url) {
     (m) => window.__fpsRunDebug?.().combat?.mouseMode === m, mode, {timeout: 5000},
   );
   const move = async (movementX) => {
-    await page.evaluate((dx) => {
-      document.pointerLockElement.dispatchEvent(new MouseEvent('mousemove', {movementX: dx}));
-    }, movementX);
+    await turnMouse(page, movementX);
     return step(34);
   };
 
@@ -23,16 +22,56 @@ export async function checkCenterAim(page, url) {
   assert.equal((await step(500)).enemies[0].distance, before.enemies[0].distance);
   const capture = page.getByTestId('capture-mouse');
   const stage = page.getByTestId('run-combat');
-  await stage.evaluate((el) => {
-    el.requestPointerLock = () => Promise.reject(new Error('Pointer lock denied'));
+  // An automated page without a fixture must not reach the platform API either.
+  await page.evaluate(() => {
+    window.nativeRequests = 0;
+    Element.prototype.requestPointerLock = () => {
+      window.nativeRequests++;
+      throw new Error('Unexpected native lock attempt');
+    };
   });
   await capture.click();
-  await waitMode('failed');
-  assert.equal(await page.getByRole('textbox', {name: '试玩链接'}).inputValue(), page.url());
-  assert.equal(await page.getByText('窗口内试玩').count(), 0);
-  assert.equal((await step(500)).enemies[0].distance, before.enemies[0].distance);
-  await stage.evaluate((el) => { delete el.requestPointerLock; });
+  await waitMode('drag');
+  assert.equal(await page.evaluate(() => window.nativeRequests), 0);
+  await page.goto(base);
+  await page.waitForFunction(() => window.__fpsRunDebug?.().assetsReady);
+  await step(50);
+  await virtualMouse(page);
+  await page.evaluate(() => {
+    window.__fpsVirtualLock.request = () => Promise.reject(new Error('Pointer lock denied'));
+  });
   await capture.click();
+  await waitMode('drag');
+  assert.equal(await page.getByRole('textbox').count(), 0);
+  assert.equal(await page.evaluate(() => document.pointerLockElement), null);
+  assert.equal(await stage.evaluate(el => getComputedStyle(el).cursor), 'default');
+  await page.mouse.move(310, 320);
+  assert.equal((await step(34)).movement.position.yaw, 0);
+  await page.mouse.down({button: 'middle'});
+  await page.mouse.move(810, 320);
+  await page.mouse.up({button: 'middle'});
+  const dragged = await step(34);
+  assert.equal(dragged.movement.position.controlTurn, 1);
+  await page.mouse.move(310, 320);
+  assert.equal((await step(34)).movement.position.yaw, dragged.movement.position.yaw);
+  await page.keyboard.press('q');
+  await page.mouse.down({button: 'right'});
+  await step(800);
+  await page.mouse.move(330, 320);
+  const dragAim = await step(34);
+  assert.ok(dragAim.movement.position.yaw > 0);
+  await page.mouse.down();
+  await page.mouse.up();
+  assert.deepEqual((await step(34)).lastShot, dragAim.reticle);
+  await page.mouse.up({button: 'right'});
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await waitMode('lost');
+  await capture.click();
+  await waitMode('drag');
+  await page.goto(base);
+  await page.waitForFunction(() => window.__fpsRunDebug?.().assetsReady);
+  await step(50);
+  await lockMouse(page);
   await waitMode('locked');
   const initial = await step(50);
   assert.deepEqual(initial.ammo, before.ammo);
@@ -56,12 +95,14 @@ export async function checkCenterAim(page, url) {
   await page.keyboard.up('w');
   assert.ok(side.movement.position.x > 0 && side.movement.position.z === 0);
   await page.keyboard.press('Tab');
-  await page.waitForFunction(() => !document.pointerLockElement);
+  await page.waitForFunction(() => !window.__fpsVirtualLock.element);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => window.__fpsVirtualLock.element), null);
   await page.keyboard.press('Tab');
   await waitMode('locked');
   assert.equal((await step(50)).movement.position.yaw, 90);
   await page.keyboard.down('w');
-  await page.evaluate(() => document.exitPointerLock());
+  await page.evaluate(() => window.__fpsVirtualLock.exit());
   await waitMode('lost');
   const paused = await step(50);
   await page.mouse.move(20, 20);
@@ -75,14 +116,14 @@ export async function checkCenterAim(page, url) {
   await page.keyboard.up('w');
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   await waitMode('lost');
-  await page.waitForFunction(() => !document.pointerLockElement);
+  await page.waitForFunction(() => !window.__fpsVirtualLock.element);
 
   await page.goto(base.replace('drill=parts', 'drill=firearms'));
   await page.waitForFunction(() => window.__fpsRunDebug?.().assetsReady);
   const fresh = await step(50);
-  await capture.click();
+  await lockMouse(page);
   await waitMode('locked');
-  await page.mouse.move(-100, height / 2);
+  await turnMouse(page, -width);
   const swept = await step(34);
   assert.ok(swept.movement.position.yaw < -45);
   assert.equal(swept.mouseMode, 'locked');
@@ -93,12 +134,13 @@ export async function checkCenterAim(page, url) {
   const retry = await step(50);
   assert.equal(retry.hp, fresh.hp);
   assert.equal(retry.mouseMode, 'locked');
-  assert.ok(await stage.evaluate((el) => el === document.pointerLockElement));
+  assert.ok(await stage.evaluate((el) => el === window.__fpsVirtualLock.element));
+  assert.equal(await page.evaluate(() => document.pointerLockElement), null);
 
   // Old comparison URLs cannot switch the controls back.
   await page.goto(base + '&camera=42&wasd=fixed&aim=free');
   await waitMode('idle');
-  await capture.click();
+  await lockMouse(page);
   await waitMode('locked');
   assert.equal((await move(-900)).movement.position.controlTurn, -1);
   await page.keyboard.press('q');
