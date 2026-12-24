@@ -89,6 +89,7 @@ export class CorridorMovement {
   yaw = 0;
   turnControlsWithView = false;
   pitch = -7;
+  private relativePitch = -7;
   cooldown = 0;
   blocked = false;
   sliding: Direction | null = null;
@@ -155,6 +156,13 @@ export class CorridorMovement {
     const axis = (n: number) => (Math.sign(n) * Math.max(0, Math.abs(n) - 0.05)) / 0.95;
     const horizontal = (x - .5) / (wideLook ? WIDE_EDGE : .5);
     this.look(axis(horizontal), axis(y * 2 - 1), wideLook);
+  }
+
+  lookRelative(dx: number, dy: number, degreesPerPixel: number) {
+    this.yaw = clamp(this.yaw + dx * degreesPerPixel, WIDE_YAW);
+    // The view may lift the camera behind cover. Never integrate that lift into mouse input.
+    this.relativePitch = Math.max(-42, Math.min(28, this.relativePitch - dy * degreesPerPixel));
+    this.pitch = this.relativePitch;
   }
 
   private get combo() {

@@ -62,6 +62,30 @@ test('wide look follows the pointer throughout the frame, holds still and return
   near(p.yaw, 42);
 });
 
+test('relative look integrates motion once, discards overshoot and ignores cover lift', () => {
+  const p = new CorridorMovement(4);
+  p.turnControlsWithView = true;
+  p.lookRelative(375, -50, .12);
+  near(p.yaw, 45);
+  near(p.pitch, -1);
+  assert.equal(p.controlTurn, 0);
+  p.pitch += 19;
+  p.lookRelative(0, 0, .12);
+  near(p.yaw, 45);
+  near(p.pitch, -1);
+  p.lookRelative(1000, -1000, .12);
+  near(p.yaw, 90);
+  near(p.pitch, 28);
+  assert.equal(p.controlTurn, 1);
+  p.lookRelative(-10, 10, .078);
+  near(p.yaw, 89.22);
+  near(p.pitch, 27.22);
+  p.lookRelative(-2000, 1000, .12);
+  near(p.yaw, -90);
+  near(p.pitch, -42);
+  assert.equal(p.controlTurn, -1);
+});
+
 test('wide aiming holds its starting ray and follows only further outward pushes', () => {
   const origin = { x: .9, yaw: 60 };
   near(raisedCorridorYaw(.9, origin), 60);

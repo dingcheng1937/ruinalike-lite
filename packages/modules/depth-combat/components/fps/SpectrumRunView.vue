@@ -9,6 +9,7 @@ import { CORRIDOR_ROOMS, LEAVE_MS, RETREAT_MS, type CorridorRoomConfig, type Cor
 import { movementSnapshot, raisedCorridorYaw, rotateDirection } from '../../../../combat-core/corridor-movement';
 import { DrillView } from './drill-view';
 import MovementHud from './MovementHud.vue';
+import { useRelativeMouse } from './use-relative-mouse';
 import { loadRecord, saveRunResult, loadSpectrumStyle, STYLE_OPTIONS, type SavedRunRecord } from './spectrum-profile';
 import art from '@combat-art';
 import FieldKit from './FieldKit.vue';
@@ -136,6 +137,11 @@ const packKey = ref(0);
 const meleeKit = new URLSearchParams(location.search).get('kit') === 'melee';
 const wideLook = props.standalone && new URLSearchParams(location.search).get('camera') === '90';
 const turnControls = wideLook && new URLSearchParams(location.search).get('wasd') === 'turn';
+const centerAim = turnControls && new URLSearchParams(location.search).get('aim') === 'center';
+const pointer = useRelativeMouse(stageEl, centerAim, releaseCombatInputs);
+const { waiting: waitingForMouse, mode: mouseMode } = pointer;
+let deltaX = 0, deltaY = 0;
+let travelX = 0, travelY = 0;
 if (meleeKit && !props.drill && !props.battle) run.applyPreset('melee');
 const kitEntry = props.standalone && !meleeKit && new URLSearchParams(location.search).has('kit');
 if (!props.drill && !props.battle) run.prepareKit(kitEntry);
@@ -327,6 +333,7 @@ const gun = new class extends FirearmMotion {
   get weapon() { return currentWeapon(); }
   get viewport() { return getViewport(); }
   get pointer() { return { x: mouseX, y: mouseY }; }
+  override get sight() { return centerAim ? this.pointer : super.sight; }
   get position() { return (currentCombat()?.tactical?.position ?? 0) / MOVE_LIMIT; }
   get cam() { return getCam(); }
   get ready() { const c = currentCombat(); return !!c && weaponRaised(c); }
@@ -337,6 +344,7 @@ const gun = new class extends FirearmMotion {
 }();
 let cycleRemaining = 0;
 function sightFor(c: FpsArenaEngine) {
+  if (centerAim) return gun.pointer;
   return isFirearm(c) ? gun.sight : getAimScreenPos({ mouseX, mouseY }, aim);
 }
 
@@ -350,10 +358,23 @@ function getCam(): FpsCamera {
   const vp = getViewport();
   const pivot = raisedView && vp.baseScale > 0 ? (1 - 1 / normal) / vp.baseScale : 0;
   const offset = scope && vp.baseScale > 0 ? (1 / normal - 1 / zoom) / vp.baseScale : 0;
+  const viewZoom = motion.zoom * (scope ? zoom : normal) * (reducedMotion.matches ? 1 : 1 - .074 * Math.sin((currentCombat()?.corridor?.pulse ?? 0) * Math.PI));
+  const combat = currentCombat();
+  if (centerAim && combat && vp.baseScale > 0) {
+    // The same sight displacement moves the scene under the central reticle.
+    // Use the raw sight here: shotgun spread itself depends on camera zoom.
+    const drift = isFirearm(combat) ? gun.unclampedSight : getAimScreenPos({ mouseX, mouseY }, aim);
+    const scale = vp.baseScale * viewZoom;
+    return {
+      camX: aim.camX + (drift.x - mouseX) / scale,
+      camY: aim.camY + (drift.y - mouseY) / scale,
+      zoom: viewZoom, shakeX: 0, shakeY: 0,
+    };
+  }
   return {
     camX: aim.camX + ((raisedView?.x ?? .5) - .5) * vp.width * pivot + (mouseX - vp.width / 2) * offset,
     camY: aim.camY + ((raisedView?.y ?? .5) - .5) * vp.height * pivot + (mouseY - vp.height / 2) * offset,
-    zoom: motion.zoom * (scope ? zoom : normal) * (reducedMotion.matches ? 1 : 1 - .074 * Math.sin((currentCombat()?.corridor?.pulse ?? 0) * Math.PI)),
+    zoom: viewZoom,
     shakeX: 0,
     shakeY: 0,
   };
@@ -481,6 +502,7 @@ function startRunCombat(): void {
   releaseCombatInputs();
   lastShot = null;
   const combat = run.startCombat(props.drill ? 'practice' : 'run', practiceRoom);
+  travelX = travelY = 0;
   if (combat.corridor) combat.corridor.turnControlsWithView = turnControls;
   lookX = lookY = .5;
   returnSide = 0;
@@ -496,6 +518,7 @@ function startRunCombat(): void {
 }
 
 function finishCombatNow(): void {
+  pointer.release();
   if (pendingCompleteTimer) {
     window.clearTimeout(pendingCompleteTimer);
     pendingCompleteTimer = 0;
@@ -544,6 +567,7 @@ function restartWholeRun(newSeed = run.seed): void {
 }
 
 function exitToTitle(): void {
+  pointer.release();
   if (pendingCompleteTimer) {
     window.clearTimeout(pendingCompleteTimer);
     pendingCompleteTimer = 0;
@@ -888,7 +912,7 @@ function fireRailgun(c: FpsArenaEngine, charge: number): void {
 
   const vp = getViewport();
   const cam = getCam();
-  const sa = getAimScreenPos({ mouseX, mouseY }, aim);
+  const sa = sightFor(c);
   const wp = screenToWorld(sa.x, sa.y, vp, cam);
   applyRecoilImpulse(aim, w, juice);
 
@@ -908,6 +932,7 @@ function fireRailgun(c: FpsArenaEngine, charge: number): void {
 }
 
 function checkCombatEnd(c: FpsArenaEngine): void {
+  if (c.outcome) pointer.release();
   if (props.battle) {
     if (props.battle.more && c.corridor?.cleared && !c.outcome) c.outcome = 'victory';
     if (c.outcome && !pendingCompleteTimer) {
@@ -940,6 +965,10 @@ function updateSizes(): void {
   const rect = stageEl.value.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return;
   stageSize.value = { width: rect.width, height: rect.height };
+  if (centerAim) {
+    mouseX = rect.width / 2;
+    mouseY = rect.height / 2;
+  }
   baseScale.value = Math.min(rect.width / FPS_WORLD_W, rect.height / FPS_WORLD_H);
   const cv = fpsCanvasEl.value;
   if (cv) {
@@ -1002,12 +1031,14 @@ function tickFrame(now: number): void {
     aim.strafing = !shifting && (c.corridor?.moved ?? Boolean(c.tactical?.moving));
 
     const cooldown = aim.fireCooldown;
-    const aimStep = locked || pauseCaseOpen.value || c.outcome ? { dt: 0, frozenByHitstop: true, firedRailCharge: 0, firedMeteorCharge: 0, reloadCompleted: false, overheatedNow: false } : stepFpsAim(
+    const aimStep = locked || waitingForMouse.value || pauseCaseOpen.value || c.outcome ? { dt: 0, frozenByHitstop: true, firedRailCharge: 0, firedMeteorCharge: 0, reloadCompleted: false, overheatedNow: false } : stepFpsAim(
       aim,
       w,
       juice,
       {
-        mouseX, mouseY, mouseDown, rmbActive, shiftDown: breathDown && rmbActive,
+        // Preserve flick and focus penalties even when the reticle stays centred.
+        mouseX: centerAim ? travelX : mouseX, mouseY: centerAim ? travelY : mouseY,
+        mouseDown, rmbActive, shiftDown: breathDown && rmbActive,
         trigger: alternateDown ? 'alternate' : mouseDown ? 'primary' : 'released',
       },
       rawDt,
@@ -1030,9 +1061,13 @@ function tickFrame(now: number): void {
       if(w.drawSeconds&&mouseDown&&weaponRaised(c)&&aim.fireCooldown<=0&&c.activeAmmo?.mag&&c.activeItem?.durability)c.drawTime+=dt;
       gun.clock += dt;
       if (c.corridor) {
-        c.corridor.lookAtPointer(lookX, lookY, wideLook);
+        if (centerAim) {
+          const adsGain = w.optic === 'scope' ? .35 : w.id === 'm870_shotgun' ? .7 : .65;
+          c.corridor.lookRelative(deltaX, deltaY, .12 * (1 - (1 - adsGain) * aim.adsProgress));
+          deltaX = deltaY = 0;
+        } else c.corridor.lookAtPointer(lookX, lookY, wideLook);
         const vp = getViewport();
-        if (rmbActive && !raisedView && vp.width && vp.height) {
+        if (!centerAim && rmbActive && !raisedView && vp.width && vp.height) {
           raisedView = { x: mouseX / vp.width, y: mouseY / vp.height, yaw: c.corridor.yaw, pitch: c.corridor.pitch };
         }
         if (raisedView) {
@@ -1072,7 +1107,7 @@ function tickFrame(now: number): void {
     if (weaponRaised(c) && aimStep.firedMeteorCharge > 0.15) {
       const vp = getViewport();
       const cam = getCam();
-      const sa = getAimScreenPos({ mouseX, mouseY }, aim);
+      const sa = sightFor(c);
       const wp = screenToWorld(sa.x, sa.y, vp, cam);
       const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
       aim.mana = Math.max(0, aim.mana - 28);
@@ -1091,7 +1126,7 @@ function tickFrame(now: number): void {
       });
     }
 
-    if (locked && !pauseCaseOpen.value) {
+    if (locked && !pauseCaseOpen.value && !waitingForMouse.value) {
       const events = c.step(frameDt);
       if (events.length) emitFeedback(c,events,FPS_WORLD_W/2,FPS_WORLD_H/2);
       uiTick.value++;
@@ -1110,7 +1145,7 @@ function tickFrame(now: number): void {
         aim.beamTickTimer -= dt;
         if (aim.beamTickTimer <= 0) {
           aim.beamTickTimer = 0.085;
-          const sa = getAimScreenPos({ mouseX, mouseY }, aim);
+          const sa = sightFor(c);
           const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
           const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, false, noSway);
           vfx.spawnSparks(wp.x, wp.y, 4, '#ffbc73');
@@ -1135,7 +1170,7 @@ function tickFrame(now: number): void {
         aim.beamTickTimer -= dt;
         if (aim.beamTickTimer <= 0) {
           aim.beamTickTimer = 0.09;
-          const sa = getAimScreenPos({ mouseX, mouseY }, aim);
+          const sa = sightFor(c);
           const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
           const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, false, noSway);
           vfx.spawnSparks(wp.x, wp.y, 4, '#98eaff');
@@ -1158,7 +1193,7 @@ function tickFrame(now: number): void {
         if (lockedEnemyUids.length < 6) {
           lockScanCooldown -= rawDt;
           if (lockScanCooldown <= 0) {
-            const sa = getAimScreenPos({ mouseX, mouseY }, aim);
+            const sa = sightFor(c);
             const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
             const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, false, noSway);
             if (q.hits[0]) {
@@ -1281,6 +1316,7 @@ function tickFrame(now: number): void {
         renderStyle: renderStyle.value,
         ps1Tier: ps1Tier.value,
         screenAim,
+        centerAim,
         showReticle: weaponRaised(c),
         firearm: isFirearm(c) && !c.tactical?.guardHeld && !c.grabbedByUid &&
           knifeHeldSinceMs === undefined && knifeSlashTimer <= 0 && kickTimer <= 0 ? gun : undefined,
@@ -1406,6 +1442,14 @@ function slotArt(key: string, label: string): string {
 
 function onMouseMove(e: MouseEvent): void {
   if (currentCombat()?.interaction) return;
+  if (centerAim) {
+    if (waitingForMouse.value || pauseCaseOpen.value || currentCombat()?.outcome) return;
+    deltaX += e.movementX;
+    deltaY += e.movementY;
+    travelX += e.movementX;
+    travelY += e.movementY;
+    return;
+  }
   const rect = stageEl.value?.getBoundingClientRect();
   if (!rect) return;
   mouseX = e.clientX - rect.left;
@@ -1420,10 +1464,10 @@ function onMouseMove(e: MouseEvent): void {
 }
 
 function onMouseDown(e: MouseEvent): void {
-  if (run.phase !== 'combat' || pauseCaseOpen.value) return;
+  if (run.phase !== 'combat' || pauseCaseOpen.value || waitingForMouse.value) return;
   const c = currentCombat();
   if (!c || c.paused || c.outcome || c.grabbedByUid || c.interaction) return;
-  onMouseMove(e);
+  if (!centerAim) onMouseMove(e);
   if (e.button === 2) {
     rmbDown = true;
     return;
@@ -1443,7 +1487,7 @@ function onMouseDown(e: MouseEvent): void {
     const vp = getViewport();
     const cam = getCam();
     const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
-    const dot = getAimScreenPos({ mouseX, mouseY }, aim);
+    const dot = sightFor(c);
     const wp = screenToWorld(dot.x, dot.y, vp, cam);
     vfx.projectiles.push({
       type: 'icelance',
@@ -1489,9 +1533,10 @@ function onKeyDown(e: KeyboardEvent): void {
     toggleTacticalPause();
     return;
   }
-  if (pauseCaseOpen.value || c.outcome) return;
+  if (pauseCaseOpen.value || waitingForMouse.value || c.outcome) return;
   if (c.interaction && !c.canStruggle) return;
   if (wideLook && c.corridor && !c.interaction && e.code === 'KeyQ') {
+    deltaX = 0;
     if (Math.abs(lookX - .5) > .024) returnSide = Math.sign(lookX - .5);
     lookX = .5;
     if (raisedView) raisedView.yaw = 0;
@@ -1593,6 +1638,7 @@ function onKeyUp(e: KeyboardEvent): void {
 }
 
 function releaseCombatInputs(): void {
+  deltaX = deltaY = 0;
   meleeFeedback.cancel();
   const c = currentCombat();
   if (c?.corridor && c.tactical) {
@@ -1627,7 +1673,10 @@ function toggleTacticalPause(): void {
   }
   pauseCaseOpen.value = !pauseCaseOpen.value;
   c.paused = pauseCaseOpen.value;
-  if (c.paused) releaseCombatInputs();
+  if (c.paused) {
+    pointer.release();
+    releaseCombatInputs();
+  } else if (centerAim && !c.outcome) void pointer.capture();
   uiTick.value++;
 }
 
@@ -1731,6 +1780,7 @@ onMounted(() => {
               interaction: c.interaction ? {kind:c.interaction.kind,ms:c.interaction.ms} : null,
               cover: c.corridor?.boxes.map(b=>[b.bay,c.corridor!.integrity(b.bay)]),
               impact, drill: props.drill, room: c.room,
+              mouseMode: centerAim ? mouseMode.value : 'absolute',
               remainingEnemies: c.outcome === 'evacuated' ? c.buildBattleReport().remainingEnemies : undefined,
               movement: c.corridor ? drillSnapshot(c) : null,
               falling: [...fallAge.values()].filter(age => age < FALL_SECONDS).length,
@@ -1902,9 +1952,10 @@ onUnmounted(() => {
       v-else-if="runPhase === 'combat' && runActiveCombat"
       ref="stageEl"
       class="fr-stage"
-      :class="{ 'is-paused': pauseCaseOpen }"
+      :class="{ 'is-paused': pauseCaseOpen || waitingForMouse }"
       data-testid="run-combat"
       @mousemove="onMouseMove"
+      @mouseleave="pointer.leaveWindow"
       @mousedown="onMouseDown"
       @contextmenu.prevent
     >
@@ -1912,6 +1963,24 @@ onUnmounted(() => {
         <span v-for="note in battle.notices" :key="note">{{ note }}</span>
       </div>
       <canvas ref="fpsCanvasEl" class="fr-fps-canvas" />
+      <template v-if="centerAim && !pauseCaseOpen && !runActiveCombat.outcome">
+        <div v-if="waitingForMouse" class="fr-mouse-gate" @mousedown.stop>
+          <div>
+            <strong>中央瞄准</strong>
+            <p>移动鼠标转头，按住右键精瞄。超过 45° 时 WASD 随视角转向。</p>
+            <button type="button" class="fr-primary-btn" data-testid="capture-mouse"
+              :disabled="mouseMode === 'requesting'" @click="pointer.capture">
+              {{ mouseMode === 'requesting' ? '正在锁定鼠标…' : '点击锁定鼠标并进入战斗' }}
+            </button>
+            <small>Q 回正　·　Tab 暂停　·　Esc 释放鼠标</small>
+            <template v-if="mouseMode === 'failed'">
+              <p role="alert">浏览器未锁定鼠标。可重试，或在窗口内移动鼠标试玩。</p>
+              <button class="fr-btn" type="button" @click="mouseMode = 'windowed'">窗口内试玩</button>
+            </template>
+          </div>
+        </div>
+        <i v-else class="fr-center-dot" aria-hidden="true" />
+      </template>
       <div v-if="wideLook && drillHud && !pauseCaseOpen && !partsResult" class="fr-forward"
         data-testid="corridor-forward" :aria-label="'走廊方向，' + corridorKeys">
         <svg viewBox="-24 -24 48 48" aria-hidden="true">
@@ -2035,7 +2104,8 @@ onUnmounted(() => {
       <div v-if="pauseCaseOpen" class="fr-modal-backdrop" @mousedown.stop>
         <div class="fr-modal">
           <h3>战术暂停 · {{ drill ? drillModes[drillMode] : runNextWave.label }}</h3>
-          <p v-if="wideLook" class="fr-desc">左右移动鼠标转头，移到中央回正。按 Q 可立即回正，鼠标回到中央后恢复跟随。举枪后推向边缘可继续转头。箭头指向走廊前方。{{ turnControls ? '转头超过 45°，WASD 随即转向 90°。已起步的闪避保持原方向。' : '移动和闪避方向固定。' }}</p>
+          <p v-if="centerAim" class="fr-desc">移动鼠标转头，准星固定在中央。举枪降低灵敏度，松开右键保持朝向。Q 回正，Esc 释放鼠标。超过 45° 时 WASD 随视角转向，已起步的闪避保持原方向。</p>
+          <p v-else-if="wideLook" class="fr-desc">左右移动鼠标转头，移到中央回正。按 Q 可立即回正，鼠标回到中央后恢复跟随。举枪后推向边缘可继续转头。箭头指向走廊前方。{{ turnControls ? '转头超过 45°，WASD 随即转向 90°。已起步的闪避保持原方向。' : '移动和闪避方向固定。' }}</p>
           <p v-if="runActiveCombat.fieldEquipment" class="fr-desc">弓按住左键蓄力，松开发射。弩按 R 上弦。匕首精防后左键反刺。数字键按本页顺序换装备。</p>
           <p class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
           <p class="fr-desc">鼠标观察，WASD 四向行走，Shift + WASD 闪避。撞箱后按住方向半速绕行。E 蹲伏，空格格挡或弹反，近战栏左键或轻按 V 轻击，长按 V 松开重击，F 踢击或持刀处决。武器损坏后改用双拳，格挡和精防都会扣血。红线标记最前排活敌，击退后可追击。</p>
@@ -2443,6 +2513,23 @@ onUnmounted(() => {
 .fr-stage { position: relative; width: 100%; height: 100%; overflow: hidden; cursor: none; background: #04060a; }
 .fr-stage.is-paused { cursor: default; }
 .fr-fps-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.fr-center-dot {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 4px; height: 4px; border-radius: 50%; background: white;
+  box-shadow: 0 0 0 1px #000a, 0 0 5px #000; pointer-events: none;
+}
+.fr-mouse-gate {
+  position: absolute; inset: 0; z-index: 21; display: grid; place-items: center;
+  background: #020b1166; text-align: center; color: #eaf7f7;
+}
+.fr-mouse-gate > div {
+  padding: 24px clamp(16px, 4vw, 44px); background: #061318ef;
+  border: 1px solid #84d7cc69; border-top: 2px solid #6fffe0;
+}
+.fr-mouse-gate strong { font-size: 20px; letter-spacing: .12em; }
+.fr-mouse-gate p { margin: 10px 0 18px; font-size: 14px; }
+.fr-mouse-gate small { display: block; margin-top: 16px; color: #b2cdcf; }
+.fr-mouse-gate button { margin: auto; }
 .fr-forward {
   position: absolute; top: 6%; left: 50%; transform: translateX(-50%); z-index: 2;
   display: grid; justify-items: center; gap: 2px; pointer-events: none;

@@ -311,6 +311,7 @@ export function drawSniperScopeOverlay(
   size: CanvasSize,
   nowMs = performance.now(),
   centerDot = true,
+  breathKey = 'Shift',
 ): void {
   const radius = Math.min(size.width, size.height) * 0.36;
   ctx.save();
@@ -380,7 +381,7 @@ export function drawSniperScopeOverlay(
   ctx.font = '600 10px "JetBrains Mono", Consolas, monospace';
   ctx.fillStyle = state.holdingBreath ? '#7dd3fc' : '#cbd5e1';
   ctx.textAlign = 'center';
-  ctx.fillText(state.holdingBreath ? '屏息稳枪 STEADY' : '按住 Shift 屏息', aim.x, by - 6);
+  ctx.fillText(state.holdingBreath ? '屏息稳枪 STEADY' : '按住 ' + breathKey + ' 屏息', aim.x, by - 6);
   ctx.restore();
 }
 

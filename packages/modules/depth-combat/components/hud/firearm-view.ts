@@ -151,7 +151,7 @@ function drawAmmo(c: Ctx, range: FirearmMotion, scoped: boolean) {
 export function drawFirearm(c: Ctx, range: FirearmMotion) {
   const { aim, weapon, sight } = range;
   const scoped = !aim.reloading && weapon.optic === 'scope' && aim.adsProgress > 0.58;
-  if (scoped) drawSniperScopeOverlay(c, aim, sight, range.viewport, range.clock * 1000, false);
+  if (scoped) drawSniperScopeOverlay(c, aim, sight, range.viewport, range.clock * 1000, false, range.shoulderAim ? 'C' : 'Shift');
   else drawGun(c, range);
   drawAmmo(c, range, scoped);
   if (!range.ready) return;

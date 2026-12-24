@@ -111,14 +111,14 @@ export abstract class FirearmMotion {
       angle: angle + (-0.24 - angle) * pull,
     };
   }
-  get sight() {
+  get unclampedSight() {
     // As in V2, pitch moves the camera. Don't apply it to the reticle a second time.
     const a = this.aim;
     const t = this.clock;
     const tremor = this.tired;
     const amp = this.amplitude * a.adsProgress * (1 - 0.45 * (a.crouchProgress ?? 0));
     const breath = a.holdingBreath ? 0.15 : 1;
-    const point = getAimScreenPos(
+    return getAimScreenPos(
       { mouseX: this.pointer.x, mouseY: this.pointer.y },
       {
         swayX:
@@ -135,6 +135,9 @@ export abstract class FirearmMotion {
         recoilPitch: this.follow ? 0 : a.recoilPitch,
       },
     );
+  }
+  get sight() {
+    const point = this.unclampedSight;
     const pad = Math.max(16, this.spread + 2),
       padY = Math.max(16, this.spreadY + 2);
     return {
