@@ -231,6 +231,150 @@ weapons:
         hitstopMs: 100
         recoveryMs: 260
         pierceFalloff: []
+  hand_axe:
+    id: hand_axe
+    tab: 0
+    name: 短斧
+    short: 短斧
+    badge: 近战 / 重劈
+    paradigm: melee
+    optic: knife
+    resType: durability
+    magSize: 100
+    reloadTime: 0.5
+    rpm: 115
+    auto: false
+    damage: 39
+    pellets: 1
+    range: 2.85
+    hipSpread: 0
+    adsSpread: 0
+    focusDuration: 0.1
+    bloomPerShot: 0
+    maxBloom: 0
+    adsZoom: 1.06
+    adsSpeed: 10
+    recoilPitch: 8
+    recoilYaw: 5
+    shake: 4.5
+    kickBack: 18
+    swayAmp: 1
+    ap: false
+    shell: null
+    flashColor: '#cbd5e1'
+    re4HandKind: knife
+    info:
+      tag: HATCHET
+      paradigm: 斜劈与重劈
+      ballistics: 重劈可打断精英蓄力
+      alt: 空格架斧
+      feel: 伤害高，收招慢
+    caseItemId: hand_axe
+    melee:
+      kind: axe
+      guardCost: 8
+      parryCost: 2
+      parryWindowMs: 260
+      light:
+        reach: 2.85
+        wallReach: 2.55
+        coneHalfAngleDeg: 32
+        sweepSteps: 13
+        damage: 39
+        stance: 18
+        push: 0.4
+        hitCost: 3
+        missCost: 0
+        hitstopMs: 50
+        recoveryMs: 410
+        pierceFalloff:
+          - 0.45
+      heavy:
+        reach: 3
+        wallReach: 2.8
+        coneHalfAngleDeg: 21
+        sweepSteps: 5
+        damage: 86
+        stance: 44
+        push: 0.8
+        hitCost: 6
+        missCost: 0
+        hitstopMs: 100
+        recoveryMs: 660
+        pierceFalloff: []
+  steel_pipe:
+    id: steel_pipe
+    tab: 0
+    name: 钢管
+    short: 钢管
+    badge: 近战 / 压制
+    paradigm: melee
+    optic: knife
+    resType: durability
+    magSize: 100
+    reloadTime: 0.5
+    rpm: 115
+    auto: false
+    damage: 23
+    pellets: 1
+    range: 3.15
+    hipSpread: 0
+    adsSpread: 0
+    focusDuration: 0.1
+    bloomPerShot: 0
+    maxBloom: 0
+    adsZoom: 1.06
+    adsSpeed: 10
+    recoilPitch: 8
+    recoilYaw: 5
+    shake: 4.5
+    kickBack: 18
+    swayAmp: 1
+    ap: false
+    shell: null
+    flashColor: '#cbd5e1'
+    re4HandKind: knife
+    info:
+      tag: PIPE
+      paradigm: 横扫与重砸
+      ballistics: 横扫最多三人，重砸削势
+      alt: 空格招架
+      feel: 打出空间，接踢击
+    caseItemId: steel_pipe
+    melee:
+      kind: pipe
+      guardCost: 6
+      parryCost: 2
+      parryWindowMs: 260
+      light:
+        reach: 3.15
+        wallReach: 2.95
+        coneHalfAngleDeg: 55
+        sweepSteps: 13
+        damage: 23
+        stance: 26
+        push: 0.95
+        hitCost: 2
+        missCost: 0
+        hitstopMs: 50
+        recoveryMs: 350
+        pierceFalloff:
+          - 0.8
+          - 0.55
+      heavy:
+        reach: 3.25
+        wallReach: 3
+        coneHalfAngleDeg: 27
+        sweepSteps: 5
+        damage: 46
+        stance: 56
+        push: 1.3
+        hitCost: 4
+        missCost: 0
+        hitstopMs: 100
+        recoveryMs: 520
+        pierceFalloff:
+          - 0.5
   flare:
     id: flare
     tab: 1
@@ -404,6 +548,7 @@ weapons:
     caseAmmoId: heavy_round
 enemies:
   infected:
+    meleeWeapon: hand_axe
     id: infected
     name: 感染者
     maxHp: 120

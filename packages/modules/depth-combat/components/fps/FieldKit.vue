@@ -133,7 +133,7 @@ function craft(f: Formula) {
   if (!error) selected.value = f.input[0].uid;
   refresh(error || '合成成功 · ' + def(f.result).name);
 }
-function salvage(mode: 'ammo' | 'knife') {
+function salvage(mode: 'ammo' | 'knife' | 'hand_axe' | 'steel_pipe') {
   if (!run.salvageTrayItem) return;
   const res = run.salvageTrayItem(selected.value, mode);
   if (res.ok) {
@@ -601,6 +601,10 @@ defineExpose({
               !custom && inventory && !isBag(current) && !locked.has(selected) && (def(current).stackLimit ?? 1) === 1
             "
           >
+            <template v-for="id in (['hand_axe','steel_pipe'] as const)" :key="id">
+              <button v-if="board.placed.some(i=>i.id===id && (i.durability ?? 60)<60)"
+                @click="salvage(id)">拆修{{ def(id).name }}</button>
+            </template>
             <button @click="salvage('ammo')">拆成弹药</button>
             <button :disabled="run.knife >= (run.maxKnife ?? 100)" @click="salvage('knife')">拆解修刀</button>
           </template>

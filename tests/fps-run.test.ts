@@ -19,7 +19,7 @@ test('createFpsRunCatalog passes strict GridCaseCatalogSchema with 7x4 grid and 
   assert.ok((parsed.recipes?.length ?? 0) >= 5);
 });
 
-test('all 3 archetype presets place distinct weapon loadouts with live star links', () => {
+test('all archetype presets place distinct weapon loadouts with live star links', () => {
   const run = new FpsRunController(42);
   const summaries: Array<{ id: string; weapons: string[]; links: number }> = [];
   for (const p of FPS_RUN_PRESETS) {
@@ -553,4 +553,91 @@ test('rest, active relic and battle losses carry into the final encounter', () =
   assert.equal(final.knife, 34);
   assert.equal(final.countGridAmmo('pistol_round'), 19);
   assert.ok(final.board.beltLinks().some(l => l.sourceUid === star.uid));
+});
+
+test('melee loadout retains per-item condition through switches, repairs and fallback', () => {
+  const run = new FpsRunController(42);
+  run.applyPreset('melee');
+  run.prepareKit(false);
+  const a=run.startCombat();
+  const axe=a.blade!;
+  assert.equal(axe.id,'hand_axe');
+  const foe=a.enemies[0];
+  foe.distance=2;
+  foe.lanePosition=0;
+  assert.equal(a.triggerQuickKnife('thrust')[0].dmg,69);
+  assert.equal(axe.durability,54);
+  assert.deepEqual(a.triggerQuickKnife(),[]);
+  assert.equal(a.canFinish,false);
+  a.selectSlot(1);
+  assert.equal(a.meleeSpec.kind,'pipe');
+  a.knife=0;
+  assert.ok(a.unarmed);
+  a.selectSlot(2);
+  assert.equal(a.canFinish,true);
+  assert.equal(a.knife,60);
+  a.selectSlot(0);
+  assert.equal(a.knife,54);
+  a.outcome='victory';
+  run.completeCombat();
+  assert.equal(run.knife,60);
+  run.advanceFromReport();
+  run.skipDraftForRest();
+  run.chooseRoute(run.currentRoutes[0].id);
+  assert.equal(run.board.placed.find(i=>i.id==='steel_pipe')!.durability,0);
+  assert.ok(run.salvageTrayItem(run.board.tray[0].uid,'hand_axe').ok);
+  const b = run.startCombat();
+  assert.equal(b.knife,60);
+  b.selectSlot(1);
+  assert.equal(b.knife,0);
+  b.selectSlot(2);
+  assert.equal(b.knife,72);
+});
+
+test('a gun keeps the last selected melee weapon for quick strikes and blocks', () => {
+  const run=new FpsRunController(42);
+  run.applyPreset('melee');
+  assert.ok(run.board.autoPlaceInBoard('sls_pistol').ok);
+  const a=run.startCombat();
+  a.selectSlot(1);
+  a.selectSlot(a.slots.findIndex(s=>s.key==='sls_pistol'));
+  assert.equal(a.activeWeapon.id,'sls_pistol');
+  assert.equal(a.meleeName,'钢管');
+  const foe=a.enemies[0];
+  foe.distance=2;
+  foe.lanePosition=0;
+  assert.equal(a.triggerQuickKnife()[0].dmg,18);
+  assert.equal(a.knife,58);
+  assert.equal(a.knifeReserve,60);
+  assert.equal(a.enemyMelee(foe)?.kind,'axe');
+});
+
+test('normal supplies sustain a no-shot run via every second-stage encounter', () => {
+  const routes = new Set<string>();
+  for (const [seed,index] of [[17,0],[17,1],[9,0]]) {
+    const run = new FpsRunController(seed);
+    run.applyPreset('melee');
+    run.prepareKit(false);
+    for (let stage=0;stage<3;stage++) {
+      const a=run.startCombat();
+      if (stage===1) routes.add(run.nextWave.key);
+      a.corridor!.key('KeyW',true);
+      for(let t=0;t<120&&!a.outcome;t++) {
+        if (a.knife<3) a.selectSlot(a.activeSlotIndex===0 ? 1 : 2);
+        if (a.grabbedByUid) for(let k=0;k<5;k++) a.struggle();
+        a.triggerQuickKnife();
+        for(let j=0;j<27&&!a.outcome;j++) a.step(1/60);
+      }
+      assert.equal(a.outcome,'victory',run.nextWave.key);
+      assert.equal(a.stats.shotsFired,0);
+      assert.equal(run.emergencyNote,'');
+      run.completeCombat();
+      if(stage===2) break;
+      run.advanceFromReport();
+      run.skipDraftForRest();
+      run.chooseRoute(run.currentRoutes[stage?0:index].id);
+    }
+    assert.equal(run.outcome,'victory');
+  }
+  assert.deepEqual([...routes].sort(),['run_s2_arcane','run_s2_armory','run_s2_market']);
 });

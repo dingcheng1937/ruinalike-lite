@@ -1,4 +1,4 @@
-import { FIST, KNIFE, sweepMelee, type Strike } from './melee.ts';
+import { AXE, FIST, KNIFE, sweepMelee, type Strike } from './melee.ts';
 import { projectTacticalEnemy, TACTICAL_LANE_WIDTH, TACTICAL_ROOMS, type TacticalRoom } from '../../../combat-space/tactical-projection.ts';
 import { RETREAT_MS, type CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
 import { DrillCorridor, axePoint } from './drill-corridor.ts';
@@ -59,6 +59,8 @@ const KNOWN_SPECTRUM_WEAPON_IDS = new Set([
   'm24_sniper',
   'm79_launcher',
   'combat_knife',
+  'hand_axe',
+  'steel_pipe',
   'x09_railgun',
   'helios_laser',
   'fire_tome',
@@ -129,7 +131,23 @@ export class FpsArenaEngine {
   maxHp = 100;
   stamina = 100;
   maxStamina = 100;
-  knife = 100;
+  // Legacy saves and runs keep the knife counter. Other melee gear owns its
+  // condition on the equipped instance, even when a gun is in the player's hands.
+  knifeReserve = 100;
+  get alternateMelee() {
+    if (!this.bladeUid || this.fieldEquipment) return;
+    const item = this.blade;
+    return item && item.id !== 'combat_knife' ? item : undefined;
+  }
+  get knife(): number { return this.alternateMelee?.durability ?? this.knifeReserve }
+  set knife(value: number) {
+    const item = this.alternateMelee;
+    if (item) item.durability = value;
+    else this.knifeReserve = value;
+  }
+  get canFinish() { return this.meleeSpec.kind === 'knife' && this.knife >= 18 }
+  get meleeName() { return this.activeSpecs[this.blade?.id ?? 'combat_knife']?.short ?? '小刀' }
+
   maxKnife = 100;
   elapsedMs = 0;
   paused = false;
@@ -144,6 +162,11 @@ export class FpsArenaEngine {
   private grabTickMs = 0;
   struggleProgress = 0;
   struggleCount = 0;
+  enemyMelee(foe: ArenaEnemy) {
+    const id = foe.spec.meleeWeapon;
+    return id ? this.activeSpecs[id]?.melee ?? KNIFE : undefined;
+  }
+
   get meleeSpec() {
     return this.activeSpecs[this.blade?.id ?? 'combat_knife']?.melee ?? KNIFE;
   }
@@ -767,6 +790,13 @@ export class FpsArenaEngine {
 
     const foundIdx = prevKey ? this.slots.findIndex((s) => s.key === prevKey) : 0;
     this.activeSlotIndex = foundIdx >= 0 ? foundIdx : 0;
+    if (!this.fieldEquipment && this.usePlacedWeaponsOnly) {
+      const melee = this.slots.filter(s => s.weaponId !== 'unarmed' && this.activeSpecs[s.key]?.paradigm === 'melee');
+      const chosen = melee.find(s => s.caseUid === this.bladeUid) ?? melee[0];
+      this.bladeUid = chosen?.caseUid;
+      const item = this.alternateMelee;
+      if (item) item.durability ??= this.knifeReserve;
+    }
   }
 
   setWeaponPack(pack: ArenaWeaponPack): void {
@@ -790,6 +820,12 @@ export class FpsArenaEngine {
       if(old)old.durability=this.knife;
       this.bladeUid=this.slots[index].caseUid;
       this.knife=this.blade?.durability??0;
+    }
+    const slot = this.slots[index];
+    if (!this.fieldEquipment && slot.caseUid && this.activeSpecs[slot.key]?.paradigm === 'melee') {
+      this.bladeUid = slot.caseUid;
+      const item = this.alternateMelee;
+      if (item) item.durability ??= this.knifeReserve;
     }
     this.drawTime=0;
     this.activeSlotIndex = index;
@@ -916,6 +952,7 @@ export class FpsArenaEngine {
     this.guardRecoveryMs = 0;
     this.weakAttackReadyMs = 0;
     this.guardBrokenMs = 0;
+    this.heavyGearReadyMs = 0;
     this.guardNeedsRelease = false;
     this.interaction = undefined;
     this.clearGrab();
@@ -1050,8 +1087,9 @@ export class FpsArenaEngine {
     if(this.fieldEquipment&&!this.firstAction)this.firstAction=this.knife?mode==='thrust'?'突刺':'挥刀':'拳击';
     const action = this.meleeAction(mode);
     const weak = action === FIST;
-    if (weak && this.elapsedMs < this.weakAttackReadyMs) return [];
+    if (this.elapsedMs < this.heavyGearReadyMs || (weak && this.elapsedMs < this.weakAttackReadyMs)) return [];
     if (this.knife < action.hitCost) return [];
+    if (!weak && this.meleeSpec.kind !== 'knife') this.heavyGearReadyMs = this.elapsedMs + action.recoveryMs;
     if (weak) this.weakAttackReadyMs = this.elapsedMs + 500;
     const { targets, box } = sweepMelee(action, this.livingEnemies, this.tactical.position, this.corridor);
     const cost = targets.length || box ? action.hitCost : action.missCost;
@@ -1073,6 +1111,8 @@ export class FpsArenaEngine {
     this.checkVictory();
     return events;
   }
+
+  private heavyGearReadyMs = 0;
 
   private primaryStrike(target: ArenaEnemy, mode: 'light' | 'thrust', action: Strike, distance: number): ArenaEvent {
     const weak = action === FIST;
@@ -1132,7 +1172,9 @@ export class FpsArenaEngine {
       }
     }
     this.stats.damageDealt += dealt;
-    const label = interrupted
+    const label = this.meleeSpec.kind !== 'knife'
+      ? this.meleeName + (mode === 'thrust' ? '重击' : '轻击') + ' −' + dealt
+      : interrupted
       ? `打断 −${dealt}!`
       : mode === 'thrust'
         ? inOpening
@@ -1224,7 +1266,7 @@ export class FpsArenaEngine {
 
   private getGuardKnifeCost(perfect = false): number {
     if(this.fieldEquipment)return perfect?0:this.blade?.upgrade==='tactical'||(this.bladePart==='grip'&&!this.firstGuardSpent)?1:2;
-    const durable = this.hasCore('combat_knife', 'durable_grip');
+    const durable = this.meleeSpec.kind === 'knife' && this.hasCore('combat_knife', 'durable_grip');
     const cost = this.tactical && !perfect ? this.meleeSpec.guardCost : this.meleeSpec.parryCost;
     const blade = this.blade;
     const mult = blade ? this.gear.get(blade.id)?.guard ?? 1 : 1;
@@ -1331,7 +1373,7 @@ export class FpsArenaEngine {
     }
     return {
       kind: 'block',
-      label: this.unarmed ? (markedPerfect ? '徒手精防' : '徒手格挡') : markedPerfect ? '完美架刀' : '短刀格挡',
+      label: this.unarmed ? (markedPerfect ? '徒手精防' : '徒手格挡') : markedPerfect ? '完美招架' : this.meleeName+'格挡',
       color: markedPerfect ? '#7dd3fc' : '#cbd5e1',
     };
   }
@@ -1376,7 +1418,7 @@ export class FpsArenaEngine {
     const foe = this.getExecutionTarget();
     const prone = foe ? null : this.getProneFinishTarget();
     const target = foe ?? prone;
-    if (this.corridor && target && (foe || this.knife >= 18)) {
+    if (this.corridor && target && (foe || this.canFinish)) {
       this.interaction = {kind: foe ? 'kick' : 'finish', foe: target, start: target.distance,
         ms: 0, duration: foe ? 550 : 850};
       return null;
@@ -1387,8 +1429,8 @@ export class FpsArenaEngine {
   private applyExecution(foe: ArenaEnemy | null, prone: ArenaEnemy | null): ArenaEvent | null {
     if (!foe && this.tactical) {
       if (!prone) return null;
-      if (this.knife < 18) {
-        return { kind: 'block', label: '刀耐久不足 (需18)', color: '#f87171', sfx: 'dry_fire' };
+      if (!this.canFinish) {
+        return { kind: 'block', label: '处决需小刀和 18 耐久', color: '#f87171', sfx: 'dry_fire' };
       }
       this.knife = Math.max(0, this.knife - 18);
       prone.proneMs = 0;
@@ -2048,7 +2090,7 @@ export class FpsArenaEngine {
       ) {
         // A torso flinch buys a beat before commitment. Never freeze the parry window.
         const headInterrupt = foe.chargeMs > 0 && agg.parts.has('head') && agg.isCrit;
-        const committed = foe.chargeMs > 0 && attackWindupMs(foe) - foe.chargeMs <= 260;
+        const committed = foe.chargeMs > 0 && attackWindupMs(foe) - foe.chargeMs <= this.perfectWindowMs;
         foe.winceMs = headInterrupt || !foe.chargeMs ? 360 : committed ? 0 : 150;
         foe.winceGuardMs = 950;
         if (headInterrupt) {
@@ -2631,7 +2673,7 @@ export class FpsArenaEngine {
         const remMs = effWindupMs - foe.chargeMs;
         if (this.tactical && !foe.spec.ranged) {
           foe.aiState = remMs <= 140 ? 'lunge' : 'windup';
-          if (remMs <= 260 && !foe.glintFired && !(corridor && foe.tacticalAttack?.isGrab)) {
+          if (remMs <= this.perfectWindowMs && !foe.glintFired && !(corridor && foe.tacticalAttack?.isGrab)) {
             foe.glintFired = true;
             events.push({ kind: 'safe', enemyUid: foe.uid, label: '', color: '#fef08a', sfx: 'windup_glint' });
           }
@@ -2759,6 +2801,17 @@ export class FpsArenaEngine {
         const planned: TacticalAttack = pursuit
           ? { ...this.tactical.lockAttack(.48, 'mid', '追扑'), pursuit: true, windupKind: 'heavy', windupMs: 650 }
           : createEnemyAttack(this.tactical, kind, smash ? 0 : foe.attackIndex ?? 0);
+        const weapon = this.enemyMelee(foe);
+        if (weapon && !pursuit && !smash && !foe.spec.ranged && !planned.isGrab) {
+          const heavy = planned.windupKind === 'heavy';
+          const action = heavy ? weapon.heavy : weapon.light;
+          const base = heavy ? AXE.heavy : AXE.light;
+          // The existing attack sequence sets the tell and contact time.
+          // Scale the locked arc relative to the original axe, not player damage.
+          planned.halfWidth *= Math.sqrt(action.coneHalfAngleDeg / base.coneHalfAngleDeg);
+          planned.name = weapon.kind === 'axe' ? (heavy ? '蓄力重劈' : '斜劈')
+            : weapon.kind === 'knife' ? (heavy ? '突刺' : '挥刀') : (heavy ? '重砸' : '横扫');
+        }
         const canGrab = pursuit ? corridor.exitSide === 'rear' : moved;
         const grab = canGrab && !foe.spec.ranged && !smash
           ? createEnemyAttack(this.tactical, kind, foe.spec.elite ? 2 : 3) : undefined;
@@ -2924,7 +2977,7 @@ export class FpsArenaEngine {
       this.staggerGuard();
       if(this.fieldEquipment&&!this.unarmed)this.firstGuardSpent=true;
       if (this.unarmed) return this.blockUnarmed(axe.enemyUid, damage, `${axe.enemyUid} 飞斧`, laneSide);
-      const hasDurable = this.hasCore('combat_knife', 'durable_grip');
+      const hasDurable = this.meleeSpec.kind === 'knife' && this.hasCore('combat_knife', 'durable_grip');
       if (hasDurable) this.recordModTrigger('耐用刀柄');
       const chip = Math.ceil(damage * (this.knife >= blockCost ? 0.3 : 0.65));
       if (this.knife >= blockCost) this.knife = Math.max(0, this.knife - blockCost);
@@ -2975,8 +3028,11 @@ export class FpsArenaEngine {
     const def = this.tactical && attack?.isGrab && (grabContact || rawDef === 'normal') ? null : rawDef;
     foe.defended = null;
     foe.tacticalAttack = undefined;
+    const armed = !attack?.isGrab && !attack?.pursuit && this.enemyMelee(foe);
+    const move = attack?.windupKind === 'heavy' ? 'heavy' : 'light';
+    const reach = armed ? 1.12 * armed[move].reach / AXE[move].reach : 1.12;
     const tooFar = this.corridor
-      ? Math.hypot(foe.distance, (foe.lanePosition ?? 0) - this.corridor.x) > 1.12 ||
+      ? Math.hypot(foe.distance, (foe.lanePosition ?? 0) - this.corridor.x) > reach ||
         !this.corridor.reachable(foe)
       : foe.distance > foe.spec.range + 1e-6;
     if (this.tactical && attack && tooFar) {
@@ -3050,7 +3106,7 @@ export class FpsArenaEngine {
       this.staggerGuard();
       if(this.fieldEquipment&&!this.unarmed)this.firstGuardSpent=true;
       if (this.unarmed) return this.blockUnarmed(foe.uid, damage, `${foe.uid} ${foe.spec.name}`, laneSide);
-      const hasDurable = this.hasCore('combat_knife', 'durable_grip');
+      const hasDurable = this.meleeSpec.kind === 'knife' && this.hasCore('combat_knife', 'durable_grip');
       if (hasDurable) this.recordModTrigger('耐用刀柄');
       const fullBlock = !this.tactical || this.knife >= blockCost;
       if (this.tactical && fullBlock) {
@@ -3153,7 +3209,7 @@ export class FpsArenaEngine {
       stats: this.stats,
       remainingAmmo,
       hp: this.hp,
-      knife: this.knife,
+      knife: this.knifeReserve,
       shieldConsumed: this.shieldConsumed,
     });
     if (this.corridor?.room && this.outcome === 'evacuated') {

@@ -2,7 +2,7 @@ import { GridCaseCatalogSchema, type GridCaseCatalog } from '../../../schema/gri
 import type { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
 import { shapeGeometry } from '../../../shared/case/engine/shape.ts';
 
-export type FpsRunPresetId = 'precision_exec' | 'scifi_breaker' | 'elemental_combo';
+export type FpsRunPresetId = 'precision_exec' | 'scifi_breaker' | 'elemental_combo' | 'melee';
 
 export interface FpsRunPresetDef {
   id: FpsRunPresetId;
@@ -67,6 +67,16 @@ export const FPS_RUN_PRESETS: readonly FpsRunPresetDef[] = [
       { id: 'red_herb', x: 5, y: 2, rotation: 0 },
     ],
     tray: ['flux_core', 'precision_parts'],
+  },
+  {
+    id:'melee', name:'近战突围', tag:'近战突围',
+    desc:'短斧重劈，钢管横扫，小刀反击。左键轻击，长按 V 松开重击，空格格挡。',
+    placed:[
+      {id:'hand_axe',x:0,y:0}, {id:'steel_pipe',x:2,y:1},
+      {id:'combat_knife',x:5,y:0}, {id:'durable_grip',x:4,y:0},
+      {id:'green_herb',x:0,y:2}, {id:'green_herb',x:1,y:2},
+    ],
+    tray:['precision_parts','red_herb'],
   },
 ];
 
@@ -150,6 +160,14 @@ export function createFpsRunCatalog(): GridCaseCatalog {
         color: '#cbd5e1',
       },
 
+      hand_axe: {
+        id:'hand_axe',name:'短斧',type:'weapon',shapePattern:'▣▣\n▣▣',
+        description:'斜劈与重劈。重击能打断精英蓄力，收招较慢。',glyph:'短斧',color:'#ef9866',
+      },
+      steel_pipe: {
+        id:'steel_pipe',name:'钢管',type:'weapon',shapePattern:'▣▣▣',
+        description:'横扫可命中三人。重砸削势后按 F 踢开。',glyph:'钢管',color:'#84cbd5',
+      },
       // ===== Heavy Sci-Fi (Heat / Charge) =====
       x09_railgun: {
         id: 'x09_railgun',
@@ -529,6 +547,8 @@ export function applyFpsRunPresetToBoard(board: AttacheCaseBoard, presetId: FpsR
   for (const p of preset.placed) {
     tryPlace(p.id, p.x, p.y, p.rotation ?? 0);
   }
+  for (const i of board.placed)
+    if (i.id === 'hand_axe' || i.id === 'steel_pipe') i.durability = 60;
   for (const id of preset.tray) {
     board.addItemToTray(id, 1);
   }

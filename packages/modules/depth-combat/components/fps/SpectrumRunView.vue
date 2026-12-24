@@ -132,7 +132,9 @@ const uiTick = ref(0);
 const caseRev = ref(0);
 const packView = ref<InstanceType<typeof FieldKit>>();
 const packKey = ref(0);
-const kitEntry = props.standalone && new URLSearchParams(location.search).has('kit');
+const meleeKit = new URLSearchParams(location.search).get('kit') === 'melee';
+if (meleeKit && !props.drill && !props.battle) run.applyPreset('melee');
+const kitEntry = props.standalone && !meleeKit && new URLSearchParams(location.search).has('kit');
 if (!props.drill && !props.battle) run.prepareKit(kitEntry);
 const stageSize = ref({ width: 960, height: 640 });
 const baseScale = ref(1);
@@ -140,6 +142,8 @@ const record = ref<SavedRunRecord>(loadRecord());
 let impact: {source?: string; kind: string; side: string; height: string; timer: number} | undefined;
 let kickTimer = 0;
 let knifeSlashTimer = 0;
+let meleeDuration = .2;
+let heavySwing = false;
 let knifeHeldSinceMs = 0;
 let knifeThrustProgress = 0;
 const roomNames: Record<CorridorRoomId, string> = {
@@ -182,7 +186,7 @@ function drillSnapshot(c: FpsArenaEngine) {
     grabWarning: !c.interaction && !c.grabbedByUid && c.livingEnemies.some(e => e.chargeMs > 0 && e.tacticalAttack?.isGrab),
     boxes: player.boxes,
     notice: c.interaction ? '' : c.getExecutionTarget() ? 'F  踢开' :
-      c.getProneFinishTarget() ? (c.knife >= 18 ? 'F  处决' : '刀耐久不足') :
+      c.getProneFinishTarget() ? (c.canFinish ? 'F  处决' : '处决需小刀 · 18 耐久') :
       player.rearBlocked ? '已抵后墙' :
       player.frontBlocked ? '前排拦截 · 击退或击杀' :
       player.shelter ? (c.tactical?.aiming ? '探身中 · 松开右键缩回' : '蹲藏 · 右键探身') : '',
@@ -428,6 +432,9 @@ function startDrill(mode: number) {
     if (mode === LAST_GUARD_DRILL) run.knife = 2;
     else for (const x of [3, 4, 5]) put('pistol_round', x, 0, 10);
   }
+  if (meleeKit && [0,1,3,4].includes(mode)) {
+    run.applyPreset('melee');
+  }
   run.board.rebuildOccupancy();
   run.nextWave = mode === LOADING_DRILL ? loadingBayWave() : {
     room: mode === FIREARMS_DRILL ? 'junction' : 'corridor',
@@ -591,9 +598,11 @@ function fireLockedMissiles(c: FpsArenaEngine): void {
 }
 
 function performKnifeAttack(c: FpsArenaEngine, mode: 'light' | 'thrust'): void {
+  const action = c.meleeAction(mode);
   const events = c.triggerQuickKnife(mode);
   if (!events.length) return;
-  knifeSlashTimer = mode === 'thrust' ? 0.26 : 0.2;
+  heavySwing = mode === 'thrust';
+  knifeSlashTimer = meleeDuration = c.unarmed ? .2 : action.recoveryMs / 1000;
   aim.vmKick = Math.max(aim.vmKick, mode === 'thrust' ? 24 : 15);
   emitFeedback(c, events, FPS_WORLD_W / 2, FPS_WORLD_H / 2);
   uiTick.value++;
@@ -936,7 +945,7 @@ function tickFrame(now: number): void {
   if (impact && !pauseCaseOpen.value) impact.timer = Math.max(0, impact.timer - rawDt);
   if (kickTimer > 0 && !pauseCaseOpen.value) kickTimer = Math.max(0, kickTimer - rawDt);
   if (knifeSlashTimer > 0 && !pauseCaseOpen.value) knifeSlashTimer = Math.max(0, knifeSlashTimer - rawDt);
-  if (knifeHeldSinceMs > 0 && !pauseCaseOpen.value && (currentCombat()?.knife ?? 0) >= 4) {
+  if (knifeHeldSinceMs > 0 && !pauseCaseOpen.value && (currentCombat()?.knife ?? 0) >= (currentCombat()?.meleeAction('thrust').hitCost ?? 4)) {
     knifeThrustProgress = Math.min(1, (now - knifeHeldSinceMs) / 220);
   } else {
     knifeThrustProgress = Math.max(0, knifeThrustProgress - rawDt * 6);
@@ -1241,6 +1250,7 @@ function tickFrame(now: number): void {
         fallAge,
         kickTimer,
         knifeSlashTimer,
+        meleePose: {remaining:knifeSlashTimer/meleeDuration,heavy:heavySwing,charging:!!knifeHeldSinceMs},
         fists: showFists(c),
         knifeThrustProgress,
       });
@@ -1520,7 +1530,7 @@ function onKeyUp(e: KeyboardEvent): void {
     knifeHeldSinceMs = 0;
     const c = currentCombat();
     if (c && run.phase === 'combat' && !pauseCaseOpen.value && !c.outcome) {
-      performKnifeAttack(c, heldMs >= 220 && c.knife >= (c.fieldEquipment?1:4) ? 'thrust' : 'light');
+      performKnifeAttack(c, heldMs >= 220 && c.knife >= c.meleeAction('thrust').hitCost ? 'thrust' : 'light');
     }
   }
 }
@@ -1936,8 +1946,8 @@ onUnmounted(() => {
       </aside>
       <footer v-if="!pauseCaseOpen && !runActiveCombat.outcome" class="fr-bottom">
         <span>生命 {{ runActiveCombat.hp }}　
-          <span v-if="runActiveCombat.unarmed" class="fr-unarmed">{{runActiveCombat.fieldEquipment&&!runActiveCombat.blade?'未装备刀':'刀已损坏'}} · 徒手防御会扣血</span>
-          <template v-else>刀 {{ runActiveCombat.knife }}</template>
+          <span v-if="runActiveCombat.unarmed" class="fr-unarmed">{{runActiveCombat.fieldEquipment&&!runActiveCombat.blade?'未装备刀':'武器已损坏'}} · 徒手防御会扣血</span>
+          <template v-else>{{ runActiveCombat.meleeName }} {{ runActiveCombat.knife }}</template>
         </span>
         <span v-if="runActiveCombat.unarmed && runActiveCombat.activeWeapon.paradigm === 'melee'">双拳</span>
         <span v-else-if="!isFirearm(runActiveCombat)" class="fr-ammo-num" :class="{ 'is-empty': activeAmmoReadout.empty }">
@@ -1953,7 +1963,7 @@ onUnmounted(() => {
           <h3>战术暂停 · {{ drill ? drillModes[drillMode] : runNextWave.label }}</h3>
           <p v-if="runActiveCombat.fieldEquipment" class="fr-desc">弓按住左键蓄力，松开发射。弩按 R 上弦。匕首精防后左键反刺。数字键按本页顺序换装备。</p>
           <p class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
-          <p class="fr-desc">鼠标观察，WASD 四向行走，Shift + WASD 闪避。撞箱后按住方向半速绕行。E 蹲伏，空格格挡或弹反，V 挥刀，F 踢击或处决。刀损坏后改用双拳，格挡和精防都会扣血。红线标记最前排活敌，击退后可追击。</p>
+          <p class="fr-desc">鼠标观察，WASD 四向行走，Shift + WASD 闪避。撞箱后按住方向半速绕行。E 蹲伏，空格格挡或弹反，近战栏左键或轻按 V 轻击，长按 V 松开重击，F 踢击或持刀处决。武器损坏后改用双拳，格挡和精防都会扣血。红线标记最前排活敌，击退后可追击。</p>
           <p v-if="practiceRoom" class="fr-desc">普通格挡后踉跄 0.8 秒，松开空格再按才能恢复防御。蹲躲抓抱可让敌人原地硬直 1 秒，不能踢飞。被抓后撤退计时暂停，挣脱后继续。</p>
           <p class="fr-desc">精防后按敌人头顶的 F 踢开前方人群。扑抓只能按 E 蹲避，不能格挡或精防。被抓时快速连按 F 挣脱，停手后进度会回落，生命会持续减少。</p>
           <p v-if="!drill && !battle" class="fr-desc">举枪后按住左键给轨炮蓄力，松开左键发射。Shift + 左键使用冰矛、蓄力陨石或强化激光。星杖举起扫过敌人后按左键齐射。</p>
@@ -1998,12 +2008,12 @@ onUnmounted(() => {
               :class="{ 'is-active': idx === runActiveCombat.activeSlotIndex }"
               @click="selectCombatSlot(idx)"
             >
-              <svg v-if="s.key === 'combat_knife' && runActiveCombat.unarmed" class="fr-slot-art" viewBox="0 0 40 32" fill="#f9bc84" aria-hidden="true">
+              <svg v-if="s.caseUid === runActiveCombat.blade?.uid && runActiveCombat.unarmed" class="fr-slot-art" viewBox="0 0 40 32" fill="#f9bc84" aria-hidden="true">
                 <path d="M9 13V6q3-4 5 0v6H9m6 0V4q3-4 5 0v8zm6 0V5q3-4 5 0v7zm6 0V7q3-4 5 0v7h-5zM8 14h14q1 5-7 5v2q10 0 9-7h2v2h6l-3 9H13l-6-6zM13 26h16v4H13z" />
               </svg>
               <img v-else class="fr-slot-art" :src="(s.caseUid && runActiveCombat.board.getDef(s.weaponId??s.key)?.icon) || slotArt(s.weaponId ?? s.key, s.label)" alt="" />
               <kbd>{{ idx + 1 }}</kbd>
-              <span class="fr-slot-label">{{ s.key === 'combat_knife' && runActiveCombat.unarmed ? '双拳' : s.label.slice(0, 4) }}</span>
+              <span class="fr-slot-label">{{ s.caseUid === runActiveCombat.blade?.uid && runActiveCombat.unarmed ? '双拳' : s.label.slice(0, 4) }}</span>
               <em v-if="s.count !== undefined">{{ s.count }}</em>
             </button>
           </div>

@@ -1,3 +1,4 @@
+import { AXE, PIPE, KNIFE } from './melee.ts';
 import type { ResolvedWeaponMod } from '../../../shared/case/engine/case-board.ts';
 
 export type FpsFireParadigm = 'hitscan' | 'projectile' | 'charge_pierce' | 'beam' | 'melee';
@@ -1039,7 +1040,19 @@ export const SPECTRUM_RUN_WEAPONS: Record<string, FpsWeaponSpec> = {
   combat_knife: {
     ...RE4_BASE_WEAPONS.combat_knife,
     element: 'physical',
-    caseItemId: 'combat_knife',
+    caseItemId: 'combat_knife', melee: KNIFE,
+  },
+  hand_axe: {
+    ...RE4_BASE_WEAPONS.combat_knife,
+    id: 'hand_axe', caseItemId:'hand_axe', name:'短斧', short:'短斧', melee:AXE,
+    damage:AXE.light.damage, range:AXE.light.reach, badge:'近战 / 重劈',
+    info:{tag:'HATCHET', paradigm:'斜劈与重劈', ballistics:'重劈可打断精英蓄力',alt:'空格架斧',feel:'伤害高，收招慢'},
+  },
+  steel_pipe: {
+    ...RE4_BASE_WEAPONS.combat_knife,
+    id:'steel_pipe', caseItemId:'steel_pipe', name:'钢管', short:'钢管', melee:PIPE,
+    damage:PIPE.light.damage, range:PIPE.light.reach, badge:'近战 / 压制',
+    info:{tag:'PIPE',paradigm:'横扫与重砸',ballistics:'横扫最多三人，重砸削势',alt:'空格招架',feel:'打出空间，接踢击'},
   },
   flare: {
     ...RE4_BASE_WEAPONS.flare,

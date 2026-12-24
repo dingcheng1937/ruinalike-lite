@@ -510,7 +510,7 @@ export class FpsRunController {
 
   salvageTrayItem(
     uid: string,
-    mode: 'ammo' | 'knife',
+    mode: 'ammo' | 'knife' | 'hand_axe' | 'steel_pipe',
   ): { ok: boolean; note: string } {
     if (this.phase !== 'prep') return { ok: false, note: '仅整备期可拆解备品' };
     const idx = this.board.tray.findIndex((t) => t.uid === uid);
@@ -518,6 +518,14 @@ export class FpsRunController {
     const item = this.board.tray[idx];
     const def = this.board.getDef(item);
     if ((def?.stackLimit ?? 1) > 1) return { ok: false, note: '弹药不能重复拆解' };
+    if (mode === 'hand_axe' || mode === 'steel_pipe') {
+      const target = this.board.placed.find(i=>i.id===mode);
+      if (!target || (target.durability ?? 60) >= 60) return {ok:false,note:'没有需要修复的随身武器'};
+      this.board.tray.splice(idx, 1);
+      const before = target.durability ?? 60;
+      target.durability = Math.min(60,before + 15);
+      return {ok:true,note:this.board.getDef(target)?.name + '修复 +' + (target.durability-before) + ' 耐久'};
+    }
     this.board.tray.splice(idx, 1);
 
     if (mode === 'knife') {
@@ -582,7 +590,13 @@ export class FpsRunController {
       (this.board.placed.some((i) => i.id === 'm24_sniper' || i.id === 'm79_launcher') &&
         this.board.placed.some((i) => i.id === 'heavy_round'));
     const hasKnife = this.board.placed.some((i) => i.id === 'combat_knife') && this.knife >= 2;
-    if (hasMagicOrHeat || hasAmmo || hasKnife) return;
+    const backup = this.board.placed.filter(i=>i.id==='hand_axe'||i.id==='steel_pipe');
+    if (hasMagicOrHeat || hasAmmo || hasKnife || backup.some(i=>(i.durability ?? 0)>=3)) return;
+    if (backup.length) {
+      backup[0].durability = 12;
+      this.emergencyNote = '应急修复' + this.board.getDef(backup[0])?.name + '至 12 耐久';
+      return;
+    }
 
     if (this.board.placed.some((i) => i.id === 'sls_pistol')) {
       const added = this.board.autoPlaceInBoard('pistol_round');
@@ -616,7 +630,7 @@ export class FpsRunController {
     const combat = this.activeCombat;
     if (!combat || this.phase !== 'combat' || !combat.outcome) return null;
     this.hp = Math.max(0, Math.round(combat.hp));
-    if (this.carriesKnife()) this.knife = Math.max(0, Math.round(combat.knife));
+    if (this.carriesKnife()) this.knife = Math.max(0, Math.round(combat.knifeReserve));
 
     const stageReport: StageRunReport = {
       stageIndex: this.stageIndex,

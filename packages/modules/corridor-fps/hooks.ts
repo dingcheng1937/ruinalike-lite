@@ -95,7 +95,7 @@ export const corridorFpsHooks: HeadlessModuleHooks = {
         const outcome = arena.outcome;
         if (!outcome) throw Error('走廊战斗尚未结算');
         hp = Math.max(0, Math.round(arena.hp));
-        if (knifeEquipped) state.knife = arena.knife;
+        if (knifeEquipped) state.knife = arena.knifeReserve;
         state.magazines = Object.fromEntries(
           Object.entries(arena.ammoPools).map(([id, pool]) => [id, pool.mag]),
         );

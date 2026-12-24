@@ -379,6 +379,7 @@ export const ENEMY_SPECS: Record<
   infected: {
     id: 'infected',
     name: '感染者',
+    meleeWeapon: 'hand_axe',
     maxHp: 120,
     maxStance: 40,
     speed: 0.92,

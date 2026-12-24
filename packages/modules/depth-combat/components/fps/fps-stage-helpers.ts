@@ -1,7 +1,7 @@
 import { PURSUIT_MS } from '../../../../combat-core/corridor-rooms';
 import { legY } from '../hud/fps-sprite-collider';
 import type { FirearmMotion } from '../../engine/firearm-motion';
-import { drawFists, drawInteraction, drawStrike } from './close-combat';
+import { drawMeleeGrip, drawMeleeTool, drawFists, drawInteraction, drawStrike } from './close-combat';
 import { axePoint } from '../../engine/drill-corridor';
 import { drawFirearm } from '../hud/firearm-view';
 import { enemyMotion, FALL_SECONDS } from './enemy-motion';
@@ -126,6 +126,7 @@ export interface FpsRenderCanvasContext {
   damageArc?: { side: 'left' | 'center' | 'right'; timer: number };
   kickTimer?: number;
   knifeSlashTimer?: number;
+  meleePose?: { remaining:number; heavy:boolean; charging:boolean };
   fists?: boolean;
   firearm?: FirearmMotion;
   knifeThrustProgress?: number;
@@ -889,7 +890,13 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       );
       spriteCtx.rotate((heavy ? -.3 : -1.28) + k * 1.25 + follow * (e.parriedMs ? -2 : .9));
       spriteCtx.globalAlpha = Math.min(1, t * 3, (1 - follow) * 1.65);
-      spriteCtx.drawImage(axeImg,-span/2,-span/2,span,span);
+      const kind = engine.enemyMelee(e)?.kind ?? 'axe';
+      if (kind === 'axe') spriteCtx.drawImage(axeImg,-span/2,-span/2,span,span);
+      else {
+        spriteCtx.scale(span/400,span/400);
+        spriteCtx.translate(0,100);
+        drawMeleeTool(spriteCtx,kind);
+      }
       spriteCtx.restore();
     }
   }
@@ -962,6 +969,12 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   } else if (ctx.fists) {
     drawFists(spriteCtx, width, height, !!engine.tactical?.guardHeld, ctx.knifeSlashTimer ?? 0);
     nextMuzzle = { x: width / 2, y: height };
+  } else if (ctx.meleePose && (ctx.meleePose.charging || ctx.meleePose.remaining > 0 ||
+      engine.tactical?.guardHeld || w.paradigm==='melee') &&
+      (engine.meleeSpec.kind !== 'knife' || ctx.meleePose.remaining > 0 || ctx.meleePose.charging)) {
+    drawMeleeGrip(spriteCtx,width,height,engine.meleeSpec.kind,!!engine.tactical?.guardHeld,
+      ctx.knifeThrustProgress ?? 0,ctx.meleePose.remaining,ctx.meleePose.heavy);
+    nextMuzzle = { x: width/2, y: height };
   } else if (w.drawSeconds || w.id==='crossbow') {
     const g=spriteCtx, draw=engine.drawFraction, bow=!!w.drawSeconds;
     const x=screenAim.x+(bow?1:0)*height*.075, y=screenAim.y+height*(.14+(1-aim.adsProgress)*.42);

@@ -39,7 +39,7 @@ function arm(
   side: number,
   tilt: number,
   scale: number,
-  knife = false,
+  knife: boolean | 'axe' | 'pipe' | 'knife' = false,
 ) {
   c.save();
   c.translate(x, y);
@@ -48,15 +48,21 @@ function arm(
   const fill = leather(c);
   const shade = '#201e20';
   const light = '#8c8070';
-  shape(c, 'M-35 44 L38 49 L59 126 Q76 158 69 173 L109 397 L-113 396 L-62 164 L-66 131Z', fill);
+  shape(c, 'M-35 44 L38 49 L59 126 Q76 158 69 173 L162 900 L-178 900 L-62 164 L-66 131Z', fill);
   shape(c, 'M-42 65 L46 65 L59 126 L-3 138 L-60 119Z', '#292929');
   shape(c, 'M-53 128 L-62 166 L23 195 L-43 163 L-11 156 L-39 153Z', shade, shade, 1);
   shape(c, 'M-45 15 Q-42 -13 -27 -24 L33 -18 Q64 8 41 66 L-25 74 L-46 45Z', fill);
   if (knife) {
     c.save();
-    c.translate(-41, 26);
-    c.rotate(-2.35);
-    blade(c);
+    if (knife === true) {
+      c.translate(-41, 26);
+      c.rotate(-2.35);
+      blade(c);
+    } else {
+      c.translate(-14, 0);
+      c.rotate(-.13);
+      drawMeleeTool(c,knife);
+    }
     c.restore();
   }
   for (let i = 3; i >= 0; i--) {
@@ -71,6 +77,54 @@ function arm(
   shape(c, 'M-23 32 L23 23 L33 42 L-7 54Z', shade, '#151516', 1);
   shape(c, 'M-43 68 L43 60 L50 85 L-46 94Z', '#181b1e');
   shape(c, 'M-32 69 L-8 67 L-7 85 L-31 86Z', '#78736a', '#212224', 3);
+  c.restore();
+}
+
+// The grip shares the glove and wrist anchor used for fists and executions.
+export function drawMeleeTool(c: Ink, kind: 'knife' | 'pipe' | 'axe') {
+  if (kind === 'knife') return blade(c);
+  const pipe = kind === 'pipe';
+  const fill = c.createLinearGradient(-16,0,16,0);
+  const colors = pipe ? ['#131c23','#8a9aa0','#ced4ca','#68727a','#303742','#10151d']
+    : ['#311c14','#8a5130','#ae794c','#864b2b','#5b3321','#261814'];
+  colors.forEach((color,i)=>fill.addColorStop(i/5,color));
+  shape(c,pipe?'M-16 109L-16 -300H16V109Z':'M-14 96Q-22 68 -11 -240H12Q9 -65 16 96Z',fill);
+  if (pipe) {
+    shape(c,'M-20 -272V-310Q0 -316 20 -310V-272Z',fill);
+    for (let i=0;i<5;i++) shape(c,'M-17 '+(-304+i*6)+'l34 -3','#20262c','#1d1a1a',1.6);
+    shape(c,'M-15 -232L-1 -251L9 -240L-2 -232L-10 -209Z','#78513a','#503c36',1);
+    shape(c,'M-16 -177L16 -190V-159L-16 -146Z','#c28a40','#3e3833',1);
+    shape(c,'M-16 -162L16 -176V-171L-16 -157Z','#332d2a','#332d2a',1);
+  } else {
+    shape(c,'M-10 -37L-4 -162L-3 -85Z','#54351e','#513424',1);
+    const steel = c.createLinearGradient(-100,-260,-12,-192);
+    ['#b4b6ac','#51585b','#252d31','#676663'].forEach((col,i)=>steel.addColorStop(i/3,col));
+    shape(c,'M-105 -258Q-56 -236 -12 -242L32 -244L36 -187L-9 -181Q-51 -181 -82 -127Q-114 -168 -105 -258Z',steel);
+    shape(c,'M-104 -256L-86 -249Q-95 -191 -68 -145L-82 -127Q-115 -168 -104 -256Z','#b2b7b3','#393835',1.5);
+    shape(c,'M-102 -247Q-107 -179 -82 -136L-90 -159L-96 -163Z','#eae7d8','#c5c6b8',1);
+    shape(c,'M-72 -224L-55 -214L-63 -204L-69 -184L-78 -191Z','#634334','#463431',1);
+    shape(c,'M-13 -235L13 -237L16 -190L-12 -188Z','#383d3c','#232321',2);
+    for (const y of [-224,-201]) { c.beginPath(); c.arc(0,y,4,0,Math.PI*2); c.fillStyle='#a6a092'; c.fill() }
+  }
+  for (let i=0;i<9;i++) {
+    c.save(); c.translate(0,i*14-64);
+    shape(c,'M-17 7L16 -3L17 11L-17 21Z',leather(c,24),'#100e10',1);
+    c.restore();
+  }
+}
+
+export function drawMeleeGrip(c:Ink,w:number,h:number,kind:'knife'|'axe'|'pipe',
+  guarding:boolean,charge:number,remaining:number,heavy:boolean) {
+  const thrust = heavy && kind==='knife';
+  const hit = guarding ? 0 : Math.sin(Math.PI * unit(remaining) * .74);
+  const cross = heavy ? 205 : 319;
+  c.save();
+  c.translate(w/2,0);
+  c.scale(h/720,h/720);
+  const x = guarding ? 166 : 322 + charge*66 - hit*cross;
+  const y = guarding ? 468 : 603 - charge*120 - hit*(heavy ? 138 : 72);
+  arm(c,x,y,1,guarding ? -1.15 : -.23 + charge*.62 - hit*(heavy ? .28 : .95),
+    (kind==='knife' ? 1.03 : 1.18) - (thrust ? .44 : .08)*hit,kind);
   c.restore();
 }
 

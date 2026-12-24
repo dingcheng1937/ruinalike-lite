@@ -72,6 +72,24 @@ items:
       ▣
     glyph: 短刀
     color: '#cbd5e1'
+  hand_axe:
+    id: hand_axe
+    name: 短斧
+    type: weapon
+    description: 斜劈与重劈。重击能打断精英蓄力，收招较慢。
+    shapePattern: |-
+      ▣▣
+      ▣▣
+    glyph: 短斧
+    color: '#ef9866'
+  steel_pipe:
+    id: steel_pipe
+    name: 钢管
+    type: weapon
+    description: 横扫可命中三人。重砸削势后按 F 踢开。
+    shapePattern: ▣▣▣
+    glyph: 钢管
+    color: '#84cbd5'
   pistol_round:
     id: pistol_round
     name: 9mm 弹药

@@ -104,6 +104,14 @@ export const SPECTRUM_HAND_QUAD: Record<string, { sheet: 'scifi' | 'arcane'; qx:
   astral_wand: { sheet: 'arcane', qx: 1, qy: 1 },
 };
 
+const pipeIcon = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 64">
+  <defs><linearGradient id="steel" x2="0" y2="1"><stop stop-color="#28373f"/><stop offset=".27" stop-color="#edf6f3"/><stop offset=".48" stop-color="#7b949f"/><stop offset="1" stop-color="#172631"/></linearGradient></defs>
+  <g transform="rotate(-9 105 32)" fill="url(#steel)" stroke="#18232b" stroke-width="2"><rect x="9" y="22" width="189" height="20" rx="5"/>
+  <rect x="170" y="18" width="30" height="28" rx="4"/><rect x="15" y="21" width="66" height="22" rx="3" fill="#41332d"/>
+  <path d="M22 43l6-22m4 22l6-22m4 22l6-22m4 22l6-22m4 22l6-22m4 22l6-22" stroke="#94664e" stroke-width="4"/></g></svg>`);
+
 export function resolveSpectrumItemArt(itemId: string, fallbackName = ''): string {
+  if (itemId === 'hand_axe') return flyingAxe;
+  if (itemId === 'steel_pipe') return pipeIcon;
   return SPECTRUM_ITEM_BY_ID[itemId] ?? resolveItemArt(fallbackName || itemId);
 }

@@ -15,6 +15,21 @@ export const KNIFE: MeleeProfile = {
     hitstopMs: 100, recoveryMs: 260, pierceFalloff: [],
   },
 };
+export const AXE: MeleeProfile = {
+  ...KNIFE, kind:'axe', guardCost:8,
+  light: { ...KNIFE.light, reach:2.85, wallReach:2.55, coneHalfAngleDeg:32,
+    damage:39, stance:18, push:.4, hitCost:3, recoveryMs:410, pierceFalloff:[.45] },
+  heavy: { ...KNIFE.heavy, reach:3, wallReach:2.8, coneHalfAngleDeg:21,
+    damage:86, stance:44, push:.8, hitCost:6, recoveryMs:660 },
+};
+export const PIPE: MeleeProfile = {
+  ...KNIFE, kind:'pipe', guardCost:6,
+  light: { ...KNIFE.light, reach:3.15, wallReach:2.95, coneHalfAngleDeg:55,
+    damage:23, stance:26, push:.95, recoveryMs:350, pierceFalloff:[.8,.55] },
+  heavy: { ...KNIFE.heavy, reach:3.25, wallReach:3, coneHalfAngleDeg:27,
+    damage:46, stance:56, push:1.3, recoveryMs:520, pierceFalloff:[.5] },
+};
+
 export const FIST = { ...KNIFE.light, reach: 2, wallReach: 1.85, damage: 6,
   recoveryMs: 500, hitCost: 0, pierceFalloff: [] };
 
