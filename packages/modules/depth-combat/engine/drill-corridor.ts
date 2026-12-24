@@ -88,6 +88,7 @@ export class DrillCorridor extends CorridorMovement {
   }
 
   push(e: ArenaEnemy, distance: number) {
+    if (e.grabMissMs) return;
     const x = e.lanePosition ?? 0;
     const box = [...this.boxes]
       .reverse()
@@ -217,7 +218,7 @@ export class DrillCorridor extends CorridorMovement {
   // The next attack may wind up during recovery. Space the contacts, not the animations.
   canStartMelee(windup: number, defenseInterval: number) {
     const count = [...this.front].filter(e => e.hp > 0 && !e.downMs && !e.proneMs &&
-      !e.getupMs && !e.stunMs && e.distance <= 1.95 && this.reachable(e)).length;
+      !e.getupMs && !e.stunMs && !e.grabMissMs && e.distance <= 1.95 && this.reachable(e)).length;
     const interval = this.pursuing ? 850 : count >= 3 ? 1020 + 320 * this.beat
       : count === 2 ? 1420 + 320 * this.beat : 2050 + 680 * this.beat;
     return !this.counterDelayMs && this.sinceContactMs + windup - 10 >= Math.max(interval, defenseInterval);
@@ -257,7 +258,7 @@ export class DrillCorridor extends CorridorMovement {
     this.counterDelayMs = Math.max(0, this.counterDelayMs - dt * 1000);
     this.formRanks(living);
     const ready = living.filter(
-      (e) => (e.spec.ranged || this.front.has(e)) && !(e.downMs || e.stunMs || e.proneMs || e.getupMs || e.recoveryMs || e.restMs > 0),
+      (e) => (e.spec.ranged || this.front.has(e)) && !(e.downMs || e.stunMs || e.proneMs || e.getupMs || e.grabMissMs || e.recoveryMs || e.restMs > 0),
     );
     const locked = living.find((e) => e.chargeMs > 0);
     // A distant thrower must not reserve the only attack while a runner is in contact.
@@ -276,7 +277,7 @@ export class DrillCorridor extends CorridorMovement {
         continue;
       }
       e.smashBay = undefined;
-      if (e.downMs || e.proneMs || e.getupMs || e.stunMs) {
+      if (e.downMs || e.proneMs || e.getupMs || e.stunMs || e.grabMissMs) {
         e.duck = 0;
         e.coverBay = undefined;
         continue;

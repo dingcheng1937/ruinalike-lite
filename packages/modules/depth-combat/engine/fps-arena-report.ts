@@ -76,7 +76,7 @@ export function buildArenaBattleReport(params: BuildArenaReportParams): ArenaBat
     notes.push(`精准防御后打出反击暴击 ${stats.counterHits} 次。`);
   }
   if (stats.guardBreaks > 0) {
-    notes.push(`持续格挡导致耐力耗尽破防 ${stats.guardBreaks} 次。`);
+    notes.push(`普通格挡后踉跄 ${stats.guardBreaks} 次。`);
   }
   if (stats.injuries.length > 0) {
     const worst = [...stats.injuries].sort((a, b) => b.dmg - a.dmg)[0];

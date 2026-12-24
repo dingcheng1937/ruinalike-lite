@@ -182,6 +182,7 @@ export interface ArenaEnemy extends TargetStatusState {
   proneMs?: number;
   getupMs?: number;
   recoveryMs?: number;
+  grabMissMs?: number;
   strafePhase?: number;
   walkPhase?: number;
   walkWeight?: number;

@@ -4,7 +4,7 @@ import { strikeMotion } from './close-combat';
 import { FirearmMotion, firearmModel } from '../../engine/firearm-motion';
 import { MOVE_LIMIT } from '../../../../combat-core/tactical';
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
-import { CORRIDOR_ROOMS, PURSUIT_MS, LEAVE_MS, RETREAT_MS, type CorridorRoomConfig, type CorridorRoomId } from '../../../../combat-core/corridor-rooms';
+import { CORRIDOR_ROOMS, LEAVE_MS, RETREAT_MS, type CorridorRoomConfig, type CorridorRoomId } from '../../../../combat-core/corridor-rooms';
 import { movementSnapshot } from '../../../../combat-core/corridor-movement';
 import { DrillView } from './drill-view';
 import MovementHud from './MovementHud.vue';
@@ -170,6 +170,8 @@ function drillSnapshot(c: FpsArenaEngine) {
       mapTop: Math.max(player.room.forwardWall, player.z) + 1.5,
       mapBottom: Math.min(player.room.backwardLimit, player.z) - 1.5,
       alertMs: player.alertMs, pursuing: player.pursuing,
+      retreatPaused: !!c.grabbedByUid,
+      guardBrokenMs: c.guardBrokenMs, guardNeedsRelease: c.guardNeedsRelease,
       retreatMs: player.exitProgressMs, leaveMs: player.leaveMs,
       progress: player.cleared ? player.leaveMs / LEAVE_MS : player.exitProgressMs / RETREAT_MS,
     } : undefined,
@@ -1686,7 +1688,7 @@ onMounted(() => {
                 proneMs: e.proneMs ?? 0,
                 winceMs: e.winceMs ?? 0,
                 getupMs: e.getupMs ?? 0,
-                recoveryMs: e.recoveryMs ?? 0,
+                recoveryMs: e.recoveryMs ?? 0, grabMissMs: e.grabMissMs ?? 0,
                 aiState: e.aiState ?? 'approach',
                 executable: c.getExecutionTarget()?.uid === e.uid,
                 proneFinishable: c.getProneFinishTarget()?.uid === e.uid,
@@ -1833,7 +1835,7 @@ onUnmounted(() => {
           </div>
           <div v-else-if="drillHud.lines.sealed"><span>后墙 {{ drillHud.lines.rear.toFixed(1) }} m</span><b>出口封锁</b></div>
           <div v-else-if="drillHud.lines.side" data-testid="retreat">
-            <span>正在撤退</span><b>{{ secondsLeft(RETREAT_MS - drillHud.lines.retreatMs) }} 秒</b>
+            <span>{{ drillHud.lines.retreatPaused ? '撤退暂停' : '正在撤退' }}</span><b>{{ secondsLeft(RETREAT_MS - drillHud.lines.retreatMs) }} 秒</b>
           </div>
           <div v-else><span>撤退线 ↓ {{ drillHud.lines.rear.toFixed(1) }} m</span>
             <b>{{ drillHud.lines.retreatMs ? '进度回落' : '越线撤退' }}</b>
@@ -1842,11 +1844,21 @@ onUnmounted(() => {
           <div v-if="drillHud.lines.cleared && !drillHud.lines.side" class="line-distances">
             <span>↑ {{ drillHud.lines.front.toFixed(1) }} m</span><span>↓ {{ drillHud.lines.rear.toFixed(1) }} m</span>
           </div>
-          <div v-else-if="drillHud.lines.alertMs > 0" class="pursuit" :class="{ raging: drillHud.lines.pursuing }">
-            <strong>{{ drillHud.lines.pursuing ? '狂暴追击' : '想逃？' }}</strong>
-            <span v-if="!drillHud.lines.pursuing">{{ secondsLeft(PURSUIT_MS - drillHud.lines.alertMs) }} 秒后狂暴</span>
-          </div>
+          <div v-else-if="drillHud.lines.pursuing" class="pursuit"><strong>狂暴追击</strong></div>
         </aside>
+        <div v-if="!roomResult && !drillHud.lines.cleared && drillHud.lines.side === 'rear'"
+          class="retreat-fx" :class="{ held: drillHud.lines.retreatPaused }" data-testid="retreat-fx">
+          <div class="retreat-clock">
+            <strong>{{ drillHud.lines.retreatPaused ? '撤退暂停' : '撤退' }}</strong>
+            <span>剩余 {{ secondsLeft(RETREAT_MS - drillHud.lines.retreatMs) }} 秒</span>
+            <i><b :style="{ transform: 'scaleX(' + drillHud.lines.progress + ')' }" /></i>
+          </div>
+        </div>
+        <div v-if="!roomResult && (drillHud.lines.guardBrokenMs || drillHud.lines.guardNeedsRelease)"
+          class="guard-stagger" data-testid="guard-stagger">
+          <strong v-if="drillHud.lines.guardBrokenMs">踉跄 · {{ secondsLeft(drillHud.lines.guardBrokenMs) }} 秒</strong>
+          <span v-if="drillHud.lines.guardNeedsRelease">松开空格再按以防御</span>
+        </div>
         <div v-if="roomResult" class="exit-result" @mousedown.stop>
           <strong>{{ roomResult }}</strong>
           <button type="button" @click="startDrill(drillMode)">再练一次</button>
@@ -1904,6 +1916,7 @@ onUnmounted(() => {
           <h3>战术暂停 · {{ drill ? drillModes[drillMode] : runNextWave.label }}</h3>
           <p class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
           <p class="fr-desc">鼠标观察，WASD 四向行走，Shift + WASD 闪避。撞箱后按住方向半速绕行。E 蹲伏，空格格挡或弹反，V 挥刀，F 踢击或处决。刀损坏后改用双拳，格挡和精防都会扣血。红线标记最前排活敌，击退后可追击。</p>
+          <p v-if="practiceRoom" class="fr-desc">普通格挡后踉跄 0.8 秒，松开空格再按才能恢复防御。蹲躲抓抱可让敌人原地硬直 1 秒，不能踢飞。被抓后撤退计时暂停，挣脱后继续。</p>
           <p class="fr-desc">精防后按敌人头顶的 F 踢开前方人群。扑抓只能按 E 蹲避，不能格挡或精防。被抓时快速连按 F 挣脱，停手后进度会回落，生命会持续减少。</p>
           <p v-if="!drill" class="fr-desc">举枪后按住左键给轨炮蓄力，松开左键发射。Shift + 左键使用冰矛、蓄力陨石或强化激光。星杖举起扫过敌人后按左键齐射。</p>
           <span v-if="hasShieldActive">护盾就绪</span>
@@ -2177,7 +2190,7 @@ onUnmounted(() => {
 }
 .room-plan svg { width: 100%; min-height: 0; flex: 1; }
 .rear-feed {
-  top: 2.5%; left: 50%; transform: translateX(-50%); width: clamp(182px, 18vw, 290px);
+  top: clamp(40px, 6vh, 64px); right: clamp(16px, 3vw, 40px); width: clamp(182px, 18vw, 290px);
   --signal: #6fffe0; border-color: color-mix(in srgb, var(--signal) 60%, transparent);
 }
 .rear-feed.sealed { --signal: #ff997a; }
@@ -2186,9 +2199,39 @@ onUnmounted(() => {
 .rear-feed div { display: flex; justify-content: space-between; padding: 5px 10px; }
 .rear-feed b { color: var(--signal); }
 .rear-feed .line-distances { color: #86fadd; padding-top: 0; }
-.rear-feed .pursuit { background: #382211; color: #ffd297; border-top: 1px solid #fba442; }
-.rear-feed .raging { background: #7d211c; color: #fff; justify-content: center; letter-spacing: .18em; }
+.rear-feed .pursuit { border-top: 1px solid #fba442; background: #7d211c; color: #fff; justify-content: center; letter-spacing: .18em; }
 .rear-feed i { display: block; height: 4px; transform-origin: left; background: var(--signal); }
+.retreat-fx {
+  --tint: 71 255 215;
+  position: absolute; inset: 0; pointer-events: none; color: rgb(var(--tint));
+  box-shadow: inset 0 0 3vw rgb(var(--tint) / .32);
+}
+.retreat-fx.held { --tint: 255 175 94; }
+.retreat-fx::before {
+  content: ''; position: absolute; inset: 0;
+  background: radial-gradient(ellipse at center, transparent 40%, rgb(var(--tint) / .09) 65%, rgb(var(--tint) / .43));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .retreat-fx:not(.held)::before { animation: retreat-breathe 1.1s ease-in-out infinite alternate; }
+  @keyframes retreat-breathe { to { opacity: .52; } }
+}
+.retreat-clock {
+  position: absolute; left: 50%; top: 56%; transform: translateX(-50%);
+  display: grid; justify-items: center; gap: 4px; padding: .45em 2.8em;
+  background: linear-gradient(90deg, transparent, #031414d9 28% 72%, transparent);
+  font-size: clamp(13px, 2.2vh, 20px); font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 5px #000;
+}
+.retreat-clock strong { font-size: 2em; line-height: 1.1; letter-spacing: .18em; padding-left: .18em; }
+.retreat-clock span { color: white; font-weight: 600; }
+.retreat-clock i { width: 9em; height: 4px; background: #ffffff38; }
+.retreat-clock b { display: block; height: 100%; background: currentColor; transform-origin: left; }
+.guard-stagger {
+  position: absolute; left: 50%; bottom: 15%; transform: translateX(-50%);
+  display: flex; gap: 12px; color: #ffbc86; background: #270f08ee;
+  border-left: 3px solid #ff754a; padding: 6px 12px; pointer-events: none;
+  font-size: clamp(12px, 1.3vw, 18px); font-variant-numeric: tabular-nums;
+}
 .exit-result {
   position: absolute; inset: 0; z-index: 6; background: #051317d9; display: grid; place-content: center;
   text-align: center; gap: 20px; font-size: 24px; color: #aaffec; cursor: default;

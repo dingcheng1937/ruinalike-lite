@@ -398,11 +398,15 @@ test('backing up charges alert, crossing triggers immediate pursuit, return reta
   assert.equal(p.pursuing, false);
 });
 
-test('pursuing melee can catch a continuously retreating player, without changing elite rage', () => {
-  const run = new FpsRunController(42);
+function chase(seed: number) {
+  const run = new FpsRunController(seed);
   run.nextWave = { key: 'drill', label: '追扑', desc: '',
     enemies: [4, 5].map(distance => ({ spec: ENEMY_SPECS.infected, distance })) };
-  const c = run.startCombat('practice', CORRIDOR_ROOMS.narrow_corridor);
+  return run.startCombat('practice', CORRIDOR_ROOMS.narrow_corridor);
+}
+
+test('pursuing melee can catch a continuously retreating player, without changing elite rage', () => {
+  const c = chase(4); // Two consecutive pursuit slashes.
   const hp = c.hp;
   const attackers = new Set<string>();
   c.corridor!.key('KeyS', true);
@@ -416,6 +420,133 @@ test('pursuing melee can catch a continuously retreating player, without changin
   assert.ok(c.hp < hp);
   assert.equal(attackers.size, 2);
   assert.ok(c.enemies.every(e => !e.enraged));
+});
+
+test('pursuit grab catches a sprint, freezes retreat through damage and resumes after escape', () => {
+  const c = chase(42);
+  const p = c.corridor!;
+  p.key('KeyS', true);
+  const e = c.enemies[0];
+  for (let i = 0; i < 300 && !e.chargeMs; i++) c.step(1 / 60);
+  assert.ok(e.tacticalAttack?.pursuit && e.tacticalAttack.isGrab);
+  assert.equal(e.tacticalAttack.windupMs, 680);
+  for (let i = 0; i < 50 && !c.grabbedByUid; i++) c.step(1 / 60);
+  assert.equal(c.grabbedByUid, e.uid);
+  const retained = p.exitProgressMs;
+  assert.ok(retained > 0 && retained < 5000);
+  c.step(3);
+  assert.ok(c.hp < 100);
+  assert.equal(c.outcome, null);
+  assert.equal(p.exitProgressMs, retained);
+  for (let i = 0; i < 5; i++) c.struggle();
+  assert.equal(c.grabbedByUid, null);
+  c.step(.34);
+  near(p.exitProgressMs, retained + 340);
+  c.step((5000 - p.exitProgressMs) / 1000);
+  assert.equal(c.outcome, 'evacuated');
+});
+
+function incomingMelee(grab = false, crouched = false) {
+  const c = chase(42);
+  const [e, other] = c.enemies;
+  other.restMs = 60000;
+  e.distance = e.visualDistance = 1.45;
+  e.lanePosition = 0;
+  e.restMs = 0;
+  e.attackIndex = grab ? 3 : 0;
+  if (crouched) c.toggleCrouch();
+  for (let i = 0; i < 160 && !e.chargeMs; i++) c.step(.01);
+  assert.ok(e.tacticalAttack && !!e.tacticalAttack.isGrab === grab);
+  return { c, e };
+}
+
+test('both early and reactive ducks leave a reachable grabber stationary and unkickable', () => {
+  for (const early of [true, false]) {
+    const { c, e } = incomingMelee(true, early);
+    if (!early) c.toggleCrouch();
+    for (let i = 0; i < 80 && e.chargeMs; i++) c.step(.01);
+    assert.equal(e.grabMissMs, 1000);
+    assert.equal(c.grabbedByUid, null);
+    assert.equal(e.downMs + e.stunMs, 0);
+    assert.equal(c.getExecutionTarget(), null);
+    assert.equal(c.triggerExecute(), null);
+    const pos = [e.distance, e.lanePosition];
+    const hp = e.hp;
+    c.triggerQuickKnife();
+    assert.ok(e.hp < hp);
+    for (let i = 0; i < 99; i++) c.step(.01);
+    assert.deepEqual([e.distance, e.lanePosition], pos);
+    assert.equal(e.chargeMs, 0);
+    assert.equal(e.grabMissMs, 10);
+    c.step(.01);
+    assert.equal(e.grabMissMs, 0);
+  }
+  const { c, e } = incomingMelee(true, true);
+  e.distance = 4;
+  c.step(.7);
+  assert.ok(!e.grabMissMs && e.recoveryMs);
+});
+
+test('a kick on another foe cannot sweep a recovering grabber away', () => {
+  const { c, e } = incomingMelee(true, true);
+  for (let i = 0; i < 80 && e.chargeMs; i++) c.step(.01);
+  const target = c.enemies[1];
+  target.distance = target.visualDistance = .8;
+  target.lanePosition = 0;
+  target.downMs = 1500;
+  assert.ok(c.corridor!.inKickArc(e) && e.grabMissMs);
+  assert.equal(c.getExecutionTarget(), target);
+  const start = e.distance;
+  c.triggerExecute();
+  c.step(.3);
+  assert.equal(c.stats.executions, 1);
+  assert.equal(e.distance, start);
+  assert.equal(e.stunMs, 0);
+});
+
+test('normal defense locks on impact, rejects buffered presses and requires a fresh press', () => {
+  for (const knife of [0, 1, 40]) {
+    const { c, e } = incomingMelee();
+    c.knife = knife;
+    c.triggerGuard();
+    for (let i = 0; i < 80 && e.chargeMs; i++) c.step(.01);
+    assert.equal(c.stats.blocks, 1);
+    assert.equal(c.guardBrokenMs, 800);
+    assert.ok(!c.tactical!.guardHeld && c.guardNeedsRelease);
+    c.releaseGuard();
+    c.step(.79);
+    assert.equal(c.triggerGuard(), null);
+    c.step(.02);
+    assert.equal(c.guardBrokenMs, 0);
+    assert.equal(c.triggerGuard(), null);
+    const hp = c.hp;
+    c.incomingAxes.push({ id: 'follow', enemyUid: e.uid, startDist: 3, progress: .99,
+      durationMs: 100, damage: 10, xOffset: 0, defended: null });
+    c.step(.02);
+    assert.ok(c.hp < hp && c.stats.blocks === 1);
+    c.releaseGuard();
+    assert.ok(c.triggerGuard() && c.tactical!.guardHeld);
+  }
+});
+
+test('axe blocks stagger but perfect melee and axe parries keep guard', () => {
+  for (const perfect of [false, true]) {
+    const c = encounter();
+    c.incomingAxes.push({ id: 'axe', enemyUid: 'E1', startDist: 3, progress: perfect ? .9 : 0,
+      durationMs: 600, damage: 10, xOffset: 0, defended: null });
+    c.triggerGuard();
+    c.step(.61);
+    assert.equal(c.stats.parries, Number(perfect));
+    assert.equal(c.guardBrokenMs, perfect ? 0 : 800);
+    assert.equal(c.tactical!.guardHeld, perfect);
+  }
+  const { c, e } = incomingMelee();
+  for (let i = 0; i < 60 && !c.isEnemyInYellowWindow(e); i++) c.step(.01);
+  c.triggerGuard();
+  for (let i = 0; i < 60 && e.chargeMs; i++) c.step(.01);
+  assert.equal(c.stats.parries, 1);
+  assert.equal(c.guardBrokenMs, 0);
+  assert.ok(c.tactical!.guardHeld);
 });
 
 test('clearing unlocks both sides including the sealed rear, leaving needs 3 continuous seconds', () => {

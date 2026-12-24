@@ -76,6 +76,13 @@ export function enemyMotion(e: ArenaEnemy, fallAge?: number) {
   } else if (e.aiState === 'grabbing') {
     actionPose = REACH + 7;
     angle = 0;
+  } else if (e.grabMissMs) {
+    // Retract the empty hands and rock forward on planted feet.
+    const settle = clamp(e.grabMissMs / 200);
+    if (impact) actionPose = REACH + Math.round(7 * impact);
+    else pose = 2;
+    height -= .07 * settle;
+    angle += (.76 + .42 * Math.sin(e.grabMissMs * .014)) * settle;
   } else if (impact || recovery) {
     const follow = clamp((e.recoveryMs ?? 0) / (e.spec.ranged ? 360 : 340));
     const sweep = Math.sin(follow * Math.PI);

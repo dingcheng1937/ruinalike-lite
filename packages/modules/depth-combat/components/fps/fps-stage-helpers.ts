@@ -1,3 +1,5 @@
+import { PURSUIT_MS } from '../../../../combat-core/corridor-rooms';
+import { legY } from '../hud/fps-sprite-collider';
 import type { FirearmMotion } from '../../engine/firearm-motion';
 import { drawFists, drawInteraction, drawStrike } from './close-combat';
 import { axePoint } from '../../engine/drill-corridor';
@@ -623,6 +625,52 @@ function drawSpectrumReticle(
   ctx.restore();
 }
 
+function drawKickPrompt(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = '#19160ff2';
+  ctx.strokeStyle = '#ffda7a';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(-20, -20, 40, 40, 6);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#ffda7a';
+  ctx.font = 'bold 26px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('F', 0, 9);
+  ctx.beginPath();
+  ctx.moveTo(-7, 25);
+  ctx.lineTo(7, 25);
+  ctx.lineTo(0, 33);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawAlert(ctx: CanvasRenderingContext2D, x: number, y: number, fraction: number, size: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size, size);
+  ctx.fillStyle = '#231309ef';
+  ctx.beginPath();
+  ctx.roundRect(-43, -19, 86, 38, 4);
+  ctx.fill();
+  ctx.fillStyle = '#ffcf7c';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('想逃？', 3, 4);
+  ctx.fillStyle = '#704633';
+  ctx.fillRect(-39, 10, 78, 5);
+  ctx.fillStyle = fraction > .75 ? '#ff6041' : '#ffac42';
+  ctx.fillRect(-39, 10, 78 * fraction, 5);
+  ctx.beginPath();
+  ctx.moveTo(-6, 20);
+  ctx.lineTo(6, 20);
+  ctx.lineTo(0, 26);
+  ctx.fill();
+  ctx.restore();
+}
+
 export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number; y: number } {
   const overlayCtx = ctx.canvas.getContext('2d');
   if (!overlayCtx) return ctx.lastMuzzle;
@@ -984,33 +1032,32 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     overlayCtx.translate(width / 2 + cam.shakeX, height / 2 + cam.shakeY);
     overlayCtx.scale(scale, scale);
     overlayCtx.translate(-cam.camX, -cam.camY);
-    for (const l of layouts) {
+    const corridor = engine.corridor;
+    const alert = corridor?.room && !corridor.pursuing && !engine.outcome ? corridor.alertMs / PURSUIT_MS : 0;
+    const badges: { x: number; y: number; size: number }[] = [];
+    // Nearer actors take priority when several heads overlap.
+    for (let i = layouts.length - 1; i >= 0; i--) {
+      const l = layouts[i];
       const e = l.enemy;
-      if (engine.corridor && l.hud.executable && !engine.outcome) {
+      const warn = alert > 0 && !e.downMs && !e.stunMs && !e.proneMs && !e.getupMs && !e.grabMissMs;
+      if (warn || (corridor && l.hud.executable && !engine.outcome)) {
         const head = spriteBank.getPartLocalCenter(l.sheet, l.pose, l.parts, 'head');
-        const rise = l.height * (1 - head.ly / 300);
+        const rise = l.height * (1 - legY(head.lx / 160, head.ly / 300, l.stride, false, l.crouchDrop));
         const angle = l.swayAngle * .08;
         const x = l.x + (head.lx / 160 - .5) * l.width * Math.cos(angle) + rise * Math.sin(angle);
-        const y = Math.max(cam.camY - height / (2 * scale) + 36, l.y - rise * Math.cos(angle) - l.height * .09 - 27);
-        overlayCtx.save();
-        overlayCtx.translate(x, y);
-        overlayCtx.fillStyle = '#19160ff2';
-        overlayCtx.strokeStyle = '#ffda7a';
-        overlayCtx.lineWidth = 2;
-        overlayCtx.beginPath();
-        overlayCtx.roundRect(-20, -20, 40, 40, 6);
-        overlayCtx.fill();
-        overlayCtx.stroke();
-        overlayCtx.fillStyle = '#ffda7a';
-        overlayCtx.font = 'bold 26px sans-serif';
-        overlayCtx.textAlign = 'center';
-        overlayCtx.fillText('F', 0, 9);
-        overlayCtx.beginPath();
-        overlayCtx.moveTo(-7, 25);
-        overlayCtx.lineTo(7, 25);
-        overlayCtx.lineTo(0, 33);
-        overlayCtx.fill();
-        overlayCtx.restore();
+        const headY = l.y - rise * Math.cos(angle) + (head.lx / 160 - .5) * l.width * Math.sin(angle);
+        const size = warn ? Math.max(.8, Math.min(1, l.height / 160)) : 1;
+        const y = Math.max(cam.camY - height / (2 * scale) + 36, headY - l.height * .09 - 27 * size);
+        if (warn && !l.hud.executable) {
+          const hidden = ctx.drillView?.covers(x, headY, e.visualDistance) ||
+            Math.abs(x - cam.camX) > width / (2 * scale) || Math.abs(headY - cam.camY) > height / (2 * scale);
+          if (!hidden && !badges.some(b => Math.abs(b.x - x) < 44 * (size + b.size) && Math.abs(b.y - y) < 45)) {
+            drawAlert(overlayCtx, x, y, alert, size);
+            badges.push({ x, y, size });
+          }
+        } else {
+          drawKickPrompt(overlayCtx, x, y);
+        }
       }
       const flash = engine.meleeGlint(e);
       if (flash > 0) {

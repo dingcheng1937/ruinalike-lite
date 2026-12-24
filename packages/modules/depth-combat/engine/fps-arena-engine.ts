@@ -73,6 +73,7 @@ const KNOWN_SPECTRUM_WEAPON_IDS = new Set([
 export const CORRIDOR_GRAB = { gain: 20, decayPerSecond: 50, goal: 100, damage: 4 } as const;
 
 export const GRAB = {
+  retreatChance: .6, missMs: 1000,
   lateralChance: .7, latchMs: 260, presses: 4, tickMs: 500, damage: 5,
 } as const;
 
@@ -135,6 +136,7 @@ export class FpsArenaEngine {
   guardRecoveryMs = 0;
   private weakAttackReadyMs = 0;
   guardBrokenMs = 0;
+  guardNeedsRelease = false;
   grabbedByUid: string | null = null;
   private grabTickMs = 0;
   struggleProgress = 0;
@@ -324,7 +326,19 @@ export class FpsArenaEngine {
     return true;
   }
 
+  private staggerGuard(): void {
+    if (!this.corridor?.room) return;
+    this.releaseGuard();
+    this.guardBrokenMs = 800;
+    this.guardNeedsRelease = true;
+    this.stats.guardBreaks++;
+    // A queued perfect defense cannot survive a block that forced the guard down.
+    for (const foe of this.enemies) foe.defended = null;
+    for (const axe of this.incomingAxes) axe.defended = null;
+  }
+
   releaseGuard(): void {
+    this.guardNeedsRelease = false;
     if (this.tactical) {
       this.tactical.guardHeld = false;
       this.guardRemainingMs = 0;
@@ -820,6 +834,7 @@ export class FpsArenaEngine {
     this.guardRecoveryMs = 0;
     this.weakAttackReadyMs = 0;
     this.guardBrokenMs = 0;
+    this.guardNeedsRelease = false;
     this.interaction = undefined;
     this.clearGrab();
     this.playerInvulnMs = 0;
@@ -1096,6 +1111,7 @@ export class FpsArenaEngine {
   }
 
   isEnemyInYellowWindow(e: ArenaEnemy): boolean {
+    if (this.guardBrokenMs || this.guardNeedsRelease) return false;
     if (e.smashBay !== undefined || (this.corridor && e.tacticalAttack?.isGrab)) return false;
     if (e.hp <= 0 || e.downMs > 0 || (e.proneMs ?? 0) > 0 || e.chargeMs <= 0 || e.defended) return false;
     if (this.tactical && (e.spec.ranged || !this.canAffordParry)) return false;
@@ -1115,6 +1131,7 @@ export class FpsArenaEngine {
   }
 
   isAxeInYellowWindow(axe: ArenaIncomingAxe): boolean {
+    if (this.guardBrokenMs || this.guardNeedsRelease) return false;
     const f = axe.flight;
     const reach = this.corridor && f ? (f.z - this.corridor.z) / (f.z - f.tz) : 1;
     return !axe.defended && (this.tactical
@@ -1205,6 +1222,10 @@ export class FpsArenaEngine {
   triggerGuard(): ArenaEvent | null {
     if (this.paused || this.outcome) return null;
     if (this.grabbedByUid || this.interaction) return null;
+    if (this.guardBrokenMs > 0 || this.guardNeedsRelease) {
+      this.guardNeedsRelease = true;
+      return null;
+    }
     if (this.tactical) {
       if (!this.corridor && this.knife <= 0) {
         return { kind: 'block', label: '短刀已损毁', color: '#f87171', sfx: 'dry_fire' };
@@ -1246,7 +1267,7 @@ export class FpsArenaEngine {
       this.livingEnemies
         .filter(
           (e) =>
-            e.downMs > 0 &&
+            e.downMs > 0 && !e.grabMissMs &&
             (!this.corridor || (!this.interaction && this.corridor.frontTarget(e,this.livingEnemies))) &&
             e.distance <= 4.4 &&
             Math.abs((e.lanePosition ?? 0) - this.tactical!.position) <= 1.35,
@@ -1362,7 +1383,7 @@ export class FpsArenaEngine {
     if (this.corridor) {
       this.corridor.push(foe, hitDist + 2.5);
       for (const other of this.livingEnemies) {
-        if (other === foe || !this.corridor.inKickArc(other)) continue;
+        if (other === foe || other.grabMissMs || !this.corridor.inKickArc(other)) continue;
         const dmg = Math.min(other.hp, Math.round(18 - 2 * Math.min(3, other.distance)));
         other.hp -= dmg;
         this.stats.damageDealt += dmg;
@@ -2302,7 +2323,7 @@ export class FpsArenaEngine {
     const wasClear = p.cleared;
     const events = this.stepCombat(dtSec, clockSec * 1000);
     // Damage, death and the last kill take precedence over both exit clocks.
-    if (this.outcome || p.cleared !== wasClear) return events;
+    if (this.outcome || p.cleared !== wasClear || this.grabbedByUid) return events;
     const outcome = p.updateExit(from, clockSec * 1000);
     if (outcome) {
       this.outcome = outcome;
@@ -2313,6 +2334,7 @@ export class FpsArenaEngine {
 
   private stepCombat(dtSec: number, clockMs = dtSec * 1000): ArenaEvent[] {
     const dtMs = dtSec * 1000;
+    this.guardBrokenMs = Math.max(0, this.guardBrokenMs - clockMs);
     if (this.interaction) return this.advanceInteraction(dtMs);
     this.elapsedMs += dtMs;
     const events: ArenaEvent[] = [];
@@ -2330,7 +2352,6 @@ export class FpsArenaEngine {
       this.coordinateSquad(this.tactical, dtSec);
     }
     const moved = this.tactical && priorPosition !== this.tactical.position;
-    this.guardBrokenMs = 0;
     this.playerInvulnMs = Math.max(0, this.playerInvulnMs - dtMs);
     if (this.grabbedByUid) {
       this.advanceGrab(dtMs, events);
@@ -2403,6 +2424,11 @@ export class FpsArenaEngine {
 
       if (this.grabbedByUid) {
         if (this.grabbedByUid === foe.uid) foe.aiState = 'grabbing';
+        continue;
+      }
+      if (foe.grabMissMs) {
+        foe.grabMissMs = Math.max(0, foe.grabMissMs - dtMs);
+        foe.aiState = foe.grabMissMs ? 'recovery' : 'approach';
         continue;
       }
       if ((foe.proneMs ?? 0) > 0) {
@@ -2600,7 +2626,7 @@ export class FpsArenaEngine {
             foe.smashBay = undefined;
             foe.tacticalAttack = undefined;
             if (locked && this.tactical) {
-              if (foe.aiState !== 'grabbing' && !foe.downMs && !foe.recoveryMs) {
+              if (foe.aiState !== 'grabbing' && !foe.downMs && !foe.recoveryMs && !foe.grabMissMs) {
                 // Follow through within the existing rest interval after a connected strike.
                 foe.recoveryMs = 340;
                 foe.restMs = Math.max(0, foe.restMs - foe.recoveryMs);
@@ -2642,7 +2668,8 @@ export class FpsArenaEngine {
         const planned: TacticalAttack = pursuit
           ? { ...this.tactical.lockAttack(.48, 'mid', '追扑'), pursuit: true, windupKind: 'heavy', windupMs: 650 }
           : createEnemyAttack(this.tactical, kind, smash ? 0 : foe.attackIndex ?? 0);
-        const grab = !pursuit && moved && !foe.spec.ranged && !smash
+        const canGrab = pursuit ? corridor.exitSide === 'rear' : moved;
+        const grab = canGrab && !foe.spec.ranged && !smash
           ? createEnemyAttack(this.tactical, kind, foe.spec.elite ? 2 : 3) : undefined;
         // Reserve time for the shortest possible strike, then roll once when committing.
         const windup = Math.min(planned.windupMs!, grab?.windupMs ?? Infinity);
@@ -2650,7 +2677,11 @@ export class FpsArenaEngine {
           windup, this.guardCooldownMs + this.perfectWindowMs)) continue;
         foe.defended = null;
         foe.glintFired = false;
-        foe.tacticalAttack = grab && this.rng() < GRAB.lateralChance ? grab : planned;
+        const chance = pursuit ? GRAB.retreatChance : GRAB.lateralChance;
+        if (grab && this.rng() < chance) {
+          if (pursuit) grab.pursuit = true;
+          foe.tacticalAttack = grab;
+        } else foe.tacticalAttack = planned;
         if (corridor) foe.turns = (foe.turns ?? 0) + 1;
         foe.attackIndex = (foe.attackIndex ?? 0) + 1;
         foe.aiState = 'windup';
@@ -2798,8 +2829,9 @@ export class FpsArenaEngine {
         staminaDelta: this.perfectDefenseStaminaRefund,
       };
     }
-    if (def === 'normal' && this.unarmed) return this.blockUnarmed(axe.enemyUid, damage, `${axe.enemyUid} 飞斧`, laneSide);
     if (def === 'normal') {
+      this.staggerGuard();
+      if (this.unarmed) return this.blockUnarmed(axe.enemyUid, damage, `${axe.enemyUid} 飞斧`, laneSide);
       const hasDurable = this.hasCore('combat_knife', 'durable_grip');
       if (hasDurable) this.recordModTrigger('耐用刀柄');
       const chip = Math.ceil(damage * (this.knife >= blockCost ? 0.3 : 0.65));
@@ -2864,7 +2896,12 @@ export class FpsArenaEngine {
     const avoided = this.resolveTacticalAvoidance(attack, foe.uid);
     if (avoided) {
       if (this.tactical) {
-        foe.recoveryMs = 520;
+        if (grabContact && this.corridor?.room) {
+          // A confirmed grab can only miss by ducking, including a pre-emptive crouch.
+          foe.grabMissMs = GRAB.missMs;
+          foe.restMs = Math.max(0, foe.restMs - GRAB.missMs);
+          avoided.label = '蹲躲成功 · 抓抱扑空';
+        } else foe.recoveryMs = 520;
         foe.aiState = 'recovery';
       }
       return avoided;
@@ -2917,8 +2954,9 @@ export class FpsArenaEngine {
       };
     }
 
-    if (def === 'normal' && this.unarmed) return this.blockUnarmed(foe.uid, damage, `${foe.uid} ${foe.spec.name}`, laneSide);
     if (def === 'normal') {
+      this.staggerGuard();
+      if (this.unarmed) return this.blockUnarmed(foe.uid, damage, `${foe.uid} ${foe.spec.name}`, laneSide);
       const hasDurable = this.hasCore('combat_knife', 'durable_grip');
       if (hasDurable) this.recordModTrigger('耐用刀柄');
       const fullBlock = !this.tactical || this.knife >= blockCost;
