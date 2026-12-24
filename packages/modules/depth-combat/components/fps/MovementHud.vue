@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import MovementRadar from './MovementRadar.vue';
-import { DODGE, type CorridorMovement, type Crate } from '../../../../combat-core/corridor-movement';
+import { DODGE, rotateDirection, type CorridorMovement, type Crate } from '../../../../combat-core/corridor-movement';
 const props = defineProps<{
   position: Pick<
     CorridorMovement,
-    'x' | 'z' | 'yaw' | 'cooldown' | 'pulse' | 'lastDodge' | 'blocked' | 'sliding'
+    'x' | 'z' | 'yaw' | 'controlTurn' | 'cooldown' | 'pulse' | 'lastDodge' | 'blocked' | 'sliding'
   >;
   boxes: Crate[];
   enemies: { x: number; z: number; bay: string | number }[];
@@ -14,10 +14,16 @@ const props = defineProps<{
 }>();
 const arrows = { KeyW: '↑', KeyA: '←', KeyS: '↓', KeyD: '→' };
 
-const sliding = computed(() => (props.position.sliding ? arrows[props.position.sliding] : ''));
+const sliding = computed(() => {
+  const { sliding, controlTurn } = props.position;
+  return sliding ? arrows[rotateDirection(sliding, -controlTurn)] : '';
+});
 const ready = computed(() => 1 - props.position.cooldown / DODGE.cooldown);
 const pulse = computed(() => props.position.pulse);
-const effect = computed(() => props.position.lastDodge);
+const effect = computed(() => {
+  const { lastDodge, controlTurn } = props.position;
+  return lastDodge && rotateDirection(lastDodge, -controlTurn);
+});
 </script>
 <template>
   <div class="movement-hud" :class="{ combat }" data-testid="movement-hud">

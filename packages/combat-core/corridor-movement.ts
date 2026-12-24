@@ -16,6 +16,13 @@ const directions = {
   KeyD: [1, 0],
 } as const;
 type Direction = keyof typeof directions;
+const clockwise: readonly Direction[] = ['KeyW', 'KeyD', 'KeyS', 'KeyA'];
+
+/** Positive turns map physical keys to corridor axes. Negate for HUD cues. */
+export function rotateDirection(key: Direction, turns: number): Direction {
+  return clockwise[(clockwise.indexOf(key) + turns + 4) % 4];
+}
+
 const clamp = (x: number, limit: number) => Math.max(-limit, Math.min(limit, x));
 const NORMAL_YAW = 42;
 const WIDE_YAW = 90;
@@ -67,8 +74,8 @@ export function nearbyBoxes(seed: number, z: number) {
 }
 
 export function movementSnapshot(player: CorridorMovement) {
-  const { x, z, yaw, pitch, cooldown, pulse, lastDodge, blocked, sliding } = player;
-  return { x, z, yaw, pitch, cooldown, pulse, lastDodge, blocked, sliding, dodge: player.dodging };
+  const { x, z, yaw, pitch, controlTurn, cooldown, pulse, lastDodge, blocked, sliding } = player;
+  return { x, z, yaw, pitch, controlTurn, cooldown, pulse, lastDodge, blocked, sliding, dodge: player.dodging } as const;
 }
 
 export class CorridorMovement {
@@ -80,6 +87,7 @@ export class CorridorMovement {
   x = 0;
   z = 0;
   yaw = 0;
+  turnControlsWithView = false;
   pitch = -7;
   cooldown = 0;
   blocked = false;
@@ -110,10 +118,16 @@ export class CorridorMovement {
     return null;
   }
 
+  get controlTurn() {
+    if (!this.turnControlsWithView) return 0;
+    return this.yaw > 45 ? 1 : this.yaw < -45 ? -1 : 0;
+  }
+
   get direction(): Direction | undefined {
     let last: Direction | undefined;
     for (const code of this.held) if (Object.hasOwn(directions, code)) last = code as Direction;
-    return last;
+    // Resolve held keys on each step. A dash already captured its corridor direction at launch.
+    return last && this.controlTurn ? rotateDirection(last, this.controlTurn) : last;
   }
 
   get dodging() {

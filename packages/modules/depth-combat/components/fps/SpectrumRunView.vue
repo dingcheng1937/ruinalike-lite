@@ -6,7 +6,7 @@ import { FirearmMotion, firearmModel } from '../../engine/firearm-motion';
 import { MOVE_LIMIT } from '../../../../combat-core/tactical';
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { CORRIDOR_ROOMS, LEAVE_MS, RETREAT_MS, type CorridorRoomConfig, type CorridorRoomId } from '../../../../combat-core/corridor-rooms';
-import { movementSnapshot, raisedCorridorYaw } from '../../../../combat-core/corridor-movement';
+import { movementSnapshot, raisedCorridorYaw, rotateDirection } from '../../../../combat-core/corridor-movement';
 import { DrillView } from './drill-view';
 import MovementHud from './MovementHud.vue';
 import { loadRecord, saveRunResult, loadSpectrumStyle, STYLE_OPTIONS, type SavedRunRecord } from './spectrum-profile';
@@ -135,6 +135,7 @@ const packView = ref<InstanceType<typeof FieldKit>>();
 const packKey = ref(0);
 const meleeKit = new URLSearchParams(location.search).get('kit') === 'melee';
 const wideLook = props.standalone && new URLSearchParams(location.search).get('camera') === '90';
+const turnControls = wideLook && new URLSearchParams(location.search).get('wasd') === 'turn';
 if (meleeKit && !props.drill && !props.battle) run.applyPreset('melee');
 const kitEntry = props.standalone && !meleeKit && new URLSearchParams(location.search).has('kit');
 if (!props.drill && !props.battle) run.prepareKit(kitEntry);
@@ -200,6 +201,11 @@ function drillSnapshot(c: FpsArenaEngine) {
   };
 }
 const drillHud = shallowRef<ReturnType<typeof drillSnapshot>>();
+const corridorKeys = computed(() => {
+  if (!turnControls) return 'W 推进';
+  const toKeys = -(drillHud.value?.position.controlTurn ?? 0);
+  return rotateDirection('KeyW', toKeys).slice(3) + ' 推进 · ' + rotateDirection('KeyS', toKeys).slice(3) + ' 后退';
+});
 const LOADING_DRILL = 8;
 const LAST_GUARD_DRILL = 5;
 const PARTS_DRILL = 6;
@@ -475,6 +481,7 @@ function startRunCombat(): void {
   releaseCombatInputs();
   lastShot = null;
   const combat = run.startCombat(props.drill ? 'practice' : 'run', practiceRoom);
+  if (combat.corridor) combat.corridor.turnControlsWithView = turnControls;
   lookX = lookY = .5;
   returnSide = 0;
   drillHud.value = drillSnapshot(combat);
@@ -1906,7 +1913,7 @@ onUnmounted(() => {
       </div>
       <canvas ref="fpsCanvasEl" class="fr-fps-canvas" />
       <div v-if="wideLook && drillHud && !pauseCaseOpen && !partsResult" class="fr-forward"
-        data-testid="corridor-forward" aria-label="W 沿走廊推进">
+        data-testid="corridor-forward" :aria-label="'走廊方向，' + corridorKeys">
         <svg viewBox="-24 -24 48 48" aria-hidden="true">
           <circle r="22" fill="#051316dd" stroke="#97e5da77" />
           <path d="M0 -22v4 M-22 0h4 M22 0h-4 M0 22v-4" stroke="#a9d7d4" stroke-width="1.5" />
@@ -1915,7 +1922,7 @@ onUnmounted(() => {
             <path d="M0 -16 0 5 -10 9Z" fill="#e0fff6" />
           </g>
         </svg>
-        <span>W 推进</span>
+        <span>{{ corridorKeys }}</span>
       </div>
       <MovementHud v-if="drillHud && !pauseCaseOpen && !partsResult" v-bind="drillHud" combat :class="{ bounded: practiceRoom }" />
       <template v-if="practiceRoom && (roomId || battle) && drillHud?.lines && !pauseCaseOpen && !partsResult">
@@ -2028,7 +2035,7 @@ onUnmounted(() => {
       <div v-if="pauseCaseOpen" class="fr-modal-backdrop" @mousedown.stop>
         <div class="fr-modal">
           <h3>战术暂停 · {{ drill ? drillModes[drillMode] : runNextWave.label }}</h3>
-          <p v-if="wideLook" class="fr-desc">左右移动鼠标转头，移到中央回正。按 Q 可立即回正，鼠标回到中央后恢复跟随。举枪后推向边缘可继续转头。箭头指向走廊前方，移动和闪避方向固定。</p>
+          <p v-if="wideLook" class="fr-desc">左右移动鼠标转头，移到中央回正。按 Q 可立即回正，鼠标回到中央后恢复跟随。举枪后推向边缘可继续转头。箭头指向走廊前方。{{ turnControls ? '转头超过 45°，WASD 随即转向 90°。已起步的闪避保持原方向。' : '移动和闪避方向固定。' }}</p>
           <p v-if="runActiveCombat.fieldEquipment" class="fr-desc">弓按住左键蓄力，松开发射。弩按 R 上弦。匕首精防后左键反刺。数字键按本页顺序换装备。</p>
           <p class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
           <p class="fr-desc">鼠标观察，WASD 四向行走，Shift + WASD 闪避。撞箱后按住方向半速绕行。E 蹲伏，空格格挡或弹反，近战栏左键或轻按 V 轻击，长按 V 松开重击，F 踢击或持刀处决。武器损坏后改用双拳，格挡和精防都会扣血。红线标记最前排活敌，击退后可追击。</p>

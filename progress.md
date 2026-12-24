@@ -1,10 +1,11 @@
 Original prompt: 用 TODO / DONE / GOAL 清单管理任务。继续开发，使用 AGY 和 CODEBUDDY 协作。
 
 ## GOAL · 走廊左右各 90° 视角试玩
-- **已定**　Spectrum 试玩链接加 `camera=90`。固定 WASD 和 Shift 闪避，箭头始终指向推进方向。此次不切换 45° 分区，原入口仍为 ±42°。
+- **已定**　Spectrum 原入口仍为 ±42°。`camera=90` 保留固定 WASD，另加 `wasd=turn` 对比分区移动。箭头始终指向走廊推进方向。
+- **DONE**　分区版水平转角超过 45° 时，按住的方向键也随即旋转 90°。闪避起步锁向。复用 CorridorMovement、SpectrumRunView 和 MovementHud。88 项定向测试、类型检查及定向 lint 通过。浏览器对比 44.2° 和 46.6°、左右极限、按键提示、闪避、举枪、暂停与 Q 回正通过。
 - **DONE**　修复边缘持续转头造成的中间 68% 横向无响应。复用 CorridorMovement 和 SpectrumRunView，按鼠标位置渐进转到 ±90°，移回中央回正。Q 立即回正，指针移回中央恢复跟随。举枪时保留微调，主动向边缘推才转头。
 - **DONE**　类型检查、定向 lint 与走廊移动和战术战斗 85 项通过。浏览器实测左右扫动、停鼠、回中、Q 防回跳、举枪、固定推进、侧向挥斧与方向箭头，默认入口仍为 ±42°。
-- **TODO · 真人试玩**　[宽厅近战](http://127.0.0.1:5176/?drill=squad&kit=melee&room=wide_hall&camera=90) 与 [枪械](http://127.0.0.1:5176/?drill=firearms&room=wide_hall&camera=90)。体验侧视进退、转向速度和方向提示后，由 Codex 高推理档根据反馈调整。
+- **TODO · 真人试玩**　宽厅三敌 [A 固定](http://127.0.0.1:5176/?drill=squad&kit=melee&room=wide_hall&camera=90) 和 [B 分区](http://127.0.0.1:5176/?drill=squad&kit=melee&room=wide_hall&camera=90&wasd=turn)。对比按住 W 横跨 45° 的手感和侧向闪避，反馈后由 Codex 高推理档调整。
 
 ## GOAL · 近战与枪械并列主战
 - **已定**　拳、小刀、短斧、钢管，敌我共用武器招式。复用原整备与战斗。近战精防仍为 260 ms。G2 未放行，M5 等 G4。

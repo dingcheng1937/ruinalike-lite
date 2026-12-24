@@ -14,6 +14,7 @@ import {
   CorridorMovement,
   crateAt,
   raisedCorridorYaw,
+  rotateDirection,
 } from '../packages/combat-core/corridor-movement.ts';
 
 function near(a: number, b: number) {
@@ -91,6 +92,47 @@ test('walking and dodging stay corridor-relative through a full side-to-side tur
     near(p.x, dx * (WALK_SPEED * .2 + DODGE.distance));
     near(p.z, dz * (WALK_SPEED * .2 + DODGE.distance));
   }
+});
+
+test('optional camera-relative keys turn only beyond 45 degrees and HUD keys invert that turn', () => {
+  const p = new CorridorMovement(4);
+  p.turnControlsWithView = true;
+  for (const [yaw, expected] of [
+    [-90, 'AWDS'], [-45.01, 'AWDS'], [-45, 'WDSA'], [0, 'WDSA'],
+    [45, 'WDSA'], [45.01, 'DSAW'], [90, 'DSAW'],
+  ] as const) {
+    p.yaw = yaw;
+    for (const [i, key] of ['KeyW', 'KeyD', 'KeyS', 'KeyA'].entries()) {
+      p.key(key, true);
+      assert.equal(p.direction, 'Key' + expected[i]);
+      assert.equal(rotateDirection(p.direction!, -p.controlTurn), key);
+      p.key(key, false);
+    }
+  }
+});
+
+test('held walking turns immediately, but a launched dodge stays on its original axis', () => {
+  const p = new CorridorMovement(4);
+  p.turnControlsWithView = true;
+  p.key('KeyW', true);
+  p.step(.1);
+  p.yaw = 60;
+  p.step(.1);
+  near(p.x, WALK_SPEED * .1);
+  near(p.z, WALK_SPEED * .1);
+  p.key('KeyA', true);
+  assert.equal(p.direction, 'KeyW');
+  p.key('KeyA', false);
+  p.key('ShiftLeft', true);
+  assert.equal(p.dodging, 'KeyD');
+  p.yaw = -60;
+  p.step(DODGE.duration);
+  near(p.x, WALK_SPEED * .1 + DODGE.distance);
+  near(p.z, WALK_SPEED * .1);
+  p.step(.1);
+  near(p.x, DODGE.distance);
+  p.release();
+  assert.equal(p.direction, undefined);
 });
 
 test('four locked dodges accept either key order, finish on release and never auto-repeat', () => {
@@ -359,6 +401,25 @@ function encounter(room: CorridorRoomConfig = CORRIDOR_ROOMS.narrow_corridor) {
   for (const e of combat.enemies) e.restMs = 60000;
   return combat;
 }
+
+test('side-facing movement preserves front blocking and charges pursuit only on actual retreat', () => {
+  const c = encounter(CORRIDOR_ROOMS.wide_hall);
+  const p = c.corridor!;
+  p.turnControlsWithView = true;
+  p.yaw = 90;
+  p.key('KeyA', true);
+  c.step(2.2);
+  near(p.z, 6 - 1.55);
+  assert.ok(p.frontBlocked);
+  p.key('KeyW', true);
+  c.step(.1);
+  near(p.alertMs, 0);
+  near(p.x, WALK_SPEED * .1);
+  p.key('KeyD', true);
+  c.step(.2);
+  near(p.alertMs, 200);
+  near(p.z, 6 - 1.55 - WALK_SPEED * .2);
+});
 
 test('only the sealed rear stops movement, even when legacy retreat is set', () => {
   for (const room of Object.values(CORRIDOR_ROOMS)) {
