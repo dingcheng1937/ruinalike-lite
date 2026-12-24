@@ -1,5 +1,11 @@
 Original prompt: 用 TODO / DONE / GOAL 清单管理任务。继续开发，使用 AGY 和 CODEBUDDY 协作。
 
+## GOAL · 《最后防线》Roguelite 生存试玩
+
+- **独立试玩**　`pnpm dev:spectrum` 后访问 `/survival.html`。五波守点，八种随机强化，生命、弹药与刀耐久跨波保留。原三战和 G2 状态不变。
+- **TODO**　[真人试玩](http://127.0.0.1:5177/survival.html)确认弹药压力、强化取舍和末波重甲难度。下一步由 Codex 按试玩反馈定向调参。
+- **DONE**　314/314 单测、三游戏 168 步、校验、类型和 lint 通过。生存入口生产构建用 Playwright 验证暂停退出、阵亡重试、种子 42 五波胜利和换种子重开。截图见 `artifacts/survival/`。
+
 ## GOAL · 走廊 FPS 合流与内容压测
 
 按[路线图](docs/corridor-fps-roadmap.md)推进。
