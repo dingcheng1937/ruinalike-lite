@@ -237,6 +237,7 @@ export function transferKit(b: AttacheCaseBoard, uid: string) {
     : '没有合适的连续空格，请先调整摆放';
 }
 export function kitRecipes(b: AttacheCaseBoard) {
+  if (!b.itemsById.reload_pack) return b.recipes;
   return [
     { id: 'craft_reload_pack', ingredients: ['field_pack', 'precision_parts'], resultId: 'reload_pack' },
     ...b.recipes,
@@ -268,11 +269,57 @@ export function formulas(b: AttacheCaseBoard, locked: ReadonlySet<string>) {
   }
   return out;
 }
-export function combineKit(b: AttacheCaseBoard, f: Formula, locked: ReadonlySet<string>) {
+// Plan the entire exchange on a detached layout. Existing stacks, locks and page
+// boundaries are checked before a single history entry is written.
+export function tradeKit(b:AttacheCaseBoard, locked:ReadonlySet<string>, inputs:string[],
+  product?:{id:string;count:number;zone:Zone;page:number;durability?:number},
+  change?:(items:CaseInstance[])=>void, preview?: (layout:Layout)=>void){
+  const l=b.snapshotLayout();
+  for(const uid of inputs){
+    const list=[l.placed,l.tray].find(a=>a.some(i=>i.uid===uid));
+    const i=list?.find(i=>i.uid===uid);
+    if(!i||!list||locked.has(uid)) return '材料不足或已锁定';
+    if((i.count??1)>1)i.count!--;
+    else list.splice(list.indexOf(i),1);
+  }
+  if(product){
+    const {id,zone,page,durability}=product;
+    const limit=b.getDef(id)?.stackLimit??1;
+    const dest=zone==='store'?l.tray:l.placed;
+    let left=product.count;
+    for(const i of dest){
+      if(i.id!==id || locked.has(i.uid) || storagePage(b,i)!==page)continue;
+      const n=Math.min(left,limit-(i.count??1));
+      if(n>0){i.count=(i.count??1)+n;left-=n;}
+    }
+    while(left>0){
+      const item:CaseInstance={id,count:Math.min(left,limit),uid:'pending',x:0,y:0,rotation:0};
+      if(durability!==undefined)item.durability=durability;
+      dest.push(item);
+      let fits=false;
+      find:for(let r=0;r<4;r++)for(let y=page*b.rows;y<(page+1)*b.rows;y++)for(let x=0;x<b.cols;x++){
+        Object.assign(item,{x,y,rotation:r});
+        if(!checkKitLayout(b,l)){fits=true;break find;}
+      }
+      if(!fits)return '成品放不下，请先腾出空间';
+      left-=item.count!;
+    }
+  }
+  change?.([...l.placed,...l.tray]);
+  const error=checkKitLayout(b,l);
+  if(error)return error;
+  if(preview){preview(l);return '';}
+  b.history.push(b.snapshotLayout());
+  for(const i of [...l.placed,...l.tray])if(i.uid==='pending')i.uid=b.nextUid('kit');
+  b.restoreLayout(l);
+  return '';
+}
+export function combineKit(b: AttacheCaseBoard, f: Formula, locked: ReadonlySet<string>, batch?:{count:number;durability?:number;preview?:(layout:Layout)=>void}) {
   const fresh = formulas(b, locked).find(
     (r) => r.id === f.id && r.zone === f.zone && r.input.every((i, k) => i.uid === f.input[k]?.uid),
   );
-  if (!fresh) return '配方条件已改变';
+  if (!fresh || fresh.result!==f.result) return '配方条件已改变';
+  if(batch)return tradeKit(b,locked,fresh.input.map(i=>i.uid),{id:f.result,count:batch.count,durability:batch.durability,zone:f.zone,page:storagePage(b,fresh.input[0])},undefined,batch.preview);
   const l = b.snapshotLayout();
   const consumed = new Set(fresh.input.map((i) => i.uid));
   l.bags = l.bags.filter((i) => !consumed.has(i.uid));

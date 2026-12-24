@@ -15,6 +15,10 @@ export interface CaseInstance {
   y: number;
   rotation: number;
   count?: number;
+  durability?: number;
+  upgrade?: string;
+  loaded?: number;
+  chamber?: string;
 }
 
 export interface SerializedCaseState {

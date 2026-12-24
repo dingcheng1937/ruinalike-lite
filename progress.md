@@ -7,7 +7,8 @@ Original prompt: 用 TODO / DONE / GOAL 清单管理任务。继续开发，使�
 - **DONE**　已核对 Spectrum、G1 四房型、原版整备、探索接入与两个 Demo 的调用链。开发约定见 [AGENTS.md](AGENTS.md)。G1 保持通过，G2 仍待审。
 - **已定**　[《余烬行动》E0–E5](docs/embers-demo-plan.md) 已获准完整开发。仅本模式放行弓弩，不改正式关卡范围。
 - **DONE**　E0 同种子战斗与撤退对照、类型检查、浏览器出战通过。开发入口 /embers.html?shared。
-- **TODO**　Codex 高推理档继续 E1 十格整备、E2 五段局、E3 弓弩、E4 构筑、E5 入口与真人试玩。
+- **DONE**　E1 十格、按份合成、锁定、满包回滚与实例维修单测通过，类型检查通过。
+- **TODO**　Codex 高推理档继续 E2 五段局、E3 弓弩、E4 构筑、E5 入口与真人试玩。
 
 ## 参考原型 · 《余烬行动》
 

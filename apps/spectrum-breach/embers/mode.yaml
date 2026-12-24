@@ -1,0 +1,40 @@
+items:
+  field_pack: [行军包, bag, 3, 2]
+  side_pack: [侧包, bag, 2, 2]
+  scrap: [铁片, component, 1, 1, 9]
+  cloth: [布条, component, 1, 1, 9]
+  plank: [木板, component, 1, 1, 9]
+  string: [绳子, component, 1, 1, 9]
+  sticks: [木条束, component, 1, 1, 9]
+  trigger: [弩机, component, 1, 1, 9]
+  parts: [弹药组件包, component, 1, 1, 9]
+  combat_knife: [简易匕首, weapon, 2, 1]
+  bow: [简易弓, weapon, 3, 1]
+  crossbow: [简易弩, weapon, 3, 2]
+  sls_pistol: [银鹰手枪, weapon, 2, 2]
+  arrow: [木箭, ammo, 1, 1, 8]
+  bolt: [短弩矢, ammo, 1, 1, 6]
+  piercer: [破甲矢, ammo, 1, 1, 4]
+  pistol_round: [手枪弹, ammo, 1, 1, 10]
+  green_herb: [绿草, medical, 1, 1]
+  red_herb: [红草, component, 1, 1]
+  mixed_herb: [混合草药, medical, 1, 1]
+healing: {green_herb: 35, mixed_herb: 75}
+# 耐久上限、维修材料、维修量、拆解产物
+tools:
+  combat_knife: [6, scrap, 3, scrap]
+  bow: [4, string, 4, plank]
+  crossbow: [6, scrap, 3, trigger]
+recipes:
+  combat_knife: [1, scrap, cloth]
+  bow: [1, plank, string]
+  arrow: [4, sticks]
+  crossbow: [1, trigger, plank]
+  bolt: [3, sticks]
+  piercer: [2, sticks, scrap]
+  mixed_herb: [1, green_herb, red_herb]
+  pistol_round: [3, parts]
+grants:
+  - {scrap: 1, cloth: 1, plank: 1, string: 1, sticks: 1}
+  - {green_herb: 1, trigger: 1, plank: 1, sticks: 1, scrap: 1, string: 1, red_herb: 1}
+  - {sls_pistol: 1, pistol_round: 3}
