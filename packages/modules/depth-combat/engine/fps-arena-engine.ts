@@ -7,7 +7,7 @@ import { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
 import type { Part } from './track.ts';
 import { TacticalPlayer, approachPosition, createEnemyAttack, type TacticalAttack } from '../../../combat-core/tactical.ts';
 import {
-  SPECTRUM_RUN_WEAPONS,
+  SPECTRUM_RUN_WEAPONS,fieldWeapon,
   V2_SPECTRUM_WEAPONS,
   resolveRe4WeaponSpec,
   resolveSpectrumModSummary,
@@ -482,6 +482,7 @@ export class FpsArenaEngine {
   private getPoolKey(weapon: FpsWeaponSpec): string | null {
     if (this.ammoMode === 'grid') {
       if (!weapon.caseAmmoId) return null;
+      if(weapon.instanceUid)return weapon.instanceUid;
       return this.tactical ? weapon.id : weapon.caseAmmoId;
     }
     return weapon.ammoPool ?? null;
@@ -590,6 +591,13 @@ export class FpsArenaEngine {
       if (!specs[w.id]) specs[w.id] = w;
     }
 
+    if(this.fieldEquipment){
+      for(const i of this.board.placed){
+        if(this.board.getDef(i)?.type!=='weapon')continue;
+        const uid=links.find(l=>l.targetUid===i.uid)?.sourceUid;
+        specs[i.uid]=fieldWeapon(i,this.board.placed.find(j=>j.uid===uid)?.id);
+      }
+    }
     this.activeMods = activeMods;
     this.activeSpecs = specs;
 
@@ -614,23 +622,30 @@ export class FpsArenaEngine {
   private syncGridAmmoPools(): void {
     if (this.tactical) {
       // Grid stacks include loaded rounds. Only unallocated rounds are available for reload.
-      const equipped = new Set(this.board.placed.map(item => item.id));
+      const equipped = new Set(this.board.placed.map(item => this.fieldEquipment?item.uid:item.id));
+      const key=(w:FpsWeaponSpec)=>w.instanceUid??w.id;
       const remaining = new Map<FpsCaseAmmoId, number>();
-      const weapons = Object.values(this.activeSpecs).filter(w => w.caseAmmoId && equipped.has(w.id));
+      const weapons = Object.values(this.activeSpecs).filter(w => w.caseAmmoId && equipped.has(key(w)));
       for (const id of Object.keys(this.ammoPools)) {
         if (!equipped.has(id)) delete this.ammoPools[id];
       }
       // Preserve existing magazines before loading newly equipped guns.
-      weapons.sort((a,b) => Number(!this.ammoPools[a.id]) - Number(!this.ammoPools[b.id]));
+      weapons.sort((a,b) => Number(!this.ammoPools[key(a)]) - Number(!this.ammoPools[key(b)]));
       for (const w of weapons) {
         const ammo = w.caseAmmoId!;
         const available = remaining.get(ammo) ?? this.countGridAmmo(ammo);
-        const pool = this.ammoPools[w.id] ??= {mag:w.magSize,magMax:w.magSize,reserve:0};
+        const instance=w.instanceUid?this.board.placed.find(i=>i.uid===w.instanceUid):undefined;
+        const pool = this.ammoPools[key(w)] ??= {mag:instance?(instance.loaded??0):w.magSize,magMax:w.magSize,reserve:0};
+        if(w.drawSeconds)pool.mag=1;
         pool.magMax = w.magSize;
         pool.mag = Math.min(available, pool.mag, pool.magMax);
         remaining.set(ammo, available - pool.mag);
       }
-      for (const w of weapons) this.ammoPools[w.id].reserve = remaining.get(w.caseAmmoId!) ?? 0;
+      for (const w of weapons) {
+        const p=this.ammoPools[key(w)];
+        p.reserve=remaining.get(w.caseAmmoId!)??0;
+        if(w.drawSeconds)p.reserve+=weapons.filter(o=>o!==w&&o.drawSeconds).reduce((s,o)=>s+this.ammoPools[key(o)].mag,0);
+      }
       return;
     }
     const map: Array<[FpsCaseAmmoId, number]> = [
@@ -671,6 +686,11 @@ export class FpsArenaEngine {
       const next: ArenaSlotEntry[] = [];
       const seen = new Set<string>();
       for (const inst of this.board.placed) {
+        if(this.fieldEquipment){
+          const spec=this.activeSpecs[inst.uid];
+          if(spec)next.push({key:inst.uid,label:spec.short,kind:'weapon',weaponId:inst.id,caseUid:inst.uid});
+          continue;
+        }
         if (this.weaponIds.has(inst.id) && !seen.has(inst.id)) {
           seen.add(inst.id);
           const spec = this.activeSpecs[inst.id];
@@ -751,6 +771,13 @@ export class FpsArenaEngine {
 
   selectSlot(index: number): ArenaSlotEntry | null {
     if (index < 0 || index >= this.slots.length) return null;
+    if(this.fieldEquipment&&this.slots[index].weaponId==='combat_knife'){
+      const old=this.blade;
+      if(old)old.durability=this.knife;
+      this.bladeUid=this.slots[index].caseUid;
+      this.knife=this.blade?.durability??0;
+    }
+    this.drawTime=0;
     this.activeSlotIndex = index;
     return this.slots[index];
   }
@@ -759,7 +786,16 @@ export class FpsArenaEngine {
     return this.slots[this.activeSlotIndex] ?? this.slots[0];
   }
 
+  private delayed=new WeakSet<object>();
+  drawTime=0;
+  bladeUid?:string;
+  get blade(){
+    return this.board.placed.find(i=>this.bladeUid?i.uid===this.bladeUid:i.id==='combat_knife');
+  }
+  get activeItem(){return this.board.placed.find(i=>i.uid===this.activeSlot.caseUid)}
+  get drawFraction(){return Math.min(1,this.drawTime/(this.activeWeapon.drawSeconds??1))}
   get activeWeapon(): FpsWeaponSpec {
+    if(this.fieldEquipment&&this.activeSlot?.caseUid)return this.activeSpecs[this.activeSlot.caseUid];
     const id = this.activeSlot?.weaponId ?? 'sls_pistol';
     return this.activeSpecs[id] ?? this.activeSpecs.sls_pistol ?? this.activeSpecs[this.slots[0].key];
   }
@@ -919,12 +955,12 @@ export class FpsArenaEngine {
 
   canReload(): boolean {
     const pool = this.activeAmmo;
-    return !!pool && pool.mag < pool.magMax && pool.reserve > 0;
+    return !this.activeWeapon.drawSeconds && this.activeItem?.durability!==0 && !!pool && pool.mag < pool.magMax && pool.reserve > 0;
   }
 
   completeReload(): number {
     const pool = this.activeAmmo;
-    if (!pool || pool.reserve <= 0 || pool.mag >= pool.magMax) return 0;
+    if (!pool || !this.canReload()) return 0;
     const needed = pool.magMax - pool.mag;
     const load = Math.min(needed, pool.reserve);
     pool.mag += load;
@@ -1467,6 +1503,11 @@ export class FpsArenaEngine {
       if (this.ammoMode === "grid") this.syncGridAmmoPools();
       const pool = this.ammoPools[key];
       if (!pool || pool.mag <= 0) return false;
+      const item=weapon.instanceUid?this.board.placed.find(i=>i.uid===weapon.instanceUid):undefined;
+      if(item?.durability!==undefined){
+        if(item.durability<=0)return false;
+        item.durability--;
+      }
       pool.mag--;
       if (this.ammoMode === 'grid' && weapon.caseAmmoId) {
         this.consumeGridAmmo(weapon.caseAmmoId, 1);
@@ -1770,7 +1811,7 @@ export class FpsArenaEngine {
       }
 
       let finalDmg = Math.max(1, Math.round(totalDmg));
-      const finalStance = Math.round(totalStance);
+      const finalStance = Math.round(totalStance*(weapon.stanceMultiplier??1));
 
       // Shield Guard front energy barrier (bypassed when blinded; AP/overload shreds 2.5x)
       if (foe.shieldHp > 0 && this.blindMs <= 0) {
@@ -1876,6 +1917,11 @@ export class FpsArenaEngine {
       if (enrageEv) events.push(enrageEv);
 
       let refund: ArenaEvent['resourceRefund'];
+      if(weapon.id==='crossbow'&&foe.spec.ranged)agg.interrupted=true;
+      if(weapon.drawSeconds&&opts?.focused&&agg.parts.has('legs')&&foe.chargeMs>0&&foe.tacticalAttack && !this.delayed.has(foe.tacticalAttack)){
+        this.delayed.add(foe.tacticalAttack);
+        foe.chargeMs=Math.max(1,foe.chargeMs-360);
+      }
       const stoppedAttack = agg.interrupted && foe.chargeMs > 0;
       if (stoppedAttack) {
         foe.chargeMs = 0;
@@ -2371,7 +2417,7 @@ export class FpsArenaEngine {
     const priorDepths = corridor && this.enemies.map(e => corridor.z + e.distance);
     if (this.tactical && !this.grabbedByUid) {
       if (corridor) {
-        const dz = corridor.advance(this.tactical, dtSec, this.frontEnemy?.distance);
+        const dz = corridor.advance(this.tactical, this.drawTime>0&&!corridor.dodging ? dtSec*(this.activeWeapon.linkedPart==='sling'?.88:.62) : dtSec, this.frontEnemy?.distance);
         this.shiftPlayerDepth(dz);
         corridor.updatePursuit(dz, clockMs);
       } else this.tactical.step(dtSec);

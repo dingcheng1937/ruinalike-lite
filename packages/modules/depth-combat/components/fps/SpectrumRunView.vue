@@ -612,6 +612,7 @@ function weaponRaised(c: FpsArenaEngine): boolean {
 }
 
 function cancelTrigger(): void {
+  const combat=currentCombat();if(combat)combat.drawTime=0;
   mouseDown = alternateDown = false;
   aim.railCharge = aim.fireCharge = 0;
   aim.beamActive = false;
@@ -650,7 +651,7 @@ function impactMaterials(
   });
 }
 
-function firePrimary(): void {
+function firePrimary(draw?:number): void {
   const c = currentCombat();
   if (!c || c.interaction || c.paused || c.outcome || c.grabbedByUid || pauseCaseOpen.value) return;
   const slot = c.activeSlot;
@@ -663,7 +664,7 @@ function firePrimary(): void {
   }
 
   const w = c.activeWeapon;
-  if (aim.reloading || aim.fireCooldown > 0) return;
+  if (aim.reloading || aim.fireCooldown > 0 || (w.drawSeconds&&draw===undefined)) return;
   if (w.paradigm === 'melee') {
     performKnifeAttack(c, 'light');
     return;
@@ -672,11 +673,12 @@ function firePrimary(): void {
 
   if (w.resType === 'ammo') {
     const pool = c.activeAmmo;
+    if(c.activeItem?.durability===0)return;
     if (!pool || pool.mag <= 0) {
       aim.fireCooldown = 0.2;
       aim.dryFireTimer = 0.28;
       sfx.play('dry_fire');
-      if (pool && pool.reserve > 0) startReload();
+      if (pool && pool.reserve > 0 && w.id!=='crossbow') startReload();
       return;
     }
   } else if (w.resType === 'mana') {
@@ -817,7 +819,7 @@ function firePrimary(): void {
 
   const shotsBefore = c.stats.shotsFired;
   const events = c.fireWeapon(w, pelletInputs, {
-    consumeResource: true, focused, hitObject: Boolean(crates.size || axes.size || propsHit.size),
+    consumeResource:true, damageMult:draw===undefined?1:.42+.58*draw, focused:draw===undefined?focused:draw>=1, hitObject: Boolean(crates.size || axes.size || propsHit.size),
   });
   if (c.stats.shotsFired === shotsBefore) return;
   for (const [bay,damage] of crates) events.push(c.strikeBox(bay,damage));
@@ -974,6 +976,8 @@ function tickFrame(now: number): void {
 
     if (!aimStep.frozenByHitstop && aimStep.dt > 0) {
       const dt = aimStep.dt;
+      if(w.drawSeconds||w.id==='crossbow')uiTick.value++;
+      if(w.drawSeconds&&mouseDown&&weaponRaised(c)&&aim.fireCooldown<=0&&c.activeAmmo?.mag&&c.activeItem?.durability)c.drawTime+=dt;
       gun.clock += dt;
       if (c.corridor) {
         c.corridor.lookAtPointer(lookX, lookY);
@@ -1254,7 +1258,7 @@ const activeAmmoReadout = computed(() => {
     const pool = c.activeAmmo;
     return {
       main: pool ? String(pool.mag).padStart(2, '0') : '00',
-      sub: pool ? `/ ${pool.reserve}` : '',
+      sub:w.drawSeconds?'可射 '+Math.min(c.activeItem?.durability??0,(pool?.mag??0)+(pool?.reserve??0))+' · 蓄力 '+Math.round(c.drawFraction*100)+'%':w.id==='crossbow'?(aim.reloading?'上弦 '+Math.round((1-aim.reloadTimer/aim.reloadDuration)*100)+'%':pool?.mag?'已上弦':'R 上弦')+' · 耐 '+c.activeItem?.durability:pool ? `/ ${pool.reserve}` : '',
       empty: !!pool && pool.mag <= 0,
     };
   }
@@ -1398,7 +1402,12 @@ function onMouseDown(e: MouseEvent): void {
 }
 
 function onMouseUp(e: MouseEvent): void {
-  if (e.button === 0) mouseDown = alternateDown = false;
+  if (e.button === 0) {
+    const c=currentCombat();
+    if(c?.activeWeapon.drawSeconds&&mouseDown&&weaponRaised(c))firePrimary(c.drawFraction);
+    if(c)c.drawTime=0;
+    mouseDown=alternateDown=false;
+  }
   if (e.button === 2) {
     rmbDown = false;
     gun.resetStability();
@@ -1502,7 +1511,7 @@ function onKeyUp(e: KeyboardEvent): void {
     knifeHeldSinceMs = 0;
     const c = currentCombat();
     if (c && run.phase === 'combat' && !pauseCaseOpen.value && !c.outcome) {
-      performKnifeAttack(c, heldMs >= 220 && c.knife >= 4 ? 'thrust' : 'light');
+      performKnifeAttack(c, heldMs >= 220 && c.knife >= (c.fieldEquipment?1:4) ? 'thrust' : 'light');
     }
   }
 }
@@ -1524,6 +1533,7 @@ function releaseCombatInputs(): void {
   held.clear();
   breathDown = false;
   knifeHeldSinceMs = 0;
+  if(currentCombat()?.fieldEquipment)cancelReload(aim);
   currentCombat()?.releaseGuard();
 }
 
@@ -1669,6 +1679,7 @@ onMounted(() => {
               camera: cam,
               firearm: isFirearm(c) ? { model: gun.model, pose: gun.gunPose, fatigue: gun.fatigue, amplitude: gun.amplitude, spread: gun.spread } : null,
               lastShot,
+              draw:c.drawFraction, weapon:c.activeWeapon.id,durability:c.activeItem?.durability,
               railCharge: aim.railCharge,
               beamActive: aim.beamActive,
               projectiles: vfx.projectiles.length,

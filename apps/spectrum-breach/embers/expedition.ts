@@ -111,6 +111,12 @@ export class Expedition extends Workshop{
   this.state.picked=id;this.grant(supplies);
   this.board.history.clear();
  }
+ preload(uid:string,ammo:string){
+  const i=this.gear.find(i=>i.uid===uid);
+  if(!i||i.id!=='crossbow'||!i.durability||!['bolt','piercer',''].includes(ammo))return '请先装备可用弩';
+  if(ammo&&this.count(ammo,this.gear)<=this.gear.filter(j=>j!==i&&j.chamber===ammo&&j.loaded).length)return '装备区缺少'+this.name(ammo);
+  this.board.history.push(this.board.snapshotLayout());i.chamber=ammo||undefined;i.loaded=ammo?1:0;return '';
+ }
  reconcile(){
   const used:Record<string,number>={};
   for(const i of this.all){
@@ -137,7 +143,7 @@ export class Expedition extends Workshop{
   if(!a?.outcome)return;
   const stats=a.stats;
   this.hp=Math.max(0,Math.round(a.hp));
-  const knife=this.gear.find(i=>i.id==='combat_knife');
+  const knife=a.blade;
   if(knife)knife.durability=a.knife;
   for(const i of this.gear){const pool=a.ammoPools[i.uid]??a.ammoPools[i.id];if(pool&&i.id!=='bow')i.loaded=pool.mag}
   const result=!this.hp?'defeated':a.outcome;

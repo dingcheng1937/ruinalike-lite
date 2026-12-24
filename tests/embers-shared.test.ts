@@ -169,3 +169,63 @@ test('五段清场、三次补给、撤退读档、失败与种子复现', () =>
   retry.settle();
   assert.equal(retry.result, '阵亡');
 });
+
+function equip(r: Expedition, id: string) {
+  const i = r.board.tray.find((i) => i.id === id)!;
+  assert.ok(i, id);
+  assert.equal(transferKit(r.board, i.uid), '');
+  return i.uid;
+}
+test('两箭射空后余两耐久，切防与换位不扣箭，同型弓不串件', () => {
+  const r = new Expedition(content, 211);
+  r.make('bow');
+  r.make('arrow');
+  r.grant({ bow: 1 });
+  equip(r, 'bow');
+  equip(r, 'bow');
+  equip(r, 'arrow');
+  r.start();
+  const a = r.battle!.arena;
+  assert.equal(a.activeWeapon.id, 'bow');
+  a.drawTime = 0.8;
+  assert.equal(a.drawFraction, 1);
+  a.selectSlot(1);
+  assert.equal(a.drawTime, 0);
+  assert.equal(a.countGridAmmo('arrow'), 4);
+  for (let i = 0; i < 2; i++) a.fireWeapon(a.activeWeapon, []);
+  assert.equal(a.countGridAmmo('arrow'), 2);
+  assert.equal(a.activeItem!.durability, 2);
+  a.selectSlot(0);
+  assert.equal(a.activeItem!.durability, 4);
+  a.activeItem!.durability = 0;
+  assert.deepEqual(a.fireWeapon(a.activeWeapon, []), []);
+  assert.equal(a.countGridAmmo('arrow'), 2);
+});
+test('预装换矢、上弦、移走弹药、撤退不复制弹药', () => {
+  const r = new Expedition(content, 211);
+  r.stageIndex = 1;
+  r.unlock();
+  r.grant({ trigger: 1, bolt: 3, piercer: 2, crossbow: 1 });
+  const uid = equip(r, 'crossbow');
+  equip(r, 'bolt');
+  equip(r, 'piercer');
+  assert.equal(r.preload(uid, 'piercer'), '');
+  assert.equal(r.preload(uid, 'bolt'), '');
+  r.start();
+  const a = r.battle!.arena;
+  assert.equal(a.activeAmmo!.mag, 1);
+  a.fireWeapon(a.activeWeapon, []);
+  assert.equal(a.countGridAmmo('bolt'), 2);
+  assert.equal(a.activeAmmo!.mag, 0);
+  assert.equal(a.completeReload(), 1);
+  assert.equal(a.countGridAmmo('bolt'), 2);
+  a.outcome = 'evacuated';
+  r.settle();
+  const s = Expedition.resume(content, r.checkpoint());
+  assert.equal(s.gear[0].loaded, 1);
+  assert.equal(s.gear[0].durability, 5);
+  transferKit(s.board, s.gear.find((i) => i.id === 'bolt')!.uid);
+  s.reconcile();
+  assert.equal(s.gear[0].loaded, 0);
+  assert.equal(s.count('bolt'), 2);
+});

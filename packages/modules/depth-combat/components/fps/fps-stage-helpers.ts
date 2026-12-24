@@ -962,6 +962,26 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   } else if (ctx.fists) {
     drawFists(spriteCtx, width, height, !!engine.tactical?.guardHeld, ctx.knifeSlashTimer ?? 0);
     nextMuzzle = { x: width / 2, y: height };
+  } else if (w.drawSeconds || w.id==='crossbow') {
+    const g=spriteCtx, draw=engine.drawFraction, bow=!!w.drawSeconds;
+    const x=screenAim.x+(bow?1:0)*height*.075, y=screenAim.y+height*(.14+(1-aim.adsProgress)*.42);
+    g.save();g.translate(x,y);g.scale(height/710,height/710);
+    if(bow)g.rotate(.17);
+    const stroke=(path:string,color:string,size:number)=>{
+      g.lineWidth=size;g.strokeStyle=color;g.lineCap='round';g.stroke(new Path2D(path));
+    };
+    const limbs=bow?'M-38 -285 Q70 -180 0 0 Q60 185 -38 286':'M-216 62 Q-160 4 0 40 Q160 4 216 62';
+    stroke(limbs,'#161413',20);stroke(limbs,'#815331',15);stroke(limbs,'#ce9562',3);
+    if(!bow){stroke('M0 30L0 375','#271c16',88);stroke('M0 30L0 375','#745136',68);stroke('M0 30L0 375','#22272a',35)}
+    else {stroke('M0 -9L0 43','#2b2a27',24);stroke('M0 28L110 310','#262d33',62)}
+    const loaded=engine.activeAmmo?.mag;
+    stroke(bow?'M-38 -285L'+(-48-148*draw)+' 65L-38 286':'M-216 62L0 '+(loaded?172:70)+'L216 62','#dbcaa8',2);
+    if(loaded){
+      const shaft=bow?'M-26 -50L'+(-48-148*draw)+' 65':'M0 -6L0 172';
+      stroke(shaft,'#2c231b',10);stroke(shaft,'#cea36d',6);
+      stroke(bow?'M-29 -38L-23 -57L-43 -47':'M-8 11L0 -12L8 11','#94acb1',5);
+    }
+    g.restore();nextMuzzle={x,y};
   } else if (ctx.firearm) {
     const { x, y } = ctx.firearm.gunPose;
     nextMuzzle = { x, y: y - dy };

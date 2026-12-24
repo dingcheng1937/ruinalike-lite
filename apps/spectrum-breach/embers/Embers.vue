@@ -8,6 +8,7 @@ import {parseMode} from './workshop';
 import {Expedition,defaults,saveKey} from './expedition';
 import source from './mode.yaml?raw';
 import './field.css';
+import {itemArt} from './item-art';
 
 const content=parseMode(source), seed=ref(Number(new URLSearchParams(location.search).get('seed'))||211);
 const settings=ref({...defaults}),rev=ref(0),title=ref(true),warn=ref('');
@@ -32,7 +33,7 @@ function begin(resume=false){
  try{
  const r=resume?Expedition.resume(content,saved.value):new Expedition(content,s,{...settings.value});
  seed.value=r.seed;settings.value={...r.settings};
- for(const i of Object.values(r.catalog.items)) i.icon=resolveSpectrumItemArt(i.id,i.name);
+ for(const i of Object.values(r.catalog.items)) i.icon=itemArt(i.id)??resolveSpectrumItemArt(i.id,i.name);
  run.value=r;title.value=false;sync();
  }catch(e){warn.value='读取失败 · '+String(e)}
 }
@@ -92,6 +93,10 @@ const supply:Record<string,string>={parts:'组件包 · 可制 3 发',sticks:'�
 <button v-for="(n,id) in run.state.pending" :key="id" @click="refresh(run.claim(String(id)))">领取 {{run.name(String(id))}} ×{{n}}</button>
 <template v-if="i">
 <button v-if="content.healing[i.id]" @click="refresh(run.use(i.uid,'heal'))">治疗 +{{Math.min(100-run.hp,content.healing[i.id])}}</button>
+<template v-if="i.id==='crossbow'">
+<button v-for="id in ['bolt','piercer','']" :key="id" @click="refresh(run.preload(i.uid,id))">{{id?'预装'+run.name(id):'卸矢'}}</button>
+<b>{{i.loaded?run.name(i.chamber??'bolt'):'空弦'}}</b>
+</template>
 <template v-if="content.tools[i.id]">
 <b>耐久 {{i.durability}} / {{run.max(i)}}</b>
 <button @click="refresh(run.use(i.uid,'repair'))">用{{run.name(content.tools[i.id][1])}}修理</button>

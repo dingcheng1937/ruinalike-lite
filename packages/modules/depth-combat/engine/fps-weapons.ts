@@ -21,7 +21,7 @@ export type FpsOpticKind =
 export type FpsShellKind = 'brass' | '12g' | '556' | '338' | null;
 export type FpsJuicePresetKey = 'raw' | 'tactical' | 'arcade';
 export type FpsElementTag = 'physical' | 'fire' | 'shock' | 'frost' | 'plasma';
-export type FpsCaseAmmoId = 'pistol_round' | 'shell_round' | 'heavy_round';
+export type FpsCaseAmmoId = 'arrow'|'bolt'|'piercer'|'pistol_round' | 'shell_round' | 'heavy_round';
 
 /** Pure visual & tactile parameters (strictly zero audio fields). */
 export interface FpsJuiceConfig {
@@ -69,6 +69,10 @@ export interface FpsWeaponInfo {
 }
 
 export interface FpsWeaponSpec {
+  instanceUid?:string;
+  drawSeconds?:number;
+  linkedPart?:string;
+  stanceMultiplier?:number;
   id: string;
   tab: 0 | 1 | 2;
   name: string;
@@ -1181,4 +1185,28 @@ export function resolveSpectrumWeaponSpec(
     hasLaser: hasLaser || base.hasLaser,
     recoilRecoveryMult: hasLaser ? 1.3 : reloadTimeMult < 1 ? 1.25 : 1,
   };
+}
+
+// Only the opt-in field loadout resolves these profiles. They share projection,
+// recoil, line of sight, part hits and resource consumption with single shots.
+export function fieldWeapon(item:import('../../../shared/case/engine/case-board.ts').CaseInstance,linkedPart?:string):FpsWeaponSpec{
+ const bow=item.id==='bow',cross=item.id==='crossbow';
+ const base=SPECTRUM_RUN_WEAPONS[item.id]??SPECTRUM_RUN_WEAPONS.sls_pistol;
+ const w={...base,instanceUid:item.uid,linkedPart};
+ if(bow||cross){
+   const ap=cross&&item.chamber==='piercer';
+   return {...w,id:item.id,caseItemId:item.id,name:bow?'简易弓':'简易弩',short:bow?'简易弓':'简易弩',
+    caseAmmoId:bow?'arrow':ap?'piercer':'bolt',magSize:1,ap,
+    damage:bow?44:ap?68:55,rpm:bow?(linkedPart==='rest'?200:128):100,
+    drawSeconds:bow?(item.upgrade==='draw'?.6:.8):undefined,
+    stanceMultiplier:item.upgrade==='heavy'?1.4:1,
+    reloadTime:cross&&item.upgrade==='crank'?1.35:1.8,
+    focusDuration:bow?.42:.26,adsSpread:1.2,recoilPitch:bow?2:7,recoilYaw:1,shake:1,
+   };
+ }
+ if(item.upgrade==='stable')w.rpm*=1.35;
+ if(item.upgrade==='quick')w.adsSpeed*=1.45;
+ if(linkedPart==='laser')w.focusDuration*=.6;
+ if(linkedPart==='clip')w.reloadTime*=.7;
+ return w;
 }
