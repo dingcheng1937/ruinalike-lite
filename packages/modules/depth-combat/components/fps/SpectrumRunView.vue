@@ -131,7 +131,10 @@ const uiTick = ref(0);
 const caseRev = ref(0);
 const statusToast = ref('箱内装备随身出战，托盘物品留在战间。将配件的星标对准武器。');
 const selectedUid = ref<string | null>(null);
-const pick = ref<{ mode: 'board' | 'tray'; uid: string; itemId: string; rotation: number } | null>(null);
+const packCanvas = ref<InstanceType<typeof CaseCanvas>>();
+const hovered = ref<CaseInstance | null>(null);
+const previewText = ref('');
+const pick = ref<{ mode: 'board' | 'tray'; uid: string; itemId: string; rotation: number; originRot: number } | null>(null);
 const stageSize = ref({ width: 960, height: 640 });
 const baseScale = ref(1);
 const record = ref<SavedRunRecord>(loadRecord());
@@ -386,6 +389,7 @@ function selectPreset(id: FpsRunPresetId): void {
   pick.value = null;
   selectedUid.value = null;
   if (run.applyPreset(id)) {
+    resetPackHistory();
     caseRev.value++;
     uiTick.value++;
     const p = FPS_RUN_PRESETS.find((x) => x.id === id);
@@ -397,9 +401,8 @@ function switchSeed(newSeed: number): void {
   const preset = run.activePreset;
   run.restart(newSeed);
   if (preset) run.applyPreset(preset);
-  selectedUid.value = null;
+  resetPackHistory();
   resultRecordedForRun = false;
-  pick.value = null;
   vfx.clear();
   caseRev.value++;
   uiTick.value++;
@@ -412,6 +415,7 @@ function randomSeedRun(): void {
 
 function onCraft(recipeId: string): void {
   const res = run.craftRecipe(recipeId);
+  if (res.ok) resetPackHistory();
   caseRev.value++;
   uiTick.value++;
   if (res.ok) {
@@ -425,6 +429,7 @@ function onCraft(recipeId: string): void {
 function onSalvageTray(uid: string, mode: 'ammo' | 'knife'): void {
   if (pick.value?.uid === uid) pick.value = null;
   const res = run.salvageTrayItem(uid, mode);
+  if (res.ok) resetPackHistory();
   caseRev.value++;
   uiTick.value++;
   statusToast.value = res.note;
@@ -432,7 +437,9 @@ function onSalvageTray(uid: string, mode: 'ammo' | 'knife'): void {
 
 const selectedItem = computed(() => {
   void caseRev.value;
-  return pick.value && run.board.getDef(pick.value.itemId);
+  const item = pick.value?.itemId ?? hovered.value?.id ??
+    [...run.board.placed, ...run.board.tray].find(i => i.uid === selectedUid.value)?.id;
+  return item ? run.board.getDef(item) : undefined;
 });
 
 const trayItems = computed(() => {
@@ -447,7 +454,7 @@ const trayItems = computed(() => {
 });
 
 function transferItem(uid: string, toTray: boolean): void {
-  const ok = toTray ? run.board.moveToTray(uid).ok : run.placeFirstFit(uid);
+  const ok = toTray ? run.board.moveToTray(uid, true).ok : run.placeFirstFit(uid);
   if (!ok) {
     statusToast.value = '没有足够的连续空格。选中箱内物品，移回托盘后再试。';
     return;
@@ -460,13 +467,28 @@ function transferItem(uid: string, toTray: boolean): void {
     link ? link.name + ' · ' + link.reason : '已入箱，本战可用。';
 }
 
+function resetPackHistory() {
+  run.board.history.clear();
+  hovered.value = null;
+  selectedUid.value = null;
+  pick.value = null;
+}
+resetPackHistory();
+function undoPack() {
+  if (pick.value || !run.board.undo()) return;
+  selectedUid.value = null;
+  hovered.value = null;
+  caseRev.value++;
+  statusToast.value = '已撤销上次摆放。';
+}
 function onPickBoard(inst: CaseInstance): void {
   selectedUid.value = inst.uid;
-  pick.value = { mode: 'board', uid: inst.uid, itemId: inst.id, rotation: inst.rotation };
+  pick.value = { mode: 'board', uid: inst.uid, itemId: inst.id, rotation: inst.rotation, originRot: inst.rotation };
 }
-function onPickTray(inst: CaseInstance): void {
+function onPickTray(inst: CaseInstance, event: MouseEvent): void {
+  packCanvas.value?.trayDrag(event);
   selectedUid.value = inst.uid;
-  pick.value = { mode: 'tray', uid: inst.uid, itemId: inst.id, rotation: inst.rotation };
+  pick.value = { mode: 'tray', uid: inst.uid, itemId: inst.id, rotation: inst.rotation, originRot: inst.rotation };
 }
 function onPlaceAt(x: number, y: number): void {
   const p = pick.value;
@@ -478,7 +500,7 @@ function onPlaceAt(x: number, y: number): void {
   if (res.ok) {
     pick.value = null;
     caseRev.value++;
-    currentCombat()?.syncFromBoard();
+    hovered.value = null;
     statusToast.value = '摆放已更新，星标诊断实时刷新！';
   } else {
     statusToast.value = '格位不足或重叠，按 R 旋转或换位置放置。';
@@ -605,6 +627,7 @@ function skipDraft(): void {
 
 function pickRoute(routeId: RunRouteChoice['id']): void {
   run.chooseRoute(routeId);
+  resetPackHistory();
   caseRev.value++;
   uiTick.value++;
   statusToast.value = `已领取路线补给，进入第 ${run.stageIndex + 1} 战整备！`;
@@ -612,8 +635,7 @@ function pickRoute(routeId: RunRouteChoice['id']): void {
 
 function restartWholeRun(newSeed = run.seed): void {
   run.restart(newSeed);
-  pick.value = null;
-  selectedUid.value = null;
+  resetPackHistory();
   resultRecordedForRun = false;
   vfx.clear();
   pauseCaseOpen.value = false;
@@ -1481,8 +1503,14 @@ function onMouseUp(e: MouseEvent): void {
 }
 
 function onKeyDown(e: KeyboardEvent): void {
-  if (run.phase === 'prep' && e.code === 'KeyR') {
-    rotatePick();
+  if (run.phase === 'prep') {
+    if (e.repeat) return;
+    if (e.code === 'KeyR') rotatePick();
+    if (e.code === 'Escape') packCanvas.value?.abortDrag();
+    if (e.code === 'KeyZ' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      undoPack();
+    }
     return;
   }
   if (run.phase !== 'combat') return;
@@ -1689,6 +1717,8 @@ onMounted(() => {
         activePreset: run.activePreset,
         record: record.value,
         stagesCleared: run.reports.filter(s => s.report.outcome === 'victory').length,
+        layout: run.phase === 'prep' ? run.board.placed.map(({id,x,y,rotation})=>({id,x,y,rotation})) : undefined,
+        dragging: pick.value?.itemId,
         tray: run.board.tray.map(i => ({ id: i.id, count: i.count ?? 1 })),
         ammoInCase: boardAmmoSummary.value,
         mutator: run.nextWave.mutator ?? null,
@@ -1926,15 +1956,17 @@ onUnmounted(() => {
 
         <div class="fr-board-wrap">
           <div class="fr-pack-tools">
-            <span>{{ selectedItem?.name || '点选物品 · R 旋转 · 点击空位放置' }}</span>
-            <template v-if="pick">
-              <button v-if="pick.mode === 'board'" class="fr-style-chip" data-testid="run-stow" @click="transferItem(pick.uid, true)">移回托盘</button>
-              <button class="fr-style-chip" @click="rotatePick">旋转 R</button>
-              <button class="fr-style-chip" @click="pick = null">取消</button>
-            </template>
+            <span>{{ pick ? previewText || '拖至空位 · R / 右键旋转 · Esc 取消' : '拖动摆放 · R / 右键旋转 · 单击查看' }}</span>
+            <button v-if="!pick && selectedUid && run.board.placed.some(i => i.uid === selectedUid)" class="fr-style-chip" data-testid="run-stow" @click="transferItem(selectedUid, true)">移回托盘</button>
+            <button class="fr-style-chip" :disabled="!!pick || !run.board.history.canUndo()" @click="undoPack">撤销 Ctrl Z</button>
           </div>
           <div class="fr-pack-layout">
           <CaseCanvas
+            ref="packCanvas"
+            organize drag-only
+            @stow="transferItem($event, true)"
+            @hover-item="hovered = $event"
+            @preview="(board, msg) => previewText = board ? '可放置 · ' + board.beltLinks().length + ' 条连线' : msg"
             :board="run.board"
             :revision="caseRev"
             :picking="pick"
@@ -1961,17 +1993,21 @@ onUnmounted(() => {
             </template>
           </section>
           </div>
-          <div v-if="trayItems.length > 0" class="fr-tray">
-            <span class="fr-tray-label">备品托盘：</span>
+          <div data-case-tray class="fr-tray" :class="{ receiving: pick?.mode === 'board' }">
+            <span v-if="!trayItems.length" class="fr-tray-label">拖到这里卸下装备 · 托盘物品不随身出战</span>
+            <span v-if="trayItems.length" class="fr-tray-label">备品托盘</span>
             <div v-for="t in trayItems" :key="t.inst.uid" class="fr-tray-item">
               <button
                 type="button"
                 class="fr-tray-btn"
                 :class="{ 'is-picked': pick?.uid === t.inst.uid }"
                 :title="t.desc"
-                @click="onPickTray(t.inst)"
+                @mousedown.left.prevent="onPickTray(t.inst, $event)"
+                @mouseenter="hovered = t.inst"
+                @mouseleave="hovered = null"
+                @click="selectedUid = t.inst.uid"
               >
-                <img class="fr-tray-ico" :src="t.icon" alt="" />
+                <img class="fr-tray-ico" draggable="false" :src="t.icon" alt="" />
                 {{ t.name }}<em v-if="(t.inst.count ?? 1) > 1"> ×{{ t.inst.count }}</em>
               </button>
               <button
@@ -2512,9 +2548,18 @@ onUnmounted(() => {
 .fr-tip { margin-left: auto; color: #64748b; font-size: 11px; }
 .fr-tray {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
-  margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(148, 163, 184, 0.16);
+  margin-top: 6px; min-height: 38px; padding: 5px 10px; border: 1px dashed #41556b;
+  background: #101b29; border-radius: 6px; user-select: none;
 }
-.fr-tray-label { font-size: 11px; color: #94a3b8; }
+.fr-tray.receiving { border-color: #5eead4; }
+.fr-tray.receiving:hover { background: #124038; }
+.fr-tray-label { font-size: 12px; color: #b3c7dc; }
+.fr-pack-layout :deep(canvas) { max-width: 100%; height: auto !important; cursor: grab; }
+.fr-pack-layout :deep(canvas:active), .fr-tray .fr-tray-btn:active { cursor: grabbing; }
+.fr-pack-tools { user-select: none; }
+.fr-pack-tools button:disabled { opacity: .45; }
+.fr-tray .fr-tray-btn { cursor: grab; padding: 5px 9px; font-size: 12px; }
+.fr-tray .fr-tray-ico { width: 26px; height: 26px; }
 .fr-tray-item { display: inline-flex; align-items: center; gap: 2px; }
 .fr-tray-btn {
   display: inline-flex; align-items: center; gap: 4px;

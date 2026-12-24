@@ -5,6 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { checkCaseDrag } from './spectrum-case.mjs';
 import { playThreeBattles } from './spectrum-victory.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -128,6 +129,7 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.screenshot({ path: path.join(runDir, 'prep.png') });
 
+  await checkCaseDrag(page);
   // 4. Enter decluttered RE4R-style 2D 720p corridor
   await page.getByTestId('run-start-combat').click();
   await page.getByTestId('run-combat').waitFor({ state: 'visible', timeout: 5000 });

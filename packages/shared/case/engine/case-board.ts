@@ -360,9 +360,12 @@ export class AttacheCaseBoard {
     return copy;
   }
 
-  preview(uid: string, x: number, y: number, rotation: number) {
+  preview(uid: string, x: number, y: number, rotation: number, emptyOnly = false) {
     const copy = this.fork();
-    const result = copy.drop(uid, x, y, rotation);
+    const result = !emptyOnly ? copy.drop(uid, x, y, rotation)
+      : copy.tray.some(item => item.uid === uid)
+        ? copy.placeFromTray(uid, x, y, rotation)
+        : copy.moveOnBoard(uid, x, y, rotation);
     return { result, board: copy };
   }
 
@@ -542,7 +545,7 @@ export class AttacheCaseBoard {
     return this.moveOnBoard(uid, inst.x, inst.y, (inst.rotation + 1) % 4);
   }
 
-  moveToTray(uid: string): BoardOpResult {
+  moveToTray(uid: string, preserveRotation = false): BoardOpResult {
     const bag = this.bags.find((b) => b.uid === uid);
     if (bag) {
       if (bag.id === '__base' || this.contents(bag).length)
@@ -557,7 +560,7 @@ export class AttacheCaseBoard {
     if (idx === -1) return { ok: false, reason: '手提箱内未找到该物品' };
     this.history.push(this.snapshotLayout());
     const [inst] = this.placed.splice(idx, 1);
-    this.tray.push({ ...inst, x: 0, y: 0, rotation: 0 });
+    this.tray.push({ ...inst, x: 0, y: 0, rotation: preserveRotation ? inst.rotation : 0 });
     this.rebuildOccupancy();
     return { ok: true, uid };
   }

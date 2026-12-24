@@ -19,6 +19,7 @@ const props = defineProps<{
   >;
   belt?: boolean;
   organize?: boolean;
+  dragOnly?: boolean;
   bagLayer?: boolean;
   foamBgUrl?: string;
   unlinkedUids?: string[];
@@ -41,6 +42,7 @@ const emit = defineEmits<{
   placeAt: [x: number, y: number];
   preview: [board: AttacheCaseBoard | null, message: string];
   rotateRequest: [];
+  stow: [uid: string];
   cancelPick: [];
   hoverItem: [inst: CaseInstance | null];
 }>();
@@ -119,7 +121,7 @@ let drag: { x: number; y: number; dx: number; dy: number } | null = null;
 
 function dropCell(cell: { x: number; y: number }) {
   const pick = props.picking;
-  if (!pick || pick.mode !== 'board' || !drag) return cell;
+  if (!pick || (!props.dragOnly && pick.mode !== 'board') || !drag) return cell;
   const { width, height } = props.board.getPreviewSize(pick.itemId, pick.rotation);
   let dx = drag.dx,
     dy = drag.dy;
@@ -133,22 +135,31 @@ function dropCell(cell: { x: number; y: number }) {
 
 function release(e: MouseEvent) {
   if (!drag || e.button !== 0) return;
-  const moved = Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 5;
+  const rotated = props.dragOnly && props.picking?.mode === 'board' &&
+    props.picking.rotation !== props.picking.originRot;
+  const moved = rotated || Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 5;
   const cell = cellFromPointer(e);
   const pos = cell && dropCell(cell);
+  if (props.dragOnly && !moved) emit('cancelPick');
   if (!moved || !props.picking) {
     drag = null;
     draw();
     return;
   }
   if (props.organize) {
-    if (e.target instanceof Element && e.target.closest('.grid-case-tray')) {
+    if (props.dragOnly && e.target instanceof Element && e.target.closest('[data-case-tray]')) {
+      if (props.picking.mode === 'board') emit('stow', props.picking.uid);
+      emit('cancelPick');
+      drag = null;
+      return;
+    }
+    if (!props.dragOnly && e.target instanceof Element && e.target.closest('.grid-case-tray')) {
       drag = null;
       return;
     }
     if (
       pos &&
-      props.board.preview(props.picking.uid, pos.x, pos.y, props.picking.rotation).result.ok
+      props.board.preview(props.picking.uid, pos.x, pos.y, props.picking.rotation, props.dragOnly).result.ok
     )
       emit('placeAt', pos.x, pos.y);
     else {
@@ -186,7 +197,12 @@ function trayDrag(e: MouseEvent) {
   drag = { x: e.clientX, y: e.clientY, dx: 0, dy: 0 };
   pointer.value = { x: e.clientX, y: e.clientY };
 }
-defineExpose({ trayDrag });
+defineExpose({ trayDrag, abortDrag });
+function rotateDrag(e: MouseEvent) {
+  if (!drag || !props.picking || (e.type === 'mousedown' && e.button !== 2)) return;
+  e.preventDefault();
+  if (e.type === 'mousedown') emit('rotateRequest');
+}
 function follow(e: MouseEvent) {
   if (!props.organize || !props.picking) return;
   pointer.value = { x: e.clientX, y: e.clientY };
@@ -220,7 +236,7 @@ function onMouseDown(e: MouseEvent) {
   }
   if (e.button === 2) {
     e.preventDefault();
-    emit('rotateRequest');
+    if (!props.dragOnly) emit('rotateRequest');
     return;
   }
   if (e.button !== 0) return;
@@ -409,7 +425,7 @@ function draw() {
   const pos = hoverCell.value && dropCell(hoverCell.value);
   const preview =
     props.organize && pick && pos && pick.mode !== 'craft'
-      ? props.board.preview(pick.uid, pos.x, pos.y, pick.rotation)
+      ? props.board.preview(pick.uid, pos.x, pos.y, pick.rotation, props.dragOnly)
       : null;
   const shown = preview?.result.ok ? preview.board : props.board;
   if (props.organize) {
@@ -456,13 +472,15 @@ function draw() {
     const geom = shapeGeometry(def.shapePattern, inst.rotation, inst.x, inst.y);
     const fill = def.color ?? TYPE_COLORS[def.type] ?? 'rgba(71, 85, 105, 0.55)';
     const isSelected = props.selectedUid === inst.uid;
-    const isUnlinked = props.unlinkedUids?.includes(inst.uid) ?? false;
+    const isUnlinked = props.dragOnly && preview?.result.ok
+      ? !!def.adjacencyMod && !shown.getAdjacencyLinks().some(link => link.sourceUid === inst.uid)
+      : props.unlinkedUids?.includes(inst.uid) ?? false;
 
     for (const c of geom.cells) {
       const px = PAD + c.x * CELL;
       const py = PAD + c.y * CELL;
       ctx.fillStyle = fill;
-      if (props.organize) {
+      if (props.organize && !props.dragOnly) {
         const has = (dx: number, dy: number) =>
           geom.cells.some((p) => p.x === c.x + dx && p.y === c.y + dy);
         const l = has(-1, 0) ? 0 : 3,
@@ -715,6 +733,10 @@ watch(
 );
 
 onMounted(() => {
+  if (props.dragOnly) {
+    window.addEventListener('mousedown', rotateDrag);
+    window.addEventListener('contextmenu', rotateDrag);
+  }
   if (props.organize)
     for (const item of [...props.board.placed, ...props.board.tray]) getItemImage(item.id);
   window.addEventListener('mousemove', follow);
@@ -724,6 +746,8 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  window.removeEventListener('mousedown', rotateDrag);
+  window.removeEventListener('contextmenu', rotateDrag);
   window.removeEventListener('mousemove', follow);
   window.removeEventListener('mouseup', release);
   window.removeEventListener('blur', abortDrag);
