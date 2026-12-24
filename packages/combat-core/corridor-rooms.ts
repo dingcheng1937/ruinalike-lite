@@ -9,6 +9,7 @@ export interface CorridorRoomConfig {
   /** In a fixed layout bay is a stable cover ID, independent of position. */
   covers: readonly Crate[];
   canEvacuate: boolean;
+  crossPassageZ?: number;
 }
 
 export const EXIT_DEPTH = 0.85;
@@ -31,7 +32,7 @@ export const CORRIDOR_ROOMS = {
     ],
   },
   junction: {
-    halfWidth: 3.8, backwardLimit: -4, forwardWall: 14, ceilingH: 4.1, canEvacuate: true,
+    halfWidth: 3.8, crossPassageZ: 5, backwardLimit: -4, forwardWall: 14, ceilingH: 4.1, canEvacuate: true,
     covers: [
       { bay: 0, x: 1.85, z: 3.3, half: 0.6, height: 1.2 },
       { bay: 1, x: -2.4, z: 7, half: 0.65, height: 1.3 },

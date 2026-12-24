@@ -4,6 +4,7 @@ import { strikeMotion } from './close-combat';
 import { FirearmMotion, firearmModel } from '../../engine/firearm-motion';
 import { MOVE_LIMIT } from '../../../../combat-core/tactical';
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
+import { CORRIDOR_ROOMS, EXIT_DEPTH, EXIT_HALF_WIDTH, type CorridorRoomConfig, type CorridorRoomId } from '../../../../combat-core/corridor-rooms';
 import { movementSnapshot } from '../../../../combat-core/corridor-movement';
 import { DrillView } from './drill-view';
 import MovementHud from './MovementHud.vue';
@@ -139,6 +140,16 @@ let kickTimer = 0;
 let knifeSlashTimer = 0;
 let knifeHeldSinceMs = 0;
 let knifeThrustProgress = 0;
+const roomNames: Record<CorridorRoomId, string> = {
+  narrow_corridor: '窄走廊', wide_hall: '宽大厅', junction: '交叉口', sealed_room: '封闭房间',
+};
+const roomParam = new URLSearchParams(location.search).get('room');
+const roomId = props.drill && roomParam && Object.hasOwn(CORRIDOR_ROOMS, roomParam)
+  ? roomParam as CorridorRoomId : undefined;
+const practiceRoom: CorridorRoomConfig | undefined = roomId && CORRIDOR_ROOMS[roomId];
+const rearCanvas = ref<HTMLCanvasElement>();
+const exitCount = ref<number | null>(null);
+
 const drillModes = ['1v1 博弈','快劈重劈','扑抓脱困','后排飞斧','三敌控场','最后一挡','部位拆解','四枪实战','双敌逼近'];
 let drillView: DrillView | undefined;
 let lookX = .5, lookY = .5;
@@ -148,15 +159,21 @@ function drillSnapshot(c: FpsArenaEngine) {
   const player = c.corridor!;
   return {
     position: movementSnapshot(player),
+    rear: player.room ? {
+      roomId, blocked: player.rearBlocked, canEvacuate: player.room.canEvacuate,
+      distance: player.z - player.backwardLimit, inZone: player.inExitZone,
+      progress: player.exitProgressMs / c.exitMs,
+    } : undefined,
     front: c.frontEnemy?.uid,
     frontFlash: c.frontEnemy ? player.frontFlash : 0,
     grabWarning: !c.interaction && !c.grabbedByUid && c.livingEnemies.some(e => e.chargeMs > 0 && e.tacticalAttack?.isGrab),
     boxes: player.boxes,
     notice: c.interaction ? '' : c.getExecutionTarget() ? 'F  踢开' :
       c.getProneFinishTarget() ? (c.knife >= 18 ? 'F  处决' : '刀耐久不足') :
+      player.rearBlocked ? '已抵后墙' :
       player.frontBlocked ? '前排拦截 · 击退或击杀' :
       player.shelter ? (c.tactical?.aiming ? '探身中 · 松开右键缩回' : '蹲藏 · 右键探身') : '',
-    enemies: c.livingEnemies.filter(e => e.distance >= -4 && e.distance <= 12)
+    enemies: c.livingEnemies.filter(e => player.room || (e.distance >= -4 && e.distance <= 12))
       .map(e => ({ bay: e.uid, x: e.lanePosition ?? 0, z: player.z + e.distance })),
   };
 }
@@ -371,6 +388,7 @@ function switchSeed(seed: number) {
 function startDrill(mode: number) {
   if (pendingCompleteTimer) window.clearTimeout(pendingCompleteTimer);
   pendingCompleteTimer = 0;
+  exitCount.value = null;
   drillMode.value = mode;
   if (partsResult.value) previousPartsResult.value = partsResult.value;
   partsResult.value = '';
@@ -429,7 +447,7 @@ function startRunCombat(): void {
   Object.assign(aim, createFpsAimState(FPS_WORLD_W, FPS_WORLD_H));
   releaseCombatInputs();
   lastShot = null;
-  const combat = run.startCombat(props.drill ? 'practice' : 'run');
+  const combat = run.startCombat(props.drill ? 'practice' : 'run', practiceRoom);
   lookX = lookY = .5;
   drillHud.value = drillSnapshot(combat);
   if (props.drill && drillMode.value === LAST_GUARD_DRILL) {
@@ -839,6 +857,10 @@ function fireRailgun(c: FpsArenaEngine, charge: number): void {
 }
 
 function checkCombatEnd(c: FpsArenaEngine): void {
+  if (c.outcome === 'evacuated' && practiceRoom) {
+    exitCount.value = c.buildBattleReport().remainingEnemies?.length ?? 0;
+    return;
+  }
   if (c.outcome && !pendingCompleteTimer) {
     if (props.drill && drillMode.value === PARTS_DRILL) {
       const result = c.outcome === 'victory' ? '击杀' : '倒下';
@@ -1111,6 +1133,7 @@ function tickFrame(now: number): void {
       }
       const heldBy = c.grabbedByUid;
       const simEvents = c.step(dt);
+      if (c.outcome === 'evacuated') checkCombatEnd(c);
       if (c.interaction) {
         releaseCombatInputs();
         impact = undefined;
@@ -1144,6 +1167,7 @@ function tickFrame(now: number): void {
         if (!drillView && Object.values(corridorTextures).every(img => img.complete)) {
           drillView = new DrillView(corridorTextures);
         }
+        if (rearCanvas.value) drillView?.drawRear(c.corridor, rearCanvas.value);
       }
       const vp = getViewport();
       const cam = getCam();
@@ -1596,6 +1620,7 @@ onMounted(() => {
               interaction: c.interaction ? {kind:c.interaction.kind,ms:c.interaction.ms} : null,
               cover: c.corridor?.boxes.map(b=>[b.bay,c.corridor!.integrity(b.bay)]),
               impact, drill: props.drill, room: c.room,
+              remainingEnemies: c.outcome === 'evacuated' ? c.buildBattleReport().remainingEnemies : undefined,
               movement: c.corridor ? drillSnapshot(c) : null,
               falling: [...fallAge.values()].filter(age => age < FALL_SECONDS).length,
               particles: vfx.particles.length, shells: vfx.shells.length,
@@ -1766,7 +1791,41 @@ onUnmounted(() => {
       @contextmenu.prevent
     >
       <canvas ref="fpsCanvasEl" class="fr-fps-canvas" />
-      <MovementHud v-if="drillHud && !pauseCaseOpen && !partsResult" v-bind="drillHud" combat />
+      <MovementHud v-if="drillHud && !pauseCaseOpen && !partsResult" v-bind="drillHud" combat :class="{ bounded: practiceRoom }" />
+      <template v-if="practiceRoom && roomId && drillHud?.rear && !pauseCaseOpen && !partsResult">
+        <aside class="room-plan" aria-label="房间俯视图">
+          <strong>{{ roomNames[roomId] }}</strong>
+          <svg :viewBox="[-practiceRoom.halfWidth - .65, -practiceRoom.forwardWall - .5,
+            practiceRoom.halfWidth * 2 + 1.3, practiceRoom.forwardWall - practiceRoom.backwardLimit + 1.5].join(' ')">
+            <rect :x="-practiceRoom.halfWidth" :y="-practiceRoom.forwardWall"
+              :width="2 * practiceRoom.halfWidth" :height="practiceRoom.forwardWall - practiceRoom.backwardLimit"
+              fill="#102329" stroke="#82b3b1" stroke-width=".1" />
+            <rect v-if="practiceRoom.canEvacuate" :x="-EXIT_HALF_WIDTH"
+              :y="-practiceRoom.backwardLimit - EXIT_DEPTH" :width="2 * EXIT_HALF_WIDTH" :height="EXIT_DEPTH"
+              fill="#52ffd2" stroke="#acffec" stroke-width=".1" />
+            <rect v-for="b in drillHud.boxes" :key="b.bay" :x="b.x - b.half" :y="-b.z - b.half"
+              :width="2*b.half" :height="2*b.half" fill="#92a9ad" />
+            <circle v-for="e in drillHud.enemies" :key="e.bay" :cx="e.x" :cy="-e.z" r=".32" fill="#ff5c5c" />
+            <g :transform="'translate(' + drillHud.position.x + ' ' + -drillHud.position.z + ') rotate(' + drillHud.position.yaw + ')'">
+              <path d="M0 -.68 L.53 .42 L0 .26 L-.53 .42Z" fill="white" stroke="#07191c" stroke-width=".1" />
+            </g>
+          </svg>
+        </aside>
+        <aside class="rear-feed" :class="{ sealed: !practiceRoom.canEvacuate, ready: drillHud.rear.inZone }">
+          <canvas ref="rearCanvas" width="320" height="112" />
+          <div><span>后墙 {{ drillHud.rear.distance.toFixed(1) }} m</span>
+            <b v-if="!practiceRoom.canEvacuate">出口封锁</b>
+            <b v-else-if="drillHud.rear.inZone">{{ drillHud.rear.progress ? '撤离中' : '按住 G 撤离' }}</b>
+            <b v-else-if="Math.abs(drillHud.position.x) > EXIT_HALF_WIDTH">{{ drillHud.position.x > 0 ? '← 向左' : '向右 →' }} 对准门</b>
+            <b v-else>后退至撤离区</b>
+          </div>
+          <i :style="{ transform: 'scaleX(' + drillHud.rear.progress + ')' }" />
+        </aside>
+        <div v-if="exitCount !== null" class="exit-result" @mousedown.stop>
+          <strong>已撤离 · 残敌 {{ exitCount }} 人</strong>
+          <button type="button" @click="startDrill(drillMode)">再练一次</button>
+        </div>
+      </template>
       <div v-if="!pauseCaseOpen && drillHud?.grabWarning" class="fr-duck" data-testid="grab-warning">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M3 4h18M12 8v12m-6-6 6 6 6-6" />
@@ -2080,6 +2139,32 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.bounded :deep(.radar) { display: none; }
+.room-plan, .rear-feed {
+  position: absolute; background: #061318dc; color: #d7eeec; border: 1px solid #9fe1dd65;
+  pointer-events: none; font-size: clamp(11px, 1vw, 14px); font-variant-numeric: tabular-nums;
+}
+.room-plan {
+  top: calc(clamp(16px, 3vw, 40px) + 39px); left: clamp(16px, 3vw, 40px);
+  width: min(10vw, 140px); height: min(36vh, 264px, 29vw); display: flex; flex-direction: column;
+  text-align: center; padding: 6px; box-sizing: border-box; gap: 4px;
+}
+.room-plan svg { width: 100%; min-height: 0; flex: 1; }
+.rear-feed {
+  top: 2.5%; left: 50%; transform: translateX(-50%); width: clamp(182px, 18vw, 290px);
+  --signal: #6fffe0; border-color: color-mix(in srgb, var(--signal) 60%, transparent);
+}
+.rear-feed.sealed { --signal: #ff997a; }
+.rear-feed.ready { box-shadow: 0 0 14px #56f9d555; border-color: var(--signal); }
+.rear-feed canvas { display: block; width: 100%; }
+.rear-feed div { display: flex; justify-content: space-between; padding: 5px 10px; }
+.rear-feed b { color: var(--signal); }
+.rear-feed i { display: block; height: 4px; transform-origin: left; background: var(--signal); }
+.exit-result {
+  position: absolute; inset: 0; z-index: 6; background: #051317d9; display: grid; place-content: center;
+  text-align: center; gap: 20px; font-size: 24px; color: #aaffec; cursor: default;
+}
+.exit-result button { padding: 10px; background: #aaffec; color: #072529; cursor: pointer; border: none; }
 .fr-shell {
   width: 100%;
   height: 100%;

@@ -57,7 +57,7 @@ export function movementSurfaces(images: TacticalCorridorTextures & { enemy?: HT
     }
     return levels;
   }
-  function wall(right: boolean) {
+  function wall(right: boolean, solid = false) {
     base('#37505a', images.wall);
     rect('#10252c70', 0, 0, SIZE, SIZE);
     rect('#0a3439a8', 0, 602, SIZE, 422);
@@ -85,6 +85,7 @@ export function movementSurfaces(images: TacticalCorridorTextures & { enemy?: HT
       rect('#e0a04c', x + 13, 693, 35, 110);
       glow('#68edff58', x + 30, 355, 190, 320);
     }
+    if (solid) return pixels();
     c.save();
     if (right) {
       c.translate(SIZE, 0);
@@ -182,10 +183,49 @@ export function movementSurfaces(images: TacticalCorridorTextures & { enemy?: HT
   }
   const front = crate(false),
     lid = crate(true);
-  if (!images.enemy) return { left, right, floor, ceiling, front, lid };
+  // Allocate the extra textures only for a bounded encounter.
+  const gates = new Map<string, Uint32Array[]>();
+  function gate(kind: 'exit' | 'sealed' | 'cross' | 'wall') {
+    const cached = gates.get(kind);
+    if (cached) return cached;
+    if (kind === 'wall') {
+      const texture = wall(false, true);
+      gates.set(kind, texture);
+      return texture;
+    }
+    const ink = kind === 'exit' ? '#64ffe0' : kind === 'cross' ? '#fdb648' : '#ff735e';
+    base('#10191e', images.door);
+    rect('#07161eba', 0, 0, SIZE, SIZE);
+    for (const x of [0, 902]) {
+      rect('#33454c', x, 0, 122, SIZE);
+      rect('#0b1519', x + 16, 0, 90, SIZE);
+      rect(ink, x + 45, 176, 30, 708);
+      glow(ink + '66', x + 60, 540, 124, 550);
+    }
+    for (const x of [138, 525]) {
+      rect('#2d444a', x, 201, 360, 823);
+      for (let y = 245; y < 1010; y += 86) {
+        rect('#172a30', x, y, 360, 5);
+        rect('#50646a', x, y + 5, 360, 3);
+      }
+    }
+    rect('#101b20', 128, 18, 768, 163);
+    rect(ink, 183, 170, 658, 8);
+    c.save();
+    c.textAlign = 'center';
+    label(kind === 'exit' ? 'EXIT' : kind === 'cross' ? 'LINK  /  02' : 'LOCKED', 512, 138, 105, ink);
+    c.restore();
+    rect('#101921', 367, 440, 290, 166);
+    rect(ink, 437, 508, 150, 26);
+    if (kind === 'exit') rect(ink, 496, 461, 32, 120);
+    const texture = pixels();
+    gates.set(kind, texture);
+    return texture;
+  }
   c.clearRect(0, 0, SIZE, SIZE);
   glow('#01060bf0', SIZE / 2, SIZE / 2, SIZE / 2, SIZE / 2);
   const shadow = pixels();
+  if (!images.enemy) return { left, right, floor, ceiling, front, lid, gate, shadow };
   c.clearRect(0, 0, SIZE, SIZE);
   // Standing pose, third cell of the Spectrum five-pose sheet. Trim overhead space.
   const sheet = images.enemy;
@@ -194,5 +234,5 @@ export function movementSurfaces(images: TacticalCorridorTextures & { enemy?: HT
     const top = sheet.naturalHeight * 0.14;
     c.drawImage(sheet, 2 * w, top, w, sheet.naturalHeight - top, 0, 0, SIZE, SIZE);
   }
-  return { left, right, floor, ceiling, front, lid, shadow, enemy: pixels() };
+  return { left, right, floor, ceiling, front, lid, gate, shadow, enemy: pixels() };
 }

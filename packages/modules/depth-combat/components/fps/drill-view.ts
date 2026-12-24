@@ -34,6 +34,8 @@ export class DrillView {
   private readonly canvas = document.createElement('canvas');
   private readonly ctx: CanvasRenderingContext2D;
   private readonly scene: MovementCorridor;
+  private rear?: MovementCorridor;
+  private readonly surfaces: ReturnType<typeof movementSurfaces>;
   private cache = '';
   private cover: { bay: number; depth: number; path: Path2D; outside: Path2D }[] = [];
 
@@ -41,7 +43,8 @@ export class DrillView {
     this.canvas.width = 960;
     this.canvas.height = 540;
     this.ctx = this.canvas.getContext('2d', { alpha: false })!;
-    this.scene = new MovementCorridor(this.ctx, movementSurfaces(textures));
+    this.surfaces = movementSurfaces(textures);
+    this.scene = new MovementCorridor(this.ctx, this.surfaces);
   }
 
   draw(
@@ -59,7 +62,7 @@ export class DrillView {
       top = cam.camY - h / 2;
     const sx = this.canvas.width / w,
       sy = this.canvas.height / h;
-    const key = [p.seed, p.revision, p.x, p.z, p.yaw, p.pitch, crouch, w, h, left, top].join('/');
+    const key = [p.room?.halfWidth, p.room?.forwardWall, p.seed, p.revision, p.x, p.z, p.yaw, p.pitch, crouch, w, h, left, top].join('/');
     if (key !== this.cache) {
       this.cache = key;
       this.cover = [];
@@ -135,10 +138,24 @@ export class DrillView {
     }
   }
 
+  private rearCanvas?: HTMLCanvasElement;
+  private rearKey = '';
+  drawRear(p: DrillCorridor, canvas: HTMLCanvasElement) {
+    if (this.rearCanvas !== canvas || !this.rear) {
+      this.rearCanvas = canvas;
+      this.rear = new MovementCorridor(canvas.getContext('2d', { alpha: false })!, this.surfaces);
+      this.rearKey = '';
+    }
+    const key = [p.revision, p.x, p.z].join('/');
+    if (key === this.rearKey) return;
+    this.rearKey = key;
+    this.rear.draw(p, [...p.bays].reverse(), 0, undefined, true);
+  }
+
   drawFront(ctx: CanvasRenderingContext2D, p: DrillCorridor, crouch: number, distance: number) {
     // Use the same floor projection and foreground crate masks as the enemy feet.
     const edge = (side: number) => rotateAnchor(
-      p, 640 + (side * CORRIDOR_CAMERA_SPEC.halfWidth - p.x) * focal / distance,
+      p, 640 + (side * (p.room?.halfWidth ?? CORRIDOR_CAMERA_SPEC.halfWidth) - p.x) * focal / distance,
       720 * .43 + (CORRIDOR_CAMERA_SPEC.eyeY - .47 * crouch) * focal / distance,
     );
     const left = edge(-1), right = edge(1);

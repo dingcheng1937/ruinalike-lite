@@ -1,10 +1,11 @@
 import {
   BAY,
-  HALF,
+  HALF, RADIUS,
   targetAt,
   type CorridorMovement,
   type Crate,
 } from '../combat-core/corridor-movement';
+import { EXIT_HALF_WIDTH } from '../combat-core/corridor-rooms';
 import { CORRIDOR_CAMERA_SPEC } from '../combat-space/tactical-projection';
 import { SIZE, type movementSurfaces } from './movement-surfaces';
 
@@ -62,13 +63,15 @@ export class MovementCorridor {
       eye: number;
       onFace: (box: Crate, points: Vertex[]) => void;
     },
+    rearView = false,
   ) {
     const { width, height } = this.frame;
     const focal =
       lens?.focal ??
       Math.min(height, width / 1.2) / (2 * Math.tan(((fovDeg + pulse * 4) * Math.PI) / 360));
-    const yaw = (p.yaw * Math.PI) / 180;
-    const pitch = (p.pitch * Math.PI) / 180;
+    const room = p.room;
+    const yaw = rearView ? Math.PI : (p.yaw * Math.PI) / 180;
+    const pitch = ((rearView ? -7 : p.pitch) * Math.PI) / 180;
     const sy = Math.sin(yaw),
       cy = Math.cos(yaw),
       sp = Math.sin(pitch),
@@ -76,7 +79,8 @@ export class MovementCorridor {
     const view = ([x, y, z]: Point, u: number, v: number) => {
       x -= p.x;
       y -= lens?.eye ?? eyeY;
-      z -= p.z;
+      // The rear monitor looks back from over the player's shoulder.
+      z -= rearView ? p.z + 2.1 : p.z;
       const forward = x * sy + z * cy;
       return { x: x * cy - z * sy, y: forward * sp - y * cp, z: forward * cp + y * sp, u, v };
     };
@@ -194,17 +198,51 @@ export class MovementCorridor {
     };
 
     const t = this.surfaces;
-    for (const box of boxes) {
-      const z = box.bay * BAY,
-        end = z + BAY,
-        x = HALF,
-        h = ceilingH;
-      face([-x, 0, end], [x, 0, end], [x, 0, z], [-x, 0, z], t.floor, 1, p.solid(box) ? box : undefined);
+    const x = room?.halfWidth ?? HALF;
+    const h = room?.ceilingH ?? ceilingH;
+    const rear = p.backwardLimit - RADIUS;
+    const section = (z: number, end: number, box?: Crate) => {
+      face([-x, 0, end], [x, 0, end], [x, 0, z], [-x, 0, z], t.floor, 1, box);
       face([-x, h, end], [x, h, end], [x, h, z], [-x, h, z], t.ceiling);
       face([-x, h, z], [-x, h, end], [-x, 0, end], [-x, 0, z], t.left);
       face([x, h, z], [x, h, end], [x, 0, end], [x, 0, z], t.right);
+    };
+    if (room) {
+      // Room surfaces exist independently of destructible cover.
+      const sections = Math.ceil((room.forwardWall - rear) / BAY);
+      const span = (room.forwardWall - rear) / sections;
+      for (let i = 0; i < sections; i++) {
+        const z = rear + span * i;
+        section(z, z + span);
+      }
+      for (const box of boxes) {
+        if (!p.solid(box)) continue;
+        const size = box.half * 1.95;
+        const l = box.x - size, r = box.x + size, a = box.z - size, b = box.z + size;
+        face([l, 0, b], [r, 0, b], [r, 0, a], [l, 0, a], t.shadow);
+      }
+      for (const side of [-1, 1]) {
+        const z = side < 0 ? rear : room.forwardWall;
+        const l = -side * x, r = side * x;
+        face([l, h, z], [r, h, z], [r, 0, z], [l, 0, z], t.gate('wall'), .78);
+        const w = side * EXIT_HALF_WIDTH;
+        const gate = side < 0 && room.canEvacuate ? 'exit' : 'sealed';
+        face([-w, 2.55, z], [w, 2.55, z], [w, 0, z], [-w, 0, z], t.gate(gate));
+        if (room.crossPassageZ !== undefined) {
+          const a = room.crossPassageZ + side * 1.45;
+          const b = room.crossPassageZ - side * 1.45;
+          const edge = x * side;
+          face([edge, 3, a], [edge, 3, b], [edge, 0, b], [edge, 0, a], t.gate('cross'));
+        }
+      }
+    } else {
+      for (const box of boxes) {
+        const z = box.bay * BAY;
+        section(z, z + BAY, p.solid(box) ? box : undefined);
+      }
     }
     for (const box of boxes) {
+      if (rearView && box.z >= p.z) continue;
       if (!p.solid(box)) continue;
       // A target lies strictly between this box and the next one. Paint far to near
       // so the actual crate faces occlude it even when the player is looking sideways.
