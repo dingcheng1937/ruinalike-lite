@@ -1337,3 +1337,33 @@ test('interaction rush precedes a short impulse at contact and respects reduced 
     assert.equal(Math.abs(strikeMotion(action).y),0);
   }
 });
+
+test('close sweep hits each visible foe once, applies control only to the primary and spends once', () => {
+  const { c } = frontRank(3);
+  const before = c.knife;
+  for (const e of c.enemies) e.chargeMs = 50;
+  const events = c.triggerQuickKnife();
+  assert.deepEqual(events.map(ev=>ev.dmg), [14,9,5]);
+  assert.equal(new Set(events.map(ev=>ev.enemyUid)).size,3);
+  assert.equal(c.knife, before-2);
+  assert.equal(c.stats.interrupts,1);
+  assert.equal(c.stats.damageDealt,28);
+  assert.equal(c.enemies[1].chargeMs,50);
+  assert.equal(events[0].meleeStopMs,100);
+  assert.equal(c.triggerQuickKnife('thrust').length,1);
+});
+
+test('yaw, tip distance and depleted guard respect contact geometry', () => {
+  const {c,p,e} = corridorFight();
+  p.yaw = 45;
+  e.lanePosition = -1.6;
+  assert.equal(c.triggerQuickKnife()[0].kind,'safe');
+  assert.equal(c.knife,100);
+  p.yaw = 0;
+  e.lanePosition = 0;
+  e.distance = 2.6;
+  assert.equal(c.triggerQuickKnife()[0].dmg,16);
+  c.knife = 0;
+  e.distance = 1.55;
+  assert.equal(c.triggerQuickKnife()[0].dmg,5);
+});

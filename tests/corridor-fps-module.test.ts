@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { startArena, configuredWave } from '../packages/modules/depth-combat/engine/corridor-adapter.ts';
 import { corridorFixture } from './corridor-fixture.ts';
 import {
   loadGameBundleFromDisk,
@@ -167,4 +168,27 @@ test('第二波撤退只恢复当前波，已破坏的手和腿不复原', async
   await s.clickHotspot('fight');
   await s.clickHotspot('fight');
   assert.equal(count, 3);
+});
+
+test('YAML light attack controls real contact range, cost and feedback independently of thrust', () => {
+  const bundle = fresh();
+  const fps = bundle.corridorFps!;
+  const action = fps.weapons.combat_knife.melee!.light;
+  action.reach = 1.8;
+  action.damage = 30;
+  action.hitCost = 3;
+  action.hitstopMs = 32;
+  const board = new AttacheCaseBoard(bundle.gridCase!);
+  const a = startArena({ grid:bundle.gridCase!, board, catalog:fps, hp:100,maxHp:100,
+    knife:50,seed:42,wave:configuredWave(fps,'near',fps.encounters.near.waves[0]) });
+  const foe = a.enemies[0];
+  foe.lanePosition = 0;
+  foe.distance = 2.3;
+  assert.equal(a.triggerQuickKnife()[0].kind,'safe');
+  foe.distance = 1.55;
+  const ev = a.triggerQuickKnife()[0];
+  assert.equal(ev.dmg,24);
+  assert.equal(ev.meleeStopMs,32);
+  assert.equal(a.knife,47);
+  assert.equal(a.meleeAction('thrust').damage,38);
 });

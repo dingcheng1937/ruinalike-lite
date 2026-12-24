@@ -1,3 +1,4 @@
+import { FIST, KNIFE, sweepMelee, type Strike } from './melee.ts';
 import { projectTacticalEnemy, TACTICAL_LANE_WIDTH, TACTICAL_ROOMS, type TacticalRoom } from '../../../combat-space/tactical-projection.ts';
 import { RETREAT_MS, type CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
 import { DrillCorridor, axePoint } from './drill-corridor.ts';
@@ -143,7 +144,17 @@ export class FpsArenaEngine {
   private grabTickMs = 0;
   struggleProgress = 0;
   struggleCount = 0;
-  private readonly perfectWindowMs = 260;
+  get meleeSpec() {
+    return this.activeSpecs[this.blade?.id ?? 'combat_knife']?.melee ?? KNIFE;
+  }
+  private get perfectWindowMs() { return this.unarmed ? 260 : this.meleeSpec.parryWindowMs }
+  meleeAction(mode: 'light' | 'thrust'): Strike {
+    const spec = this.meleeSpec;
+    const action = mode === 'light' ? spec.light : spec.heavy;
+    const hitCost = this.fieldEquipment ? 1 : action.hitCost;
+    if (mode === 'light' && this.knife < hitCost) return FIST;
+    return this.fieldEquipment ? {...action, hitCost} : action;
+  }
 
   private gear = new Map<string,{stagger:number;breakBonus:number;guard:number}>();
 
@@ -800,7 +811,7 @@ export class FpsArenaEngine {
 
   bladeUid?:string;
   get blade(){
-    return this.board.placed.find(i=>this.bladeUid?i.uid===this.bladeUid:i.id==='combat_knife');
+    return this.board.placed.find(i=>this.bladeUid ? i.uid===this.bladeUid : this.activeSpecs[i.id]?.paradigm==='melee');
   }
   get activeItem(){return this.board.placed.find(i=>i.uid===this.activeSlot.caseUid)}
   get drawFraction(){return Math.min(1,this.drawTime/(this.activeWeapon.drawSeconds??1))}
@@ -1037,52 +1048,48 @@ export class FpsArenaEngine {
     if (this.paused || this.outcome || !this.tactical) return [];
     if (this.grabbedByUid || this.interaction) return [];
     if(this.fieldEquipment&&!this.firstAction)this.firstAction=this.knife?mode==='thrust'?'突刺':'挥刀':'拳击';
-    const knifeCost = this.fieldEquipment?1:mode === 'thrust' ? 4 : 2;
-    const weak = mode === 'light' && this.knife < knifeCost;
-    if (weak) {
-      if (this.elapsedMs < this.weakAttackReadyMs) return [];
-      this.weakAttackReadyMs = this.elapsedMs + 500;
-    } else if (this.knife < knifeCost) return [];
-    const maxLane = mode === 'thrust' ? 0.75 : 1.2;
-    const maxDist = mode === 'thrust' ? 2.95 : 2.75;
-    const target = this.livingEnemies
-      .filter((e) => (!this.corridor || this.corridor.reachable(e)) && e.distance <= maxDist && Math.abs((e.lanePosition ?? 0) - this.tactical!.position) <= maxLane)
-      .sort((a, b) => a.distance - b.distance)[0];
-    const p = this.corridor;
-    if (p) {
-      const dx = Math.sin(p.yaw*Math.PI/180), dz = Math.cos(p.yaw*Math.PI/180);
-      const b = p.trace(p.x,p.z,p.x+dx*maxDist,p.z+dz*maxDist);
-      if (b && (!target || target.distance >= b.z-b.half-p.z)) {
-        if (!weak) this.knife -= knifeCost;
-        return [this.strikeBox(b.bay, weak ? 12 : mode === 'thrust' ? 65 : 40)];
-      }
-    }
-    if (!target) {
-      return [
-        {
-          kind: 'safe',
-          label: weak ? '挥空' : mode === 'thrust' ? '空刺' : '挥刀',
-          color: '#cbd5e1',
-          isQuickKnife: true,
-          sfx: mode === 'thrust' ? 'stab' : 'slash',
-        },
-      ];
-    }
+    const action = this.meleeAction(mode);
+    const weak = action === FIST;
+    if (weak && this.elapsedMs < this.weakAttackReadyMs) return [];
+    if (this.knife < action.hitCost) return [];
+    if (weak) this.weakAttackReadyMs = this.elapsedMs + 500;
+    const { targets, box } = sweepMelee(action, this.livingEnemies, this.tactical.position, this.corridor);
+    const cost = targets.length || box ? action.hitCost : action.missCost;
+    this.knife = Math.max(0, this.knife - cost);
+    if (box) return [{...this.strikeBox(box.bay, weak ? 12 : mode === 'thrust' ? 65 : 40),
+      isQuickKnife:true, meleeStopMs:action.hitstopMs}];
+    if (!targets.length) return [{ kind:'safe', label:weak ? '挥空' : mode === 'thrust' ? '空刺' : '挥刀',
+      color:'#cbd5e1', isQuickKnife:true, sfx:mode === 'thrust' ? 'stab' : 'slash' }];
+    const events = targets.map(({foe, distance}, i) => {
+      if (!i) return this.primaryStrike(foe, mode, action, distance);
+      const dealt = Math.min(foe.hp, this.healthDamage(Math.round(action.damage * action.pierceFalloff[i-1]), foe));
+      foe.hp -= dealt;
+      foe.hitFlash = 1;
+      foe.recentHitMs = 240;
+      this.stats.damageDealt += dealt;
+      return {kind:'hit' as const, enemyUid:foe.uid, dmg:dealt, label:'扫击 −'+dealt,
+        color:'#cbd5e1', isQuickKnife:true, meleeStopMs:action.hitstopMs};
+    });
+    this.checkVictory();
+    return events;
+  }
+
+  private primaryStrike(target: ArenaEnemy, mode: 'light' | 'thrust', action: Strike, distance: number): ArenaEvent {
+    const weak = action === FIST;
     // A depleted blade can still deal chip damage, never free crowd control or finishers.
     if (weak) {
-      const dealt = Math.min(this.healthDamage(6,target), target.hp);
+      const dealt = Math.min(this.healthDamage(action.damage,target), target.hp);
       target.hp -= dealt;
       target.hitFlash = 1;
       this.stats.damageDealt += dealt;
       const label = `${this.unarmed ? '拳击' : '柄击'} −${dealt}`;
       this.pushLog(`${label} (${target.uid})`);
-      this.checkVictory();
-      return [{ kind: 'hit', enemyUid: target.uid, dmg: dealt, label, color: '#e2e8f0', isQuickKnife: true }];
+      return { kind: 'hit', meleeStopMs:action.hitstopMs, enemyUid: target.uid, dmg: dealt, label, color: '#e2e8f0', isQuickKnife: true };
     }
-    this.knife -= knifeCost;
     const inOpening = (target.recoveryMs ?? 0) > 0 || (target.winceMs ?? 0) > 0;
     const finisher = target.downMs > 0 || (target.proneMs ?? 0) > 0 || target.stunMs > 0;
-    let rawDmg = mode === 'thrust' ? 38 : 18;
+    const tip = this.meleeSpec.kind === 'knife' && distance >= action.reach * .9 && distance <= action.reach;
+    let rawDmg = Math.round(action.damage * (tip ? 1.1 : 1));
     if (mode === 'thrust' && inOpening) rawDmg = Math.round(rawDmg * 1.35);
     if (finisher) rawDmg = Math.max(rawDmg, mode === 'thrust' ? 58 : 42);
     const counter=this.fieldEquipment&&this.activeWeapon.id==='combat_knife'&&(target.counterWindowMs??0)>0;
@@ -1105,9 +1112,9 @@ export class FpsArenaEngine {
       this.stats.interrupts++;
     }
     if (target.hp > 0) {
-      const stanceLoss = mode === 'thrust' ? 26 : 12;
+      const stanceLoss = action.stance;
       target.stance = Math.max(0, target.stance - stanceLoss);
-      const dest = target.distance + (mode === 'thrust' ? 0.5 : 0.72);
+      const dest = target.distance + action.push;
       if (this.corridor) this.corridor.push(target,dest);
       else target.distance = Math.min(12,dest);
       if (target.stance <= 0 && target.downMs <= 0 && (target.proneMs ?? 0) <= 0) {
@@ -1125,7 +1132,6 @@ export class FpsArenaEngine {
       }
     }
     this.stats.damageDealt += dealt;
-    this.checkVictory();
     const label = interrupted
       ? `打断 −${dealt}!`
       : mode === 'thrust'
@@ -1136,9 +1142,9 @@ export class FpsArenaEngine {
           ? `补刀 −${dealt}!`
           : `轻挥 −${dealt}`;
     this.pushLog(`${label} (${target.uid})`);
-    return [
-      {
+    return {
         kind: 'hit',
+        meleeStopMs: interrupted ? Math.max(action.hitstopMs, 100) : action.hitstopMs,
         enemyUid: target.uid,
         dmg: dealt,
         label,
@@ -1147,8 +1153,7 @@ export class FpsArenaEngine {
         isCrit: interrupted || (mode === 'thrust' && inOpening),
         isQuickKnife: true,
         sfx: mode === 'thrust' ? 'stab' : 'slash',
-      },
-    ];
+      };
   }
 
   private clearGrab(): void {
@@ -1220,8 +1225,8 @@ export class FpsArenaEngine {
   private getGuardKnifeCost(perfect = false): number {
     if(this.fieldEquipment)return perfect?0:this.blade?.upgrade==='tactical'||(this.bladePart==='grip'&&!this.firstGuardSpent)?1:2;
     const durable = this.hasCore('combat_knife', 'durable_grip');
-    const cost = this.tactical && !perfect ? 10 : 2;
-    const blade = this.board.placed.find(i=>this.catalog?.weapons[i.id]?.resType==='durability');
+    const cost = this.tactical && !perfect ? this.meleeSpec.guardCost : this.meleeSpec.parryCost;
+    const blade = this.blade;
     const mult = blade ? this.gear.get(blade.id)?.guard ?? 1 : 1;
     return Math.max(1, Math.round(cost * (durable ? .5 : 1) * mult));
   }
