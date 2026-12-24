@@ -133,7 +133,7 @@ export function equipKit(b: AttacheCaseBoard, starter: boolean) {
 export function kitEntries(b: AttacheCaseBoard, zone: Zone) {
   return zone === 'gear' ? [...b.bags, ...b.placed] : b.tray;
 }
-function check(b: AttacheCaseBoard, l: Layout) {
+export function checkKitLayout(b: AttacheCaseBoard, l: Layout) {
   const covered = new Set(l.bags.flatMap((i) => b.cells(i).map(key)));
   for (const list of [l.bags, l.placed, l.tray]) {
     const occupied = new Set<string>();
@@ -201,7 +201,7 @@ export function moveKit(
       child.y = y + dy;
     }
   }
-  const error = check(b, l);
+  const error = checkKitLayout(b, l);
   if (!error && !preview) {
     b.history.push(b.snapshotLayout());
     b.restoreLayout(l);
@@ -288,12 +288,12 @@ export function combineKit(b: AttacheCaseBoard, f: Formula, locked: ReadonlySet<
     b.restoreLayout(l);
     return '';
   };
-  if (!check(b, l)) return commit();
+  if (!checkKitLayout(b, l)) return commit();
   for (let r = 0; r < 4; r++)
     for (let y = startY; y < startY + b.rows; y++)
       for (let x = 0; x < b.cols; x++) {
         Object.assign(next, { x, y, rotation: r });
-        if (!check(b, l)) return commit();
+        if (!checkKitLayout(b, l)) return commit();
       }
   return '成品放不下，请先腾出空间';
 }
