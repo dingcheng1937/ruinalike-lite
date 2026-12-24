@@ -196,3 +196,11 @@ Original prompt: 用 TODO / DONE / GOAL 清单管理任务。继续开发，使�
 ## DONE
 - 《封锁异域》可通过 /?kit 直达轻装整备。左右网格支持逐件转移、旋转、整包拖动、快拔与治疗加成、配方锁定、相邻合成和撤销。试玩保留原有三战和选路线流程。
 - 269 项单测、三份通关脚本、严格校验、Schema、图、类型和 lint 通过。主入口、Spectrum 及战斗实验室构建与 E2E 通过。浏览器实测见 artifacts/kit-iteration/loaded.png 和 artifacts/spectrum-breach/e2e/2026-12-24T07-26-56-213Z。
+
+## GOAL 《封锁异域》拖放换位
+- 拖到已占用格时成组交换，放不回的物品依次拿起。预览、取消、撤销覆盖整串操作。
+## TODO · 真人试玩
+- 检查预览能否看清回填位置，连续换位时自动拿起的次序和抓取位置是否顺手。
+## DONE
+- 主背包、装备栏支持手动跨区和同区换位。先保留整组相对位置，再按件数和面积回填，剩余物品依次跟随鼠标。Esc、失焦和换位中的 Ctrl+Z 恢复初始布局，整串摆完后可一次撤销。
+- 275 项单测、3 份通关脚本、严格校验、Schema、图、类型和 lint 通过。主入口、Spectrum 和战斗实验室构建及 E2E 通过。浏览器回归覆盖三件回填、两件待放、无效落点、取消、撤销和换位后合成装备。实测截图见 artifacts/kit-iteration/backfill.png 与 artifacts/kit-iteration/two-held.png。

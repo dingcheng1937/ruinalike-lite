@@ -20,6 +20,11 @@ export async function checkCaseDrag(page) {
   await page.mouse.down();
   await move(0, 0);
   await page.mouse.up();
+  assert.equal((await state()).dragging, 'sls_pistol');
+  assert.equal((await state()).pending.length, 1);
+  assert.ok(await page.getByTestId('run-start-combat').isDisabled());
+  assert.ok(await page.getByTestId('kit-recipes').isDisabled());
+  await page.keyboard.press('Escape');
   assert.deepEqual((await state()).layout, initial.layout);
   await move(2, 0);
   await page.mouse.down();
@@ -57,6 +62,54 @@ export async function checkCaseDrag(page) {
   );
   await page.getByTestId('run-starter').click();
   const reserve = (id) => page.locator('[data-zone="store"] [data-item="' + id + '"]');
+  const store = await page.getByTestId('storage-grid').boundingBox();
+  const point = (rect, x, y) => [
+    rect.x + (rect.width * (x + 0.5)) / 7,
+    rect.y + (rect.height * (y + 0.5)) / 4,
+  ];
+  const starter = await state();
+  await reserve('laser_sight').hover();
+  await page.mouse.down();
+  await move(6, 3);
+  await page.mouse.up();
+  assert.equal((await state()).dragging, 'laser_sight');
+  await page.keyboard.press('Escape');
+  assert.deepEqual((await state()).storage, starter.storage);
+  await page.mouse.move(...point(store, 0, 0));
+  await page.mouse.down();
+  await move(0, 0);
+  assert.equal(await page.locator('.backfill').count(), 3);
+  assert.deepEqual((await state()).layout, starter.layout);
+  await page.mouse.up();
+  const exchanged = await state();
+  assert.equal(exchanged.dragging, undefined);
+  assert.equal(exchanged.storage.filter((i) => i.id === 'pistol_round').length, 2);
+  assert.ok(exchanged.layout.some((i) => i.id === 'm870_shotgun'));
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await state()).storage, starter.storage);
+  const displacePistol = async () => {
+    await reserve('laser_sight').hover();
+    await page.mouse.down();
+    await move(0, 0);
+    await page.mouse.up();
+    assert.equal((await state()).dragging, 'sls_pistol');
+  };
+  await displacePistol();
+  await page.mouse.click(...point(board, 6, 3));
+  assert.equal((await state()).dragging, 'sls_pistol');
+  await page.mouse.click(...point(store, 0, 0));
+  assert.equal((await state()).dragging, 'm870_shotgun');
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await state()).storage, starter.storage);
+  assert.deepEqual((await state()).layout, starter.layout);
+  await displacePistol();
+  await page.keyboard.press('r');
+  await page.mouse.click(...point(store, 5, 2));
+  assert.equal((await state()).dragging, undefined);
+  assert.equal((await state()).storage.find((i) => i.id === 'sls_pistol').rotation, 1);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await state()).layout, starter.layout);
+  assert.deepEqual((await state()).storage, starter.storage);
   await reserve('reload_pack').hover();
   await page.mouse.down();
   await move(4, 1);
@@ -80,4 +133,34 @@ export async function checkCaseDrag(page) {
   await page.keyboard.press('Control+z');
   assert.ok((await state()).layout.some((i) => i.id === 'red_herb'));
   await page.getByTestId('run-preset-precision_exec').click();
+  const displaceBoth = async () => {
+    await move(6, 0);
+    await page.mouse.down();
+    await move(0, 1);
+    await page.mouse.up();
+    assert.deepEqual(
+      (await state()).pending.map((i) => i.id),
+      ['sls_pistol', 'm870_shotgun'],
+    );
+  };
+  await displaceBoth();
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  assert.equal((await state()).dragging, undefined);
+  assert.deepEqual((await state()).layout, initial.layout);
+  await displaceBoth();
+  await page.mouse.click(...point(store, 3, 0));
+  assert.equal((await state()).dragging, 'm870_shotgun');
+  await page.mouse.click(...point(store, 3, 2));
+  assert.equal((await state()).dragging, undefined);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await state()).layout, initial.layout);
+  assert.deepEqual((await state()).storage, initial.storage);
+  await page.getByTestId('kit-recipes').click();
+  await page.getByTestId('run-craft-craft_shield').click();
+  await page.getByTestId('run-equip').click();
+  assert.ok((await state()).layout.some((i) => i.id === 'one_shot_shield'));
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await state()).layout, initial.layout);
+  assert.deepEqual((await state()).storage, initial.storage);
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, triggerRef } from 'vue';
-import type { CaseInstance } from '../../../../shared/case/engine/case-board';
+import { AttacheCaseBoard, type CaseInstance } from '../../../../shared/case/engine/case-board';
+import { commitKitDrop, planKitDrop, type KitDrop } from '../../engine/kit-swap';
 import { shapeGeometry } from '../../../../shared/case/engine/shape';
 import {
   combineKit,
@@ -32,7 +33,8 @@ const run = props.run;
 const board = shallowRef(run.board);
 const zones: Zone[] = ['gear', 'store'];
 const page = ref(0);
-const pages = computed(() => storagePages(board.value));
+const chain = shallowRef<KitDrop>();
+const pages = computed(() => Math.max(storagePages(board.value), storagePages(run.board)));
 const selected = ref('');
 const locked = ref(run.lockedIngredients);
 const message = ref('');
@@ -98,6 +100,7 @@ function refresh(text = '') {
   emit('change');
 }
 function select(i: CaseInstance) {
+  if (drag.value?.active) return;
   selected.value = i.uid;
   message.value = '';
 }
@@ -113,6 +116,7 @@ function toggleLock() {
   message.value = locked.value.has(uid) ? '已锁定，不参与合成' : '合成锁定已解除';
 }
 function transfer(i: CaseInstance) {
+  if (drag.value) return;
   select(i);
   const err = transferKit(board.value, i.uid);
   const stored = board.value.tray.find((t) => t.uid === i.uid);
@@ -134,7 +138,11 @@ function salvage(mode: 'ammo' | 'knife') {
   refresh(res.note);
 }
 function undo() {
-  if (drag.value || !board.value.undo()) return;
+  if (drag.value) {
+    cancel();
+    return;
+  }
+  if (!board.value.undo()) return;
   selected.value = '';
   refresh('已撤销上一步');
 }
@@ -177,8 +185,12 @@ type Drag = {
   px: number;
   py: number;
   active: boolean;
+  following: boolean;
 };
 const drag = ref<Drag>();
+let ignoreDoubleClick = false;
+let startPage = 0;
+const carrying = computed(() => !!drag.value?.active);
 const target = computed(() => {
   const d = drag.value;
   if (!d?.active) return;
@@ -194,15 +206,34 @@ const target = computed(() => {
       rotation: d.rotation,
     };
     const extent = size(spot);
-    const error =
-      y < 0 || y + extent.height > board.value.rows
-        ? '超出网格边界'
-        : moveKit(board.value, spot.uid, z, x, spot.y, spot.rotation, true);
-    return { z, spot, error };
+    if (y < 0 || y + extent.height > board.value.rows) return { z, spot, error: '超出网格边界' };
+    if (isBag(spot)) {
+      return { z, spot, error: moveKit(board.value, spot.uid, z, x, spot.y, spot.rotation, true) };
+    }
+    const result = planKitDrop(run.board, spot, z, chain.value);
+    return typeof result === 'string' ? { z, spot, error: result } : { z, spot, error: '', plan: result };
   }
+});
+const preview = computed(() => target.value?.plan);
+function backfill(z: Zone) {
+  const plan = preview.value;
+  return plan?.source === z
+    ? plan.returned.filter((i) => z === 'gear' || storagePage(board.value, i) === page.value)
+    : [];
+}
+const dropHint = computed(() => {
+  const p = preview.value;
+  if (target.value?.error) return target.value.error;
+  if (!p?.hits.length) return drag.value?.following ? '左键放下 · Esc 取消整串换位' : '松开鼠标放下 · R 旋转';
+  const result = [];
+  if (p.returned.length) result.push('换回 ' + p.returned.length + ' 件');
+  if (p.queue.length) result.push('待放置 ' + p.queue.length + ' 件，下一件为' + name(p.queue[0].item));
+  return result.join(' · ');
 });
 function begin(e: PointerEvent, i: CaseInstance, z: Zone) {
   if (e.button !== 0 || drag.value) return;
+  ignoreDoubleClick = false;
+  startPage = page.value;
   select(i);
   const rect = grids[z]!.getBoundingClientRect();
   const gx = Math.floor(((e.clientX - rect.left) * board.value.cols) / rect.width) - i.x;
@@ -218,6 +249,7 @@ function begin(e: PointerEvent, i: CaseInstance, z: Zone) {
     px: e.clientX,
     py: e.clientY,
     active: false,
+    following: false,
   };
 }
 const floating = computed(() => {
@@ -240,22 +272,72 @@ function motion(e: PointerEvent) {
   if (Math.hypot(d.px - d.startX, d.py - d.startY) > 4) d.active = true;
 }
 function cancel() {
+  if (chain.value || drag.value?.following) {
+    chain.value = undefined;
+    board.value = run.board;
+    page.value = startPage;
+    selected.value = '';
+    message.value = '已恢复换位前的布局';
+  }
   drag.value = undefined;
+}
+function continueSwap(plan: KitDrop, d: Drag) {
+  if (!chain.value) {
+    // Use the normal board's geometry and modifiers for the provisional view.
+    board.value = new AttacheCaseBoard({
+      ...run.catalog,
+      items: run.board.itemsById,
+      initialLoadout: { placed: [], tray: [] },
+    });
+  }
+  board.value.restoreLayout(plan.layout);
+  triggerRef(board);
+  chain.value = plan;
+  const { item, zone } = plan.queue[0];
+  const anchor = board.value.cells(item)[0];
+  selected.value = '';
+  drag.value = {
+    ...d,
+    item,
+    zone,
+    rotation: item.rotation,
+    gx: anchor.x - item.x,
+    gy: anchor.y - item.y,
+    following: true,
+  };
 }
 function release(e: PointerEvent) {
   if (e.button !== 0 || !drag.value) return;
   motion(e);
   const t = target.value,
     d = drag.value;
-  cancel();
-  if (!d.active) return;
+  if (!d.active) return cancel();
+  ignoreDoubleClick = true;
   if (!t) {
+    if (d.following) return;
+    cancel();
     message.value = '已取消移动';
     return;
   }
   const i = t.spot;
-  const error = t.error || moveKit(board.value, i.uid, t.z, i.x, i.y, i.rotation);
-  refresh(error || (t.z === 'gear' ? '装备栏已更新' : '已收纳到主背包'));
+  if (t.error) {
+    message.value = t.error;
+    if (isBag(i)) cancel();
+    else d.following = true;
+    return;
+  }
+  if (t.plan?.queue.length) return continueSwap(t.plan, d);
+  const swapped = !!chain.value || !!t.plan?.hits.length;
+  if (t.plan) {
+    if (!commitKitDrop(run.board, t.plan)) return cancel();
+    board.value = run.board;
+    chain.value = undefined;
+  } else {
+    moveKit(board.value, i.uid, t.z, i.x, i.y, i.rotation);
+  }
+  drag.value = undefined;
+  selected.value = i.uid;
+  refresh(swapped ? '换位完成 · Ctrl Z 可整步撤销' : t.z === 'gear' ? '装备栏已更新' : '已收纳到主背包');
 }
 function rotate() {
   const d = drag.value;
@@ -305,13 +387,17 @@ onUnmounted(() => {
   window.removeEventListener('keydown', key);
   window.removeEventListener('contextmenu', right);
 });
-defineExpose({ dragging: computed(() => (drag.value?.active ? drag.value.item.id : undefined)) });
+defineExpose({
+  dragging: computed(() => (drag.value?.active ? drag.value.item.id : undefined)),
+  pending: computed(() => chain.value?.queue.map((p) => p.item) ?? []),
+  displayBoard: () => board.value,
+});
 </script>
 
 <template>
   <section class="kit" data-testid="run-prep" @contextmenu.prevent>
     <div class="station">
-      <header>
+      <header :inert="carrying">
         <div class="index">
           0{{ run.stageIndex + 1 }} <small>/ 0{{ run.totalStages }}</small>
         </div>
@@ -327,7 +413,7 @@ defineExpose({ dragging: computed(() => (drag.value?.active ? drag.value.item.id
         <button @click="panel = 'options'">设置</button>
         <button v-if="standalone" data-testid="spectrum-exit-title" @click="emit('exit')">返回标题</button>
       </header>
-      <nav v-if="run.stageIndex === 0">
+      <nav v-if="run.stageIndex === 0" :inert="carrying">
         <small>起始配置</small>
         <button
           :class="{ active: !run.activePreset }"
@@ -394,7 +480,7 @@ defineExpose({ dragging: computed(() => (drag.value?.active ? drag.value.item.id
                   :data-pack="i.id"
                   @pointerdown.prevent="begin($event, i, z)"
                   @click="select(i)"
-                  @dblclick="transfer(i)"
+                  @dblclick="!ignoreDoubleClick && transfer(i)"
                 >
                   ⠿ {{ name(i) }}
                 </button>
@@ -410,15 +496,16 @@ defineExpose({ dragging: computed(() => (drag.value?.active ? drag.value.item.id
                     ready: relevant.has(i.uid),
                     linked: diag.some((d) => d.uid === i.uid && d.status === 'active'),
                     moving: drag?.active && drag.item.uid === i.uid,
+                    displaced: preview?.hits.some((hit) => hit.uid === i.uid),
                   },
                 ]"
                 :style="position(i)"
                 :data-item="i.id"
                 :data-uid="i.uid"
-                :title="name(i) + ' · ' + def(i).description"
+                :title="carrying ? undefined : name(i) + ' · ' + def(i).description"
                 @pointerdown.prevent="begin($event, i, z)"
                 @click="select(i)"
-                @dblclick="transfer(i)"
+                @dblclick="!ignoreDoubleClick && transfer(i)"
                 @contextmenu="!drag && (select(i), rotate())"
               >
                 <div v-if="isBag(i)" class="pack-art">
@@ -443,6 +530,11 @@ defineExpose({ dragging: computed(() => (drag.value?.active ? drag.value.item.id
               class="empty-note"
             >
               ＋ 拖入装备包<br /><small>展开可用格</small>
+            </div>
+            <div v-for="i in backfill(z)" :key="'back-' + i.uid" class="item backfill" :style="position(i)">
+              <img :src="def(i).icon" :style="iconStyle(i)" alt="" />
+              <span class="caption">↩ {{ name(i) }}</span>
+              <strong v-if="(i.count ?? 1) > 1">×{{ i.count }}</strong>
             </div>
             <template v-if="target?.z === z">
               <div
@@ -470,7 +562,21 @@ defineExpose({ dragging: computed(() => (drag.value?.active ? drag.value.item.id
           <div v-else class="legend">双击快速转移　·　R / 右键旋转　·　Esc 取消</div>
         </article>
       </div>
-      <div class="inspect">
+      <div v-if="drag?.active" class="inspect swapping" data-testid="kit-swap-preview">
+        <div class="summary">
+          <b>{{ name(drag.item) }}</b>
+          <span v-if="chain" class="craft-note" data-testid="kit-pending"
+            >待放置 {{ chain.queue.length }} 件</span
+          >
+          <p :class="{ invalid: target?.error }" aria-live="polite">{{ dropHint }}</p>
+        </div>
+        <div class="queue" v-if="chain?.queue.length">
+          <div v-for="({ item }, k) in chain.queue" :key="item.uid" :class="{ first: k === 0 }">
+            <img :src="def(item).icon" :alt="name(item)" /><span>{{ k + 1 }}</span>
+          </div>
+        </div>
+      </div>
+      <div v-else class="inspect">
         <div class="summary">
           <b>{{ current ? name(current) : '整备提示' }}</b>
           <span v-if="focusRecipe" class="craft-note">可合成　{{ def(focusRecipe.result).name }}</span>
@@ -493,12 +599,22 @@ defineExpose({ dragging: computed(() => (drag.value?.active ? drag.value.item.id
         </div>
       </div>
       <footer>
-        <button :disabled="!board.history.canUndo()" @click="undo">撤销 <small>Ctrl Z</small></button>
-        <button @click="panel = 'recipes'" data-testid="kit-recipes">合成图鉴 · {{ recipes.length }}</button>
-        <button class="craft" v-if="focusRecipe" @click="craft(focusRecipe)" data-testid="kit-combine">
+        <button v-if="drag?.following" @click="cancel">取消换位 <small>Esc</small></button>
+        <button v-else :disabled="carrying || !board.history.canUndo()" @click="undo">
+          撤销 <small>Ctrl Z</small>
+        </button>
+        <button :disabled="carrying" @click="panel = 'recipes'" data-testid="kit-recipes">
+          合成图鉴 · {{ recipes.length }}
+        </button>
+        <button
+          class="craft"
+          v-if="focusRecipe && !carrying"
+          @click="craft(focusRecipe)"
+          data-testid="kit-combine"
+        >
           合成{{ def(focusRecipe.result).name }}
         </button>
-        <span class="msg" aria-live="polite">{{ target?.error || message }}</span>
+        <span class="msg" aria-live="polite">{{ carrying ? 'R / 右键旋转　·　Esc 取消' : message }}</span>
         <button
           class="start push"
           data-testid="run-start-combat"

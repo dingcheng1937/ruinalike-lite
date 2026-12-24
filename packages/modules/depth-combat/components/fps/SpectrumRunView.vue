@@ -338,25 +338,15 @@ function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: numb
 
 // ---------- Prep Phase Computed & Actions ----------
 
-const modDiagnostics = computed(() => {
-  void caseRev.value;
-  return diagnoseCaseAttachments(run.board);
-});
-
-const unlinkedUids = computed(() =>
-  modDiagnostics.value.filter((d) => d.status !== 'active').map((d) => d.uid),
-);
-
-const boardAmmoSummary = computed(() => {
-  void caseRev.value;
+function boardAmmoSummary(board: typeof run.board) {
   const sum = (id: string) =>
-    run.board.placed.filter((i) => i.id === id).reduce((s, i) => s + (i.count ?? 1), 0);
+    board.placed.filter((i) => i.id === id).reduce((s, i) => s + (i.count ?? 1), 0);
   return {
     pistol: sum('pistol_round'),
     shell: sum('shell_round'),
     heavy: sum('heavy_round'),
   };
-});
+}
 
 function selectPreset(id: FpsRunPresetId | null): void {
   if (id) run.applyPreset(id);
@@ -1548,6 +1538,7 @@ onMounted(() => {
   window.addEventListener('blur', releaseCombatInputs);
   if (enableTestHook) {
     debugHost.__fpsRunDebug = () => {
+      const kit = packView.value?.displayBoard() ?? run.board;
       const c = currentCombat();
       const rect = stageEl.value?.getBoundingClientRect();
       const vp = getViewport();
@@ -1578,23 +1569,24 @@ onMounted(() => {
         activePreset: run.activePreset,
         record: record.value,
         stagesCleared: run.reports.filter(s => s.report.outcome === 'victory').length,
-        layout: run.phase === 'prep' ? run.board.placed.map(({id,x,y,rotation})=>({id,x,y,rotation})) : undefined,
+        layout: run.phase === 'prep' ? kit.placed.map(({id,x,y,rotation})=>({id,x,y,rotation})) : undefined,
         dragging: packView.value?.dragging,
-        bags: run.board.bags,
-        storage: run.board.tray.map(({id,x,y,rotation})=>({id,x,y,rotation})),
-        tray: run.board.tray.map(i => ({ id: i.id, count: i.count ?? 1 })),
-        ammoInCase: boardAmmoSummary.value,
+        pending: packView.value?.pending ?? [],
+        bags: kit.bags,
+        storage: kit.tray.map(({id,x,y,rotation})=>({id,x,y,rotation})),
+        tray: kit.tray.map(i => ({ id: i.id, count: i.count ?? 1 })),
+        ammoInCase: boardAmmoSummary(kit),
         mutator: run.nextWave.mutator ?? null,
         renderStyle: renderStyle.value,
         ps1Tier: ps1Tier.value,
         resolution: [worldSpriteCanvas?.width, worldSpriteCanvas?.height],
         postFxActive: Boolean(fpsCanvasEl.value && renderStyle.value !== 'realistic'),
-        placedWeapons: run.board.placed.filter((i) => {
-          const d = run.board.getDef(i);
+        placedWeapons: kit.placed.filter((i) => {
+          const d = kit.getDef(i);
           return d?.type === 'weapon' || i.id === 'combat_knife';
         }).length,
-        links: run.board.beltLinks().length,
-        unlinkedCount: unlinkedUids.value.length,
+        links: kit.beltLinks().length,
+        unlinkedCount: diagnoseCaseAttachments(kit).filter(d => d.status !== 'active').length,
         draftOptions: run.currentDrafts.map((d) => ({ id: d.id, title: d.title })),
         routes: run.currentRoutes.map((r) => ({ id: r.id, title: r.title, sceneKey: r.sceneKey })),
         latestReport: run.latestReport,
