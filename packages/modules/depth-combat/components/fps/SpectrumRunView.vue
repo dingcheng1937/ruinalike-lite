@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { SPECTRUM_RUN_WEAPONS } from '../../engine/fps-weapons';
-import { MeleeFeedback } from './melee-feedback';
+import { ImpactCamera, MeleeFeedback } from './melee-feedback';
 import { strikeMotion } from './close-combat';
 import { FirearmMotion, firearmModel } from '../../engine/firearm-motion';
 import { MOVE_LIMIT } from '../../../../combat-core/tactical';
@@ -146,7 +146,8 @@ let knifeSlashTimer = 0;
 let meleeDuration = .2;
 let heavySwing = false;
 const meleeFeedback = new MeleeFeedback();
-let knifeHeldSinceMs = 0;
+const impactCamera = new ImpactCamera();
+let knifeHeldSinceMs: number | undefined;
 let knifeThrustProgress = 0;
 const roomNames: Record<CorridorRoomId, string> = {
   narrow_corridor: '窄走廊', wide_hall: '宽大厅', junction: '交叉口', sealed_room: '封闭房间',
@@ -333,8 +334,6 @@ function sightFor(c: FpsArenaEngine) {
 
 function getCam(): FpsCamera {
   const motion = strikeMotion(currentCombat()?.interaction, reducedMotion.matches);
-  const recoil = !reducedMotion.matches && currentCombat()?.corridor && impact?.kind === 'hurt'
-    ? Math.sin((.32-impact.timer)*30)*Math.pow(impact.timer/.32,2) : 0;
   const weapon = currentWeapon();
   const zoom = computeZoom(weapon, aim.adsProgress);
   const normal = Math.min(1.16, zoom);
@@ -347,13 +346,14 @@ function getCam(): FpsCamera {
     camX: aim.camX + ((raisedView?.x ?? .5) - .5) * vp.width * pivot + (mouseX - vp.width / 2) * offset,
     camY: aim.camY + ((raisedView?.y ?? .5) - .5) * vp.height * pivot + (mouseY - vp.height / 2) * offset,
     zoom: motion.zoom * (scope ? zoom : normal) * (reducedMotion.matches ? 1 : 1 - .074 * Math.sin((currentCombat()?.corridor?.pulse ?? 0) * Math.PI)),
-    shakeX: motion.x + recoil * ((impact?.side === 'left' ? 1 : -1) * (impact?.source === 'heavy' ? 2 : 11)),
-    shakeY: motion.y + recoil * (impact?.source === 'heavy' ? -16 : 6),
+    shakeX: 0,
+    shakeY: 0,
   };
 }
 
 function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: number, fy: number): void {
   meleeFeedback.contact(events, reducedMotion.matches);
+  if (!reducedMotion.matches) impactCamera.contact(events);
   for (const ev of events) {
     if (ev.sfx) sfx.play(ev.sfx);
     if (ev.focusBoost) {
@@ -460,9 +460,10 @@ function startRunCombat(): void {
   impact = undefined;
   fallAge.clear();
   meleeFeedback.reset();
+  impactCamera.trauma = 0;
   kickTimer = 0;
   knifeSlashTimer = 0;
-  knifeHeldSinceMs = 0;
+  knifeHeldSinceMs = undefined;
   knifeThrustProgress = 0;
   pauseCaseOpen.value = false;
   vfx.clear();
@@ -619,14 +620,14 @@ function performKnifeAttack(c: FpsArenaEngine, mode: 'light' | 'thrust'): void {
 
 function canRaise(c: FpsArenaEngine): boolean {
   return rmbDown && !c.paused && !c.outcome && !aim.reloading && !c.grabbedByUid &&
-    !c.corridor?.dodging && !c.tactical?.dashRemaining && !c.tactical?.guardHeld && !knifeHeldSinceMs &&
+    !c.corridor?.dodging && !c.tactical?.dashRemaining && !c.tactical?.guardHeld && knifeHeldSinceMs === undefined &&
     knifeSlashTimer <= 0 && kickTimer <= 0 && c.activeSlot.kind !== 'heal' &&
     c.activeWeapon.paradigm !== 'melee';
 }
 
 function showFists(c: FpsArenaEngine): boolean {
   return c.unarmed && !!(c.activeWeapon.paradigm === 'melee' || c.tactical?.guardHeld ||
-    knifeHeldSinceMs || knifeSlashTimer > 0);
+    knifeHeldSinceMs !== undefined || knifeSlashTimer > 0);
 }
 
 function weaponRaised(c: FpsArenaEngine): boolean {
@@ -655,7 +656,8 @@ function selectCombatSlot(index: number): void {
   aim.camY = FPS_WORLD_H / 2;
   aim.recoilPitch = aim.recoilYaw = 0;
   meleeFeedback.cancel();
-  knifeHeldSinceMs = knifeThrustProgress = knifeSlashTimer = 0;
+  knifeHeldSinceMs = undefined;
+  knifeThrustProgress = knifeSlashTimer = 0;
   c.selectSlot(index);
   uiTick.value++;
 }
@@ -965,8 +967,8 @@ function tickFrame(now: number): void {
         performKnifeAttack(arena,next);
     }
   }
-  if (knifeHeldSinceMs > 0 && !pauseCaseOpen.value && (currentCombat()?.knife ?? 0) >= (currentCombat()?.meleeAction('thrust').hitCost ?? 4)) {
-    knifeThrustProgress = Math.min(1, ((currentCombat()?.elapsedMs ?? 0) + 1 - knifeHeldSinceMs) / 220);
+  if (knifeHeldSinceMs !== undefined && !pauseCaseOpen.value && (currentCombat()?.knife ?? 0) >= (currentCombat()?.meleeAction('thrust').hitCost ?? 4)) {
+    knifeThrustProgress = Math.min(1, ((currentCombat()?.elapsedMs ?? 0) - knifeHeldSinceMs) / 220);
   } else {
     knifeThrustProgress = Math.max(0, knifeThrustProgress - rawDt * 6);
   }
@@ -1226,6 +1228,14 @@ function tickFrame(now: number): void {
 
     const cv = fpsCanvasEl.value;
     if (cv) {
+      // Rotate the complete frame together. Aiming neutralizes the effect before
+      // firing, so it never enters movement, cover traces or inverse projection.
+      const rotation = impactCamera.step(frameDt, now,
+        reducedMotion.matches || rmbDown || weaponRaised(c) || pauseCaseOpen.value);
+      const {yaw,pitch,roll} = rotation;
+      cv.style.transform = impactCamera.trauma > 0
+        ? 'perspective(100vh) rotateX('+pitch+'deg) rotateY('+yaw+'deg) rotateZ('+roll+'deg)'
+        : '';
       if (c.corridor) {
         drillHud.value = drillSnapshot(c);
         if (!drillView && Object.values(corridorTextures).every(img => img.complete)) {
@@ -1262,7 +1272,7 @@ function tickFrame(now: number): void {
         screenAim,
         showReticle: weaponRaised(c),
         firearm: isFirearm(c) && !c.tactical?.guardHeld && !c.grabbedByUid &&
-          !knifeHeldSinceMs && knifeSlashTimer <= 0 && kickTimer <= 0 ? gun : undefined,
+          knifeHeldSinceMs === undefined && knifeSlashTimer <= 0 && kickTimer <= 0 ? gun : undefined,
         worldAim,
         lastMuzzle,
         lockedEnemyUids,
@@ -1271,7 +1281,7 @@ function tickFrame(now: number): void {
         kickTimer,
         knifeSlashTimer,
         reactions: meleeFeedback.reactions,
-        meleePose: {remaining:knifeSlashTimer/meleeDuration,heavy:heavySwing,charging:!!knifeHeldSinceMs},
+        meleePose: {remaining:knifeSlashTimer/meleeDuration,heavy:heavySwing,charging:knifeHeldSinceMs !== undefined},
         fists: showFists(c),
         knifeThrustProgress,
       });
@@ -1500,7 +1510,7 @@ function onKeyDown(e: KeyboardEvent): void {
     e.preventDefault();
     interruptReload();
     cancelTrigger();
-    knifeHeldSinceMs = c.elapsedMs + 1;
+    knifeHeldSinceMs = c.elapsedMs;
   } else if (e.code === 'KeyE') {
     if (c.toggleCrouch()) {
       uiTick.value++;
@@ -1519,7 +1529,8 @@ function onKeyDown(e: KeyboardEvent): void {
     const ev = c.triggerGuard();
     if (c.tactical?.guardHeld) {
       meleeFeedback.cancel();
-      knifeHeldSinceMs = knifeThrustProgress = knifeSlashTimer = 0;
+      knifeHeldSinceMs = undefined;
+      knifeThrustProgress = knifeSlashTimer = 0;
     }
     if (ev) emitFeedback(c, [ev], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
     uiTick.value++;
@@ -1550,9 +1561,9 @@ function onKeyUp(e: KeyboardEvent): void {
   held.delete(e.code);
   if (e.code === 'KeyC') breathDown = false;
   if (e.code === 'Space') currentCombat()?.releaseGuard();
-  if (e.code === 'KeyV' && knifeHeldSinceMs > 0) {
-    const heldMs = (currentCombat()?.elapsedMs ?? 0) + 1 - knifeHeldSinceMs;
-    knifeHeldSinceMs = 0;
+  if (e.code === 'KeyV' && knifeHeldSinceMs !== undefined) {
+    const heldMs = (currentCombat()?.elapsedMs ?? 0) - knifeHeldSinceMs;
+    knifeHeldSinceMs = undefined;
     const c = currentCombat();
     if (c && run.phase === 'combat' && !pauseCaseOpen.value && !c.outcome) {
       performKnifeAttack(c, heldMs >= 220 && c.knife >= c.meleeAction('thrust').hitCost ? 'thrust' : 'light');
@@ -1577,7 +1588,7 @@ function releaseCombatInputs(): void {
   rmbDown = false;
   held.clear();
   breathDown = false;
-  knifeHeldSinceMs = 0;
+  knifeHeldSinceMs = undefined;
   if(currentCombat()?.fieldEquipment)interruptReload();
   currentCombat()?.releaseGuard();
 }
@@ -1725,6 +1736,7 @@ onMounted(() => {
               view: 'first_person',
               reticle: weaponRaised(c) ? sightFor(c) : null,
               camera: cam,
+              trauma:impactCamera.trauma,
               firearm: isFirearm(c) ? { model: gun.model, pose: gun.gunPose, fatigue: gun.fatigue, amplitude: gun.amplitude, spread: gun.spread } : null,
               lastShot,
               draw:c.drawFraction, durability:c.activeItem?.durability,
@@ -1976,7 +1988,7 @@ onUnmounted(() => {
       <footer v-if="!pauseCaseOpen && !runActiveCombat.outcome" class="fr-bottom">
         <span>生命 {{ runActiveCombat.hp }}　
           <span v-if="runActiveCombat.unarmed" class="fr-unarmed">{{runActiveCombat.fieldEquipment&&!runActiveCombat.blade?'未装备刀':'武器已损坏'}} · 徒手防御会扣血</span>
-          <template v-else>{{ runActiveCombat.meleeName }} {{ runActiveCombat.knife }}</template>
+          <template v-else-if="runActiveCombat.activeWeapon.paradigm !== 'melee'">{{ runActiveCombat.meleeName }} {{ runActiveCombat.knife }}</template>
         </span>
         <span v-if="runActiveCombat.unarmed && runActiveCombat.activeWeapon.paradigm === 'melee'">双拳</span>
         <span v-else-if="!isFirearm(runActiveCombat)" class="fr-ammo-num" :class="{ 'is-empty': activeAmmoReadout.empty }">

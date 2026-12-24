@@ -1,5 +1,6 @@
 export const CORRIDOR_CAMERA_SPEC = {
   fovDeg: 58,
+  impact: { strength: 1, maxRollDeg: 4.5, decayPerSecond: 1.5, light: .2, heavy: .5 },
   eyeY: 1.56,
   halfWidth: 2.3,
   ceilingH: 3.25,

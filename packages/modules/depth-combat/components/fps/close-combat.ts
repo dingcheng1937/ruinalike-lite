@@ -171,6 +171,7 @@ export function strikeMotion(action: FpsArenaEngine['interaction'], reduced = fa
   const wind = ease(1 + after / (kick ? 215 : 300));
   const rush = wind * (1 - ease(after / 125));
   const push = wind * (1 - ease(after / (kick ? 320 : 430)));
+  // This displacement is local to the executing limb, never the camera.
   const shock = after < 0 ? 0 : (1 - unit(after / 190)) ** 2;
   return {
     rush, zoom: 1 + push * (kick ? .105 : .15),
