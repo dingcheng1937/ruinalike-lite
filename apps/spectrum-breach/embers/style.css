@@ -1,0 +1,578 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  color-scheme: dark;
+  --gold: #ffca73;
+  --mint: #9ae5c3;
+  --line: #a9cac42b;
+  color: #eeeeda;
+  font:
+    15px/1.55 'Microsoft YaHei',
+    sans-serif;
+  background: #0b1112;
+}
+body {
+  margin: 0;
+}
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #142021d9;
+  padding: 9px 14px;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+  cursor: pointer;
+}
+button:hover:not(:disabled),
+button:focus-visible {
+  background: #253d38;
+  border-color: var(--mint);
+}
+button:disabled {
+  opacity: 0.46;
+  cursor: default;
+}
+button.primary {
+  color: #121b17;
+  background: var(--gold);
+  font-weight: 800;
+  border-color: transparent;
+}
+button.primary:hover:not(:disabled) {
+  background: #ffde9c;
+}
+button.big {
+  padding: 14px 26px;
+  font-size: 18px;
+}
+main {
+  min-height: 100dvh;
+  position: relative;
+}
+.home {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 40px;
+  padding: 0 6vw 6vh;
+  background:
+    linear-gradient(90deg, #080e0ff7, #0a1010a1 38%, transparent 77%),
+    linear-gradient(0deg, #080e0f 0%, transparent 65%, #08101191),
+    url('../../../packages/modules/depth-combat/components/hud/combat-art/corridor_realistic.jpg')
+      50% 47% / cover;
+}
+.home:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(transparent 0 3px, #0001 3px 4px);
+}
+header,
+.section,
+.row,
+.recipe,
+.builds button,
+.directive {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+header {
+  min-height: 76px;
+  border-bottom: 1px solid var(--line);
+  position: relative;
+}
+.brand {
+  font: bold 17px monospace;
+  color: var(--gold);
+  letter-spacing: 2px;
+}
+.brand span {
+  color: #d3e2db;
+  font-size: 13px;
+  letter-spacing: 4px;
+}
+.row {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+.lead {
+  max-width: 740px;
+  margin: auto 0;
+  position: relative;
+}
+.kicker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--gold);
+  font-weight: bold;
+  letter-spacing: 4px;
+}
+.kicker i {
+  height: 13px;
+  width: 34px;
+  background: repeating-linear-gradient(-58deg, var(--gold) 0 4px, transparent 4px 7px);
+}
+h1 {
+  font-size: clamp(62px, 7vw, 116px);
+  line-height: 1.15;
+  margin: 18px 0;
+  letter-spacing: 0.07em;
+  font-weight: 900;
+  text-shadow: 0 3px 28px #0007;
+}
+.lead p {
+  color: #c5d2cb;
+  font-size: 17px;
+  line-height: 1.9;
+  margin: 18px 0 27px;
+}
+h3,
+h2 {
+  margin: 0;
+  font-size: 18px;
+}
+h2 {
+  font-size: 26px;
+}
+small,
+.sub {
+  font-size: 13px;
+  color: #9bafa8;
+  font-weight: 400;
+}
+h3 small {
+  margin-left: 12px;
+}
+.bottom {
+  position: relative;
+}
+.section {
+  padding-bottom: 14px;
+  flex-wrap: wrap;
+}
+.options {
+  font-size: 13px;
+  color: #bccbc4;
+  gap: 18px;
+}
+.options select,
+.options input,
+.dice {
+  padding: 4px 8px;
+  color: #e7e9dc;
+  margin-left: 4px;
+}
+input {
+  width: 88px;
+}
+.builds {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+.builds button {
+  position: relative;
+  background: linear-gradient(110deg, #24332fe8, #0d1719ec);
+  padding: 23px 17px;
+  text-align: left;
+  justify-content: flex-start;
+}
+.builds button:hover {
+  transform: translateY(-2px);
+}
+.builds span {
+  margin-left: auto;
+  align-self: flex-start;
+  color: var(--gold);
+}
+strong {
+  display: block;
+  font-size: 20px;
+}
+svg {
+  width: 47px;
+  height: 47px;
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+.stats {
+  display: flex;
+  gap: 28px;
+}
+.stats strong {
+  color: var(--gold);
+  font-size: 30px;
+}
+.prep {
+  padding: 0 3vw 22px;
+  background: radial-gradient(ellipse at 20% 0, #20302c, #0a1012 77%);
+}
+.prep header {
+  min-height: 68px;
+}
+.steps {
+  display: flex;
+  font-size: 13px;
+  gap: 25px;
+  color: #82908c;
+}
+.now {
+  color: var(--gold);
+  font-weight: 700;
+}
+.past,
+.on,
+.hp {
+  color: var(--mint);
+}
+.directive {
+  padding: 14px 10px;
+  color: var(--gold);
+}
+.directive span {
+  color: #97a6a3;
+  font: 13px monospace;
+}
+.columns {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr 0.94fr;
+  gap: 15px;
+  max-width: 1620px;
+  margin: auto;
+}
+section {
+  background: #101a1bde;
+  border: 1px solid var(--line);
+  padding: 18px;
+  border-radius: 6px;
+  min-width: 0;
+}
+.prep button {
+  padding: 7px 10px;
+  font-size: 14px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  grid-template-rows: repeat(2, 1fr);
+  gap: 4px;
+  aspect-ratio: 5/2;
+  margin: 14px 0;
+}
+.cell {
+  background: #0d1415;
+  color: #566161;
+  border-style: dashed;
+  min-width: 0;
+}
+.tile {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  line-height: 1.25;
+  background: linear-gradient(135deg, #395048, #1c302e);
+  border-color: #81b7a6a6;
+  font-size: 13px !important;
+  min-height: 0;
+  min-width: 0;
+  padding: 0 !important;
+}
+.tile img,
+.tile svg {
+  height: 56%;
+  max-width: 96%;
+  object-fit: contain;
+  min-height: 0;
+}
+.tile small {
+  color: var(--mint);
+  font-size: 11px;
+}
+.marked {
+  border-color: var(--gold) !important;
+  color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold);
+}
+.bad {
+  color: #ff8e76;
+}
+.inventory,
+.supply {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 10px 0;
+}
+.inventory button,
+.supply button {
+  text-align: left;
+}
+.inventory button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.inventory .on {
+  background: #1e322e;
+}
+.actions,
+.packs,
+.tabs {
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.packs button,
+.actions button,
+.tabs button {
+  font-size: 13px;
+  padding: 6px 9px;
+}
+.tabs button {
+  flex: 1;
+  padding: 8px 4px;
+}
+.tabs .on,
+.packs .on {
+  background: #254038;
+  border-color: #6aae97;
+}
+.sub {
+  margin: 10px 0 15px;
+  line-height: 1.6;
+}
+.recipe {
+  width: 100%;
+  text-align: left;
+  margin-bottom: 6px;
+}
+.recipe span {
+  color: var(--gold);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.recipe small,
+.fix small,
+.mission small {
+  display: block;
+  margin-top: 3px;
+}
+.recipe:disabled.on {
+  opacity: 1;
+  border-color: #619581;
+}
+.fix,
+.enemies > div {
+  border-bottom: 1px solid var(--line);
+  padding: 10px 0;
+}
+.fix .row {
+  margin-top: 8px;
+}
+.mission {
+  display: flex;
+  flex-direction: column;
+}
+.stage {
+  padding: 20px 14px;
+  background:
+    linear-gradient(90deg, #16211fcc, #0002),
+    url('../../../packages/modules/depth-combat/components/hud/combat-art/spectrum/routes/armory.webp')
+      center/cover;
+}
+.stage small {
+  color: var(--gold);
+  letter-spacing: 3px;
+}
+.drop {
+  color: var(--gold);
+  font-size: 14px;
+}
+.go {
+  margin-top: auto;
+  padding-top: 12px;
+}
+.go .big {
+  width: 100%;
+  font-size: 18px;
+  padding: 12px;
+}
+.mission .actions {
+  margin-top: 12px;
+}
+.arena,
+.overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #05080a;
+}
+canvas {
+  display: block;
+  width: min(100vw, 177.77778vh);
+  height: auto;
+  cursor: none;
+}
+.overlay {
+  background: #030908ce;
+  backdrop-filter: blur(6px);
+  z-index: 10;
+}
+.overlay section {
+  width: min(580px, 95vw);
+  padding: 26px;
+  max-height: 92vh;
+  overflow: auto;
+  background: #12201f;
+}
+.overlay p {
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+  font-size: 14px;
+}
+.overlay b {
+  display: inline-block;
+  width: 118px;
+  color: var(--gold);
+}
+@media (max-width: 1100px) {
+  .columns {
+    gap: 8px;
+  }
+  .prep {
+    padding: 0 12px;
+  }
+  section {
+    padding: 12px;
+  }
+  .builds {
+    grid-template-columns: 1fr 1fr;
+  }
+  .builds button {
+    padding: 12px;
+  }
+  .prep button {
+    font-size: 12px;
+  }
+  .steps {
+    gap: 12px;
+  }
+}
+@media (max-width: 850px) {
+  .columns {
+    grid-template-columns: 1fr 1fr;
+  }
+  .mission {
+    grid-column: span 2;
+  }
+  .steps,
+  .directive span {
+    display: none;
+  }
+}
+@media (max-width: 580px) {
+  .columns,
+  .builds {
+    grid-template-columns: 1fr;
+  }
+  .mission {
+    grid-column: auto;
+  }
+  .home {
+    padding: 0 18px 32px;
+  }
+  .options {
+    gap: 4px;
+  }
+  .lead p {
+    font-size: 14px;
+  }
+  .stats {
+    gap: 10px;
+  }
+  .prep header {
+    font-size: 13px;
+  }
+}
+@media (min-width: 851px) {
+  .columns {
+    align-items: start;
+  }
+  .mission {
+    position: sticky;
+    top: 10px;
+  }
+  .bench {
+    max-height: calc(100dvh - 145px);
+    overflow: auto;
+  }
+  .go {
+    padding-top: 16px;
+  }
+}
+@media (min-width: 851px) and (max-height: 820px) {
+  .prep header {
+    min-height: 52px;
+  }
+  .directive {
+    padding: 9px 4px;
+  }
+  .prep section {
+    padding: 12px;
+  }
+  .prep button {
+    padding: 5px 8px;
+    font-size: 13px;
+  }
+  .grid {
+    max-width: 375px;
+    margin: 10px 0;
+  }
+  .stage {
+    padding: 10px;
+  }
+  .drop,
+  .sub {
+    margin: 7px 0;
+  }
+  .mission .actions {
+    margin: 7px 0;
+  }
+  .enemies > div {
+    padding: 6px 0;
+  }
+  .bench {
+    max-height: calc(100dvh - 108px);
+  }
+  .go .big {
+    font-size: 16px;
+    padding: 10px;
+  }
+  .go {
+    padding-top: 7px;
+  }
+  .recipe small,
+  .mission small {
+    font-size: 12px;
+  }
+  .prep .inventory button {
+    font-size: 12px;
+  }
+}

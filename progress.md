@@ -1,5 +1,11 @@
 Original prompt: 用 TODO / DONE / GOAL 清单管理任务。继续开发，使用 AGY 和 CODEBUDDY 协作。
 
+## GOAL · 《余烬行动》生存构筑 Demo 试玩
+
+- **顺序**　先打通 Roguelite，再做剧情、关卡。G2 仍待审。弓弩与改装仅在独立 Demo 试验，保留原有三战和《最后防线》。
+- **TODO**　[本机试玩](http://127.0.0.1:5199/embers.html)（`pnpm dev:spectrum --port 5199`）。先空手开局，再用快捷构筑对比。真人确认蓄力时机、装填中断、维修和十格配装取舍。随后 Codex 定向调参。
+- **DONE**　两房、三波、四把武器、八条改装与八件配件、合成拆解、救急、撤退与自动整备存档。独立生产入口浏览器测试 `tests/e2e/embers.mjs` 用种子 211 完成 11 击杀通关，另测盾卫、再生、读档重战、死亡和四套快捷构筑。资源规则见 `tests/embers.test.ts`，设计和实装的差异以试玩为准。
+
 ## GOAL · 《最后防线》Roguelite 生存试玩
 
 - **独立试玩**　`pnpm dev:spectrum` 后访问 `/survival.html`。五波守点，八种随机强化，生命、弹药与刀耐久跨波保留。原三战和 G2 状态不变。
