@@ -900,9 +900,20 @@ try {
   await page.keyboard.press('f');
   const swept = await advance(570);
   assert.equal(swept.knife, stagger.knife);
-  assert.ok(swept.enemies[0].proneMs > 0);
-  assert.ok(swept.enemies.slice(1).every((e,i) => e.stunMs > 0 &&
-    e.distance > stagger.enemies[i+1].distance + 1 && e.hp < stagger.enemies[i+1].hp));
+  {
+    // Living enemies sort by depth. The untouched rear neighbor now comes first.
+    const afterKickById = new Map(swept.enemies.map(e => [e.uid, e]));
+    assert.ok(afterKickById.get(first.uid).proneMs > 0);
+    const neighbors = stagger.enemies.filter(e => e.uid !== first.uid);
+    const near = neighbors.find(e => Math.hypot(e.distance, e.lanePosition) <= 2);
+    const rear = neighbors.find(e => Math.hypot(e.distance, e.lanePosition) > 2);
+    assert.ok(near && rear, 'fixture must straddle the two metre sweep');
+    const hit = afterKickById.get(near.uid), safe = afterKickById.get(rear.uid);
+    assert.ok(hit.stunMs > 0 && hit.distance > near.distance + 1 && hit.hp < near.hp);
+    assert.equal(safe.hp, rear.hp);
+    assert.equal(safe.stunMs, 0);
+    assert.ok(safe.distance <= rear.distance + .01);
+  }
   await page.screenshot({ path: path.join(runDir, 'squad-kick.png') });
   await page.keyboard.press('Tab');
   await page.getByRole('button', { name: '退出', exact: true }).click({ force: true });

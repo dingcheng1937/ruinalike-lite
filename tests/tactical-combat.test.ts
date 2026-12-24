@@ -876,15 +876,22 @@ test('drill kick excludes rear, far, outside the cone and behind solid cover', (
   const { p, e } = corridorFight();
   e.distance = -1;
   assert.equal(p.inKickArc(e), false);
-  e.distance = 3.01;
+  e.distance = 2;
+  assert.equal(p.inKickArc(e), true);
+  e.distance = 2.01;
   assert.equal(p.inKickArc(e), false);
   e.distance = 1;
-  e.lanePosition = 1.8;
+  e.lanePosition = Math.tan(35 * Math.PI / 180);
+  assert.equal(p.inKickArc(e), true);
+  e.lanePosition += .001;
   assert.equal(p.inKickArc(e), false);
+  p.yaw = 20;
+  assert.equal(p.inKickArc(e), true);
+  p.yaw = 0;
   const box = p.boxAt(0);
   p.x = e.lanePosition = box.x;
   p.z = box.z - 1.4;
-  e.distance = 2.8;
+  e.distance = 1.95;
   assert.equal(p.inKickArc(e), false);
   p.damageBox(0, 100);
   assert.equal(p.inKickArc(e), true);
@@ -1136,4 +1143,36 @@ test('thrower seeks a box after the first throw and exposes itself before throwi
     }
   }
   assert.ok(hidden && peeked);
+});
+
+test('barrel uses a two metre ground circle including lateral offset, with no distant effects', () => {
+  const {c} = corridorFight(4);
+  c.props.push({id:'oil', lane:1, kind:'barrel', distance:4, triggered:false});
+  const [near, edge, side, rear] = c.enemies;
+  for (const foe of c.enemies) {
+    foe.lanePosition = 1.45;
+    foe.distance = 4;
+  }
+  edge.distance = 6;
+  side.lanePosition = -.56;
+  side.shieldHp = 90;
+  rear.distance = 6.01;
+  const before = [side,rear].map(o => ({ ...o }));
+  const hits = c.triggerProp('oil').filter(e => e.kind === 'aoe');
+  assert.deepEqual(hits.map(h=>h.enemyUid),[near.uid,edge.uid]);
+  assert.ok(near.burnTimer && edge.burnTimer && near.hp < edge.hp);
+  assert.deepEqual([side,rear],before);
+  assert.deepEqual(c.triggerProp('oil'),[]);
+});
+
+test('kick never interrupts an attacker in the second rank', () => {
+  const {c,e} = frontRank(2);
+  e.downMs = 900;
+  const rear = c.enemies[1];
+  rear.distance = rear.visualDistance = 2.2;
+  rear.chargeMs = 150;
+  const before = {...rear};
+  c.triggerExecute();
+  c.step(.24);
+  assert.deepEqual(rear,before);
 });

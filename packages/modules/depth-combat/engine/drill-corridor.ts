@@ -176,7 +176,7 @@ export class DrillCorridor extends CorridorMovement {
   inKickArc(e: ArenaEnemy) {
     const dx = (e.lanePosition ?? 0) - this.x;
     const angle = Math.atan2(dx, e.distance) * 180 / Math.PI - this.yaw;
-    return Math.hypot(dx, e.distance) <= 3 && Math.abs(angle) <= 60 && this.reachable(e);
+    return Math.hypot(dx, e.distance) <= 2 && Math.abs(angle) <= 35 && this.reachable(e);
   }
 
   // Keep the same lateral order while the player strafes. Only three bodies fit abreast.

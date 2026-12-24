@@ -1,4 +1,4 @@
-import { projectTacticalEnemy, TACTICAL_ROOMS, type TacticalRoom } from '../../../combat-space/tactical-projection.ts';
+import { projectTacticalEnemy, TACTICAL_LANE_WIDTH, TACTICAL_ROOMS, type TacticalRoom } from '../../../combat-space/tactical-projection.ts';
 import { DrillCorridor, axePoint } from './drill-corridor.ts';
 import type { GridCaseCatalog } from '../../../schema/grid-case.ts';
 import { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
@@ -2069,8 +2069,12 @@ export class FpsArenaEngine {
         isCrit: true,
       });
       for (const foe of this.livingEnemies) {
-        const distDiff = Math.abs(foe.distance - prop.distance);
-        const falloff = distDiff <= 2.8 ? 1 : distDiff <= 5.2 ? 0.68 : 0.4;
+        const radius = Math.hypot(
+          (foe.lanePosition ?? 0) - prop.lane * TACTICAL_LANE_WIDTH,
+          foe.distance - prop.distance,
+        );
+        if (radius > 2) continue;
+        const falloff = radius <= 1 ? 1 : 1 - 0.6 * (radius - 1);
         const dmg = Math.round(88 * falloff);
         const stanceLoss = Math.round(36 * falloff);
         if (foe.shieldHp > 0 && this.blindMs <= 0) {
