@@ -71,3 +71,35 @@ export function startArena(input: ArenaStart) {
   combat.enableCorridor(input.corridorSeed ?? input.seed, input.room);
   return combat;
 }
+
+export type Survivor = import('./fps-arena-engine.ts').CorridorSurvivor & {limbBreakHits?:number};
+export function restoreEnemies(arena: FpsArenaEngine, remaining: Survivor[]) {
+  const byUid = new Map(remaining.map((e) => [e.uid, e]));
+  for (const e of arena.enemies) {
+    const saved = byUid.get(e.uid);
+    if (!saved || saved.specId !== e.spec.id) {
+      e.hp = 0;
+      continue;
+    }
+    e.hp = Math.min(e.spec.maxHp, saved.hp);
+    e.shieldHp = Math.min(e.spec.maxShield ?? 0, saved.shieldHp);
+    if (saved.limbBreakHits) {
+      e.spec = { ...e.spec, limbBreakHits: saved.limbBreakHits };
+      e.limbHits = { ...saved.limbHits };
+    }
+    if (e.spec.limbBreakHits && saved.limbHits.hand >= e.spec.limbBreakHits) {
+      e.spec = {
+        ...e.spec,
+        ranged: false,
+        range: 1.6,
+        parts: e.spec.parts.filter((part) => part !== 'hand'),
+      };
+    }
+  }
+}
+
+export function survivingEnemies(arena:FpsArenaEngine) {
+  return arena.buildBattleReport().remainingEnemies?.map(e => ({
+    ...e, limbBreakHits:arena.enemies.find(enemy => enemy.uid===e.uid)?.spec.limbBreakHits,
+  }));
+}

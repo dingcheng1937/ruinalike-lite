@@ -21,7 +21,9 @@ import { diagnoseCaseAttachments, FPS_RUN_PRESETS, type FpsRunPresetId } from '.
 import { BENCHMARK_SEEDS, type FpsRunController } from '../../engine/fps-run';
 import { CORRIDOR_MUTATORS } from '../../engine/fps-arena-engine';
 
-const props = defineProps<{ run: FpsRunController; standalone: boolean }>();
+type KitSession = Pick<FpsRunController, 'board'|'catalog'|'lockedIngredients'|'nextWave'|'hp'|'knife'|'stageIndex'|'seed'> &
+  Partial<Pick<FpsRunController,'activePreset'|'salvageTrayItem'|'maxKnife'>> & {totalStages:number};
+const props = defineProps<{ run: KitSession; standalone: boolean; custom?:boolean }>();
 const emit = defineEmits<{
   change: [];
   exit: [];
@@ -130,6 +132,7 @@ function craft(f: Formula) {
   refresh(error || '合成成功 · ' + def(f.result).name);
 }
 function salvage(mode: 'ammo' | 'knife') {
+  if (!run.salvageTrayItem) return;
   const res = run.salvageTrayItem(selected.value, mode);
   if (res.ok) {
     organizeLoot(board.value);
@@ -413,7 +416,8 @@ defineExpose({
         <button @click="panel = 'options'">设置</button>
         <button v-if="standalone" data-testid="spectrum-exit-title" @click="emit('exit')">返回标题</button>
       </header>
-      <nav v-if="run.stageIndex === 0" :inert="carrying">
+      <slot v-if="custom" name="controls" :busy="carrying" :selected="current" :refresh="refresh" />
+      <nav v-else-if="run.stageIndex === 0" :inert="carrying">
         <small>起始配置</small>
         <button
           :class="{ active: !run.activePreset }"
@@ -590,11 +594,11 @@ defineExpose({
           <button @click="toggleLock">{{ locked.has(selected) ? '解除锁定' : '锁定合成' }}</button>
           <template
             v-if="
-              inventory && !isBag(current) && !locked.has(selected) && (def(current).stackLimit ?? 1) === 1
+              !custom && inventory && !isBag(current) && !locked.has(selected) && (def(current).stackLimit ?? 1) === 1
             "
           >
             <button @click="salvage('ammo')">拆成弹药</button>
-            <button :disabled="run.knife >= run.maxKnife" @click="salvage('knife')">拆解修刀</button>
+            <button :disabled="run.knife >= (run.maxKnife ?? 100)" @click="salvage('knife')">拆解修刀</button>
           </template>
         </div>
       </div>
@@ -669,7 +673,7 @@ defineExpose({
           <h2>行动设置</h2>
           <p>画面风格</p>
           <slot />
-          <template v-if="!run.stageIndex"
+          <template v-if="!custom && !run.stageIndex"
             ><p>切换种子将重置本局整备</p>
             <div class="ops">
               <button v-for="n in BENCHMARK_SEEDS" :key="n" @click="emit('seed', n)">#{{ n }}</button>

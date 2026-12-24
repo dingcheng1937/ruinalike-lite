@@ -2,10 +2,10 @@ import { applyClues } from './clues.ts';
 import type { HeadlessModuleHooks } from '../../core/engine/module-hooks.ts';
 import { AttacheCaseBoard } from '../../shared/case/engine/case-board.ts';
 import { GRID_CASE_MODULE_ID } from '../../shared/case/id.ts';
-import { configuredWave, startArena } from '../depth-combat/engine/corridor-adapter.ts';
+import { configuredWave, startArena, restoreEnemies, survivingEnemies, type Survivor } from '../depth-combat/engine/corridor-adapter.ts';
 import type {
   ArenaWaveDef,
-  CorridorSurvivor,
+
   FpsArenaEngine,
 } from '../depth-combat/engine/fps-arena-engine.ts';
 
@@ -17,7 +17,7 @@ export interface CorridorBattle {
   more: boolean;
   notices: string[];
 }
-type Survivor = CorridorSurvivor & { limbBreakHits?: number };
+
 interface EncounterState {
   wave: number;
   cleared?: boolean;
@@ -30,31 +30,6 @@ export interface CorridorState {
 }
 function initial(): CorridorState {
   return { knife: 100, magazines: {}, encounters: {} };
-}
-
-function restoreEnemies(arena: FpsArenaEngine, remaining: Survivor[]) {
-  const byUid = new Map(remaining.map((e) => [e.uid, e]));
-  for (const e of arena.enemies) {
-    const saved = byUid.get(e.uid);
-    if (!saved || saved.specId !== e.spec.id) {
-      e.hp = 0;
-      continue;
-    }
-    e.hp = Math.min(e.spec.maxHp, saved.hp);
-    e.shieldHp = Math.min(e.spec.maxShield ?? 0, saved.shieldHp);
-    if (saved.limbBreakHits) {
-      e.spec = { ...e.spec, limbBreakHits: saved.limbBreakHits };
-      e.limbHits = { ...saved.limbHits };
-    }
-    if (e.spec.limbBreakHits && saved.limbHits.hand >= e.spec.limbBreakHits) {
-      e.spec = {
-        ...e.spec,
-        ranged: false,
-        range: 1.6,
-        parts: e.spec.parts.filter((part) => part !== 'hand'),
-      };
-    }
-  }
 }
 
 // Walkthrough steps explicitly choose a branch. No simulated result is accepted from the browser.
@@ -131,10 +106,7 @@ export const corridorFpsHooks: HeadlessModuleHooks = {
         } else if (outcome === 'evacuated') {
           state.encounters[key] = {
             wave: i,
-            remaining: arena.buildBattleReport().remainingEnemies?.map((e) => ({
-              ...e,
-              limbBreakHits: arena.enemies.find((enemy) => enemy.uid === e.uid)?.spec.limbBreakHits,
-            })),
+            remaining: survivingEnemies(arena),
           };
         }
         ctx.setFlag('status.hp', hp);
