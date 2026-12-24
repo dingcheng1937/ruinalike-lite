@@ -9,7 +9,8 @@ Original prompt: 用 TODO / DONE / GOAL 清单管理任务。继续开发，使�
 - **DONE**　复查初始耐久与保底补给，钢管 2 点耐久仍可挥击。341 项单测和走廊生产联调通过。
 - **DONE**　M4 镜头改为合成画面旋转，举枪或减弱动态效果时归零。生产版禁 WebGL，纯近战、输入缓冲和降级测试通过。
 - **DONE**　四套初始配装同屏，更新近战操作说明。主游戏、Spectrum 与走廊联调生产回归通过。
-- **TODO · 真人试玩**　A 贴身与连打强度，B 连打三战的镜头与轮攻节奏。
+- **TODO · 真人试玩**　A [贴身与连打强度](http://127.0.0.1:5176/?drill=squad&kit=melee&room=wide_hall)，B [三战镜头与轮攻节奏](http://127.0.0.1:5176/?kit=melee)。[验收记录](artifacts/reports/melee/gate.md)
+- **TODO · 下一卡**　真人反馈后由 Codex 高推理档复核轻击压制、武器耐久和镜头，不自动冻结 Schema。
 
 ## GOAL · 基于现有框架开发，先跑通 Roguelite，再做剧情与关卡
 
