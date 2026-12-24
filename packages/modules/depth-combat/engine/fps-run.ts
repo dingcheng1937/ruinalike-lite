@@ -64,6 +64,8 @@ export interface StageRunReport {
   stageLabel: string;
   report: ArenaBattleReport;
   routeTitle?: string;
+  weapons: string[];
+  draftTitle?: string;
 }
 
 export interface RunSummary {
@@ -129,7 +131,7 @@ const DRAFT_POOL: readonly RunDraftOption[] = [
     title: '星界魔杖',
     tag: '多目标追踪',
     shapeLabel: '2×2 格',
-    desc: '右键扫瞄锁定最多 6 个目标，松开齐射穿甲追踪飞弹引爆过载。',
+    desc: '右键扫描锁定最多 6 个目标，左键齐射穿甲追踪飞弹引爆过载。',
     rarity: 'weapon',
   },
   {
@@ -205,7 +207,7 @@ export class FpsRunController {
   readonly catalog: GridCaseCatalog;
   readonly board: AttacheCaseBoard;
   readonly seed: number;
-  private readonly rng: () => number;
+  private readonly encounterRng: () => number;
 
   phase: FpsRunPhase = 'prep';
   stageIndex = 0;
@@ -227,7 +229,7 @@ export class FpsRunController {
 
   constructor(seed = 42, catalog?: GridCaseCatalog) {
     this.seed = seed;
-    this.rng = makeSeededRng(seed);
+    this.encounterRng = makeSeededRng(seed);
     this.catalog = catalog ?? createFpsRunCatalog();
     this.board = new AttacheCaseBoard(this.catalog);
     applyFpsRunPresetToBoard(this.board, 'precision_exec');
@@ -235,11 +237,11 @@ export class FpsRunController {
   }
 
   private jitterDist(base: number): number {
-    return Number((base + (this.rng() * 1.1 - 0.5)).toFixed(1));
+    return Number((base + (this.encounterRng() * 1.1 - 0.5)).toFixed(1));
   }
 
   private pickMutator(): CorridorMutatorId {
-    const idx = Math.floor(this.rng() * MUTATOR_KEYS.length);
+    const idx = Math.floor(this.encounterRng() * MUTATOR_KEYS.length);
     return MUTATOR_KEYS[Math.min(MUTATOR_KEYS.length - 1, Math.max(0, idx))];
   }
 
@@ -261,7 +263,7 @@ export class FpsRunController {
         sceneKey: 'armory',
         title: '军械重火库',
         tag: '重火 / 破盾线',
-        desc: '遭遇能量盾卫与飞斧投掷手，战后解锁 X-09 电磁轨炮、超导核与穿甲弹。',
+        desc: '遭遇能量盾卫与飞斧投掷手，入场前领取 X-09 电磁轨炮、超导核与穿甲弹。',
         tradeoffNote: '放弃魔导元素装备与草药补给，优先强化穿甲破盾。',
         mutator: mArmory,
         rewards: [
@@ -289,7 +291,7 @@ export class FpsRunController {
         sceneKey: 'arcane',
         title: '异常魔导室',
         tag: '元素 / 控再生',
-        desc: '遭遇再生体精英与高速幼体，战后解锁凛冬冰霜、炽炎法典与精密零件。',
+        desc: '遭遇再生体精英与高速幼体，入场前领取凛冬冰霜、炽炎法典与精密零件。',
         tradeoffNote: '放弃重火破甲线，优先补齐冰火异常与燃烧压制。',
         mutator: mArcane,
         rewards: [
@@ -319,7 +321,7 @@ export class FpsRunController {
         sceneKey: 'safehouse',
         title: '黑市改装间',
         tag: '混搭 / 跨系遗物',
-        desc: '遭遇投掷手与能量盾卫，战后奖励跨系遗物与高频火力补充。',
+        desc: '遭遇高速幼体与投掷手，入场前领取跨系遗物与高频火力补充。',
         tradeoffNote: '没有恢复草药，但可立刻搭建「实弹 × 元素」混搭。',
         mutator: mMarket,
         rewards: [
@@ -330,11 +332,11 @@ export class FpsRunController {
         nextWave: {
           key: 'run_s2_market',
           label: '黑市暗廊 · 交叉火网',
-          desc: '盾卫掩护后排飞斧手，击爆电箱制造麻痹窗口并抢先断斧。',
+          desc: '幼体从近处扑来。击爆电箱拖住它，给拦截后排飞斧留出时间。',
           mutator: mMarket,
           props: [{ kind: 'electric_box', distance: 5.9, lane: -1 }],
           enemies: [
-            { spec: ENEMY_SPECS.shield_guard, distance: this.jitterDist(5.0) },
+            { spec: ENEMY_SPECS.latcher, distance: this.jitterDist(4.2) },
             { spec: ENEMY_SPECS.thrower, distance: this.jitterDist(8.3) },
           ],
         },
@@ -347,7 +349,7 @@ export class FpsRunController {
       key: 'run_s3_final',
       room: 'junction',
       label: '核心封锁线 · 交叉终战',
-      desc: '感染者 + 投掷手 + 未知重甲电锯精英（半血二阶段狂暴）：利用油桶与电箱连锁清场！',
+      desc: '感染者与投掷手掩护重甲电锯精英。瞄准头部或用穿甲武器破甲，半血后精英会狂暴。',
       mutator,
       props: [
         { kind: 'barrel', distance: 5.5, lane: -1 },
@@ -356,12 +358,13 @@ export class FpsRunController {
       enemies: [
         { spec: ENEMY_SPECS.infected, distance: this.jitterDist(4.8) },
         { spec: ENEMY_SPECS.thrower, distance: this.jitterDist(8.6) },
-        { spec: ENEMY_SPECS.brute, distance: this.jitterDist(9.4) },
+        { spec: { ...ENEMY_SPECS.brute, hidden: false }, distance: this.jitterDist(9.4) },
       ],
     };
   }
 
   private buildDraftOptions(): RunDraftOption[] {
+    const rewardRng = makeSeededRng(this.seed ^ (0x51a7 + this.stageIndex));
     const owned = new Set([...this.board.placed, ...this.board.tray].map((i) => i.id));
     const relics = DRAFT_POOL.filter(
       (o) => o.rarity === 'relic' && !this.draftPickedIds.has(o.id) && !owned.has(o.itemId),
@@ -376,7 +379,7 @@ export class FpsRunController {
     const shuffle = <T,>(arr: T[]): T[] => {
       const copy = [...arr];
       for (let i = copy.length - 1; i > 0; i--) {
-        const j = Math.floor(this.rng() * (i + 1));
+        const j = Math.floor(rewardRng() * (i + 1));
         [copy[i], copy[j]] = [copy[j], copy[i]];
       }
       return copy;
@@ -401,11 +404,12 @@ export class FpsRunController {
     if (stageIndex === 0) {
       const pool = this.buildStageTwoRoutePool();
       // Deterministic seed-driven 2-of-3 selection
-      const dropIdx = Math.floor(this.rng() * pool.length);
+      const dropIdx = Math.floor(this.encounterRng() * pool.length);
       return pool.filter((_, idx) => idx !== dropIdx).slice(0, 2);
     }
 
     const finalMutator = this.pickMutator();
+    const finalWave = this.buildFinalWave(finalMutator);
     return [
       {
         id: 'safehouse',
@@ -422,7 +426,7 @@ export class FpsRunController {
         ],
         repairKnife: 30,
         healHp: 25,
-        nextWave: this.buildFinalWave(finalMutator),
+        nextWave: finalWave,
       },
       {
         id: 'armory',
@@ -437,7 +441,7 @@ export class FpsRunController {
           { itemId: 'flux_core', count: 1, label: '超导核' },
           { itemId: 'disrupt_core', count: 1, label: '截击机芯' },
         ],
-        nextWave: this.buildFinalWave(finalMutator),
+        nextWave: finalWave,
       },
     ];
   }
@@ -454,7 +458,39 @@ export class FpsRunController {
     return ok;
   }
 
-  /** Salvages an unplaced tray item into needed ammo or knife durability to prevent dead grid clutter. */
+  /** Move the existing stack, never mint a second item when the case is full. */
+  placeFirstFit(uid: string): boolean {
+    if (this.phase !== 'prep' && this.phase !== 'draft' && this.phase !== 'route') return false;
+    const item = this.board.tray.find(t => t.uid === uid);
+    if (!item) return false;
+    const attachment = !!this.board.getDef(item)?.adjacencyMod;
+    let fallback: [number, number, number] | undefined;
+    for (let rot = 0; rot < 4; rot++) {
+      for (let y = 0; y < this.board.rows; y++) {
+        for (let x = 0; x < this.board.cols; x++) {
+          if (!this.board.canPlaceDefAt(item.id, x, y, rot).ok) continue;
+          if (attachment) {
+            // Prefer a live star without moving any item the player already positioned.
+            const trial = this.board.preview(uid, x, y, rot);
+            if (!trial.board.beltLinks().some(link => link.sourceUid === uid)) {
+              fallback ??= [x, y, rot];
+              continue;
+            }
+          }
+          return this.board.placeFromTray(uid, x, y, rot).ok;
+        }
+      }
+    }
+    return !!fallback && this.board.placeFromTray(uid, ...fallback).ok;
+  }
+
+  private grant(itemId: string, count: number): void {
+    const stacks = new Set(this.board.addItemToTray(itemId, count));
+    if ((this.board.getDef(itemId)?.stackLimit ?? 1) > 1) {
+      for (const item of stacks) this.placeFirstFit(item.uid);
+    }
+  }
+
   salvageTrayItem(
     uid: string,
     mode: 'ammo' | 'knife',
@@ -464,6 +500,7 @@ export class FpsRunController {
     if (idx < 0) return { ok: false, note: '只能拆解备品托盘中的物品' };
     const item = this.board.tray[idx];
     const def = this.board.getDef(item);
+    if ((def?.stackLimit ?? 1) > 1) return { ok: false, note: '弹药不能重复拆解' };
     this.board.tray.splice(idx, 1);
 
     if (mode === 'knife') {
@@ -489,11 +526,7 @@ export class FpsRunController {
       count = 3;
       label = '12G 霰弹 ×3';
     }
-    const added = this.board.addItemToTray(ammoId, count);
-    const auto = this.board.autoPlaceInBoard(ammoId);
-    if (auto.ok && added[0]) {
-      this.board.tray = this.board.tray.filter((t) => t.uid !== added[0].uid);
-    }
+    this.grant(ammoId, count);
     return {
       ok: true,
       note: `已拆解「${def?.name ?? item.id}」，换得 ${label}`,
@@ -502,6 +535,7 @@ export class FpsRunController {
 
   /** Transactional craft: consumes ingredients only when the crafted item successfully enters tray/board. */
   craftRecipe(recipeId: string): { ok: boolean; reason?: string; resultId?: string } {
+    if (this.phase !== 'prep') return { ok: false, reason: '只能在整备时合成' };
     const recipe = this.catalog.recipes?.find((r) => r.id === recipeId);
     if (!recipe) return { ok: false, reason: '未知配方' };
 
@@ -514,13 +548,7 @@ export class FpsRunController {
       return { ok: false, reason: commit.reason ?? '合成失败已回滚' };
     }
 
-    const inst = this.board.tray.find((t) => t.uid === commit.uid);
-    if (inst) {
-      const auto = this.board.autoPlaceInBoard(inst.id);
-      if (auto.ok) {
-        this.board.tray = this.board.tray.filter((t) => t.uid !== inst.uid);
-      }
-    }
+    if (commit.uid) this.placeFirstFit(commit.uid);
     return { ok: true, resultId: recipe.resultId };
   }
 
@@ -553,6 +581,7 @@ export class FpsRunController {
   }
 
   startCombat(mode: 'run' | 'practice' = 'run'): FpsArenaEngine {
+    if (this.phase !== 'prep') throw new Error('必须先整备才能开战');
     this.ensurePlayableReserve();
     const combat = new FpsArenaEngine(this.catalog, {
       existingBoard: this.board,
@@ -564,7 +593,7 @@ export class FpsRunController {
       initialHp: this.hp,
       maxHp: this.maxHp,
       initialKnife: this.knife,
-      rng: this.rng,
+      rng: makeSeededRng(this.seed ^ (0x473a + this.stageIndex)),
     });
     if (mode === 'practice') combat.enableDrillCorridor(42);
     else combat.enableCorridor(this.seed + this.stageIndex * 10007);
@@ -575,7 +604,7 @@ export class FpsRunController {
 
   completeCombat(): StageRunReport | null {
     const combat = this.activeCombat;
-    if (!combat) return null;
+    if (!combat || this.phase !== 'combat' || !combat.outcome) return null;
     this.hp = Math.max(0, Math.round(combat.hp));
     this.knife = Math.max(0, Math.round(combat.knife));
 
@@ -584,11 +613,12 @@ export class FpsRunController {
       stageLabel: this.nextWave.label,
       report: combat.buildBattleReport(),
       routeTitle: this.selectedRouteTitle || undefined,
+      weapons: combat.slots.filter(s => s.kind === 'weapon').map(s => s.label),
     };
     this.reports.push(stageReport);
     this.activeCombat = null;
 
-    if (combat.outcome === 'defeated' || this.hp <= 0) {
+    if (combat.outcome !== 'victory' || this.hp <= 0) {
       this.outcome = 'defeated';
       this.phase = 'ended';
       return stageReport;
@@ -615,20 +645,9 @@ export class FpsRunController {
     const option = this.currentDrafts.find((d) => d.id === draftId);
     if (!option) return false;
     this.draftPickedIds.add(option.id);
+    if (this.latestReport) this.latestReport.draftTitle = option.title;
     this.board.addItemToTray(option.itemId, 1);
-    if (option.extraItemId) {
-      const def = this.board.getDef(option.extraItemId);
-      const count = option.extraCount ?? 1;
-      if (def?.stackLimit && def.stackLimit > 1) {
-        const added = this.board.addItemToTray(option.extraItemId, count);
-        const auto = this.board.autoPlaceInBoard(option.extraItemId);
-        if (auto.ok && added[0]) {
-          this.board.tray = this.board.tray.filter((t) => t.uid !== added[0].uid);
-        }
-      } else {
-        this.board.addItemToTray(option.extraItemId, count);
-      }
-    }
+    if (option.extraItemId) this.grant(option.extraItemId, option.extraCount ?? 1);
     this.currentDrafts = [];
     this.currentRoutes = this.buildRouteChoicesForStage(this.stageIndex);
     this.phase = 'route';
@@ -637,6 +656,7 @@ export class FpsRunController {
 
   skipDraftForRest(): void {
     if (this.phase !== 'draft') return;
+    if (this.latestReport) this.latestReport.draftTitle = '休整';
     this.hp = Math.min(this.maxHp, this.hp + 15);
     this.knife = Math.min(this.maxKnife, this.knife + 12);
     this.currentDrafts = [];
@@ -649,21 +669,7 @@ export class FpsRunController {
     const choice = this.currentRoutes.find((r) => r.id === routeId);
     if (!choice) return false;
 
-    for (const rw of choice.rewards) {
-      const def = this.board.getDef(rw.itemId);
-      if (!def) continue;
-      if (def.stackLimit && def.stackLimit > 1) {
-        const added = this.board.addItemToTray(rw.itemId, rw.count);
-        const auto = this.board.autoPlaceInBoard(rw.itemId);
-        if (auto.ok && added[0]) {
-          this.board.tray = this.board.tray.filter((t) => t.uid !== added[0].uid);
-        }
-      } else {
-        for (let i = 0; i < rw.count; i++) {
-          this.board.addItemToTray(rw.itemId, 1);
-        }
-      }
-    }
+    for (const rw of choice.rewards) this.grant(rw.itemId, rw.count);
     if (choice.repairKnife) {
       this.knife = Math.min(this.maxKnife, this.knife + choice.repairKnife);
     }
@@ -673,10 +679,7 @@ export class FpsRunController {
 
     this.stageIndex += 1;
     this.selectedRouteTitle = choice.title;
-    this.nextWave =
-      this.stageIndex >= this.totalStages - 1
-        ? this.buildFinalWave(choice.mutator ?? this.pickMutator())
-        : choice.nextWave;
+    this.nextWave = choice.nextWave;
     this.currentRoutes = [];
     this.phase = 'prep';
     return true;
@@ -747,24 +750,7 @@ export class FpsRunController {
   }
 
   restart(seed = this.seed): void {
-    const fresh = new FpsRunController(seed, this.catalog);
-    Object.assign(this, { seed: fresh.seed });
-    this.board.placed = fresh.board.placed;
-    this.board.tray = fresh.board.tray;
-    this.board.rebuildOccupancy();
-    this.phase = 'prep';
-    this.stageIndex = 0;
-    this.hp = 100;
-    this.knife = 60;
-    this.outcome = null;
-    this.activePreset = 'precision_exec';
-    this.activeCombat = null;
-    this.reports = [];
-    this.currentDrafts = [];
-    this.currentRoutes = [];
-    this.selectedRouteTitle = '';
-    this.emergencyNote = '';
-    this.draftPickedIds.clear();
-    this.nextWave = fresh.nextWave;
+    // Replace the board (including undo history), encounter RNG and every per-run field.
+    Object.assign(this, new FpsRunController(seed, this.catalog));
   }
 }

@@ -389,3 +389,125 @@ test('formal corridor preserves the loading bay, full grab damage and four-press
   assert.equal(c.struggle()?.kind, 'safe');
   assert.equal(c.grabbedByUid, null);
 });
+
+function reachDraft(run: FpsRunController, shoot = false) {
+  const c = run.startCombat();
+  assert.equal(run.completeCombat(), null, 'a live wave cannot be skipped');
+  if (shoot) c.fireWeapon(c.activeSpecs.sls_pistol, [{enemyUid: c.enemies[0].uid, part: 'body'}]);
+  c.outcome = 'victory';
+  assert.ok(run.completeCombat());
+  assert.equal(run.completeCombat(), null);
+  run.advanceFromReport();
+  assert.equal(run.currentDrafts.length, 3);
+}
+
+function inventory(run: FpsRunController, id: string) {
+  return [...run.board.placed, ...run.board.tray]
+    .filter(item => item.id === id)
+    .reduce((sum, item) => sum + (item.count ?? 1), 0);
+}
+
+test('ammunition is conserved on all three reward paths, including a full case', () => {
+  for (const mode of ['empty', 'partial', 'full']) {
+    const run = new FpsRunController(17);
+    reachDraft(run);
+    run.skipDraftForRest();
+    run.chooseRoute(run.currentRoutes[0].id);
+    reachDraft(run);
+    run.skipDraftForRest();
+    const board = run.board;
+    board.placed = [];
+    board.tray = [];
+    board.rebuildOccupancy();
+    if (mode === 'partial') {
+      const stack = board.addItemToTray('heavy_round', 5)[0];
+      assert.ok(board.placeFromTray(stack.uid, 0, 0).ok);
+    }
+    if (mode === 'full') {
+      for (let i = 0; i < 28; i++) assert.ok(board.autoPlaceInBoard('green_herb').ok);
+    }
+    const before = inventory(run, 'heavy_round');
+    assert.ok(run.chooseRoute('armory'));
+    assert.equal(run.chooseRoute('armory'), false);
+    assert.equal(inventory(run, 'heavy_round'), before + 6);
+    const reserve = board.tray.find(i => i.id === 'heavy_round');
+    if (mode === 'full') {
+      assert.equal(reserve?.count, 6);
+      assert.equal(run.placeFirstFit(reserve!.uid), false);
+      assert.equal(run.salvageTrayItem(reserve!.uid, 'ammo').ok, false);
+      assert.equal(inventory(run, 'heavy_round'), 6);
+    } else assert.equal(reserve, undefined);
+  }
+
+  const run = new FpsRunController(17);
+  const before = inventory(run, 'pistol_round');
+  assert.ok(run.salvageTrayItem(run.board.tray[0].uid, 'ammo').ok);
+  assert.equal(inventory(run, 'pistol_round'), before + 6);
+  reachDraft(run);
+  const option = run.currentDrafts[0];
+  run.currentDrafts = [{ ...option, extraItemId: 'heavy_round', extraCount: 6 }];
+  assert.ok(run.chooseDraft(option.id));
+  assert.equal(inventory(run, 'heavy_round'), 6);
+});
+
+test('same seed replays encounters and offers regardless of combat RNG or restart history', () => {
+  const run = new FpsRunController(17);
+  const play = (shoot: boolean) => {
+    const waves = [];
+    const offers = [];
+    for (let i = 0; i < 2; i++) {
+      waves.push(run.nextWave);
+      reachDraft(run, shoot);
+      offers.push(run.currentDrafts.map(d => d.id));
+      run.skipDraftForRest();
+      offers.push(run.currentRoutes.map(r => r.id));
+      const next = run.currentRoutes[0];
+      assert.ok(run.chooseRoute(next.id));
+      assert.deepEqual(run.nextWave, next.nextWave);
+    }
+    return { waves: [...waves, run.nextWave], offers };
+  };
+  const expected = play(false);
+  run.restart(91);
+  play(true);
+  run.restart(17);
+  assert.equal(run.latestReport, null);
+  assert.equal(run.hp, 100);
+  assert.equal(run.knife, 60);
+  assert.equal(inventory(run, 'pistol_round'), 20);
+  assert.deepEqual(play(true), expected);
+});
+
+test('rest, active relic and battle losses carry into the final encounter', () => {
+  const run = new FpsRunController(17);
+  run.hp = 60;
+  run.knife = 30;
+  reachDraft(run);
+  run.skipDraftForRest();
+  assert.equal(run.hp, 75);
+  assert.equal(run.knife, 42);
+  run.chooseRoute(run.currentRoutes[0].id);
+  const board = run.board;
+  const star = board.addItemToTray('frost_mag')[0];
+  const shotgun = board.placed.find(i => i.id === 'm870_shotgun')!;
+  assert.ok(board.moveToTray(shotgun.uid).ok);
+  assert.ok(run.placeFirstFit(star.uid));
+  assert.ok(board.beltLinks().some(l => l.sourceUid === star.uid));
+  const fight = run.startCombat();
+  const target = fight.livingEnemies[0];
+  fight.fireWeapon(fight.activeSpecs.sls_pistol, [{enemyUid: target.uid, part: 'body'}]);
+  assert.ok(target.chill > 0);
+  fight.hp -= 10;
+  fight.knife -= 8;
+  fight.outcome = 'victory';
+  run.completeCombat();
+  run.advanceFromReport();
+  run.chooseDraft(run.currentDrafts[0].id);
+  run.chooseRoute('armory');
+  const final = run.startCombat();
+  assert.ok(final.livingEnemies.some(e => e.spec.id === 'brute' && e.revealed));
+  assert.equal(final.hp, 65);
+  assert.equal(final.knife, 34);
+  assert.equal(final.countGridAmmo('pistol_round'), 19);
+  assert.ok(final.board.beltLinks().some(l => l.sourceUid === star.uid));
+});
