@@ -145,7 +145,10 @@ export class FpsArenaEngine {
   struggleCount = 0;
   private readonly perfectWindowMs = 260;
 
-  private healthDamage(base: number) {
+  private gear = new Map<string,{stagger:number;breakBonus:number;guard:number}>();
+
+  private healthDamage(base: number, target?:ArenaEnemy) {
+    if (target?.damageTakenMult) base = Math.round(base * target.damageTakenMult);
     return this.corridor ? Math.round(base * .8) : base;
   }
 
@@ -488,6 +491,7 @@ export class FpsArenaEngine {
     const links = this.board.beltLinks();
     this.activeModLinks = [];
 
+    this.gear.clear();
     const byTargetId = new Map<
       string,
       {
@@ -524,6 +528,13 @@ export class FpsArenaEngine {
         byTargetId.set(dst.id, entry);
       }
       const adj = srcDef.adjacencyMod;
+      if (adj && this.catalog) {
+        const bonus = this.gear.get(dst.id) ?? {stagger:1,breakBonus:0,guard:1};
+        bonus.stagger *= adj.staggerMult ?? 1;
+        bonus.breakBonus += adj.partBreakBonus ?? 0;
+        bonus.guard *= adj.guardCostMult ?? 1;
+        this.gear.set(dst.id,bonus);
+      }
       if (adj?.focusTimeMult) entry.focusTimeMult *= adj.focusTimeMult;
       if (adj?.spreadMult) entry.spreadMult *= adj.spreadMult;
       if (adj?.reloadTimeMult) entry.reloadTimeMult *= adj.reloadTimeMult;
@@ -1010,7 +1021,7 @@ export class FpsArenaEngine {
     }
     // A depleted blade can still deal chip damage, never free crowd control or finishers.
     if (weak) {
-      const dealt = Math.min(this.healthDamage(6), target.hp);
+      const dealt = Math.min(this.healthDamage(6,target), target.hp);
       target.hp -= dealt;
       target.hitFlash = 1;
       this.stats.damageDealt += dealt;
@@ -1025,7 +1036,7 @@ export class FpsArenaEngine {
     let rawDmg = mode === 'thrust' ? 38 : 18;
     if (mode === 'thrust' && inOpening) rawDmg = Math.round(rawDmg * 1.35);
     if (finisher) rawDmg = Math.max(rawDmg, mode === 'thrust' ? 58 : 42);
-    rawDmg = this.healthDamage(rawDmg);
+    rawDmg = this.healthDamage(rawDmg,target);
     const dealt = Math.min(target.hp, rawDmg);
     target.hp = Math.max(0, target.hp - rawDmg);
     target.hitFlash = 1;
@@ -1157,11 +1168,10 @@ export class FpsArenaEngine {
 
   private getGuardKnifeCost(perfect = false): number {
     const durable = this.hasCore('combat_knife', 'durable_grip');
-    if (this.tactical) {
-      if (perfect) return durable ? 1 : 2;
-      return durable ? 5 : 10;
-    }
-    return durable ? 1 : 2;
+    const cost = this.tactical && !perfect ? 10 : 2;
+    const blade = this.board.placed.find(i=>this.catalog?.weapons[i.id]?.resType==='durability');
+    const mult = blade ? this.gear.get(blade.id)?.guard ?? 1 : 1;
+    return Math.max(1, Math.round(cost * (durable ? .5 : 1) * mult));
   }
 
   /** Shoot a flying axe out of midair (RE4R skill moment + disrupt_core refund). */
@@ -1327,7 +1337,7 @@ export class FpsArenaEngine {
       prone.proneMs = 0;
       prone.getupMs = 0;
       prone.aiState = 'approach';
-      const rawDmg = this.healthDamage(prone.frozenTimer > 0 ? 240 : 120);
+      const rawDmg = this.healthDamage(prone.frozenTimer > 0 ? 240 : 120,prone);
       if (prone.frozenTimer > 0) {
         prone.frozenTimer = 0;
         prone.chill = 0;
@@ -1383,7 +1393,7 @@ export class FpsArenaEngine {
       this.stats.elementalCombos++;
     }
 
-    rawDmg = this.healthDamage(rawDmg);
+    rawDmg = this.healthDamage(rawDmg,foe);
     const dealt = Math.min(foe.hp, rawDmg);
     foe.hp = Math.max(0, foe.hp - rawDmg);
     foe.hitFlash = 1;
@@ -1396,7 +1406,7 @@ export class FpsArenaEngine {
       this.corridor.push(foe, hitDist + 2.5);
       for (const other of this.livingEnemies) {
         if (other === foe || other.grabMissMs || !this.corridor.inKickArc(other)) continue;
-        const dmg = Math.min(other.hp, Math.round(18 - 2 * Math.min(3, other.distance)));
+        const dmg = Math.min(other.hp, Math.round((18 - 2 * Math.min(3, other.distance)) * (other.damageTakenMult ?? 1)));
         other.hp -= dmg;
         this.stats.damageDealt += dmg;
         other.chargeMs = 0;
@@ -1706,7 +1716,7 @@ export class FpsArenaEngine {
       }
 
       let totalDmg = agg.totalDmg;
-      let totalStance = agg.totalStance;
+      let totalStance = agg.totalStance * (this.gear.get(weapon.id)?.stagger ?? 1);
 
       if (this.tactical && (foe.counterWindowMs ?? 0) > 0 && !agg.isArmor) {
         totalDmg *= 1.35;
@@ -1798,7 +1808,7 @@ export class FpsArenaEngine {
         finalDmg = Math.max(1, Math.round(finalDmg * 0.25));
       }
 
-      finalDmg = this.healthDamage(finalDmg);
+      finalDmg = this.healthDamage(finalDmg,foe);
       foe.hp = Math.max(0, foe.hp - finalDmg);
       foe.stance = Math.max(0, foe.stance - finalStance);
       foe.hitFlash = 1;
@@ -1895,9 +1905,10 @@ export class FpsArenaEngine {
       // Count each limb once per shot, even when several pellets land there.
       const injuries: string[] = [];
       const limit = foe.spec.limbBreakHits;
+      const hits = 1 + (this.gear.get(weapon.id)?.breakBonus ?? 0);
       const limbs = foe.limbHits;
       if (limbs && limit && foe.hp > 0 && !agg.isArmor) {
-        if (agg.parts.has('hand') && limbs.hand < limit && ++limbs.hand === limit) {
+        if (agg.parts.has('hand') && limbs.hand < limit && (limbs.hand = Math.min(limit,limbs.hand+hits)) === limit) {
           // Replace this instance's attack profile. Axes already in flight keep their own attack.
           foe.spec = {
             ...foe.spec, ranged: false, range: ENEMY_SPECS.infected.range,
@@ -1907,7 +1918,7 @@ export class FpsArenaEngine {
           foe.aiState = 'approach';
           injuries.push('投掷失效');
         }
-        if (agg.parts.has('legs') && limbs.legs < limit && ++limbs.legs === limit) {
+        if (agg.parts.has('legs') && limbs.legs < limit && (limbs.legs = Math.min(limit,limbs.legs+hits)) === limit) {
           injuries.push('跛行');
         }
       }
@@ -2079,7 +2090,7 @@ export class FpsArenaEngine {
     const out: ArenaEvent[] = [];
     for (const foe of this.livingEnemies) {
       const base = Math.round(damage * (foe.distance <= 6 ? 1 : 0.72));
-      const dealt = this.healthDamage(base);
+      const dealt = this.healthDamage(base,foe);
       foe.hp = Math.max(0, foe.hp - dealt);
       foe.stance = Math.max(0, foe.stance - Math.round(base * 0.35));
       foe.hitFlash = 1;

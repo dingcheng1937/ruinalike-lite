@@ -1039,6 +1039,23 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     for (let i = layouts.length - 1; i >= 0; i--) {
       const l = layouts[i];
       const e = l.enemy;
+      if (e.weakpointMarked && l.parts.includes('weak')) {
+        const weak = spriteBank.getPartLocalCenter(l.sheet,l.pose,l.parts,'weak');
+        const rise = l.height * (1-legY(weak.lx/160,weak.ly/300,l.stride,false,l.crouchDrop));
+        const dx = (weak.lx/160-.5)*l.width;
+        const angle = l.swayAngle*.08;
+        const x = l.x + dx*Math.cos(angle)+rise*Math.sin(angle);
+        const y = l.y - rise*Math.cos(angle)+dx*Math.sin(angle);
+        if (!ctx.drillView?.covers(x,y,e.visualDistance)) {
+          overlayCtx.save();
+          overlayCtx.strokeStyle = '#ffcf65';
+          overlayCtx.lineWidth = 2;
+          overlayCtx.beginPath();
+          overlayCtx.arc(x,y,Math.max(5,l.height*.045),0,Math.PI*2);
+          overlayCtx.stroke();
+          overlayCtx.restore();
+        }
+      }
       const warn = alert > 0 && !e.downMs && !e.stunMs && !e.proneMs && !e.getupMs && !e.grabMissMs;
       if (warn || (corridor && l.hud.executable && !engine.outcome)) {
         const head = spriteBank.getPartLocalCenter(l.sheet, l.pose, l.parts, 'head');

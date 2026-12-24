@@ -1,3 +1,4 @@
+import { applyClues } from './clues.ts';
 import type { HeadlessModuleHooks } from '../../core/engine/module-hooks.ts';
 import { AttacheCaseBoard } from '../../shared/case/engine/case-board.ts';
 import { GRID_CASE_MODULE_ID } from '../../shared/case/id.ts';
@@ -14,11 +15,13 @@ export interface CorridorBattle {
   arena: FpsArenaEngine;
   wave: ArenaWaveDef;
   more: boolean;
+  notices: string[];
 }
+type Survivor = CorridorSurvivor & { limbBreakHits?: number };
 interface EncounterState {
   wave: number;
   cleared?: boolean;
-  remaining?: CorridorSurvivor[];
+  remaining?: Survivor[];
 }
 export interface CorridorState {
   knife: number;
@@ -29,7 +32,7 @@ function initial(): CorridorState {
   return { knife: 100, magazines: {}, encounters: {} };
 }
 
-function restoreEnemies(arena: FpsArenaEngine, remaining: CorridorSurvivor[]) {
+function restoreEnemies(arena: FpsArenaEngine, remaining: Survivor[]) {
   const byUid = new Map(remaining.map((e) => [e.uid, e]));
   for (const e of arena.enemies) {
     const saved = byUid.get(e.uid);
@@ -39,7 +42,10 @@ function restoreEnemies(arena: FpsArenaEngine, remaining: CorridorSurvivor[]) {
     }
     e.hp = Math.min(e.spec.maxHp, saved.hp);
     e.shieldHp = Math.min(e.spec.maxShield ?? 0, saved.shieldHp);
-    if (e.limbHits) e.limbHits = { ...saved.limbHits };
+    if (saved.limbBreakHits) {
+      e.spec = { ...e.spec, limbBreakHits: saved.limbBreakHits };
+      e.limbHits = { ...saved.limbHits };
+    }
     if (e.spec.limbBreakHits && saved.limbHits.hand >= e.spec.limbBreakHits) {
       e.spec = {
         ...e.spec,
@@ -106,7 +112,8 @@ export const corridorFpsHooks: HeadlessModuleHooks = {
           magazines: state.magazines,
         });
         if (saved?.wave === i && saved.remaining) restoreEnemies(arena, saved.remaining);
-        const request: CorridorBattle = { arena, wave, more };
+        const notices = applyClues(arena, encounter.clueRules ?? [], ctx);
+        const request: CorridorBattle = { arena, wave, more, notices };
         const response = await ctx.openInteraction?.<WalkthroughResponse | true>(FPS_ID, request);
         if (!response) return; // Session replaced while the modal was open.
         if (response !== true) scriptedOutcome(arena, response);
@@ -124,7 +131,10 @@ export const corridorFpsHooks: HeadlessModuleHooks = {
         } else if (outcome === 'evacuated') {
           state.encounters[key] = {
             wave: i,
-            remaining: arena.buildBattleReport().remainingEnemies,
+            remaining: arena.buildBattleReport().remainingEnemies?.map((e) => ({
+              ...e,
+              limbBreakHits: arena.enemies.find((enemy) => enemy.uid === e.uid)?.spec.limbBreakHits,
+            })),
           };
         }
         ctx.setFlag('status.hp', hp);

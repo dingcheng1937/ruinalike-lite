@@ -131,6 +131,8 @@ export interface ArenaIncomingAxe {
 }
 
 export interface ArenaEnemy extends TargetStatusState {
+  damageTakenMult?: number;
+  weakpointMarked?: boolean;
   coverBay?: number;
   duck?: number;
   turns?: number;

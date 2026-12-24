@@ -83,7 +83,7 @@ declare const __RUINALIKE_TEST_HOOK__: boolean | undefined;
 
 const props = withDefaults(
   defineProps<{
-    battle?: {arena:FpsArenaEngine; wave:import('../../engine/fps-arena-types').ArenaWaveDef; more:boolean};
+    battle?: {arena:FpsArenaEngine; wave:import('../../engine/fps-arena-types').ArenaWaveDef; more:boolean; notices:string[]};
     initialPreset?: FpsRunPresetId;
     initialSeed?: number;
     standalone?: boolean;
@@ -1812,6 +1812,9 @@ onUnmounted(() => {
       @mousedown="onMouseDown"
       @contextmenu.prevent
     >
+      <div v-if="battle?.notices.length && !pauseCaseOpen" class="fr-intel" data-testid="fps-intel">
+        <span v-for="note in battle.notices" :key="note">{{ note }}</span>
+      </div>
       <canvas ref="fpsCanvasEl" class="fr-fps-canvas" />
       <MovementHud v-if="drillHud && !pauseCaseOpen && !partsResult" v-bind="drillHud" combat :class="{ bounded: practiceRoom }" />
       <template v-if="practiceRoom && (roomId || battle) && drillHud?.lines && !pauseCaseOpen && !partsResult">
@@ -2247,6 +2250,12 @@ onUnmounted(() => {
   text-align: center; gap: 20px; font-size: 24px; color: #aaffec; cursor: default;
 }
 .exit-result button { padding: 10px; background: #aaffec; color: #072529; cursor: pointer; border: none; }
+.fr-intel {
+  position: absolute; top: 3%; left: 50%; transform: translateX(-50%); z-index: 5;
+  display: grid; gap: 4px; text-align: center; padding: 7px 14px;
+  background: #071719da; border-bottom: 2px solid #72ebcb; color: #c6ffeb;
+  font-size: clamp(12px, 1.2vw, 18px); pointer-events: none;
+}
 .fr-shell {
   width: 100%;
   height: 100%;
