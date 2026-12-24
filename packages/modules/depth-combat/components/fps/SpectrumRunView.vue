@@ -62,7 +62,7 @@ import {
 } from '../../engine/fps-run';
 import {
   CORRIDOR_MUTATORS,
-  DRILL_GRAB, GRAB,
+  CORRIDOR_GRAB, GRAB,
   ENEMY_SPECS,
   PART_DRILL_THROWER,
   type ArenaEvent,
@@ -1425,10 +1425,8 @@ const grabHud = computed(() => {
   const c = currentCombat();
   const escaped = c?.interaction?.kind === 'escape';
   if (!c || c.outcome || (!c.canStruggle && !escaped)) return null;
-  const goal = props.drill ? DRILL_GRAB.goal : GRAB.presses;
-  const value = props.drill ? c.struggleProgress : c.struggleCount;
-  return { count: escaped ? goal : value, goal, hp: c.hp, escaped,
-    damage: props.drill ? DRILL_GRAB.damage : GRAB.damage };
+  const { goal, damage } = CORRIDOR_GRAB;
+  return { count: escaped ? goal : c.struggleProgress, goal, hp: c.hp, escaped, damage };
 });
 const partDrill = computed(() => {
   void uiTick.value;
@@ -1763,7 +1761,7 @@ onMounted(() => {
               knifeSlashTimer,
               grabbed: Boolean(c.grabbedByUid),
               struggle: c.struggleCount, struggleProgress: c.struggleProgress,
-              struggleGoal: props.drill ? DRILL_GRAB.goal : GRAB.presses,
+              struggleGoal: CORRIDOR_GRAB.goal,
               sfxEnabled: sfxEnabled.value,
               reloading: aim.reloading,
               backstepCooldown: c.tactical?.backstepCooldown ?? 0,
@@ -2152,15 +2150,11 @@ onUnmounted(() => {
         <div class="fr-grab-label">
           <strong v-if="grabHud.escaped">已挣脱</strong>
           <strong v-else>连按 <kbd>F</kbd> 挣脱</strong>
-          <span v-if="drill">{{ Math.floor(grabHud.count) }}%</span>
-          <span v-else>{{ grabHud.count }} / {{ GRAB.presses }}</span>
+          <span>{{ Math.floor(grabHud.count) }}%</span>
         </div>
         <div class="fr-grab-bar" role="progressbar" aria-label="挣脱进度"
           :aria-valuenow="Math.floor(grabHud.count)" :aria-valuemax="grabHud.goal" aria-valuemin="0">
-          <div v-if="drill" class="fr-grab-track"><i class="filled" :style="{ transform: 'scaleX(' + grabHud.count / grabHud.goal + ')' }" /></div>
-          <template v-else>
-            <i v-for="n in GRAB.presses" :key="n" :class="{ filled: n <= grabHud.count }" />
-          </template>
+          <i :style="{ transform: 'scaleX(' + grabHud.count / grabHud.goal + ')' }" />
         </div>
         <div class="fr-grab-health">生命 {{ grabHud.hp }}<span v-if="!grabHud.escaped">　每 {{ GRAB.tickMs / 1000 }} 秒 −{{ grabHud.damage }}</span></div>
       </aside>
@@ -2179,8 +2173,7 @@ onUnmounted(() => {
           <h3>战术暂停 · {{ drill ? drillModes[drillMode] : runNextWave.label }}</h3>
           <p class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
           <p class="fr-desc">鼠标观察，WASD 四向行走，Shift + WASD 闪避。撞箱后按住方向半速绕行。E 蹲伏，空格格挡或弹反，V 挥刀，F 踢击或处决。</p>
-          <p v-if="drill" class="fr-desc">精防后按敌人头顶的 F 踢开前方人群。被抓时快速连按 F 挣脱，停手进度回落，生命会持续减少。练习中双方伤害降低约 20%。</p>
-          <p v-else class="fr-desc">精防后按敌人头顶的 F 踢开人群。蹲下或后撤可躲扑抓。被抓后连续敲击 F {{ GRAB.presses }} 次挣脱。停手保留进度，生命会持续减少直至死亡。</p>
+          <p class="fr-desc">精防后按敌人头顶的 F 踢开前方人群。蹲下或后撤可躲扑抓。被抓时快速连按 F 挣脱，停手后进度会回落，生命会持续减少。</p>
           <p v-if="!drill" class="fr-desc">举枪后按住左键给轨炮蓄力，松开左键发射。Shift + 左键使用冰矛、蓄力陨石或强化激光。星杖举起扫过敌人后按左键齐射。</p>
           <span v-if="hasShieldActive">护盾就绪</span>
           <span v-if="runActiveCombat.mutator">{{ runActiveCombat.mutator.name }}</span>
@@ -2650,11 +2643,8 @@ onUnmounted(() => {
 .fr-grab strong { color: #ffb57f; letter-spacing: .15em; }
 .fr-grab kbd { color: #fff; font-weight: 700; padding: 1px 5px; border: 1px solid #a19b90; border-radius: 3px; }
 .fr-grab-label { display: flex; justify-content: space-between; align-items: center; font-size: 16px; }
-.fr-grab-bar { display: flex; gap: 4px; }
-.fr-grab-bar i { flex: 1; height: 9px; background: #ffffff30; }
-.fr-grab-track { flex: 1; background: #ffffff30; height: 12px; }
-.fr-grab-track i { display: block; height: 100%; transform-origin: left; }
-.fr-grab-bar .filled { background: #ffbd72; box-shadow: 0 0 8px #ff8a4244; }
+.fr-grab-bar { background: #ffffff30; height: 12px; }
+.fr-grab-bar i { display: block; height: 100%; transform-origin: left; background: #ffbd72; box-shadow: 0 0 8px #ff8a4244; }
 .fr-grab-health { color: #ffa497; font-weight: 600; }
 .fr-bottom {
   position: absolute; bottom: 18px; left: 22px; right: 22px; pointer-events: none;

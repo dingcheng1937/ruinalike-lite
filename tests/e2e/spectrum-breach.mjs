@@ -107,7 +107,7 @@ try {
   await page.goto(url, { waitUntil: 'networkidle' });
   await page.getByTestId('spectrum-title').waitFor({ state: 'visible', timeout: 5000 });
   assert.equal(await page.locator('.lab-nav').count(), 0, 'standalone app must not render lab nav');
-  assert.equal(await page.getByTestId('spectrum-start-drill').count(), 1, 'title must expose pistol+knife drill entry');
+  assert.equal(await page.getByTestId('spectrum-start-drill').count(), 1, 'title must expose the corridor drills');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.screenshot({ path: path.join(runDir, 'title-720.png') });
 
@@ -153,10 +153,12 @@ try {
 
   // A formal run has the same four-way dodge and cover as the practice corridor.
   assert.equal(st0.combat.drill, false);
+  assert.equal(st0.combat.struggleGoal, 100);
   assert.ok(st0.combat.cover.length > 0);
   await page.keyboard.press('Shift+KeyS');
   await page.waitForFunction(() => window.__fpsRunDebug().combat.movement.position.z < -0.8);
   await page.keyboard.press('Tab');
+  assert.match(await page.getByTestId('run-combat').innerText(), /停手后进度会回落/);
   const pausedZ = await page.evaluate(() => window.__fpsRunDebug().combat.movement.position.z);
   await page.waitForTimeout(120);
   assert.equal(await page.evaluate(() => window.__fpsRunDebug().combat.movement.position.z), pausedZ);
@@ -295,7 +297,7 @@ try {
   await page.mouse.up();
   await page.mouse.up({ button: 'right' });
 
-  // 7. RE4R 1v1 pistol + knife drill verification with deterministic clock
+  // 7. Run the nine corridor drills with a deterministic clock.
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.clock.install();
   await page.goto(url + '?drill', { waitUntil: 'networkidle' });
@@ -602,6 +604,7 @@ try {
   const grapple = (await waitWindupStart()).enemies[0];
   const held = await advance(grapple.attack.windupMs - grapple.chargeMs + 340);
   assert.equal(held.grabbed, true);
+  assert.equal(held.struggleGoal, st0.combat.struggleGoal);
   await page.keyboard.down('f');
   await page.keyboard.down('f');
   await page.keyboard.up('f');

@@ -595,8 +595,9 @@ export class FpsRunController {
       initialKnife: this.knife,
       rng: makeSeededRng(this.seed ^ (0x473a + this.stageIndex)),
     });
-    if (mode === 'practice') combat.enableDrillCorridor(42);
-    else combat.enableCorridor(this.seed + this.stageIndex * 10007);
+    // Practice fixes the layout only. Both modes use the same corridor combat rules.
+    if (mode === 'practice') combat.room = 'corridor';
+    combat.enableCorridor(mode === 'practice' ? 42 : this.seed + this.stageIndex * 10007);
     this.activeCombat = combat;
     this.phase = 'combat';
     return combat;

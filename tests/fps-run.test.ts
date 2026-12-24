@@ -373,21 +373,64 @@ test('zero-audio redline covers all new spectrum run and UI files', () => {
   }
 });
 
-test('formal corridor preserves the loading bay, full grab damage and four-press escape', () => {
-  const run = new FpsRunController(17);
-  const c = run.startCombat();
-  assert.equal(c.room, 'loading');
-  assert.ok(c.corridor);
-  const foe = c.livingEnemies[0];
-  c.grabbedByUid = foe.uid;
-  c.interaction = { kind: 'grab', foe, ms: 0, duration: 260, start: foe.distance };
-  c.step(.8);
-  assert.equal(c.hp, 95);
-  for (let i = 0; i < 3; i++) assert.equal(c.struggle(), null);
-  c.step(.6);
-  assert.equal(c.hp, 90);
-  assert.equal(c.struggle()?.kind, 'safe');
-  assert.equal(c.grabbedByUid, null);
+for (const mode of ['run', 'practice'] as const) {
+  test(mode + ' keeps its arena and uses the same decaying escape and grab damage', () => {
+    const c = new FpsRunController(17).startCombat(mode);
+    assert.equal(c.room, mode === 'run' ? 'loading' : 'corridor');
+    assert.ok(c.corridor);
+    const foe = c.livingEnemies[0];
+    c.grabbedByUid = foe.uid;
+    c.interaction = { kind: 'grab', foe, ms: 0, duration: 260, start: foe.distance };
+    c.step(.76);
+    assert.equal(c.hp, 96);
+    for (let i = 0; i < 4; i++) assert.equal(c.struggle(), null);
+    assert.equal(c.struggleProgress, 80);
+    c.paused = true;
+    c.step(1);
+    assert.equal(c.hp, 96);
+    assert.equal(c.struggleProgress, 80);
+    c.paused = false;
+    c.step(.4);
+    assert.equal(c.struggleProgress, 60);
+    assert.equal(c.struggle(), null);
+    assert.equal(c.struggle()?.kind, 'safe');
+    assert.equal(c.grabbedByUid, null);
+  });
+
+  test(mode + ' breaks full elite stance on a perfect melee parry', () => {
+    const run = new FpsRunController(17);
+    run.nextWave = { ...run.nextWave, enemies: [{ spec: ENEMY_SPECS.brute, distance: 1.6 }] };
+    const c = run.startCombat(mode);
+    const e = c.enemies[0];
+    e.lanePosition = 0;
+    for (let i = 0; i < 300 && !c.isEnemyInYellowWindow(e); i++) c.step(.01);
+    assert.ok(c.isEnemyInYellowWindow(e));
+    assert.equal(e.stance, e.spec.maxStance);
+    c.triggerGuard();
+    c.releaseGuard();
+    c.step(.26);
+    assert.equal(c.stats.parries, 1);
+    assert.equal(e.staggerKind, 'face');
+    assert.ok(e.downMs > 0);
+  });
+}
+
+test('both corridors scale the same pistol hit to 80% of arena damage', () => {
+  const hit = (c: FpsArenaEngine) => {
+    const e = c.enemies[0];
+    const hp = e.hp;
+    c.fireWeapon(c.activeSpecs.sls_pistol, [{ enemyUid: e.uid, part: 'body' }], { consumeResource: false });
+    return hp - e.hp;
+  };
+  const baseline = new FpsRunController(17);
+  const damage = hit(new FpsArenaEngine(baseline.catalog, {
+    customWave: baseline.nextWave, tacticalMovement: true, existingBoard: baseline.board,
+    weaponPack: 'grid_loadout', ammoMode: 'grid', usePlacedWeaponsOnly: true,
+  }));
+  assert.ok(damage > 0);
+  for (const mode of ['run', 'practice'] as const) {
+    assert.equal(hit(new FpsRunController(17).startCombat(mode)), Math.round(damage * .8));
+  }
 });
 
 function reachDraft(run: FpsRunController, shoot = false) {

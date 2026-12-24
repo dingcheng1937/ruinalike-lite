@@ -68,7 +68,7 @@ const KNOWN_SPECTRUM_WEAPON_IDS = new Set([
  * Shared pure TS real-time 2D FPS combat engine for both /re4-arena and /fps-run.
  * Zero DOM / zero Vue / zero audio dependencies so unit tests run directly in Node.
  */
-export const DRILL_GRAB = { gain: 20, decayPerSecond: 50, goal: 100, damage: 4 } as const;
+export const CORRIDOR_GRAB = { gain: 20, decayPerSecond: 50, goal: 100, damage: 4 } as const;
 
 export const GRAB = {
   lateralChance: .7, latchMs: 260, presses: 4, tickMs: 500, damage: 5,
@@ -107,17 +107,8 @@ export class FpsArenaEngine {
     return !!this.grabbedByUid && (!this.interaction || this.interaction.ms >= GRAB.latchMs);
   }
 
-  // The walking and cover simulation is shared. Only practice scales damage and parries.
-  private practice = false;
-
-  enableDrillCorridor(seed: number) {
-    this.enableCorridor(seed, true);
-  }
-
-  enableCorridor(seed: number, practice = false) {
-    this.practice = practice;
+  enableCorridor(seed: number) {
     this.corridor = new DrillCorridor(seed);
-    if (practice) this.room = 'corridor';
     for (const e of this.enemies) {
       e.lanePosition = Math.max(-1.6, Math.min(1.6, e.lanePosition ?? 0));
       this.corridor.resolveEnemy(e, e.distance);
@@ -149,7 +140,7 @@ export class FpsArenaEngine {
   private readonly perfectWindowMs = 260;
 
   private healthDamage(base: number) {
-    return this.practice ? Math.round(base * .8) : base;
+    return this.corridor ? Math.round(base * .8) : base;
   }
 
   playerInvulnMs = 0;
@@ -757,7 +748,6 @@ export class FpsArenaEngine {
       customWave ?? this.customWave ?? ARENA_WAVES.find((w) => w.key === waveKey) ?? ARENA_WAVES[0];
     this.lead = undefined;
     this.corridor = undefined;
-    this.practice = false;
     this.room = def.room ?? 'corridor';
     this.mutator = def.mutator ? CORRIDOR_MUTATORS[def.mutator] : null;
     const stanceMult = this.mutator?.enemyStanceMult ?? 1;
@@ -1072,9 +1062,9 @@ export class FpsArenaEngine {
     const foe = this.livingEnemies.find(e => e.uid === this.grabbedByUid);
     if (!foe) return null;
     this.struggleCount++;
-    if (this.practice) {
-      this.struggleProgress = Math.min(DRILL_GRAB.goal, this.struggleProgress + DRILL_GRAB.gain);
-      if (this.struggleProgress < DRILL_GRAB.goal - 1e-6) return null;
+    if (this.corridor) {
+      this.struggleProgress = Math.min(CORRIDOR_GRAB.goal, this.struggleProgress + CORRIDOR_GRAB.gain);
+      if (this.struggleProgress < CORRIDOR_GRAB.goal - 1e-6) return null;
     } else if (this.struggleCount < GRAB.presses) return null;
     if (this.interaction) {
       this.interaction = { kind: 'escape', foe, ms: 0, duration: 340, start: foe.visualDistance };
@@ -2213,13 +2203,13 @@ export class FpsArenaEngine {
       this.interaction = undefined;
       return;
     }
-    if (this.practice) {
-      this.struggleProgress = Math.max(0, this.struggleProgress - DRILL_GRAB.decayPerSecond * dtMs / 1000);
+    if (this.corridor) {
+      this.struggleProgress = Math.max(0, this.struggleProgress - CORRIDOR_GRAB.decayPerSecond * dtMs / 1000);
     }
     this.grabTickMs += dtMs;
     while (this.grabTickMs + 1e-6 >= GRAB.tickMs) {
       this.grabTickMs = Math.max(0, this.grabTickMs - GRAB.tickMs);
-      const dmg = Math.min(this.hp, this.practice ? DRILL_GRAB.damage : GRAB.damage);
+      const dmg = Math.min(this.hp, this.corridor ? CORRIDOR_GRAB.damage : GRAB.damage);
       this.hp -= dmg;
       this.stats.damageTaken += dmg;
       this.recordInjury(foe.uid + ' ' + foe.spec.name, dmg, '抓抱', 'center');
@@ -2816,7 +2806,7 @@ export class FpsArenaEngine {
       this.stats.parries++;
       this.grantCounterReward(foe.uid);
       if (!foe.spec.ranged) {
-        if (this.tactical && (this.practice || !foe.spec.elite)) {
+        if (this.tactical && (this.corridor || !foe.spec.elite)) {
           foe.stance = 0;
         } else {
           const lossRatio = foe.spec.elite ? 0.6 : 0.85;

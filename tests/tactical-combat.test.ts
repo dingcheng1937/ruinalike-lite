@@ -29,7 +29,7 @@ test('drill movement changes depth without moving the barrel or an idle foe in w
     tacticalMovement: true, customWave: loadingBayWave(),
   });
   assert.equal(c.corridor, undefined);
-  c.enableDrillCorridor(42);
+  c.enableCorridor(42);
   const p = c.corridor!;
   const foe = c.enemies[0];
   const barrel = c.props[0];
@@ -59,7 +59,7 @@ test('a crate blocks a drill melee hit and prevents pursuit through its footprin
   const c = new FpsArenaEngine(createFpsRunCatalog(), {
     tacticalMovement: true, customWave: loadingBayWave(),
   });
-  c.enableDrillCorridor(42);
+  c.enableCorridor(42);
   const p = c.corridor!;
   const box = p.boxAt(0);
   const foe = c.enemies[0];
@@ -792,7 +792,7 @@ function corridorFight(n = 1) {
       })),
     },
   });
-  c.enableDrillCorridor(42);
+  c.enableCorridor(42);
   const p = c.corridor!,
     e = c.enemies[0];
   e.lanePosition = 0;
@@ -1103,7 +1103,7 @@ test('box corner and wall do not starve the only available squad attacker', () =
         ],
       },
     });
-    c.enableDrillCorridor(42);
+    c.enableCorridor(42);
     const p = c.corridor!;
     p.x = x;
     p.key('KeyW', true);
@@ -1124,7 +1124,7 @@ test('box corner and wall do not starve the only available squad attacker', () =
 
 test('thrower seeks a box after the first throw and exposes itself before throwing again', () => {
   const { c, foe } = partsEncounter(ENEMY_SPECS.thrower);
-  c.enableDrillCorridor(42);
+  c.enableCorridor(42);
   let hidden = false,
     peeked = false;
   for (let i = 0; i < 800; i++) {
