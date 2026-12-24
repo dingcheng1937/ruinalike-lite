@@ -1,4 +1,4 @@
-import { AXE, FIST, KNIFE, sweepMelee, type Strike } from './melee.ts';
+import { AXE, FIST, KNIFE, MELEE, chargedStrike, meleeCharge, sweepMelee, type Strike } from './melee.ts';
 import { projectTacticalEnemy, TACTICAL_LANE_WIDTH, TACTICAL_ROOMS, type TacticalRoom } from '../../../combat-space/tactical-projection.ts';
 import { RETREAT_MS, type CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
 import { DrillCorridor, axePoint } from './drill-corridor.ts';
@@ -218,7 +218,6 @@ export class FpsArenaEngine {
   private readonly executeCost = 8;
   private readonly executeDamage = 105;
   readonly dashStaminaCost = 24;
-  readonly guardDrainPerSec = 18;
   readonly perfectDefenseStaminaRefund = 25;
   readonly guardBreakRecoveryMs = 800;
   readonly counterWindowDurationMs = 1500;
@@ -358,6 +357,10 @@ export class FpsArenaEngine {
 
   private grantCounterReward(enemyUid: string): void {
     this.stamina = Math.min(this.maxStamina, this.stamina + this.perfectDefenseStaminaRefund);
+    this.openCounterWindow(enemyUid);
+  }
+
+  private openCounterWindow(enemyUid: string): void {
     if (!this.tactical) return;
     const foe = this.enemies.find((e) => e.uid === enemyUid && e.hp > 0);
     if (foe) {
@@ -815,6 +818,7 @@ export class FpsArenaEngine {
 
   selectSlot(index: number): ArenaSlotEntry | null {
     if (index < 0 || index >= this.slots.length) return null;
+    if (index !== this.activeSlotIndex) this.cancelMeleeCharge();
     if(this.fieldEquipment&&this.slots[index].weaponId==='combat_knife'){
       const old=this.blade;
       if(old)old.durability=this.knife;
@@ -946,6 +950,8 @@ export class FpsArenaEngine {
     this.incomingAxes = [];
     this.axeSeq = 0;
     this.stamina = this.maxStamina;
+    this.cancelMeleeCharge();
+    this.meleeNotice = undefined;
     this.elapsedMs = 0;
     this.outcome = null;
     this.guardRemainingMs = 0;
@@ -1081,14 +1087,70 @@ export class FpsArenaEngine {
     return {kind:'hit', hitSource:'wood', label:broken ? '掩体破碎' : '击中木箱', color:'#e6b070'};
   }
 
+  private chargeStartMs?: number;
+  private meleeNotice?: { text: string; until: number };
+  get meleeWarning() {
+    return this.meleeNotice && this.elapsedMs < this.meleeNotice.until ? this.meleeNotice.text : '';
+  }
+
+  private warnMelee(text: string) {
+    this.meleeNotice = { text, until: this.elapsedMs + 750 };
+  }
+
+  get meleeCharge() {
+    if (this.chargeStartMs === undefined) return;
+    return meleeCharge(this.elapsedMs - this.chargeStartMs, this.stamina, this.recoveringMelee);
+  }
+
+  beginMeleeCharge() {
+    if (this.paused || this.outcome || this.interaction || this.grabbedByUid ||
+        !this.tactical || this.tactical.guardHeld || this.activeSlot.kind !== 'weapon' ||
+        this.activeWeapon.paradigm !== 'melee') return;
+    if (this.knife < this.meleeAction('thrust').hitCost) {
+      this.warnMelee('耐久不足 · 仅可轻击');
+      return;
+    }
+    this.meleeNotice = undefined;
+    this.chargeStartMs ??= this.elapsedMs;
+  }
+
+  cancelMeleeCharge() { this.chargeStartMs = undefined }
+
+  releaseMeleeCharge(): ArenaEvent[] {
+    const charge = this.meleeCharge;
+    this.cancelMeleeCharge();
+    if (!charge) return [];
+    if (!charge.ready) {
+      if (this.stamina < MELEE.heavy) this.warnMelee(`体力不足 · 重击需 ${MELEE.heavy}`);
+      return [];
+    }
+    return this.strikeMelee('thrust', charge);
+  }
+
   triggerQuickKnife(mode: 'light' | 'thrust' = 'light'): ArenaEvent[] {
+    if (this.chargeStartMs !== undefined) return [];
+    return this.strikeMelee(mode);
+  }
+
+  private strikeMelee(mode: 'light' | 'thrust', charge?: ReturnType<typeof meleeCharge>): ArenaEvent[] {
     if (this.paused || this.outcome || !this.tactical) return [];
     if (this.grabbedByUid || this.interaction) return [];
-    if(this.fieldEquipment&&!this.firstAction)this.firstAction=this.knife?mode==='thrust'?'突刺':'挥刀':'拳击';
-    const action = this.meleeAction(mode);
+    const base = this.meleeAction(mode);
+    const action = charge ? chargedStrike(base, this.meleeSpec.light.push, charge.power) : base;
     const weak = action === FIST;
     if (this.elapsedMs < this.heavyGearReadyMs || (weak && this.elapsedMs < this.weakAttackReadyMs)) return [];
-    if (this.knife < action.hitCost) return [];
+    if (this.knife < action.hitCost) {
+      this.warnMelee('耐久不足');
+      return [];
+    }
+    const staminaCost = charge?.cost ?? (mode === 'light' ? MELEE.light : MELEE.heavy);
+    if (this.stamina < staminaCost) {
+      this.warnMelee(`体力不足 · 需 ${staminaCost}`);
+      return [];
+    }
+    this.meleeNotice = undefined;
+    this.stamina -= staminaCost;
+    if(this.fieldEquipment&&!this.firstAction)this.firstAction=this.knife?mode==='thrust'?'突刺':'挥刀':'拳击';
     if (!weak && this.meleeSpec.kind !== 'knife') this.heavyGearReadyMs = this.elapsedMs + action.recoveryMs;
     if (weak) this.weakAttackReadyMs = this.elapsedMs + 500;
     const { targets, box } = sweepMelee(action, this.livingEnemies, this.tactical.position, this.corridor);
@@ -1262,7 +1324,8 @@ export class FpsArenaEngine {
   }
 
   get canAffordParry(): boolean {
-    return this.unarmed || this.knife >= this.getGuardKnifeCost(true);
+    return (!this.tactical || this.stamina >= MELEE.parry) &&
+      (this.unarmed || this.knife >= this.getGuardKnifeCost(true));
   }
 
   private getGuardKnifeCost(perfect = false): number {
@@ -1344,11 +1407,16 @@ export class FpsArenaEngine {
   triggerGuard(): ArenaEvent | null {
     if (this.paused || this.outcome) return null;
     if (this.grabbedByUid || this.interaction) return null;
+    this.cancelMeleeCharge();
     if (this.guardBrokenMs > 0 || this.guardNeedsRelease) {
       this.guardNeedsRelease = true;
       return null;
     }
     if (this.tactical) {
+      if (this.stamina < MELEE.parry) {
+        this.warnMelee('体力不足 · 无法防御');
+        return null;
+      }
       if (!this.corridor && this.knife <= 0) {
         return { kind: 'block', label: '短刀已损毁', color: '#f87171', sfx: 'dry_fire' };
       }
@@ -1357,6 +1425,7 @@ export class FpsArenaEngine {
     if (this.guardRecoveryMs > 0) return null;
     this.guardRemainingMs = this.guardDurationMs;
     this.guardRecoveryMs = this.guardCooldownMs;
+    this.meleeNotice = undefined;
     let markedPerfect = false;
     for (const e of this.livingEnemies) {
       if (e.chargeMs > 0 && !e.defended) {
@@ -1374,7 +1443,8 @@ export class FpsArenaEngine {
     }
     return {
       kind: 'block',
-      label: this.unarmed ? (markedPerfect ? '徒手精防' : '徒手格挡') : markedPerfect ? '完美招架' : this.meleeName+'格挡',
+      label: this.tactical && this.stamina < MELEE.block && !markedPerfect ? '体力低 · 仅可精防' :
+        this.unarmed ? (markedPerfect ? '徒手精防' : '徒手格挡') : markedPerfect ? '完美招架' : this.meleeName+'格挡',
       color: markedPerfect ? '#7dd3fc' : '#cbd5e1',
     };
   }
@@ -1576,9 +1646,9 @@ export class FpsArenaEngine {
       return true;
     }
     if (weapon.resType === 'durability') {
-      if (this.knife < 2 || this.stamina < 12) return false;
+      if (this.knife < 2 || this.stamina < MELEE.light) return false;
       this.knife = Math.max(0, this.knife - 2);
-      this.stamina = Math.max(0, this.stamina - 12);
+      this.stamina -= MELEE.light;
       return true;
     }
     if (weapon.resType === 'consumable') {
@@ -2929,6 +2999,28 @@ export class FpsArenaEngine {
     return this.tactical.guardHeld && (this.knife > 0 || this.unarmed) ? 'normal' : null;
   }
 
+  // A marked parry is only a timing decision. Spend once, after reach and avoidance,
+  // since another contact in this frame may already have consumed the budget.
+  private payDefense(def: ArenaEnemy['defended']) {
+    if (!def) return null;
+    if (!this.tactical) {
+      if (def === 'perfect') {
+        if (!this.canAffordParry) return null;
+        this.stamina = Math.min(this.maxStamina, this.stamina + this.perfectDefenseStaminaRefund);
+      }
+      return def;
+    }
+    const cost = def === 'perfect' ? MELEE.parry : MELEE.block;
+    if (this.stamina < cost) {
+      this.warnMelee('体力不足 · 防御失败');
+      return null;
+    }
+    if (def === 'perfect' && !this.canAffordParry) return null;
+    this.stamina -= cost;
+    this.meleeNotice = undefined;
+    return def;
+  }
+
   private blockUnarmed(enemyUid: string, damage: number, source: string, laneSide: ArenaEvent['laneSide']): ArenaEvent {
     const dmg = this.takeGuardDamage(damage, source, laneSide);
     this.stats.blocks++;
@@ -2951,16 +3043,16 @@ export class FpsArenaEngine {
     const avoided = this.resolveTacticalAvoidance(attack, axe.enemyUid);
     if (avoided) return avoided;
     const damage = this.healthDamage(Math.ceil(axe.damage * (axe.tacticalAttack && this.tactical ? this.tactical.damageMultiplier(axe.tacticalAttack) : 1)));
-    const def = this.defense(axe.defended);
+    const def = this.payDefense(this.defense(axe.defended));
     const perfectCost = this.getGuardKnifeCost(true);
     const blockCost = this.getGuardKnifeCost(false);
     const laneSide = this.tactical && axe.sourceLane !== undefined
       ? relativeSide(axe.sourceLane - this.tactical.position) : this.getEnemyLaneSide(axe.enemyUid);
-    if (def === 'perfect' && this.canAffordParry) {
+    if (def === 'perfect') {
       const chip = this.unarmed ? this.takeGuardDamage(damage, `${axe.enemyUid} 飞斧`, laneSide, true) : 0;
       this.knife = Math.max(0, this.knife - perfectCost);
       this.stats.parries++;
-      this.grantCounterReward(axe.enemyUid);
+      this.openCounterWindow(axe.enemyUid);
       this.pushLog(`完美弹开飞斧 (${axe.enemyUid})`);
       return {
         kind: 'parry',
@@ -2971,7 +3063,7 @@ export class FpsArenaEngine {
         big: true,
         isCrit: true,
         focusBoost: true,
-        staminaDelta: this.perfectDefenseStaminaRefund,
+        staminaDelta: this.tactical ? -MELEE.parry : this.perfectDefenseStaminaRefund,
       };
     }
     if (def === 'normal') {
@@ -3026,7 +3118,7 @@ export class FpsArenaEngine {
     }
     const attack = foe.tacticalAttack;
     const rawDef = this.defense(foe.defended);
-    const def = this.tactical && attack?.isGrab && (grabContact || rawDef === 'normal') ? null : rawDef;
+    const guard = this.tactical && attack?.isGrab && (grabContact || rawDef === 'normal') ? null : rawDef;
     foe.defended = null;
     foe.tacticalAttack = undefined;
     const armed = !attack?.isGrab && !attack?.pursuit && this.enemyMelee(foe);
@@ -3061,11 +3153,12 @@ export class FpsArenaEngine {
     const blockCost = this.getGuardKnifeCost(false);
     const laneSide = this.getEnemyLaneSide(foe.uid);
 
-    if (def === 'perfect' && this.canAffordParry) {
+    const def = this.payDefense(guard);
+    if (def === 'perfect') {
       const chip = this.unarmed ? this.takeGuardDamage(damage, `${foe.uid} ${foe.spec.name}`, laneSide, true) : 0;
       this.knife = Math.max(0, this.knife - perfectCost);
       this.stats.parries++;
-      this.grantCounterReward(foe.uid);
+      this.openCounterWindow(foe.uid);
       if (!foe.spec.ranged) {
         if (this.tactical && (this.corridor || !foe.spec.elite)) {
           foe.stance = 0;
@@ -3098,7 +3191,7 @@ export class FpsArenaEngine {
         big: true,
         isCrit: true,
         focusBoost: true,
-        staminaDelta: this.perfectDefenseStaminaRefund,
+        staminaDelta: this.tactical ? -MELEE.parry : this.perfectDefenseStaminaRefund,
         sfx: 'parry',
       };
     }
@@ -3150,6 +3243,7 @@ export class FpsArenaEngine {
     if (this.tactical && attack?.isGrab) {
       if (this.corridor) this.interaction = {kind:'grab', foe, start:foe.distance, ms:0, duration:GRAB.latchMs};
       this.grabbedByUid = foe.uid;
+      this.cancelMeleeCharge();
       this.grabTickMs = 0;
       this.struggleCount = 0;
       this.struggleProgress = 0;

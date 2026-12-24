@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { SPECTRUM_RUN_WEAPONS } from '../../engine/fps-weapons';
 import { ImpactCamera, MeleeFeedback } from './melee-feedback';
+import MeleeHud from './MeleeHud.vue';
 import { strikeMotion } from './close-combat';
 import { FirearmMotion, firearmModel } from '../../engine/firearm-motion';
 import { MOVE_LIMIT } from '../../../../combat-core/tactical';
@@ -153,8 +154,7 @@ let meleeDuration = .2;
 let heavySwing = false;
 const meleeFeedback = new MeleeFeedback();
 const impactCamera = new ImpactCamera();
-let knifeHeldSinceMs: number | undefined;
-let knifeThrustProgress = 0;
+let meleeResult: { until: number; text: string } | undefined;
 const roomNames: Record<CorridorRoomId, string> = {
   narrow_corridor: '窄走廊', wide_hall: '宽大厅', junction: '交叉口', sealed_room: '封闭房间',
 };
@@ -176,6 +176,11 @@ function drillSnapshot(c: FpsArenaEngine) {
   const player = c.corridor!;
   return {
     position: movementSnapshot(player),
+    melee: {
+      stamina: c.stamina, max: c.maxStamina, charge: c.meleeCharge,
+      warning: c.meleeWarning, guard: !!c.tactical?.guardHeld,
+      result: meleeResult && c.elapsedMs < meleeResult.until ? meleeResult.text : '',
+    },
     lines: player.room ? {
       roomId, cleared: player.cleared, sealed: player.rearSealed, side: player.exitSide,
       rear: player.z - player.room.backwardLimit,
@@ -196,7 +201,8 @@ function drillSnapshot(c: FpsArenaEngine) {
       c.getProneFinishTarget() ? (c.canFinish ? 'F  处决' : '处决需小刀 · 18 耐久') :
       player.rearBlocked ? '已抵后墙' :
       player.frontBlocked ? '前排拦截 · 击退或击杀' :
-      player.shelter ? (c.tactical?.aiming ? '探身中 · 松开右键缩回' : '蹲藏 · 右键探身') : '',
+      player.shelter ? (c.tactical?.aiming ? '探身中 · 松开右键缩回' :
+        c.activeWeapon.paradigm === 'melee' ? '蹲藏' : '蹲藏 · 右键探身') : '',
     enemies: c.livingEnemies.filter(e => player.room || (e.distance >= -4 && e.distance <= 12))
       .map(e => ({ bay: e.uid, x: e.lanePosition ?? 0, z: player.z + e.distance })),
   };
@@ -366,6 +372,9 @@ function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: numb
   meleeFeedback.contact(events, reducedMotion.matches);
   if (!reducedMotion.matches) impactCamera.contact(events);
   for (const ev of events) {
+    if (ev.enemyUid && (ev.kind === 'parry' || ev.kind === 'block')) {
+      meleeResult = { until: c.elapsedMs + 650, text: ev.kind === 'parry' ? '精防成功' : '格挡成功' };
+    }
     if (ev.sfx) sfx.play(ev.sfx);
     if (ev.focusBoost) {
       aim.focusProgress = 1;
@@ -474,8 +483,7 @@ function startRunCombat(): void {
   impactCamera.trauma = 0;
   kickTimer = 0;
   knifeSlashTimer = 0;
-  knifeHeldSinceMs = undefined;
-  knifeThrustProgress = 0;
+  meleeResult = undefined;
   pauseCaseOpen.value = false;
   vfx.clear();
   lockedEnemyUids = [];
@@ -616,14 +624,18 @@ function fireLockedMissiles(c: FpsArenaEngine): void {
 }
 
 function performKnifeAttack(c: FpsArenaEngine, mode: 'light' | 'thrust'): void {
-  if (meleeFeedback.weaponMs > 0) {
+  if (mode === 'light' && (c.meleeCharge || c.tactical?.guardHeld)) return;
+  if (mode === 'light' && meleeFeedback.weaponMs > 0) {
     meleeFeedback.queued ??= mode;
     return;
   }
   const action = c.meleeAction(mode);
-  const events = c.triggerQuickKnife(mode);
+  const charge = c.meleeCharge;
+  const events = mode === 'thrust' ? c.releaseMeleeCharge() : c.triggerQuickKnife();
   if (!events.length) return;
   heavySwing = mode === 'thrust';
+  meleeResult = heavySwing ? { until: c.elapsedMs + 500,
+    text: events[0].kind === 'safe' ? '重击挥空' : charge?.power === 1 ? '满蓄重击' : '重击命中' } : undefined;
   knifeSlashTimer = meleeDuration = c.unarmed ? .2 : action.recoveryMs / 1000;
   aim.vmKick = Math.max(aim.vmKick, mode === 'thrust' ? 24 : 15);
   emitFeedback(c, events, FPS_WORLD_W / 2, FPS_WORLD_H / 2);
@@ -633,14 +645,14 @@ function performKnifeAttack(c: FpsArenaEngine, mode: 'light' | 'thrust'): void {
 
 function canRaise(c: FpsArenaEngine): boolean {
   return rmbDown && !c.paused && !c.outcome && !aim.reloading && !c.grabbedByUid &&
-    !c.corridor?.dodging && !c.tactical?.dashRemaining && !c.tactical?.guardHeld && knifeHeldSinceMs === undefined &&
+    !c.corridor?.dodging && !c.tactical?.dashRemaining && !c.tactical?.guardHeld && !c.meleeCharge &&
     knifeSlashTimer <= 0 && kickTimer <= 0 && c.activeSlot.kind !== 'heal' &&
     c.activeWeapon.paradigm !== 'melee';
 }
 
 function showFists(c: FpsArenaEngine): boolean {
   return c.unarmed && !!(c.activeWeapon.paradigm === 'melee' || c.tactical?.guardHeld ||
-    knifeHeldSinceMs !== undefined || knifeSlashTimer > 0);
+    knifeSlashTimer > 0);
 }
 
 function weaponRaised(c: FpsArenaEngine): boolean {
@@ -668,9 +680,11 @@ function selectCombatSlot(index: number): void {
   aim.camY = FPS_WORLD_H / 2;
   aim.recoilPitch = aim.recoilYaw = 0;
   meleeFeedback.cancel();
-  knifeHeldSinceMs = undefined;
-  knifeThrustProgress = knifeSlashTimer = 0;
+  meleeResult = undefined;
+  knifeSlashTimer = 0;
   c.selectSlot(index);
+  // A held gun sight carries across guns, but must never become a melee charge.
+  if (c.activeWeapon.paradigm === 'melee') rmbDown = false;
   uiTick.value++;
 }
 
@@ -991,11 +1005,6 @@ function tickFrame(now: number): void {
         performKnifeAttack(arena,next);
     }
   }
-  if (knifeHeldSinceMs !== undefined && !pauseCaseOpen.value && (currentCombat()?.knife ?? 0) >= (currentCombat()?.meleeAction('thrust').hitCost ?? 4)) {
-    knifeThrustProgress = Math.min(1, ((currentCombat()?.elapsedMs ?? 0) - knifeHeldSinceMs) / 220);
-  } else {
-    knifeThrustProgress = Math.max(0, knifeThrustProgress - rawDt * 6);
-  }
   const c = currentCombat();
   if (run.phase === 'combat' && c) {
     const w = c.activeWeapon;
@@ -1289,7 +1298,7 @@ function tickFrame(now: number): void {
         screenAim,
         showReticle: weaponRaised(c),
         firearm: isFirearm(c) && !c.tactical?.guardHeld && !c.grabbedByUid &&
-          knifeHeldSinceMs === undefined && knifeSlashTimer <= 0 && kickTimer <= 0 ? gun : undefined,
+          knifeSlashTimer <= 0 && kickTimer <= 0 ? gun : undefined,
         worldAim,
         lastMuzzle,
         lockedEnemyUids,
@@ -1298,9 +1307,9 @@ function tickFrame(now: number): void {
         kickTimer,
         knifeSlashTimer,
         reactions: meleeFeedback.reactions,
-        meleePose: {remaining:knifeSlashTimer/meleeDuration,heavy:heavySwing,charging:knifeHeldSinceMs !== undefined},
+        meleePose: {remaining:knifeSlashTimer/meleeDuration,heavy:heavySwing,charging:!!c.meleeCharge},
         fists: showFists(c),
-        knifeThrustProgress,
+        knifeThrustProgress: c.meleeCharge?.progress ?? 0,
       });
     }
 
@@ -1424,6 +1433,12 @@ function onMouseDown(e: MouseEvent): void {
   const c = currentCombat();
   if (!c || c.paused || c.outcome || c.grabbedByUid || c.interaction) return;
   if (e.button === 2) {
+    if (c.activeSlot.kind === 'weapon' && c.activeWeapon.paradigm === 'melee') {
+      meleeFeedback.queued = undefined;
+      meleeResult = undefined;
+      c.beginMeleeCharge();
+      return;
+    }
     rmbDown = true;
     return;
   }
@@ -1473,6 +1488,12 @@ function onMouseUp(e: MouseEvent): void {
     mouseDown=alternateDown=false;
   }
   if (e.button === 2) {
+    const c = currentCombat();
+    if (c?.meleeCharge) {
+      if (pointer.ready() && run.phase === 'combat' && !pauseCaseOpen.value) performKnifeAttack(c, 'thrust');
+      else c.cancelMeleeCharge();
+      return;
+    }
     rmbDown = false;
     gun.resetStability();
     cancelTrigger();
@@ -1530,7 +1551,7 @@ function onKeyDown(e: KeyboardEvent): void {
     e.preventDefault();
     interruptReload();
     cancelTrigger();
-    knifeHeldSinceMs = c.elapsedMs;
+    performKnifeAttack(c, 'light');
   } else if (e.code === 'KeyE') {
     if (c.toggleCrouch()) {
       uiTick.value++;
@@ -1547,10 +1568,11 @@ function onKeyDown(e: KeyboardEvent): void {
     interruptReload();
     gun.resetStability();
     const ev = c.triggerGuard();
+    meleeFeedback.queued = undefined;
     if (c.tactical?.guardHeld) {
       meleeFeedback.cancel();
-      knifeHeldSinceMs = undefined;
-      knifeThrustProgress = knifeSlashTimer = 0;
+      meleeResult = undefined;
+      knifeSlashTimer = 0;
     }
     if (ev) emitFeedback(c, [ev], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
     uiTick.value++;
@@ -1582,14 +1604,6 @@ function onKeyUp(e: KeyboardEvent): void {
   held.delete(e.code);
   if (e.code === 'KeyC') breathDown = false;
   if (e.code === 'Space') currentCombat()?.releaseGuard();
-  if (e.code === 'KeyV' && knifeHeldSinceMs !== undefined) {
-    const heldMs = (currentCombat()?.elapsedMs ?? 0) - knifeHeldSinceMs;
-    knifeHeldSinceMs = undefined;
-    const c = currentCombat();
-    if (c && run.phase === 'combat' && !pauseCaseOpen.value && !c.outcome) {
-      performKnifeAttack(c, heldMs >= 220 && c.knife >= c.meleeAction('thrust').hitCost ? 'thrust' : 'light');
-    }
-  }
 }
 
 function releaseCombatInputs(): void {
@@ -1609,7 +1623,8 @@ function releaseCombatInputs(): void {
   rmbDown = false;
   held.clear();
   breathDown = false;
-  knifeHeldSinceMs = undefined;
+  c?.cancelMeleeCharge();
+  meleeResult = undefined;
   if(currentCombat()?.fieldEquipment)interruptReload();
   currentCombat()?.releaseGuard();
 }
@@ -1742,6 +1757,9 @@ onMounted(() => {
               marker: aim.hitmarkerTimer > 0 && aim.hitmarkerType !== 'miss' ? aim.hitmarkerType : null,
               hp: c.hp,
               knife: c.knife,
+              stamina: c.stamina,
+              meleeCharge: c.meleeCharge,
+              meleeWarning: c.meleeWarning,
               fists: showFists(c),
               kickTimer,
               knifeSlashTimer,
@@ -2014,6 +2032,8 @@ onUnmounted(() => {
         </div>
         <div class="fr-grab-health">生命 {{ grabHud.hp }}<span v-if="!grabHud.escaped">　每 {{ GRAB.tickMs / 1000 }} 秒 −{{ grabHud.damage }}</span></div>
       </aside>
+      <MeleeHud v-if="drillHud && !pauseCaseOpen && !waitingForMouse && !runActiveCombat.outcome && !grabHud"
+        :state="drillHud.melee" />
       <footer v-if="!pauseCaseOpen && !runActiveCombat.outcome" class="fr-bottom">
         <span>生命 {{ runActiveCombat.hp }}　
           <span v-if="runActiveCombat.unarmed" class="fr-unarmed">{{runActiveCombat.fieldEquipment&&!runActiveCombat.blade?'未装备刀':'武器已损坏'}} · 徒手防御会扣血</span>
@@ -2034,7 +2054,8 @@ onUnmounted(() => {
           <p class="fr-desc">移动鼠标转头，准星固定在中央。举枪降低灵敏度，松开右键保持朝向。Q 回正，Esc 释放鼠标。超过 45° 时 WASD 随视角转向，已起步的闪避保持原方向。</p>
           <p v-if="runActiveCombat.fieldEquipment" class="fr-desc">弓按住左键蓄力，松开发射。弩按 R 上弦。匕首精防后左键反刺。数字键按本页顺序换装备。</p>
           <p class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
-          <p class="fr-desc">鼠标观察，WASD 四向行走，Shift + WASD 闪避。撞箱后按住方向半速绕行。E 蹲伏，空格格挡或弹反，近战栏左键或轻按 V 轻击，长按 V 松开重击，F 踢击或持刀处决。武器损坏后改用双拳，格挡和精防都会扣血。红线标记最前排活敌，击退后可追击。</p>
+          <p class="fr-desc">近战左键或 V 轻击（12 体力）。近战右键按住蓄力，松开重击（22–36），金环满时伤害与击退最高。空格取消蓄力并举防，接招消耗 20，精防只需 5。体力每秒恢复 10。</p>
+          <p class="fr-desc">WASD 行走，Shift + WASD 闪避，撞箱后按住方向绕行。E 蹲伏，F 踢击或持刀处决。武器损坏后改用双拳，防御仍会扣血。红线标记最前排活敌，击退后可追击。</p>
           <p v-if="practiceRoom" class="fr-desc">普通格挡后踉跄 0.8 秒，松开空格再按才能恢复防御。蹲躲抓抱可让敌人原地硬直 1 秒，不能踢飞。被抓后撤退计时暂停，挣脱后继续。</p>
           <p class="fr-desc">精防后按敌人头顶的 F 踢开前方人群。扑抓只能按 E 蹲避，不能格挡或精防。被抓时快速连按 F 挣脱，停手后进度会回落，生命会持续减少。</p>
           <p v-if="!drill && !battle" class="fr-desc">举枪后按住左键给轨炮蓄力，松开左键发射。Shift + 左键使用冰矛、蓄力陨石或强化激光。星杖举起扫过敌人后按左键齐射。</p>

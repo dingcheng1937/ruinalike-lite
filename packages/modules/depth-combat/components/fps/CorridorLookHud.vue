@@ -25,7 +25,7 @@ const corridorKeys = computed(() => {
     <div>
       <strong>{{ mode === 'lost' ? '鼠标已释放 · 已暂停' : '中央瞄准' }}</strong>
       <p>
-        移动鼠标转头，<template v-if="!training">按住右键精瞄，</template>超过 45° 时 WASD
+        移动鼠标转头，<template v-if="!training">右键举枪或近战蓄力，</template>超过 45° 时 WASD
         随视角转向。
       </p>
       <button
@@ -55,7 +55,7 @@ const corridorKeys = computed(() => {
     </svg>
     <span>{{ corridorKeys }}</span>
     <span v-if="mode === 'drag'" class="drag-hint" role="status">
-      {{ training ? '按住右键或中键拖动转头' : '右键拖动瞄准 · 中键拖动转头' }}
+      {{ training ? '按住右键或中键拖动转头' : '右键瞄准或蓄力 · 中键拖动转头' }}
     </span>
   </div>
 </template>

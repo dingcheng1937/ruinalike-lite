@@ -104,6 +104,36 @@ export const FIST = {
 
 export type Strike = MeleeProfile['light'];
 
+export const MELEE = {
+  light: 12, heavy: 22, full: 36, block: 20, parry: 5,
+  minMs: 220, fullMs: 800,
+} as const;
+
+// The preview and the released strike use the same affordable point on the curve.
+export function meleeCharge(heldMs: number, stamina: number, recovering = false) {
+  const { minMs, fullMs, heavy, full } = MELEE;
+  const time = Math.min(1, Math.max(0, (heldMs - minMs) / (fullMs - minMs)));
+  const budget = Math.max(0, (Math.floor(stamina) - heavy) / (full - heavy));
+  const power = Math.min(time, budget);
+  return {
+    ready: !recovering && heldMs >= minMs && stamina >= heavy,
+    recovering,
+    progress: Math.min(heldMs, minMs + power * (fullMs - minMs)) / fullMs,
+    limited: stamina < heavy || budget < time,
+    cost: heavy + Math.round(power * (full - heavy)),
+    power,
+  };
+}
+
+export function chargedStrike(base: Strike, lightPush: number, power: number): Strike {
+  const fullPush = Math.max(lightPush, base.push) * 1.5;
+  return {
+    ...base,
+    damage: Math.round(base.damage * (1 + power * 0.5)),
+    push: base.push + (fullPush - base.push) * power,
+  };
+}
+
 // Snapshot candidates before damage or knockback changes the order. Opponents have
 // width, but only the shorter physical arc can hit a crate.
 export function sweepMelee(

@@ -555,6 +555,93 @@ test('rest, active relic and battle losses carry into the final encounter', () =
   assert.ok(final.board.beltLinks().some(l => l.sourceUid === star.uid));
 });
 
+function preparedMelee() {
+  const run = new FpsRunController(42);
+  run.applyPreset('melee');
+  run.prepareKit(false);
+  const arena = run.startCombat();
+  arena.selectSlot(2);
+  const foe = arena.enemies[0];
+  foe.hp = 500;
+  foe.stance = 500;
+  foe.distance = 2;
+  foe.lanePosition = 0;
+  return { arena, foe };
+}
+
+test('charge scales one player strike, capped by time and available stamina', () => {
+  const strike = (ms: number, stamina = 100) => {
+    const { arena, foe } = preparedMelee();
+    const knife = arena.knife;
+    arena.stamina = stamina;
+    arena.beginMeleeCharge();
+    arena.elapsedMs += ms;
+    assert.deepEqual(arena.triggerQuickKnife(), []);
+    const preview = arena.meleeCharge!;
+    const events = arena.releaseMeleeCharge();
+    assert.equal(arena.meleeCharge, undefined);
+    assert.deepEqual(arena.releaseMeleeCharge(), []);
+    assert.equal(arena.stamina, stamina - (preview.ready ? preview.cost : 0));
+    assert.equal(arena.knife, knife - (preview.ready ? 4 : 0));
+    assert.equal(arena.meleeSpec.heavy.damage, 38);
+    return { damage: events[0]?.dmg, push: foe.distance - 2, preview };
+  };
+  assert.equal(strike(219).damage, undefined);
+  assert.equal(strike(900, 21).damage, undefined);
+  const min = strike(220);
+  const mid = strike(510);
+  const full = strike(800);
+  assert.deepEqual([min.preview.cost, mid.preview.cost, full.preview.cost], [22, 29, 36]);
+  assert.ok(min.damage! < mid.damage! && mid.damage! < full.damage!);
+  assert.ok(min.push < mid.push && mid.push < full.push && full.push > .72);
+  assert.ok(Math.abs(full.push - 1.08) < .001);
+  assert.deepEqual(strike(5000), full);
+  const capped = strike(800, 29);
+  assert.ok(capped.preview.limited);
+  assert.equal(capped.damage, mid.damage);
+  assert.equal(capped.push, mid.push);
+});
+
+test('misses and multi-target hits pay once, rejected swings do not consume durability', () => {
+  const { arena: c, foe } = preparedMelee();
+  const knife = c.knife;
+  foe.distance = 9;
+  c.triggerQuickKnife();
+  assert.equal(c.stamina, 88);
+  assert.equal(c.knife, knife);
+  foe.distance = 2;
+  c.enemies.push({ ...foe, uid: 'second', distance: 2.2 });
+  c.stamina = 12;
+  assert.equal(c.triggerQuickKnife().length, 2);
+  assert.equal(c.stamina, 0);
+  assert.deepEqual(c.triggerQuickKnife(), []);
+  assert.match(c.meleeWarning, /体力不足/);
+  assert.equal(c.knife, knife - 2);
+  c.step(.1);
+  assert.equal(c.stamina, 1);
+});
+
+test('guard, weapon changes and broken weapons cancel heavy attacks without charging', () => {
+  const { arena: c } = preparedMelee();
+  c.beginMeleeCharge();
+  c.step(.3);
+  assert.ok(c.meleeCharge?.ready);
+  c.triggerGuard();
+  assert.deepEqual(c.releaseMeleeCharge(), []);
+  c.releaseGuard();
+  c.beginMeleeCharge();
+  c.step(.3);
+  c.selectSlot(0);
+  assert.deepEqual(c.releaseMeleeCharge(), []);
+  c.knife = 0;
+  c.beginMeleeCharge();
+  assert.equal(c.meleeCharge, undefined);
+  assert.match(c.meleeWarning, /耐久/);
+  assert.equal(c.stamina, 100);
+  c.triggerQuickKnife();
+  assert.equal(c.stamina, 88);
+});
+
 test('melee loadout retains per-item condition through switches, repairs and fallback', () => {
   const run = new FpsRunController(42);
   run.applyPreset('melee');

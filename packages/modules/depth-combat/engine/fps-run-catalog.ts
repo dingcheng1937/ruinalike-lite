@@ -70,7 +70,7 @@ export const FPS_RUN_PRESETS: readonly FpsRunPresetDef[] = [
   },
   {
     id:'melee', name:'近战突围', tag:'冷兵器',
-    desc:'短斧重劈，钢管横扫，小刀反击。左键轻击，长按 V 松开重击，空格格挡。',
+    desc:'短斧重劈，钢管横扫，小刀反击。左键或 V 轻击，右键蓄力松开重击，空格格挡。',
     placed:[
       {id:'hand_axe',x:0,y:0}, {id:'steel_pipe',x:2,y:1},
       {id:'combat_knife',x:5,y:0}, {id:'durable_grip',x:4,y:0},

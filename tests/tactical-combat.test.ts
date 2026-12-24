@@ -972,6 +972,49 @@ test('corridor grabs ignore both guards, invulnerability and lane evasion at con
   assert.ok(!c.grabbedByUid && e.recoveryMs);
 });
 
+test('melee defense pays at contact, preserves low stamina parries and rejects unaffordable blocks', () => {
+  for (const perfect of [false, true]) {
+    for (const amount of [0, 4, 5, 10, 19, 20]) {
+      const { c, e } = incomingBlow();
+      const cost = perfect ? 5 : 20;
+      const knife = c.knife;
+      if (perfect) e.chargeMs = e.tacticalAttack!.windupMs! - 5;
+      c.stamina = amount;
+      c.triggerGuard();
+      assert.equal(c.stamina, amount);
+      assert.equal(c.tactical!.guardHeld, amount >= 5);
+      // Put the attacker at the end of the lunge, within actual contact distance.
+      e.distance = e.visualDistance = 1;
+      e.chargeMs = e.tacticalAttack!.windupMs! - 5;
+      const events = c.step(.01);
+      const success = amount >= cost;
+      assert.ok(events.some(ev => ev.kind === (success ? perfect ? 'parry' : 'block' : 'hurt')));
+      assert.ok(Math.abs(c.stamina - (amount + .1 - (success ? cost : 0))) < .001);
+      assert.equal(c.knife, knife - (success ? perfect ? 2 : 10 : 0));
+      if (success && perfect) assert.ok(e.counterWindowMs);
+      if (!success) assert.ok(c.hp < 100);
+    }
+  }
+});
+
+test('simultaneous marked axes recheck parry stamina and cannot spend the same five points twice', () => {
+  const { c, e, player } = corridorFight();
+  for (const id of ['first', 'second']) {
+    c.incomingAxes.push({
+      id, enemyUid: e.uid, startDist: 5, progress: .99, durationMs: 600,
+      damage: 25, xOffset: 0, defended: null, tacticalAttack: createEnemyAttack(player, 'ranged', 0),
+    });
+  }
+  c.stamina = 5;
+  c.triggerGuard();
+  assert.ok(c.incomingAxes.every(axe => axe.defended === 'perfect'));
+  const events = c.step(.01);
+  assert.equal(c.stats.parries, 1);
+  assert.equal(events.find(ev => ev.kind === 'parry')?.staminaDelta, -5);
+  assert.ok(c.hp < 100 && c.stamina >= 0 && c.stamina < 1);
+  assert.match(c.meleeWarning, /防御失败/);
+});
+
 test('fists reduce melee and axe damage, log injuries, allow counter kicks and never repair the blade', () => {
   for (const axe of [false, true]) {
     for (const perfect of [false, true]) {

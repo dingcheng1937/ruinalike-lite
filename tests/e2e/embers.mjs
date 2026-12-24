@@ -212,6 +212,12 @@ try {
     }
     await p.mouse.up({ button: 'right' });
     if (c.enemies.length) {
+      // These loadouts carry the knife in the second weapon slot until the last room.
+      if (c.knife) {
+        await p.keyboard.press('2');
+        c = await step(20);
+        assert.equal(c.activeWeaponId, 'combat_knife');
+      }
       await p.keyboard.press('q');
       await p.keyboard.down('w');
       for (let n = 0; n < 140 && c.enemies.length && !c.outcome; n++) {
@@ -220,10 +226,10 @@ try {
         const dir = dx < 0 ? 'a' : 'd';
         if (Math.abs(dx) > 0.65) await p.keyboard.down(dir);
         if (c.enemies[0].distance < 2.75) {
-          if (c.knife) {
-            await p.keyboard.down('v');
-            await p.waitForTimeout(230);
-            await p.keyboard.up('v');
+          if (c.knife && c.stamina >= 22) {
+            await p.mouse.down({ button: 'right' });
+            await step(250);
+            await p.mouse.up({ button: 'right' });
           } else await p.keyboard.press('v');
           await p.keyboard.press('f');
         }
