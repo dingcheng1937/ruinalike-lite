@@ -39,6 +39,45 @@ test('mouse look is bounded and last held direction wins independent of view', (
   near(p.z, 0.4 * WALK_SPEED);
 });
 
+test('edge look holds the chosen view, turns more slowly while aiming and leaves default look intact', () => {
+  const p = new CorridorMovement(4);
+  p.lookAtPointer(1, .5, { seconds: .25, aiming: false });
+  const turn = p.yaw;
+  assert.ok(turn > 0 && turn < 90);
+  p.lookAtPointer(.5, 0, { seconds: 1, aiming: false });
+  near(p.yaw, turn);
+  near(p.pitch, 28);
+  p.lookAtPointer(0, .5, { seconds: .25, aiming: true });
+  assert.ok(p.yaw > 0 && p.yaw < turn);
+  p.lookAtPointer(0, .5, { seconds: 2, aiming: true });
+  near(p.yaw, -90);
+  p.lookAtPointer(1, .5, { seconds: 2, aiming: false });
+  near(p.yaw, 90);
+  p.lookAtPointer(1, .5);
+  near(p.yaw, 42);
+});
+
+test('walking and dodging stay corridor-relative through a full side-to-side turn', () => {
+  for (const [key, dx, dz] of [
+    ['KeyW', 0, 1], ['KeyS', 0, -1], ['KeyA', -1, 0], ['KeyD', 1, 0],
+  ] as const) {
+    const p = new CorridorMovement(4);
+    p.key(key, true);
+    for (const x of [0, 1]) {
+      p.lookAtPointer(x, .5, { seconds: 2, aiming: false });
+      p.step(.1);
+    }
+    near(p.x, dx * WALK_SPEED * .2);
+    near(p.z, dz * WALK_SPEED * .2);
+    p.key('ShiftLeft', true);
+    p.step(DODGE.duration / 2);
+    p.lookAtPointer(0, .5, { seconds: 2, aiming: false });
+    p.step(DODGE.duration / 2);
+    near(p.x, dx * (WALK_SPEED * .2 + DODGE.distance));
+    near(p.z, dz * (WALK_SPEED * .2 + DODGE.distance));
+  }
+});
+
 test('four locked dodges accept either key order, finish on release and never auto-repeat', () => {
   for (const [code, dx, dz] of [
     ['KeyW', 0, 1],

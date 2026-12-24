@@ -123,9 +123,16 @@ export class CorridorMovement {
     return crateAt(this.seed, bay);
   }
 
-  lookAtPointer(x: number, y: number) {
+  lookAtPointer(x: number, y: number, pan?: { seconds: number; aiming: boolean }) {
     const axis = (n: number) => (Math.sign(n) * Math.max(0, Math.abs(n) - 0.05)) / 0.95;
-    this.look(axis(x * 2 - 1), axis(y * 2 - 1));
+    const vertical = axis(y * 2 - 1);
+    if (!pan) return this.look(axis(x * 2 - 1), vertical);
+
+    // Free aim inside the viewport. Ramp up in the outer 16% on either side.
+    const side = clamp(x * 2 - 1, 1);
+    const speed = Math.sign(side) * Math.max(0, Math.abs(side) - .68) / .32;
+    this.yaw = clamp(this.yaw + speed * (pan.aiming ? 85 : 165) * pan.seconds, 90);
+    this.lookVertical(vertical);
   }
 
   private get combo() {
@@ -158,6 +165,10 @@ export class CorridorMovement {
 
   look(horizontal: number, vertical: number) {
     this.yaw = clamp(horizontal, 1) * 42;
+    this.lookVertical(vertical);
+  }
+
+  private lookVertical(vertical: number) {
     this.pitch = -7 - clamp(vertical, 1) * 35;
   }
 

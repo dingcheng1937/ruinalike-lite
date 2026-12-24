@@ -134,6 +134,7 @@ const caseRev = ref(0);
 const packView = ref<InstanceType<typeof FieldKit>>();
 const packKey = ref(0);
 const meleeKit = new URLSearchParams(location.search).get('kit') === 'melee';
+const wideLook = props.standalone && new URLSearchParams(location.search).get('camera') === '90';
 if (meleeKit && !props.drill && !props.battle) run.applyPreset('melee');
 const kitEntry = props.standalone && !meleeKit && new URLSearchParams(location.search).has('kit');
 if (!props.drill && !props.battle) run.prepareKit(kitEntry);
@@ -162,6 +163,10 @@ const roomResult = ref('');
 const drillModes = ['1v1 博弈','快劈重劈','扑抓脱困','后排飞斧','三敌控场','最后一挡','部位拆解','四枪实战','双敌逼近'];
 let drillView: DrillView | undefined;
 let lookX = .5, lookY = .5;
+let panStoppedAt: number | undefined;
+function stopPan() {
+  if (wideLook) panStoppedAt = lookX;
+}
 let raisedView: { x: number; y: number; yaw: number; pitch: number } | undefined;
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 function secondsLeft(ms: number) {
@@ -1020,14 +1025,19 @@ function tickFrame(now: number): void {
       if(w.drawSeconds&&mouseDown&&weaponRaised(c)&&aim.fireCooldown<=0&&c.activeAmmo?.mag&&c.activeItem?.durability)c.drawTime+=dt;
       gun.clock += dt;
       if (c.corridor) {
-        c.corridor.lookAtPointer(lookX, lookY);
+        // Raising at the edge keeps the initial point of aim until the mouse moves again.
+        if (rmbActive && !raisedView) stopPan();
+        c.corridor.lookAtPointer(lookX, lookY, wideLook ? {
+          seconds: panStoppedAt === undefined ? dt : 0,
+          aiming: rmbActive,
+        } : undefined);
         const vp = getViewport();
         if (rmbActive && !raisedView && vp.width && vp.height) {
           raisedView = { x: mouseX / vp.width, y: mouseY / vp.height, yaw: c.corridor.yaw, pitch: c.corridor.pitch };
         }
         if (raisedView) {
           const held = rmbActive ? 1 : aim.adsProgress;
-          c.corridor.yaw += (raisedView.yaw - c.corridor.yaw) * held;
+          if (!wideLook) c.corridor.yaw += (raisedView.yaw - c.corridor.yaw) * held;
           c.corridor.pitch += (raisedView.pitch - c.corridor.pitch) * held;
         }
         if (c.corridor.shelter && c.tactical) {
@@ -1402,6 +1412,7 @@ function onMouseMove(e: MouseEvent): void {
   if (currentCombat()?.corridor && !pauseCaseOpen.value && rect.width && rect.height) {
     lookX = mouseX / rect.width;
     lookY = mouseY / rect.height;
+    if (panStoppedAt !== undefined && Math.abs(lookX - panStoppedAt) > .005) panStoppedAt = undefined;
   }
 }
 
@@ -1477,6 +1488,11 @@ function onKeyDown(e: KeyboardEvent): void {
   }
   if (pauseCaseOpen.value || c.outcome) return;
   if (c.interaction && !c.canStruggle) return;
+  if (wideLook && c.corridor && !c.interaction && e.code === 'KeyQ') {
+    stopPan();
+    c.corridor.yaw = 0;
+    return;
+  }
   if (c.grabbedByUid) {
     e.preventDefault();
     if (e.code !== 'KeyF') return;
@@ -1572,6 +1588,7 @@ function onKeyUp(e: KeyboardEvent): void {
 }
 
 function releaseCombatInputs(): void {
+  stopPan();
   meleeFeedback.cancel();
   const c = currentCombat();
   if (c?.corridor && c.tactical) {
@@ -1884,6 +1901,7 @@ onUnmounted(() => {
       :class="{ 'is-paused': pauseCaseOpen }"
       data-testid="run-combat"
       @mousemove="onMouseMove"
+      @mouseleave="stopPan"
       @mousedown="onMouseDown"
       @contextmenu.prevent
     >
@@ -1891,6 +1909,18 @@ onUnmounted(() => {
         <span v-for="note in battle.notices" :key="note">{{ note }}</span>
       </div>
       <canvas ref="fpsCanvasEl" class="fr-fps-canvas" />
+      <div v-if="wideLook && drillHud && !pauseCaseOpen && !partsResult" class="fr-forward"
+        data-testid="corridor-forward" aria-label="W 沿走廊推进">
+        <svg viewBox="-24 -24 48 48" aria-hidden="true">
+          <circle r="22" fill="#051316dd" stroke="#97e5da77" />
+          <path d="M0 -22v4 M-22 0h4 M22 0h-4 M0 22v-4" stroke="#a9d7d4" stroke-width="1.5" />
+          <g :transform="'rotate(' + -drillHud.position.yaw + ')'">
+            <path d="M0 -16 10 9 0 5 -10 9Z" fill="#6fffe0" />
+            <path d="M0 -16 0 5 -10 9Z" fill="#e0fff6" />
+          </g>
+        </svg>
+        <span>W 推进</span>
+      </div>
       <MovementHud v-if="drillHud && !pauseCaseOpen && !partsResult" v-bind="drillHud" combat :class="{ bounded: practiceRoom }" />
       <template v-if="practiceRoom && (roomId || battle) && drillHud?.lines && !pauseCaseOpen && !partsResult">
         <aside class="room-plan" aria-label="房间俯视图">
@@ -2002,6 +2032,7 @@ onUnmounted(() => {
       <div v-if="pauseCaseOpen" class="fr-modal-backdrop" @mousedown.stop>
         <div class="fr-modal">
           <h3>战术暂停 · {{ drill ? drillModes[drillMode] : runNextWave.label }}</h3>
+          <p v-if="wideLook" class="fr-desc">鼠标靠近左右边缘转头，移回内侧停转，Q 回正。箭头指向走廊前方。W/S 进退、A/D 横移，转头不改变移动和闪避方向。</p>
           <p v-if="runActiveCombat.fieldEquipment" class="fr-desc">弓按住左键蓄力，松开发射。弩按 R 上弦。匕首精防后左键反刺。数字键按本页顺序换装备。</p>
           <p class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
           <p class="fr-desc">鼠标观察，WASD 四向行走，Shift + WASD 闪避。撞箱后按住方向半速绕行。E 蹲伏，空格格挡或弹反，近战栏左键或轻按 V 轻击，长按 V 松开重击，F 踢击或持刀处决。武器损坏后改用双拳，格挡和精防都会扣血。红线标记最前排活敌，击退后可追击。</p>
@@ -2409,6 +2440,13 @@ onUnmounted(() => {
 .fr-stage { position: relative; width: 100%; height: 100%; overflow: hidden; cursor: none; background: #04060a; }
 .fr-stage.is-paused { cursor: default; }
 .fr-fps-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.fr-forward {
+  position: absolute; top: 6%; left: 50%; transform: translateX(-50%); z-index: 2;
+  display: grid; justify-items: center; gap: 2px; pointer-events: none;
+  color: #ccfff4; font: 600 12px/1.4 system-ui, sans-serif; letter-spacing: .06em;
+  text-shadow: 0 1px 3px #000, 0 0 5px #000;
+}
+.fr-forward svg { width: clamp(38px, 6vh, 56px); }
 .fr-pause {
   position: absolute; right: 18px; top: 12px; padding: 4px; background: none; border: 0;
   color: #cbd5e1; font-size: 12px; cursor: pointer; text-shadow: 0 1px 3px #000;
