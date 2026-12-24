@@ -728,7 +728,7 @@ if (isCliEntry) {
   const targets = runAll
     ? fs
         .readdirSync(gamesRoot, { withFileTypes: true })
-        .filter((d) => d.isDirectory())
+        .filter((d) => d.isDirectory() && d.name !== '_corridor-fixture')
         .map((d) => d.name)
     : [process.env.GAME || 'rpd-prologue'];
 
