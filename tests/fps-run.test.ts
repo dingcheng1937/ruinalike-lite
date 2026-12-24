@@ -372,3 +372,20 @@ test('zero-audio redline covers all new spectrum run and UI files', () => {
     assert.equal(forbidden.test(content), false, `audio API or asset found in ${rel}`);
   }
 });
+
+test('formal corridor preserves the loading bay, full grab damage and four-press escape', () => {
+  const run = new FpsRunController(17);
+  const c = run.startCombat();
+  assert.equal(c.room, 'loading');
+  assert.ok(c.corridor);
+  const foe = c.livingEnemies[0];
+  c.grabbedByUid = foe.uid;
+  c.interaction = { kind: 'grab', foe, ms: 0, duration: 260, start: foe.distance };
+  c.step(.8);
+  assert.equal(c.hp, 95);
+  for (let i = 0; i < 3; i++) assert.equal(c.struggle(), null);
+  c.step(.6);
+  assert.equal(c.hp, 90);
+  assert.equal(c.struggle()?.kind, 'safe');
+  assert.equal(c.grabbedByUid, null);
+});

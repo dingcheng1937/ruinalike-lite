@@ -211,7 +211,7 @@ function exitToTitle(): void {
 
             <div class="sb-panel">
               <h3>后期画风快切</h3>
-              <p class="sb-panel-desc">固定第一人称，左右各可横移 1.2 米。橙色表示攻击范围，白色表示身体宽度。</p>
+              <p class="sb-panel-desc">WASD 四向行走，Shift + WASD闪避。按 Tab 暂停或查看操作。</p>
               <div class="sb-style-row">
                 <button
                   v-for="st in STYLE_OPTIONS"
@@ -270,13 +270,13 @@ function exitToTitle(): void {
             <ul class="sb-keymap">
               <li><kbd>鼠标左键</kbd><span>准星出现后射击 / 击落飞斧 / 引爆机关</span></li>
               <li><kbd>鼠标右键</kbd><span>按住举枪，松开立即停火</span></li>
-              <li><kbd>A / D</kbd><span>左右走位调整视角与站位</span></li>
-              <li><kbd>S</kbd><span>后撤步拉开纵深距离</span></li>
+              <li><kbd>WASD</kbd><span>四向行走，贴箱半速绕行</span></li>
+              <li><kbd>Shift + WASD</kbd><span>向指定方向闪避一次</span></li>
               <li><kbd>SPACE</kbd><span>一键小刀格挡 / 白金闪光完美弹反</span></li>
               <li><kbd>V</kbd><span>一键快刀挥砍打断与近身补刀</span></li>
               <li><kbd>E</kbd><span>蹲伏躲飞斧或扑抓，贴脸横移易引发扑抓</span></li>
               <li><kbd>被抓</kbd><span>快速连按 F 挣脱，练习中进度会回落，正式行动按四次</span></li>
-              <li><kbd>F</kbd><span>精防后按 F 回旋踢，练习中可震退前方人群</span></li>
+              <li><kbd>F</kbd><span>精防后回旋踢震退前方人群，靠近倒地目标可处决</span></li>
               <li><kbd>C</kbd><span>狙击开镜屏息稳枪</span></li>
               <li><kbd>R</kbd><span>整备旋转物品 / 战斗换弹散热</span></li>
               <li><kbd>1 – 8</kbd><span>切换武器、闪光弹与草药槽位</span></li>

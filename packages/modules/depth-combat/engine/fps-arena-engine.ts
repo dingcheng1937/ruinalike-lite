@@ -107,9 +107,17 @@ export class FpsArenaEngine {
     return !!this.grabbedByUid && (!this.interaction || this.interaction.ms >= GRAB.latchMs);
   }
 
+  // The walking and cover simulation is shared. Only practice scales damage and parries.
+  private practice = false;
+
   enableDrillCorridor(seed: number) {
+    this.enableCorridor(seed, true);
+  }
+
+  enableCorridor(seed: number, practice = false) {
+    this.practice = practice;
     this.corridor = new DrillCorridor(seed);
-    this.room = 'corridor';
+    if (practice) this.room = 'corridor';
     for (const e of this.enemies) {
       e.lanePosition = Math.max(-1.6, Math.min(1.6, e.lanePosition ?? 0));
       this.corridor.resolveEnemy(e, e.distance);
@@ -141,7 +149,7 @@ export class FpsArenaEngine {
   private readonly perfectWindowMs = 260;
 
   private healthDamage(base: number) {
-    return this.corridor ? Math.round(base * .8) : base;
+    return this.practice ? Math.round(base * .8) : base;
   }
 
   playerInvulnMs = 0;
@@ -749,6 +757,7 @@ export class FpsArenaEngine {
       customWave ?? this.customWave ?? ARENA_WAVES.find((w) => w.key === waveKey) ?? ARENA_WAVES[0];
     this.lead = undefined;
     this.corridor = undefined;
+    this.practice = false;
     this.room = def.room ?? 'corridor';
     this.mutator = def.mutator ? CORRIDOR_MUTATORS[def.mutator] : null;
     const stanceMult = this.mutator?.enemyStanceMult ?? 1;
@@ -1063,7 +1072,7 @@ export class FpsArenaEngine {
     const foe = this.livingEnemies.find(e => e.uid === this.grabbedByUid);
     if (!foe) return null;
     this.struggleCount++;
-    if (this.corridor) {
+    if (this.practice) {
       this.struggleProgress = Math.min(DRILL_GRAB.goal, this.struggleProgress + DRILL_GRAB.gain);
       if (this.struggleProgress < DRILL_GRAB.goal - 1e-6) return null;
     } else if (this.struggleCount < GRAB.presses) return null;
@@ -2204,13 +2213,13 @@ export class FpsArenaEngine {
       this.interaction = undefined;
       return;
     }
-    if (this.corridor) {
+    if (this.practice) {
       this.struggleProgress = Math.max(0, this.struggleProgress - DRILL_GRAB.decayPerSecond * dtMs / 1000);
     }
     this.grabTickMs += dtMs;
     while (this.grabTickMs + 1e-6 >= GRAB.tickMs) {
       this.grabTickMs = Math.max(0, this.grabTickMs - GRAB.tickMs);
-      const dmg = Math.min(this.hp, this.corridor ? DRILL_GRAB.damage : GRAB.damage);
+      const dmg = Math.min(this.hp, this.practice ? DRILL_GRAB.damage : GRAB.damage);
       this.hp -= dmg;
       this.stats.damageTaken += dmg;
       this.recordInjury(foe.uid + ' ' + foe.spec.name, dmg, '抓抱', 'center');
@@ -2807,7 +2816,7 @@ export class FpsArenaEngine {
       this.stats.parries++;
       this.grantCounterReward(foe.uid);
       if (!foe.spec.ranged) {
-        if (this.tactical && (this.corridor || !foe.spec.elite)) {
+        if (this.tactical && (this.practice || !foe.spec.elite)) {
           foe.stance = 0;
         } else {
           const lossRatio = foe.spec.elite ? 0.6 : 0.85;

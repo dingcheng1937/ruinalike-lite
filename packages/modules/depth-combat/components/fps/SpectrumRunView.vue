@@ -566,12 +566,9 @@ function startRunCombat(): void {
   Object.assign(aim, createFpsAimState(FPS_WORLD_W, FPS_WORLD_H));
   releaseCombatInputs();
   lastShot = null;
-  const combat = run.startCombat();
-  if (props.drill) {
-    combat.enableDrillCorridor(42);
-    lookX = lookY = .5;
-    drillHud.value = drillSnapshot(combat);
-  }
+  const combat = run.startCombat(props.drill ? 'practice' : 'run');
+  lookX = lookY = .5;
+  drillHud.value = drillSnapshot(combat);
   if (props.drill && drillMode.value === LAST_GUARD_DRILL) {
     combat.selectSlot(combat.slots.findIndex((slot) => slot.key === 'combat_knife'));
   }
@@ -1401,10 +1398,10 @@ const grabHud = computed(() => {
   const c = currentCombat();
   const escaped = c?.interaction?.kind === 'escape';
   if (!c || c.outcome || (!c.canStruggle && !escaped)) return null;
-  const goal = c.corridor ? DRILL_GRAB.goal : GRAB.presses;
-  const value = c.corridor ? c.struggleProgress : c.struggleCount;
+  const goal = props.drill ? DRILL_GRAB.goal : GRAB.presses;
+  const value = props.drill ? c.struggleProgress : c.struggleCount;
   return { count: escaped ? goal : value, goal, hp: c.hp, escaped,
-    damage: c.corridor ? DRILL_GRAB.damage : GRAB.damage };
+    damage: props.drill ? DRILL_GRAB.damage : GRAB.damage };
 });
 const partDrill = computed(() => {
   void uiTick.value;
@@ -1437,7 +1434,7 @@ function onMouseMove(e: MouseEvent): void {
   if (!rect) return;
   mouseX = e.clientX - rect.left;
   mouseY = e.clientY - rect.top;
-  if (props.drill && !pauseCaseOpen.value && rect.width && rect.height) {
+  if (currentCombat()?.corridor && !pauseCaseOpen.value && rect.width && rect.height) {
     lookX = mouseX / rect.width;
     lookY = mouseY / rect.height;
   }
@@ -1735,7 +1732,7 @@ onMounted(() => {
               knifeSlashTimer,
               grabbed: Boolean(c.grabbedByUid),
               struggle: c.struggleCount, struggleProgress: c.struggleProgress,
-              struggleGoal: c.corridor ? DRILL_GRAB.goal : GRAB.presses,
+              struggleGoal: props.drill ? DRILL_GRAB.goal : GRAB.presses,
               sfxEnabled: sfxEnabled.value,
               reloading: aim.reloading,
               backstepCooldown: c.tactical?.backstepCooldown ?? 0,
@@ -2120,10 +2117,9 @@ onUnmounted(() => {
         <div class="fr-modal">
           <h3>战术暂停 · {{ drill ? drillModes[drillMode] : runNextWave.label }}</h3>
           <p class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
-          <p v-if="drill" class="fr-desc">鼠标观察，WASD 四向行走，Shift + WASD 闪避。撞箱后按住方向半速绕行。E 蹲伏，空格格挡或弹反，V 挥刀，F 踢击或处决。</p>
-          <p v-else class="fr-desc">鼠标移向上下边缘可抬头或低头。A / D 走位，S 后撤，E 蹲伏，空格格挡或弹反，V 挥刀，F 踢击或处决。</p>
+          <p class="fr-desc">鼠标观察，WASD 四向行走，Shift + WASD 闪避。撞箱后按住方向半速绕行。E 蹲伏，空格格挡或弹反，V 挥刀，F 踢击或处决。</p>
           <p v-if="drill" class="fr-desc">精防后按敌人头顶的 F 踢开前方人群。被抓时快速连按 F 挣脱，停手进度回落，生命会持续减少。练习中双方伤害降低约 20%。</p>
-          <p v-else class="fr-desc">贴身横移容易引来扑抓。蹲下或后撤可躲开。被抓后连续敲击 F {{ GRAB.presses }} 次挣脱。停手保留进度，生命会持续减少直至死亡。</p>
+          <p v-else class="fr-desc">精防后按敌人头顶的 F 踢开人群。蹲下或后撤可躲扑抓。被抓后连续敲击 F {{ GRAB.presses }} 次挣脱。停手保留进度，生命会持续减少直至死亡。</p>
           <p v-if="!drill" class="fr-desc">举枪后按住左键给轨炮蓄力，松开左键发射。Shift + 左键使用冰矛、蓄力陨石或强化激光。星杖举起扫过敌人后按左键齐射。</p>
           <span v-if="hasShieldActive">护盾就绪</span>
           <span v-if="runActiveCombat.mutator">{{ runActiveCombat.mutator.name }}</span>

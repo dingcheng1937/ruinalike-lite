@@ -150,12 +150,16 @@ try {
   await page.keyboard.up('Space');
   await page.keyboard.up('KeyD');
 
-  // Backstep (S) increases enemy depth and starts cooldown
-  const distBeforeBack = (await page.evaluate(() => window.__fpsRunDebug())).combat.enemies[0].distance;
-  await page.keyboard.press('KeyS');
-  await page.waitForFunction(() => window.__fpsRunDebug?.().combat?.backstepCooldown > 0.5);
-  const distAfterBack = (await page.evaluate(() => window.__fpsRunDebug())).combat.enemies[0].distance;
-  assert.ok(distAfterBack > distBeforeBack, 'backstep must increase depth');
+  // A formal run has the same four-way dodge and cover as the practice corridor.
+  assert.equal(st0.combat.drill, false);
+  assert.ok(st0.combat.cover.length > 0);
+  await page.keyboard.press('Shift+KeyS');
+  await page.waitForFunction(() => window.__fpsRunDebug().combat.movement.position.z < -0.8);
+  await page.keyboard.press('Tab');
+  const pausedZ = await page.evaluate(() => window.__fpsRunDebug().combat.movement.position.z);
+  await page.waitForTimeout(120);
+  assert.equal(await page.evaluate(() => window.__fpsRunDebug().combat.movement.position.z), pausedZ);
+  await page.keyboard.press('Tab');
 
   // Crouch (E) works cleanly while staying first-person
   await page.keyboard.press('KeyE');

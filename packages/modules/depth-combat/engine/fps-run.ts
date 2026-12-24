@@ -552,7 +552,7 @@ export class FpsRunController {
     }
   }
 
-  startCombat(): FpsArenaEngine {
+  startCombat(mode: 'run' | 'practice' = 'run'): FpsArenaEngine {
     this.ensurePlayableReserve();
     const combat = new FpsArenaEngine(this.catalog, {
       existingBoard: this.board,
@@ -566,6 +566,8 @@ export class FpsRunController {
       initialKnife: this.knife,
       rng: this.rng,
     });
+    if (mode === 'practice') combat.enableDrillCorridor(42);
+    else combat.enableCorridor(this.seed + this.stageIndex * 10007);
     this.activeCombat = combat;
     this.phase = 'combat';
     return combat;
