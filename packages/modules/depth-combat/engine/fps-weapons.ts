@@ -69,6 +69,7 @@ export interface FpsWeaponInfo {
 }
 
 export interface FpsWeaponSpec {
+  melee?: import('../../../schema/corridor-fps.ts').MeleeProfile;
   instanceUid?:string;
   drawSeconds?:number;
   linkedPart?:string;

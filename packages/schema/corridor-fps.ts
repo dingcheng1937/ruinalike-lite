@@ -47,6 +47,29 @@ export const CorridorRoomSchema = z
         c.addIssue({ code: 'custom', path: ['covers', i], message: '掩体越界或覆盖出生点' });
     });
   });
+const meleeAction = z.strictObject({
+  reach: p.max(6),
+  wallReach: p.max(6),
+  coneHalfAngleDeg: p.max(90),
+  sweepSteps: count.max(33),
+  damage: count,
+  stance: n,
+  push: n.max(3),
+  hitCost: count,
+  missCost: z.int().nonnegative(),
+  hitstopMs: z.int().min(0).max(120),
+  recoveryMs: count.max(2000),
+  pierceFalloff: z.array(p.max(1)).max(2),
+});
+const meleeProfile = z.strictObject({
+  kind: z.enum(['knife', 'axe', 'pipe']),
+  light: meleeAction,
+  heavy: meleeAction,
+  parryWindowMs: count.max(600),
+  guardCost: count,
+  parryCost: count,
+});
+export type MeleeProfile = z.infer<typeof meleeProfile>;
 export const CorridorEnemySchema = z.strictObject({
   id,
   name: text,
@@ -56,6 +79,7 @@ export const CorridorEnemySchema = z.strictObject({
   range: p,
   damage: count,
   windupMs: count,
+  meleeWeapon: id.optional(),
   restMs: count,
   ranged: z.boolean(),
   elite: z.boolean(),
@@ -105,12 +129,15 @@ export const CorridorWeaponSchema = z
     ammoPool: z.enum(['pistol', 'shotgun', 'smg', 'rifle', 'grenade']).optional(),
     element: z.enum(['physical', 'fire']).optional(),
     caseItemId: id,
+    melee: meleeProfile.optional(),
     caseAmmoId: z.enum(['pistol_round', 'shell_round', 'heavy_round']).optional(),
     recoilRecoveryMult: p.optional(),
     aoeRadius: p.optional(),
     info: z.strictObject({ tag: text, paradigm: text, ballistics: text, alt: text, feel: text }),
   })
   .superRefine((w, c) => {
+    if (w.melee && w.paradigm !== 'melee')
+      c.addIssue({ code: 'custom', path: ['melee'], message: '只有近战武器允许配置动作' });
     if (w.id !== w.caseItemId)
       c.addIssue({ code: 'custom', path: ['caseItemId'], message: '武器与手提箱物品共用 ID' });
     if ((w.resType === 'ammo') !== !!w.caseAmmoId)
@@ -192,6 +219,10 @@ export const CorridorFpsCatalogSchema = z
     for (const k of ['weapons', 'enemies', 'mutators'] as const)
       for (const [name, s] of Object.entries(catalog[k] ?? {}))
         if (s.id !== name) issue([k, name, 'id'], 'ID 与目录键不一致');
+    for (const enemy of Object.values(catalog.enemies)) {
+      if (enemy.meleeWeapon && catalog.weapons[enemy.meleeWeapon]?.paradigm !== 'melee')
+        issue(['enemies', enemy.id, 'meleeWeapon'], '需要有效的近战武器');
+    }
     if (!Object.values(catalog.weapons).some((w) => w.resType !== 'consumable'))
       issue(['weapons'], '至少需要一种枪械或刀具');
     if (Object.keys(catalog.weapons).length > 10) issue(['weapons'], '首轮最多 10 件武器');

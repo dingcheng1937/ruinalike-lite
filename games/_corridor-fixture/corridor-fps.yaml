@@ -200,6 +200,37 @@ weapons:
       feel: 冷银弧光、弹反清脆顿帧与白蓝反光
     element: physical
     caseItemId: combat_knife
+    melee:
+      kind: knife
+      guardCost: 10
+      parryCost: 2
+      parryWindowMs: 260
+      light:
+        reach: 2.75
+        wallReach: 2.4
+        coneHalfAngleDeg: 45
+        sweepSteps: 13
+        damage: 18
+        stance: 12
+        push: 0.72
+        hitCost: 2
+        missCost: 0
+        hitstopMs: 50
+        recoveryMs: 200
+        pierceFalloff: [0.6, 0.35]
+      heavy:
+        reach: 2.95
+        wallReach: 2.7
+        coneHalfAngleDeg: 14
+        sweepSteps: 5
+        damage: 38
+        stance: 26
+        push: 0.5
+        hitCost: 4
+        missCost: 0
+        hitstopMs: 100
+        recoveryMs: 260
+        pierceFalloff: []
   flare:
     id: flare
     tab: 1

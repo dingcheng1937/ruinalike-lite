@@ -286,6 +286,209 @@
             "type": "string",
             "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
           },
+          "melee": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "knife",
+                  "axe",
+                  "pipe"
+                ]
+              },
+              "light": {
+                "type": "object",
+                "properties": {
+                  "reach": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 6
+                  },
+                  "wallReach": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 6
+                  },
+                  "coneHalfAngleDeg": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 90
+                  },
+                  "sweepSteps": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 33
+                  },
+                  "damage": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "stance": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "push": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 3
+                  },
+                  "hitCost": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "missCost": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "hitstopMs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 120
+                  },
+                  "recoveryMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 2000
+                  },
+                  "pierceFalloff": {
+                    "maxItems": 2,
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 1
+                    }
+                  }
+                },
+                "required": [
+                  "reach",
+                  "wallReach",
+                  "coneHalfAngleDeg",
+                  "sweepSteps",
+                  "damage",
+                  "stance",
+                  "push",
+                  "hitCost",
+                  "missCost",
+                  "hitstopMs",
+                  "recoveryMs",
+                  "pierceFalloff"
+                ],
+                "additionalProperties": false
+              },
+              "heavy": {
+                "type": "object",
+                "properties": {
+                  "reach": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 6
+                  },
+                  "wallReach": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 6
+                  },
+                  "coneHalfAngleDeg": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 90
+                  },
+                  "sweepSteps": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 33
+                  },
+                  "damage": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "stance": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "push": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 3
+                  },
+                  "hitCost": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "missCost": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "hitstopMs": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 120
+                  },
+                  "recoveryMs": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 2000
+                  },
+                  "pierceFalloff": {
+                    "maxItems": 2,
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 1
+                    }
+                  }
+                },
+                "required": [
+                  "reach",
+                  "wallReach",
+                  "coneHalfAngleDeg",
+                  "sweepSteps",
+                  "damage",
+                  "stance",
+                  "push",
+                  "hitCost",
+                  "missCost",
+                  "hitstopMs",
+                  "recoveryMs",
+                  "pierceFalloff"
+                ],
+                "additionalProperties": false
+              },
+              "parryWindowMs": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 600
+              },
+              "guardCost": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "parryCost": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "kind",
+              "light",
+              "heavy",
+              "parryWindowMs",
+              "guardCost",
+              "parryCost"
+            ],
+            "additionalProperties": false
+          },
           "caseAmmoId": {
             "type": "string",
             "enum": [
@@ -416,6 +619,10 @@
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991
+          },
+          "meleeWeapon": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
           },
           "restMs": {
             "type": "integer",

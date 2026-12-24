@@ -90,6 +90,7 @@ export interface ArenaEnvProp extends ArenaEnvPropSpec {
 }
 
 export interface ArenaEnemySpec {
+  meleeWeapon?: string;
   id: string;
   name: string;
   maxHp: number;
@@ -238,6 +239,7 @@ export interface ArenaEvent {
   staminaDelta?: number;
   isFocused?: boolean;
   isQuickKnife?: boolean;
+  meleeStopMs?: number;
   aoeKnockback?: boolean;
   isProneFinish?: boolean;
   sfx?:
