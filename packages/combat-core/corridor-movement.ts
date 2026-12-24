@@ -1,5 +1,5 @@
 import { CORRIDOR_CAMERA_SPEC } from '../combat-space/tactical-projection.ts';
-import { EXIT_DEPTH, EXIT_HALF_WIDTH, type CorridorRoomConfig } from './corridor-rooms.ts';
+import type { CorridorRoomConfig } from './corridor-rooms.ts';
 
 export const BAY = 6;
 export const HALF = CORRIDOR_CAMERA_SPEC.halfWidth;
@@ -61,8 +61,7 @@ export class CorridorMovement {
   readonly seed: number;
   readonly room?: CorridorRoomConfig;
   readonly limit: number;
-  readonly backwardLimit: number;
-  readonly frontWallLimit: number;
+  cleared = false;
   rearBlocked = false;
   x = 0;
   z = 0;
@@ -80,14 +79,21 @@ export class CorridorMovement {
     this.seed = seed;
     this.room = room;
     this.limit = (room?.halfWidth ?? HALF) - RADIUS;
-    this.backwardLimit = room?.backwardLimit ?? -Infinity;
-    this.frontWallLimit = (room?.forwardWall ?? Infinity) - RADIUS;
-    this.forwardLimit = this.frontWallLimit;
   }
 
-  get inExitZone() {
-    return !!this.room?.canEvacuate && Math.abs(this.x) <= EXIT_HALF_WIDTH &&
-      this.z >= this.backwardLimit && this.z <= this.backwardLimit + EXIT_DEPTH;
+  get rearSealed() {
+    return !!this.room && !this.room.canEvacuate && !this.cleared;
+  }
+
+  get backwardLimit() {
+    return this.room && this.rearSealed ? this.room.backwardLimit : -Infinity;
+  }
+
+  get exitSide() {
+    if (!this.room) return null;
+    if (!this.rearSealed && this.z < this.room.backwardLimit) return 'rear';
+    if (this.cleared && this.z > this.room.forwardWall) return 'front';
+    return null;
   }
 
   get direction(): Direction | undefined {

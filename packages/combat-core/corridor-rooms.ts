@@ -1,6 +1,6 @@
 import type { Crate } from './corridor-movement.ts';
 
-/** Limits are world metres. The rear stop is the player's centre, the front wall a surface. */
+/** World metres. The original end positions now mark the rear and forward crossing lines. */
 export interface CorridorRoomConfig {
   halfWidth: number;
   backwardLimit: number;
@@ -12,8 +12,10 @@ export interface CorridorRoomConfig {
   crossPassageZ?: number;
 }
 
-export const EXIT_DEPTH = 0.85;
-export const EXIT_HALF_WIDTH = 1;
+export const RETREAT_MS = 5000;
+export const LEAVE_MS = 3000;
+export const PURSUIT_MS = 2000;
+export const PURSUIT_LINGER_MS = 2000;
 
 export const CORRIDOR_ROOMS = {
   narrow_corridor: {

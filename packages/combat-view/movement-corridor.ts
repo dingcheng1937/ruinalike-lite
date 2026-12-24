@@ -5,7 +5,6 @@ import {
   type CorridorMovement,
   type Crate,
 } from '../combat-core/corridor-movement';
-import { EXIT_HALF_WIDTH } from '../combat-core/corridor-rooms';
 import { CORRIDOR_CAMERA_SPEC } from '../combat-space/tactical-projection';
 import { SIZE, type movementSurfaces } from './movement-surfaces';
 
@@ -208,27 +207,35 @@ export class MovementCorridor {
       face([x, h, z], [x, h, end], [x, 0, end], [x, 0, z], t.right);
     };
     if (room) {
-      // Room surfaces exist independently of destructible cover.
-      const sections = Math.ceil((room.forwardWall - rear) / BAY);
-      const span = (room.forwardWall - rear) / sections;
-      for (let i = 0; i < sections; i++) {
-        const z = rear + span * i;
-        section(z, z + span);
+      // Anchor repeated bays to the world, independent of the two crossing lines.
+      const bay = Math.floor(p.z / BAY);
+      for (let i = bay - 6; i <= bay + 6; i++) {
+        const start = Math.max(i * BAY, rear);
+        const end = (i + 1) * BAY;
+        if (end > start) section(start, end);
       }
+      if (p.rearSealed) {
+        face([x, h, rear], [-x, h, rear], [-x, 0, rear], [x, 0, rear], t.gate('wall'), .78);
+        face([1, 2.55, rear], [-1, 2.55, rear], [-1, 0, rear], [1, 0, rear], t.gate('sealed'));
+      }
+      const mark = (z: number, open: boolean) => {
+        const strip = t.gate(open ? 'line' : 'lockedLine');
+        const a = z - .14, b = z + .14;
+        face([-x, 0, b], [x, 0, b], [x, 0, a], [-x, 0, a], strip);
+        for (const edge of [-x, x]) {
+          face([edge, h, a], [edge, h, b], [edge, 0, b], [edge, 0, a], strip);
+        }
+      };
+      if (!p.rearSealed) mark(room.backwardLimit, true);
+      mark(room.forwardWall, p.cleared);
       for (const box of boxes) {
         if (!p.solid(box)) continue;
         const size = box.half * 1.95;
         const l = box.x - size, r = box.x + size, a = box.z - size, b = box.z + size;
         face([l, 0, b], [r, 0, b], [r, 0, a], [l, 0, a], t.shadow);
       }
-      for (const side of [-1, 1]) {
-        const z = side < 0 ? rear : room.forwardWall;
-        const l = -side * x, r = side * x;
-        face([l, h, z], [r, h, z], [r, 0, z], [l, 0, z], t.gate('wall'), .78);
-        const w = side * EXIT_HALF_WIDTH;
-        const gate = side < 0 && room.canEvacuate ? 'exit' : 'sealed';
-        face([-w, 2.55, z], [w, 2.55, z], [w, 0, z], [-w, 0, z], t.gate(gate));
-        if (room.crossPassageZ !== undefined) {
+      if (room.crossPassageZ !== undefined) {
+        for (const side of [-1, 1]) {
           const a = room.crossPassageZ + side * 1.45;
           const b = room.crossPassageZ - side * 1.45;
           const edge = x * side;

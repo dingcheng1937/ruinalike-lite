@@ -183,9 +183,9 @@ export function movementSurfaces(images: TacticalCorridorTextures & { enemy?: HT
   }
   const front = crate(false),
     lid = crate(true);
-  // Allocate the extra textures only for a bounded encounter.
+  // Load line markings and the sealed room's bulkhead on demand.
   const gates = new Map<string, Uint32Array[]>();
-  function gate(kind: 'exit' | 'sealed' | 'cross' | 'wall') {
+  function gate(kind: 'line' | 'lockedLine' | 'sealed' | 'cross' | 'wall') {
     const cached = gates.get(kind);
     if (cached) return cached;
     if (kind === 'wall') {
@@ -193,7 +193,17 @@ export function movementSurfaces(images: TacticalCorridorTextures & { enemy?: HT
       gates.set(kind, texture);
       return texture;
     }
-    const ink = kind === 'exit' ? '#64ffe0' : kind === 'cross' ? '#fdb648' : '#ff735e';
+    if (kind === 'line' || kind === 'lockedLine') {
+      const color = kind === 'line' ? '#65ffda' : '#ffae57';
+      rect('#102122', 0, 0, SIZE, SIZE);
+      rect(color, 0, 0, SIZE, 160);
+      rect(color, 0, SIZE - 160, SIZE, 160);
+      for (let i = 0; i < 20; i++) rect(color, 8 + i * 52, 318, 24, 388);
+      const texture = pixels();
+      gates.set(kind, texture);
+      return texture;
+    }
+    const ink = kind === 'cross' ? '#fdb648' : '#ff735e';
     base('#10191e', images.door);
     rect('#07161eba', 0, 0, SIZE, SIZE);
     for (const x of [0, 902]) {
@@ -213,11 +223,10 @@ export function movementSurfaces(images: TacticalCorridorTextures & { enemy?: HT
     rect(ink, 183, 170, 658, 8);
     c.save();
     c.textAlign = 'center';
-    label(kind === 'exit' ? 'EXIT' : kind === 'cross' ? 'LINK  /  02' : 'LOCKED', 512, 138, 105, ink);
+    label(kind === 'cross' ? 'LINK  /  02' : 'LOCKED', 512, 138, 105, ink);
     c.restore();
     rect('#101921', 367, 440, 290, 166);
     rect(ink, 437, 508, 150, 26);
-    if (kind === 'exit') rect(ink, 496, 461, 32, 120);
     const texture = pixels();
     gates.set(kind, texture);
     return texture;

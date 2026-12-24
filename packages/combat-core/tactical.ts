@@ -10,6 +10,7 @@ export interface TacticalAttack {
   playerPositionAtLock: number;
   crouchAtLock: number;
   isGrab?: boolean;
+  pursuit?: boolean;
   windupKind?: 'fast' | 'heavy' | 'grab' | 'axe';
   windupMs?: number;
   lungeDist?: number;

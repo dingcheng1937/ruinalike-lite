@@ -62,7 +62,7 @@ export class DrillView {
       top = cam.camY - h / 2;
     const sx = this.canvas.width / w,
       sy = this.canvas.height / h;
-    const key = [p.room?.halfWidth, p.room?.forwardWall, p.seed, p.revision, p.x, p.z, p.yaw, p.pitch, crouch, w, h, left, top].join('/');
+    const key = [p.room?.halfWidth, p.room?.forwardWall, p.cleared, p.seed, p.revision, p.x, p.z, p.yaw, p.pitch, crouch, w, h, left, top].join('/');
     if (key !== this.cache) {
       this.cache = key;
       this.cover = [];
@@ -146,7 +146,7 @@ export class DrillView {
       this.rear = new MovementCorridor(canvas.getContext('2d', { alpha: false })!, this.surfaces);
       this.rearKey = '';
     }
-    const key = [p.revision, p.x, p.z].join('/');
+    const key = [p.cleared, p.revision, p.x, p.z].join('/');
     if (key === this.rearKey) return;
     this.rearKey = key;
     this.rear.draw(p, [...p.bays].reverse(), 0, undefined, true);

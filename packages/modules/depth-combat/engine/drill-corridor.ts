@@ -5,7 +5,9 @@ import {
 } from '../../../combat-core/corridor-movement.ts';
 import { approachPosition, type TacticalPlayer } from '../../../combat-core/tactical.ts';
 import type { ArenaIncomingAxe, ArenaEnemy } from './fps-arena-types.ts';
-import type { CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
+import {
+  LEAVE_MS, PURSUIT_LINGER_MS, PURSUIT_MS, RETREAT_MS, type CorridorRoomConfig,
+} from '../../../combat-core/corridor-rooms.ts';
 
 /** The player and boxes use world metres. Arena distances stay relative to the player. */
 export class DrillCorridor extends CorridorMovement {
@@ -95,7 +97,6 @@ export class DrillCorridor extends CorridorMovement {
           b.z > this.z + e.distance &&
           b.z - b.half - 0.26 < this.z + distance,
       );
-    distance = Math.min(distance, this.frontWallLimit - this.z);
     e.distance = box ? Math.max(e.distance, box.z - box.half - 0.26 - this.z) : distance;
   }
   moved = false;
@@ -122,11 +123,11 @@ export class DrillCorridor extends CorridorMovement {
 
   advance(player: TacticalPlayer, dt: number, nearest = Infinity) {
     const { x, z } = this;
-    this.forwardLimit = Math.min(this.frontWallLimit, z + Math.max(0, nearest - 1.55));
+    this.forwardLimit = z + Math.max(0, nearest - 1.55);
     this.allowSlide = !player.crouching;
     const forward = (this.dodging || this.direction) === 'KeyW';
     this.step(dt);
-    const stopped = this.forwardLimit < this.frontWallLimit && forward && this.blocked && this.z >= this.forwardLimit - 1e-6;
+    const stopped = forward && this.blocked && this.z >= this.forwardLimit - 1e-6;
     this.frontFlash = stopped && !this.frontBlocked ? 1 : Math.max(0, this.frontFlash - dt * 3);
     this.frontBlocked = stopped;
     if (this.debris && (this.debris.age += dt) > 0.38) this.debris = undefined;
@@ -152,20 +153,59 @@ export class DrillCorridor extends CorridorMovement {
     return this.z - z;
   }
 
-  exitHeld = false;
   exitProgressMs = 0;
+  leaveMs = 0;
+  alertMs = 0;
+  pursuitMs = 0;
+  private leavingVia: 'front' | 'rear' | null = null;
 
-  override key(code: string, down: boolean) {
-    if (!this.room || code !== 'KeyG') return super.key(code, down);
-    this.exitHeld = down && this.room.canEvacuate;
-    if (!this.exitHeld) this.exitProgressMs = 0;
-    return true;
+  get pursuing() {
+    return this.pursuitMs > 0;
   }
 
-  override release() {
-    super.release();
-    this.exitHeld = false;
-    this.exitProgressMs = 0;
+  clearRoom() {
+    if (this.cleared) return;
+    this.cleared = true;
+    this.revision++;
+    this.alertMs = this.pursuitMs = this.exitProgressMs = 0;
+    this.frontBlocked = this.rearBlocked = false;
+  }
+
+  // Alert is driven by actual backwards travel, including a dash. A blocked key adds nothing.
+  updatePursuit(dz: number, ms: number) {
+    if (!this.room || this.cleared) return;
+    if (this.exitSide === 'rear' || dz < 0) {
+      this.alertMs = this.exitSide === 'rear' ? PURSUIT_MS : Math.min(PURSUIT_MS, this.alertMs + ms);
+      if (this.alertMs >= PURSUIT_MS - 1e-6) this.pursuitMs = PURSUIT_LINGER_MS;
+    } else if (this.pursuing) {
+      this.pursuitMs = Math.max(0, this.pursuitMs - ms);
+      if (this.pursuitMs < 1e-6) this.alertMs = this.pursuitMs = 0;
+    } else {
+      this.alertMs = Math.max(0, this.alertMs - ms * .5);
+    }
+  }
+
+  // Split a crossing frame so only time beyond the line earns progress.
+  updateExit(from: number, ms: number) {
+    if (!this.room) return;
+    const side = this.exitSide;
+    const line = side === 'front' ? this.room.forwardWall : this.room.backwardLimit;
+    const crossed = side === 'front' ? from <= line : side === 'rear' ? from >= line : from < line;
+    const after = crossed && from !== this.z ? ms * Math.abs((this.z - line) / (this.z - from)) : ms;
+    if (this.cleared) {
+      if (!side || side !== this.leavingVia || crossed) this.leaveMs = 0;
+      this.leavingVia = side;
+      if (side) this.leaveMs = Math.min(LEAVE_MS, this.leaveMs + after);
+      if (this.leaveMs >= LEAVE_MS - 1e-6) return 'victory';
+    } else if (this.room.canEvacuate) {
+      const before = ms - after;
+      const reachedLine = this.exitProgressMs + before >= RETREAT_MS - 1e-6;
+      const progress = side
+        ? Math.max(0, this.exitProgressMs - before * .5) + after
+        : reachedLine ? RETREAT_MS : Math.max(0, this.exitProgressMs + before - after * .5);
+      this.exitProgressMs = Math.min(RETREAT_MS, progress);
+      if (this.exitProgressMs >= RETREAT_MS - 1e-6) return 'evacuated';
+    }
   }
 
   private sinceContactMs = Infinity;
@@ -178,7 +218,7 @@ export class DrillCorridor extends CorridorMovement {
   canStartMelee(windup: number, defenseInterval: number) {
     const count = [...this.front].filter(e => e.hp > 0 && !e.downMs && !e.proneMs &&
       !e.getupMs && !e.stunMs && e.distance <= 1.95 && this.reachable(e)).length;
-    const interval = count >= 3 ? 1020 + 320 * this.beat
+    const interval = this.pursuing ? 850 : count >= 3 ? 1020 + 320 * this.beat
       : count === 2 ? 1420 + 320 * this.beat : 2050 + 680 * this.beat;
     return !this.counterDelayMs && this.sinceContactMs + windup - 10 >= Math.max(interval, defenseInterval);
   }
@@ -220,8 +260,10 @@ export class DrillCorridor extends CorridorMovement {
       (e) => (e.spec.ranged || this.front.has(e)) && !(e.downMs || e.stunMs || e.proneMs || e.getupMs || e.recoveryMs || e.restMs > 0),
     );
     const locked = living.find((e) => e.chargeMs > 0);
+    // A distant thrower must not reserve the only attack while a runner is in contact.
+    const chaser = this.pursuing ? ready.find(e => !e.spec.ranged && !e.winceMs) : undefined;
     let lead: ArenaEnemy | undefined =
-      locked ??
+      locked ?? chaser ??
       (previous && ready.includes(previous)
         ? previous
         : ready.sort((a, b) => (a.turns ?? 0) - (b.turns ?? 0) || a.distance - b.distance)[0]);
@@ -251,7 +293,7 @@ export class DrillCorridor extends CorridorMovement {
         blocker.z + blocker.half > this.z &&
         Math.abs(this.x - blocker.x) <= blocker.half + 0.28;
       if (smash) e.smashBay = blocker.bay;
-      const canHide = ranged
+      const canHide = this.pursuing ? false : ranged
         ? e.hasThrown || living.length > 1 || blocker
         : !this.front.has(e) && e.waiting && living.length > 1;
       const cover = canHide
@@ -308,7 +350,9 @@ export class DrillCorridor extends CorridorMovement {
       } else if (e.waiting && !ranged && e.restMs <= 0) {
         const rank = this.front.has(e) ? 1.65 : 2.95;
         if (e.distance > rank || !this.front.has(e)) {
-          e.distance = approachPosition(e.distance, rank, dt * e.spec.speed);
+          const limping = e.limbHits && e.limbHits.legs === e.spec.limbBreakHits;
+          const pace = this.pursuing && !limping && !e.slowMs && !e.frozenTimer ? 3.6 : e.spec.speed;
+          e.distance = approachPosition(e.distance, rank, dt * pace);
         }
       }
       const occluded = living.some(
@@ -358,9 +402,6 @@ export class DrillCorridor extends CorridorMovement {
   }
 
   resolveEnemy(e: ArenaEnemy, previousZ: number) {
-    if (this.room && this.z + e.distance > this.frontWallLimit) {
-      e.distance = e.visualDistance = this.frontWallLimit - this.z;
-    }
     const z = this.z + e.distance;
     const x = (e.lanePosition = Math.max(-this.limit, Math.min(this.limit, e.lanePosition ?? 0)));
     const box = this.room

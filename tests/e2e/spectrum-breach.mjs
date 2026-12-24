@@ -5,6 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { checkCorridorLines } from './spectrum-lines.mjs';
 import { checkCaseDrag } from './spectrum-case.mjs';
 import { playThreeBattles } from './spectrum-victory.mjs';
 
@@ -304,6 +305,8 @@ try {
 
   // 7. Run the nine corridor drills with a deterministic clock.
   await page.setViewportSize({ width: 1280, height: 720 });
+  // Room URLs each load their own render loop. Let them initialize before freezing the drill clock.
+  await checkCorridorLines(page, url, runDir);
   await page.clock.install();
   await page.goto(url + '?drill', { waitUntil: 'networkidle' });
   await page.waitForFunction(() => window.__fpsRunDebug?.().assetsReady);

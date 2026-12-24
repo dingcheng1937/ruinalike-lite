@@ -1,5 +1,5 @@
 import { projectTacticalEnemy, TACTICAL_LANE_WIDTH, TACTICAL_ROOMS, type TacticalRoom } from '../../../combat-space/tactical-projection.ts';
-import type { CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
+import { RETREAT_MS, type CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
 import { DrillCorridor, axePoint } from './drill-corridor.ts';
 import { kitBonus } from './field-kit.ts';
 import type { GridCaseCatalog } from '../../../schema/grid-case.ts';
@@ -150,7 +150,7 @@ export class FpsArenaEngine {
   shieldReadyMs = 0;
   shieldConsumed = false;
   retreatMs = 0;
-  get exitMs() { return this.corridor?.room ? 2200 : 4500; }
+  get exitMs() { return this.corridor?.room ? RETREAT_MS : 4500; }
   withdrawing = false;
 
   enemies: ArenaEnemy[] = [];
@@ -2294,14 +2294,26 @@ export class FpsArenaEngine {
     return events;
   }
 
-  step(dtSec: number): ArenaEvent[] {
-    if (this.paused || this.outcome) return [];
-    const dtMs = dtSec * 1000;
-    if (this.interaction) {
-      if (this.corridor?.room) this.corridor.exitProgressMs = 0;
-      return this.advanceInteraction(dtMs);
+  step(dtSec: number, clockSec = dtSec): ArenaEvent[] {
+    if (this.paused || this.outcome || dtSec <= 0) return [];
+    const p = this.corridor;
+    if (!p?.room) return this.stepCombat(dtSec);
+    const from = p.z;
+    const wasClear = p.cleared;
+    const events = this.stepCombat(dtSec, clockSec * 1000);
+    // Damage, death and the last kill take precedence over both exit clocks.
+    if (this.outcome || p.cleared !== wasClear) return events;
+    const outcome = p.updateExit(from, clockSec * 1000);
+    if (outcome) {
+      this.outcome = outcome;
+      this.pushLog(outcome === 'victory' ? '已通过房间' : '成功撤离走廊');
     }
-    const hpBefore = this.hp;
+    return events;
+  }
+
+  private stepCombat(dtSec: number, clockMs = dtSec * 1000): ArenaEvent[] {
+    const dtMs = dtSec * 1000;
+    if (this.interaction) return this.advanceInteraction(dtMs);
     this.elapsedMs += dtMs;
     const events: ArenaEvent[] = [];
 
@@ -2313,6 +2325,7 @@ export class FpsArenaEngine {
       if (corridor) {
         const dz = corridor.advance(this.tactical, dtSec, this.frontEnemy?.distance);
         this.shiftPlayerDepth(dz);
+        corridor.updatePursuit(dz, clockMs);
       } else this.tactical.step(dtSec);
       this.coordinateSquad(this.tactical, dtSec);
     }
@@ -2491,8 +2504,10 @@ export class FpsArenaEngine {
           dtSec * 0.42,
         );
       }
-      const effSpeed =
-        foe.spec.speed * slowMult * legSlow * enrageSpeed * burstMult * (this.mutator?.enemySpeedMult ?? 1);
+      const chasing = corridor?.pursuing && foe.smashBay === undefined;
+      const pace = chasing ? Math.max(foe.spec.speed, foe.spec.ranged ? 3.6 : 4.8)
+        : foe.spec.speed * enrageSpeed * burstMult;
+      const effSpeed = pace * slowMult * legSlow * (this.mutator?.enemySpeedMult ?? 1);
       const effWindupMs = attackWindupMs(foe);
 
       if (foe.chargeMs > 0) {
@@ -2509,7 +2524,8 @@ export class FpsArenaEngine {
             const progress = phase(remMs - dtMs) - phase(remMs);
             if (progress > 0 && foe.tacticalAttack) {
               const oldZ = corridor.z + foe.distance;
-              foe.distance = Math.max(.88, foe.distance - .7 * progress);
+              const stride = foe.tacticalAttack.pursuit ? 2.55 * legSlow * slowMult : .7;
+              foe.distance = Math.max(.88, foe.distance - stride * progress);
               foe.lanePosition = approachPosition(foe.lanePosition ?? 0, foe.tacticalAttack.center, .35 * progress);
               corridor.resolveEnemy(foe, oldZ);
               foe.visualDistance = foe.distance;
@@ -2595,10 +2611,7 @@ export class FpsArenaEngine {
             }
             event.hitSource ??= locked?.windupKind === 'heavy' ? 'heavy' : 'slash';
             events.push(event);
-            if (this.interaction) {
-              if (corridor?.room) corridor.exitProgressMs = 0;
-              return events;
-            }
+            if (this.interaction) return events;
           }
         }
         continue;
@@ -2616,29 +2629,33 @@ export class FpsArenaEngine {
           foe.walkPhase = ((foe.walkPhase ?? 0) + (previous - foe.distance) * 6.4) % (Math.PI * 2);
           foe.walkWeight = Math.min(1, (foe.walkWeight ?? 0) + dtSec * 10);
         }
-      } else {
-        if (this.tactical) {
-          if ((foe.visibleMs ?? 0) < 400 || this.incomingAxes.length ||
-              (corridor && !smash && !foe.spec.ranged && !corridor.reachable(foe)) ||
-              (foe.spec.ranged ? !corridor && Math.abs((foe.lanePosition ?? 0) + this.tactical.position * .4) > .25 :
-                Math.abs((foe.lanePosition ?? 0) - (smash?.x ?? this.tactical.position)) > (smash ? smash.half+.4 : .7))) continue;
-          const kind = foe.spec.ranged ? 'ranged' : foe.spec.elite ? 'elite' : 'melee';
-          const planned = createEnemyAttack(this.tactical, kind, smash ? 0 : foe.attackIndex ?? 0);
-          const grab = moved && !foe.spec.ranged && !smash
-            ? createEnemyAttack(this.tactical, kind, foe.spec.elite ? 2 : 3) : undefined;
-          // Reserve time for the shortest possible strike, then roll once when committing.
-          const windup = Math.min(planned.windupMs!, grab?.windupMs ?? Infinity);
-          if (corridor && !foe.spec.ranged && !corridor.canStartMelee(
-            windup, this.guardCooldownMs + this.perfectWindowMs)) continue;
-          foe.defended = null;
-          foe.glintFired = false;
-          foe.tacticalAttack = grab && this.rng() < GRAB.lateralChance ? grab : planned;
-          if (corridor) foe.turns = (foe.turns ?? 0) + 1;
-          foe.attackIndex = (foe.attackIndex ?? 0) + 1;
-          foe.aiState = 'windup';
-        }
-        foe.chargeMs = 10;
+        // A retreating target opens a gap every tick. Commit as soon as pursuit closes it.
+        if (!chasing || foe.distance > range + 1e-6) continue;
       }
+      if (this.tactical) {
+        if ((foe.visibleMs ?? 0) < 400 || this.incomingAxes.length ||
+            (corridor && !smash && !foe.spec.ranged && !corridor.reachable(foe)) ||
+            (foe.spec.ranged ? !corridor && Math.abs((foe.lanePosition ?? 0) + this.tactical.position * .4) > .25 :
+              Math.abs((foe.lanePosition ?? 0) - (smash?.x ?? this.tactical.position)) > (smash ? smash.half+.4 : .7))) continue;
+        const kind = foe.spec.ranged ? 'ranged' : foe.spec.elite ? 'elite' : 'melee';
+        const pursuit = chasing && !foe.spec.ranged;
+        const planned: TacticalAttack = pursuit
+          ? { ...this.tactical.lockAttack(.48, 'mid', '追扑'), pursuit: true, windupKind: 'heavy', windupMs: 650 }
+          : createEnemyAttack(this.tactical, kind, smash ? 0 : foe.attackIndex ?? 0);
+        const grab = !pursuit && moved && !foe.spec.ranged && !smash
+          ? createEnemyAttack(this.tactical, kind, foe.spec.elite ? 2 : 3) : undefined;
+        // Reserve time for the shortest possible strike, then roll once when committing.
+        const windup = Math.min(planned.windupMs!, grab?.windupMs ?? Infinity);
+        if (corridor && !foe.spec.ranged && !corridor.canStartMelee(
+          windup, this.guardCooldownMs + this.perfectWindowMs)) continue;
+        foe.defended = null;
+        foe.glintFired = false;
+        foe.tacticalAttack = grab && this.rng() < GRAB.lateralChance ? grab : planned;
+        if (corridor) foe.turns = (foe.turns ?? 0) + 1;
+        foe.attackIndex = (foe.attackIndex ?? 0) + 1;
+        foe.aiState = 'windup';
+      }
+      foe.chargeMs = 10;
     }
 
     if (corridor && priorDepths) {
@@ -2686,16 +2703,6 @@ export class FpsArenaEngine {
     }
 
     this.checkVictory();
-    if (corridor?.room) {
-      // Resolve hits and victory before granting an exit on the same tick.
-      const holding = corridor.exitHeld && corridor.inExitZone && !this.grabbedByUid &&
-        !this.interaction && !this.outcome && this.hp >= hpBefore;
-      corridor.exitProgressMs = holding ? Math.min(this.exitMs, corridor.exitProgressMs + dtMs) : 0;
-      if (corridor.exitProgressMs >= this.exitMs) {
-        this.outcome = 'evacuated';
-        this.pushLog('成功撤离走廊');
-      }
-    }
     return events;
   }
 
@@ -3031,8 +3038,14 @@ export class FpsArenaEngine {
     if (this.interaction) return;
     if (this.grabbedByUid && !this.enemies.some(e => e.uid === this.grabbedByUid && e.hp > 0)) this.clearGrab();
     if (!this.outcome && this.enemies.length > 0 && this.enemies.every((e) => e.hp <= 0)) {
-      this.outcome = 'victory';
-      this.pushLog('威胁已清除');
+      if (this.corridor?.room) {
+        if (this.corridor.cleared) return;
+        this.corridor.clearRoom();
+        this.pushLog('威胁已清除 · 从任一端离开');
+      } else {
+        this.outcome = 'victory';
+        this.pushLog('威胁已清除');
+      }
     }
   }
 }
