@@ -368,9 +368,18 @@ article {
   color: #afc1d1;
 }
 .preview {
+  position: relative;
   z-index: 8;
   border: 2px solid var(--mint);
   background: #37e1bd33;
+  pointer-events: none;
+}
+.preview.craft-preview {
+  border-style: dashed;
+}
+.craft-stars {
+  position: relative;
+  z-index: 9;
   pointer-events: none;
 }
 .preview.bad {
@@ -393,8 +402,28 @@ article {
 .swapping b {
   color: var(--gold);
 }
-.swapping .invalid {
+.swapping .invalid,
+.summary .invalid,
+.panel .invalid {
   color: #ff9b93;
+}
+.recipe-preview {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: #0c1722;
+}
+.recipe-preview.active {
+  border-color: #3d9883;
+  background: #102a27;
+  color: var(--mint);
+}
+.recipe-preview.invalid {
+  border-color: #b45a55;
+  background: #2c171a;
 }
 .queue {
   display: flex;

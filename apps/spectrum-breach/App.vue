@@ -19,12 +19,14 @@ import { SPECTRUM_ROUTE_ART } from '../../packages/modules/depth-combat/componen
 
 const savedStyle = loadSpectrumStyle();
 const MovementDrill = defineAsyncComponent(() => import('./MovementDrill.vue'));
-const movement = ref(new URLSearchParams(location.search).get('drill') === 'movement');
-const drill = ref(new URLSearchParams(location.search).has('drill'));
-const mode = ref<'title' | 'run'>(drill.value || new URLSearchParams(location.search).has('kit') ? 'run' : 'title');
+const urlParams = new URLSearchParams(location.search);
+const urlSeed = Number(urlParams.get('seed'));
+const movement = ref(urlParams.get('drill') === 'movement');
+const drill = ref(urlParams.has('drill'));
+const mode = ref<'title' | 'run'>(drill.value || urlParams.has('kit') ? 'run' : 'title');
 const runInstanceKey = ref(0);
 const selectedPreset = ref<FpsRunPresetId>('precision_exec');
-const selectedSeed = ref<number>(BENCHMARK_SEEDS[0]);
+const selectedSeed = ref<number>(Number.isInteger(urlSeed) && urlSeed > 0 ? urlSeed : BENCHMARK_SEEDS[0]);
 const renderStyle = ref<CorridorStylePresetId>(savedStyle.preset);
 const ps1Tier = ref<Ps1ResolutionTier>(savedStyle.ps1Tier);
 const settingsOpen = ref(false);

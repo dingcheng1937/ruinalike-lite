@@ -11,6 +11,7 @@ import {
   kitRecipes,
   moveKit,
   organizeLoot,
+  planCombineKit,
   storagePage,
   storagePages,
   transferKit,
@@ -65,9 +66,119 @@ const matches = computed(() => recipes.value.filter((f) => f.input.some((i) => i
 const focusRecipe = computed(
   () => matches.value[0] ?? (!current.value ? recipes.value.find((f) => f.input.length > 1) : undefined),
 );
-const relevant = computed(() => new Set(focusRecipe.value?.input.map((i) => i.uid)));
+const hoveredRecipe = ref<Formula>();
+function sameFormula(a?: Formula, b?: Formula) {
+  return (
+    !!a &&
+    !!b &&
+    a.id === b.id &&
+    a.zone === b.zone &&
+    a.input.length === b.input.length &&
+    a.input.every((i, k) => i.uid === b.input[k]?.uid)
+  );
+}
+const activeHoverRecipe = computed(() =>
+  hoveredRecipe.value && recipes.value.some((f) => sameFormula(f, hoveredRecipe.value))
+    ? hoveredRecipe.value
+    : undefined,
+);
+const footerRecipes = computed(() =>
+  current.value ? matches.value : focusRecipe.value ? [focusRecipe.value] : [],
+);
+const activeRecipe = computed(() => activeHoverRecipe.value ?? focusRecipe.value);
+const relevant = computed(() => new Set(activeRecipe.value?.input.map((i) => i.uid)));
 const recipeIndex = kitRecipes(board.value);
+function trialBoard(layout: ReturnType<AttacheCaseBoard['snapshotLayout']>) {
+  const copy = new AttacheCaseBoard({
+    ...run.catalog,
+    items: board.value.itemsById,
+    initialLoadout: { placed: [], tray: [] },
+  });
+  copy.restoreLayout(layout);
+  return copy;
+}
+function describeOutcome(
+  layout: ReturnType<AttacheCaseBoard['snapshotLayout']>,
+  item: CaseInstance,
+  zone: Zone,
+  includeUnlocked = true,
+) {
+  const tb = trialBoard(layout);
+  const notes: string[] = [];
+  if (zone === 'gear') {
+    if (def(item).adjacencyMod) {
+      const info = diagnoseCaseAttachments(tb).find((d) => d.uid === item.uid);
+      if (info?.status === 'active') notes.push('★ ' + info.reason);
+      else if (info?.status === 'wrong_target') notes.push(info.reason);
+      else notes.push('星标未对准目标 · 按 R 旋转');
+    } else if (isBag(item) && (item.id === 'reload_pack' || item.id === 'aid_pack')) {
+      const bagInst = tb.bags.find((b) => b.uid === item.uid) ?? item;
+      const buffed = tb.contents(bagInst).filter((p) => kitBonus(tb, p));
+      if (buffed.length) {
+        notes.push(
+          buffed
+            .map((p) => def(p).name + ' ' + (kitBonus(tb, p) === 'heal' ? '治疗 +20%' : '换弹 −15%'))
+            .join('、'),
+        );
+      } else {
+        notes.push(item.id === 'reload_pack' ? '装入实弹枪械可缩短换弹 15%' : '装入治疗物品可增加恢复 20%');
+      }
+    } else {
+      const bEff = kitBonus(tb, item);
+      if (bEff === 'reload') notes.push('快拔包生效 · 换弹 −15%');
+      else if (bEff === 'heal') notes.push('急救包生效 · 治疗 +20%');
+    }
+  }
+  if (includeUnlocked) {
+    const unlocked = formulas(tb, locked.value).filter(
+      (f) => f.input.length > 1 && f.input.some((i) => i.uid === item.uid),
+    );
+    if (unlocked.length) {
+      notes.push('可合成 ' + [...new Set(unlocked.map((f) => def(f.result).name))].join(' / '));
+    }
+  }
+  return notes.join(' · ');
+}
+const craftPreview = computed(() => {
+  const f = activeHoverRecipe.value;
+  if (!f || drag.value?.active) return;
+  if (props.onRecipe) return;
+  const plan = planCombineKit(board.value, f, locked.value);
+  const cost =
+    '消耗 ' +
+    f.input.map((i) => name(i)).join(' + ') +
+    (plan.alternatives.length ? ' · 放弃 ' + plan.alternatives.join(' / ') : '');
+  if (!plan.ok) {
+    return {
+      formula: f,
+      bad: true,
+      spot: f.input[0],
+      detail: `${plan.error}（材料不扣除） · ${cost}`,
+    };
+  }
+  const effect = describeOutcome(plan.layout, plan.output, f.zone, false) || def(plan.output).description;
+  return {
+    formula: f,
+    bad: false,
+    spot: plan.output,
+    detail: `${effect} · ${cost}`,
+  };
+});
+function formulaSuffix(f: Formula, list: Formula[]) {
+  return list.filter((x) => x.result === f.result && x.zone === f.zone).length > 1
+    ? `（${(f.input[0].y % board.value.rows) + 1}行）`
+    : '';
+}
+const craftHeadline = computed(() => {
+  if (activeHoverRecipe.value) return '预览合成　' + def(activeHoverRecipe.value.result).name;
+  if (footerRecipes.value.length > 1) {
+    return '可合成　' + [...new Set(footerRecipes.value.map((f) => def(f.result).name))].join(' / ');
+  }
+  if (focusRecipe.value) return '可合成　' + def(focusRecipe.value.result).name;
+  return '';
+});
 const help = computed(() => {
+  if (craftPreview.value) return craftPreview.value.detail;
   const i = current.value;
   if(!i && props.custom)return '选择物品查看用途，双击穿戴。合成需要同页材料共边。';
   if (!i) return '把红草放到绿草旁合成混合草药，或将精密零件贴着基础包摆放，升级为快拔包。';
@@ -97,6 +208,7 @@ function bonus(i: CaseInstance) {
   return effect === 'heal' ? '治疗 +20%' : effect === 'reload' ? '换弹 −15%' : '';
 }
 function refresh(text = '') {
+  hoveredRecipe.value = undefined;
   triggerRef(board);
   page.value = Math.min(page.value, pages.value - 1);
   message.value = text;
@@ -104,10 +216,12 @@ function refresh(text = '') {
 }
 function select(i: CaseInstance) {
   if (drag.value?.active) return;
+  hoveredRecipe.value = undefined;
   selected.value = i.uid;
   message.value = '';
 }
 function goPage(n: number) {
+  hoveredRecipe.value = undefined;
   page.value = n;
   selected.value = '';
   message.value = '';
@@ -227,12 +341,27 @@ function backfill(z: Zone) {
     : [];
 }
 const dropHint = computed(() => {
+  const t = target.value;
   const p = preview.value;
-  if (target.value?.error) return target.value.error;
-  if (!p?.hits.length) return drag.value?.following ? '左键放下 · Esc 取消整串换位' : '松开鼠标放下 · R 旋转';
+  if (!t) return drag.value?.following ? '移回网格左键放下 · Esc 取消换位' : '拖回网格放下 · Esc 取消';
+  if (t.error) return t.error;
+  let outcome = '';
+  if (p) {
+    outcome = describeOutcome(p.layout, t.spot, t.z);
+  } else if (isBag(t.spot) && t.z === 'gear') {
+    const copy = trialBoard(board.value.snapshotLayout());
+    if (!moveKit(copy, t.spot.uid, 'gear', t.spot.x, t.spot.y, t.spot.rotation)) {
+      outcome = describeOutcome(copy.snapshotLayout(), t.spot, 'gear', false);
+    }
+  }
+  if (!p?.hits.length) {
+    const base = drag.value?.following ? '左键放下 · Esc 取消整串换位' : '松开鼠标放下 · R 旋转';
+    return outcome ? `${outcome} · ${base}` : base;
+  }
   const result = [];
   if (p.returned.length) result.push('换回 ' + p.returned.length + ' 件');
   if (p.queue.length) result.push('待放置 ' + p.queue.length + ' 件，下一件为' + name(p.queue[0].item));
+  if (outcome) result.push(outcome);
   return result.join(' · ');
 });
 function begin(e: PointerEvent, i: CaseInstance, z: Zone) {
@@ -488,6 +617,7 @@ defineExpose({
                   @pointerdown.prevent="begin($event, i, z)"
                   @click="select(i)"
                   @dblclick="!ignoreDoubleClick && transfer(i)"
+                  @contextmenu="!drag && (select(i), rotate())"
                 >
                   ⠿ {{ name(i) }}
                 </button>
@@ -561,6 +691,30 @@ defineExpose({
                 :style="{ gridColumn: c.x + 1, gridRow: (c.y % board.rows) + 1 }"
               ></div>
             </template>
+            <template v-else-if="craftPreview && !panel && craftPreview.formula.zone === z">
+              <div
+                v-for="c in board
+                  .cells(craftPreview.spot)
+                  .filter(
+                    (c) =>
+                      c.x >= 0 &&
+                      c.x < board.cols &&
+                      c.y >= (z === 'gear' ? 0 : page * board.rows) &&
+                      c.y < (z === 'gear' ? board.rows : (page + 1) * board.rows),
+                  )"
+                :key="'craft-' + c.x + ',' + c.y"
+                class="preview craft-preview"
+                :class="{ bad: craftPreview.bad }"
+                :style="{ gridColumn: c.x + 1, gridRow: (c.y % board.rows) + 1 }"
+              ></div>
+              <div
+                v-if="!craftPreview.bad && z === 'gear' && !isBag(craftPreview.spot)"
+                class="craft-stars"
+                :style="position(craftPreview.spot)"
+              >
+                <i v-for="(s, k) in marks(craftPreview.spot)" :key="k" class="star" :style="s">★</i>
+              </div>
+            </template>
           </div>
           <div class="legend" v-if="z === 'gear'">
             <span>★ {{ board.beltLinks().length }} 连线</span>　{{
@@ -587,8 +741,10 @@ defineExpose({
       <div v-else class="inspect" :inert="blocked">
         <div class="summary">
           <b>{{ current ? name(current) : '整备提示' }}</b>
-          <span v-if="focusRecipe" class="craft-note">可合成　{{ def(focusRecipe.result).name }}</span>
-          <p>{{ help }}</p>
+          <span v-if="craftHeadline" class="craft-note" :class="{ invalid: craftPreview?.bad }">{{
+            craftHeadline
+          }}</span>
+          <p :class="{ invalid: craftPreview?.bad }">{{ help }}</p>
         </div>
         <div v-if="current" class="ops">
           <button @click="transfer(current)" :data-testid="inventory ? 'run-equip' : 'run-stow'">
@@ -619,12 +775,18 @@ defineExpose({
           合成图鉴 · {{ recipes.length }}
         </button>
         <button
+          v-for="(f, k) in !carrying ? footerRecipes : []"
+          :key="f.id + ':' + f.input.map((i) => i.uid).join('/')"
           class="craft"
-          v-if="focusRecipe && !carrying"
-          @click="craft(focusRecipe)"
-          data-testid="kit-combine"
+          :data-testid="k === 0 ? 'kit-combine' : 'kit-combine-' + k"
+          :data-craft="f.id"
+          @mouseenter="hoveredRecipe = f"
+          @mouseleave="hoveredRecipe = undefined"
+          @focus="hoveredRecipe = f"
+          @blur="hoveredRecipe = undefined"
+          @click="craft(f)"
         >
-          合成{{ def(focusRecipe.result).name }}
+          合成{{ def(f.result).name }}{{ formulaSuffix(f, footerRecipes) }}
         </button>
         <span class="msg" aria-live="polite">{{ carrying ? 'R / 右键旋转　·　Esc 取消' : message }}</span>
         <button
@@ -639,33 +801,56 @@ defineExpose({
     </div>
     <div v-if="drag?.active" class="ghost" :style="floating">
       <div v-if="isBag(drag.item)" :class="['pack-art', drag.item.id]"><i></i><i></i><b>⠿</b></div>
-      <img
-        v-else
-        :src="def(drag.item).icon"
-        :style="iconStyle({ ...drag.item, rotation: drag.rotation })"
-        alt=""
-      />
+      <template v-else>
+        <img
+          :src="def(drag.item).icon"
+          :style="iconStyle({ ...drag.item, rotation: drag.rotation })"
+          alt=""
+        />
+        <i
+          v-for="(s, k) in marks({ ...drag.item, rotation: drag.rotation })"
+          :key="k"
+          class="star"
+          :style="s"
+          >★</i
+        >
+      </template>
       <span>{{ name(drag.item) }} · {{ drag.rotation * 90 }}°</span>
     </div>
-    <div v-if="panel" class="shade" @click.self="panel = ''">
+    <div v-if="panel" class="shade" @click.self="panel = ''; hoveredRecipe = undefined">
       <div class="panel">
-        <button class="close" @click="panel = ''">关闭　×</button>
+        <button class="close" @click="panel = ''; hoveredRecipe = undefined">关闭　×</button>
         <template v-if="panel === 'recipes'">
           <h2>合成图鉴</h2>
-          <p>在同一网格内让材料贴边相邻。锁定的物品不参与合成。</p>
+          <p class="recipe-preview" :class="{ active: !!craftPreview, invalid: craftPreview?.bad }">
+            {{
+              craftPreview
+                ? def(craftPreview.formula.result).name + '：' + craftPreview.detail
+                : '在同一网格内让材料贴边相邻。锁定的物品不参与合成。悬停合成键可预览消耗与收益。'
+            }}
+          </p>
           <div class="recipe" v-for="r in recipeIndex" :key="r.id">
             <div>
               <b>{{ r.ingredients.map((id) => def(id).name).join(' ＋ ') }} → {{ def(r.resultId).name }}</b>
               <p>{{ def(r.resultId).description }}</p>
             </div>
             <button
-              v-for="f in recipes.filter((f) => f.id === r.id)"
+              v-for="(f, idx) in recipes.filter((f) => f.id === r.id)"
               :key="f.input.map((i) => i.uid).join('/')"
-              :data-testid="'run-craft-' + f.id"
+              :data-testid="idx === 0 ? 'run-craft-' + f.id : 'run-craft-' + f.id + '-' + idx"
               class="craft"
+              @mouseenter="hoveredRecipe = f"
+              @mouseleave="hoveredRecipe = undefined"
+              @focus="hoveredRecipe = f"
+              @blur="hoveredRecipe = undefined"
               @click="craft(f)"
             >
-              {{ f.zone === 'gear' ? '装备栏' : '主背包' }}合成
+              {{ f.zone === 'gear' ? '装备栏' : '主背包' }}合成{{
+                formulaSuffix(
+                  f,
+                  recipes.filter((x) => x.id === r.id),
+                )
+              }}
             </button>
           </div>
         </template>

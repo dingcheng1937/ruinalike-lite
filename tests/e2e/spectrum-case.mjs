@@ -132,6 +132,35 @@ export async function checkCaseDrag(page) {
   assert.ok((await state()).layout.some((i) => i.id === 'mixed_herb'));
   await page.keyboard.press('Control+z');
   assert.ok((await state()).layout.some((i) => i.id === 'red_herb'));
+
+  // P2: precision_parts 3-way choice preview, consumption & undo in starter kit
+  await page.keyboard.press('Control+z');
+  await reserve('precision_parts').click();
+  assert.equal(await page.locator('footer button[data-craft]').count(), 2);
+  await reserve('precision_parts').hover();
+  await page.mouse.down();
+  await move(2, 3);
+  assert.match(await page.getByTestId('kit-swap-preview').innerText(), /快拔包/);
+  await page.mouse.up();
+  assert.equal(await page.locator('footer button[data-craft]').count(), 3);
+  await page.locator('footer button[data-craft="craft_stagger_muzzle"]').hover();
+  assert.equal(await page.locator('.gear .craft-preview').count(), 1);
+  assert.match(await page.locator('.inspect').innerText(), /放弃.*快拔包/);
+  await page.locator('footer button[data-craft="craft_reload_pack"]').click();
+  assert.ok((await state()).bags.some((b) => b.id === 'reload_pack' && b.y === 2));
+  assert.ok(!(await state()).layout.some((i) => i.id === 'precision_parts'));
+  await page.keyboard.press('Control+z');
+  assert.ok((await state()).layout.some((i) => i.id === 'precision_parts'));
+  await page.locator('[data-zone="gear"] [data-item="precision_parts"]').click();
+  await page.locator('footer button[data-craft="craft_durable_grip"]').click();
+  assert.ok((await state()).layout.some((i) => i.id === 'durable_grip'));
+  await page.keyboard.press('Control+z');
+  await page.locator('[data-zone="gear"] [data-item="precision_parts"]').click();
+  await page.locator('footer button[data-craft="craft_stagger_muzzle"]').click();
+  assert.ok((await state()).layout.some((i) => i.id === 'stagger_muzzle'));
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+
   await page.getByTestId('run-preset-precision_exec').click();
   const displaceBoth = async () => {
     await move(6, 0);
