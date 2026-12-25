@@ -10,9 +10,11 @@ import HudSandbox from './HudSandbox.vue';
 import GunRange from './GunRange.vue';
 import RangeLab from './RangeLab.vue';
 import Re4Arena from './Re4Arena.vue';
+import SpectrumRunView from '../../packages/modules/depth-combat/components/fps/SpectrumRunView.vue';
 import FpsRunLab from './FpsRunLab.vue';
 
 const pathname = location.pathname;
+const isYard = pathname === '/melee-range';
 const isRun = pathname === '/fps-run';
 const isArena = pathname === '/re4-arena';
 const isRange = pathname === '/range';
@@ -36,20 +38,22 @@ for (const item of Object.values(arenaCatalog.items)) {
 
 <template>
   <GunRange v-if="pathname === '/gun-range'" />
-  <div v-else-if="isRun || isArena || isRange" class="lab-frame">
+  <div v-else-if="isYard || isRun || isArena || isRange" class="lab-frame">
     <nav class="lab-nav">
       <strong class="lab-brand">COMBAT LAB <span>/ 2D FPS</span></strong>
       <div class="lab-links">
         <a href="/fps-run" :class="{ 'is-current': isRun }">全谱系肉鸽短局</a>
         <a href="/re4-arena" :class="{ 'is-current': isArena }">RE4R 2D FPS 演练</a>
         <a href="/gun-range">枪械靶场</a>
+        <a href="/melee-range" :class="{ 'is-current': isYard }">近战演武场</a>
         <a href="/range" :class="{ 'is-current': isRange }">全谱系 12 武器靶场</a>
         <a href="/hud-sandbox?live">旧版实战</a>
         <a href="/hud-sandbox">HUD 沙盒</a>
       </div>
     </nav>
     <div class="lab-body">
-      <FpsRunLab v-if="isRun" />
+      <SpectrumRunView v-if="isYard" :standalone="false" drill />
+      <FpsRunLab v-else-if="isRun" />
       <Re4Arena v-else-if="isArena" :catalog="arenaCatalog" />
       <RangeLab v-else />
     </div>

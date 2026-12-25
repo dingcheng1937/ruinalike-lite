@@ -1,3 +1,4 @@
+import { exerciseYard } from './spectrum-yard.mjs';
 import { lockMouse, turnMouse, aimAt, fireMouse } from './corridor-controls.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -218,6 +219,10 @@ try {
   await page.keyboard.press('Tab');
   await page.getByText('耗尽防御刀').click();
   assert.equal((await state()).knife, 0);
+
+  await page.goto(url + 'fps-run', { waitUntil: 'networkidle' });
+  await page.locator('a[href="/melee-range"]').click();
+  await exerciseYard(page, name=>page.screenshot({path:path.join(runDir,'yard-'+name+'.png')}));
 
   // Focused V2 gun range. Use the drawn viewport, with no test-only aim assist.
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -571,12 +576,12 @@ try {
 
   const summary = {
     runId,
-    routes: ['hud-sandbox', 'hud-sandbox?live=mixed', 'hud-sandbox?live', '?track', 'gun-range', 'range', 're4-arena', 'fps-run'],
+    routes: ['hud-sandbox', 'hud-sandbox?live=mixed', 'hud-sandbox?live', '?track', 'melee-range', 'gun-range', 'range', 're4-arena', 'fps-run'],
     errors,
     serverLog: serverLog.trim(),
   };
   fs.writeFileSync(path.join(runDir, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
-  console.log(`PASS combat-lab: hud-sandbox + live + track + gun-range + range + re4-arena + fps-run verified, artifacts -> ${runDir}`);
+  console.log(`PASS combat-lab: hud-sandbox + live + track + melee-range + gun-range + range + re4-arena + fps-run verified, artifacts -> ${runDir}`);
 } finally {
   await browser?.close();
   if (server && !server.killed) server.kill('SIGTERM');
