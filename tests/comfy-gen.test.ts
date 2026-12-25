@@ -9,7 +9,7 @@ import {
   queueAndFetchImage,
   resolveComfyConfig,
 } from '../tools/comfy-gen/client.ts';
-import { buildNormalizeFilter, detectAlphaCrop } from '../tools/comfy-gen/generate.ts';
+import { buildNormalizeFilter, detectAlphaCrop, normalizeGeneratedImage } from '../tools/comfy-gen/generate.ts';
 import { clusterByPreset, type BatchTask } from '../tools/comfy-gen/batch.ts';
 import { buildWorkflow, getKindSpec, roundToMultiple } from '../tools/comfy-gen/workflows.ts';
 
@@ -248,6 +248,23 @@ test('buildWorkflow produces valid ComfyUI API graphs for all presets', () => {
   assert.equal(hq['12'].class_type, 'SamplerCustomAdvanced');
 });
 
+test('guided asset-sam preserves foreground samples and uses the alpha convention of SaveImageWithAlpha', () => {
+  const options = { preset: 'asset-sam', prompt: 'axe', seed: 42, width: 608, height: 1152 } as const;
+  const graph = buildWorkflow({ ...options, samPoints: '109,143;317,1068' });
+  assert.equal(graph['13'].inputs.segmentor, 'single_image');
+  assert.equal(graph['14'].class_type, 'Sam2Segmentation');
+  assert.deepEqual(JSON.parse(String(graph['14'].inputs.coordinates_positive)), [
+    { x: 109, y: 143 }, { x: 317, y: 1068 },
+  ]);
+  assert.equal(graph['16'].class_type, 'InvertMask');
+  assert.deepEqual(graph['16'].inputs.mask, ['14', 0]);
+  assert.deepEqual(graph['15'].inputs.mask, ['16', 0]);
+  for (const samPoints of ['608,0', '0,1152', '-1,2', '1,2;', '']) {
+    assert.throws(() => buildWorkflow({ ...options, samPoints }), /sam-points/);
+  }
+  assert.throws(() => buildWorkflow({ ...options, preset: 'qwen', samPoints: '1,2' }), /sam-points/);
+});
+
 test('resolveComfyConfig prioritizes env vars over local json and defaults', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruinalike-comfy-cfg-'));
   try {
@@ -439,6 +456,11 @@ test('detectAlphaCrop trims transparent borders and returns undefined on invalid
       '-frames:v', '1', opaque,
     ]);
     assert.equal(mk.status, 0, 'ffmpeg 应能生成 RGBA 测试图');
+    const raw = path.join(tmpDir, 'raw.png');
+    assert.deepEqual(normalizeGeneratedImage(opaque, raw, 'raw'), {
+      bytes: fs.statSync(opaque).size, width: 64, height: 64,
+    });
+    assert.deepEqual(fs.readFileSync(raw), fs.readFileSync(opaque));
     const crop = detectAlphaCrop(opaque);
     assert.ok(crop, '应检测到非透明区域');
     const m = /^(\d+):(\d+):(\d+):(\d+)$/.exec(crop!);

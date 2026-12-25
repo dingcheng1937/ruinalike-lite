@@ -115,8 +115,12 @@ export function normalizeGeneratedImage(
   const ps2 = Boolean(opts.ps2) || crt;
 
   if (kind === 'raw' && !ps2) {
-    fs.copyFileSync(rawPath, outPath);
-    return { bytes: fs.statSync(outPath).size, width: spec.width, height: spec.height };
+    const png = fs.readFileSync(rawPath);
+    if (png.length < 24 || png.toString('ascii', 12, 16) !== 'IHDR') {
+      throw new Error('raw 输出缺少 PNG 尺寸信息');
+    }
+    fs.writeFileSync(outPath, png);
+    return { bytes: png.length, width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
   }
 
   // sprite: 先裁掉透明边，再等比缩放到目标高度（留边距），脚底中心对齐，输出透明 WebP。
@@ -183,6 +187,7 @@ interface CliOptions {
   prompt?: string;
   promptFile?: string;
   negative?: string;
+  samPoints?: string;
   input?: string;
   out?: string;
   width?: number;
@@ -248,6 +253,10 @@ function parseArgs(argv: string[]): CliOptions {
       i++;
     } else if (arg === '--negative') {
       opts.negative = next;
+      i++;
+    } else if (arg === '--sam-points') {
+      if (!next) throw new Error('缺少 --sam-points 坐标');
+      opts.samPoints = next;
       i++;
     } else if (arg === '--postprocess') {
       if (next !== 'none' && next !== 'ps2' && next !== 'ps2-crt') {
@@ -349,6 +358,7 @@ async function main() {
     preset: opts.preset,
     prompt: promptText,
     negativePrompt: opts.negative,
+    samPoints: opts.samPoints,
     width: opts.width ?? spec.genWidth,
     height: opts.height ?? spec.genHeight,
     seed,

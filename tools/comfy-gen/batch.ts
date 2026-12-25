@@ -60,6 +60,7 @@ export interface BatchTask {
   ps2?: boolean;
   postprocess?: 'none' | 'ps2' | 'ps2-crt';
   noLightning?: boolean;
+  samPoints?: string;
 }
 
 export interface BatchManifest {
@@ -99,6 +100,9 @@ function validateManifest(raw: unknown): BatchManifest {
     }
     if (IMAGE_EDIT_PRESETS.has(t.preset) && !t.input) {
       throw new Error(`tasks[${i}].preset=${t.preset} 必须提供 input`);
+    }
+    if (t.samPoints !== undefined && typeof t.samPoints !== 'string') {
+      throw new Error(`tasks[${i}].samPoints 必须为坐标字符串`);
     }
     if (t.postprocess && !['none', 'ps2', 'ps2-crt'].includes(t.postprocess)) {
       throw new Error(`tasks[${i}].postprocess 无效: ${t.postprocess}`);
@@ -170,6 +174,7 @@ async function main() {
         preset: task.preset,
         prompt: promptText,
         negativePrompt: task.negative,
+        samPoints: task.samPoints,
         width: task.width ?? spec.genWidth,
         height: task.height ?? spec.genHeight,
         seed,

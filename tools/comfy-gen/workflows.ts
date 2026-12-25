@@ -32,6 +32,8 @@ export interface WorkflowBuildOptions {
   inputImageName?: string;
   filenamePrefix?: string;
   lightning?: boolean;
+  /** Positive foreground samples in generated image pixels, e.g. "120,80;140,230". */
+  samPoints?: string;
 }
 
 export interface KindSpec {
@@ -144,6 +146,13 @@ export function buildWorkflow(options: WorkflowBuildOptions): ComfyWorkflow {
 
   const w16 = roundToMultiple(width, 16);
   const h16 = roundToMultiple(height, 16);
+  const points = options.samPoints?.split(';').map((pair) => {
+    const [x, y] = pair.split(',').map(Number);
+    if (preset !== 'asset-sam' || !/^\d+,\d+$/.test(pair) || x >= w16 || y >= h16) {
+      throw new Error('--sam-points 仅用于 asset-sam，请提供图内前景像素坐标，如 "120,80;140,230"');
+    }
+    return { x, y };
+  });
 
   switch (preset) {
     case 'z-image-turbo':
@@ -796,12 +805,20 @@ export function buildWorkflow(options: WorkflowBuildOptions): ComfyWorkflow {
           class_type: 'DownloadAndLoadSAM2Model',
           inputs: {
             model: 'sam2_hiera_base_plus.safetensors',
-            segmentor: 'automaskgenerator',
+            segmentor: points ? 'single_image' : 'automaskgenerator',
             device: 'cuda',
             precision: 'fp16',
           },
         },
-        '14': {
+        '14': points ? {
+          class_type: 'Sam2Segmentation',
+          inputs: {
+            sam2_model: ['13', 0],
+            image: ['12', 0],
+            coordinates_positive: JSON.stringify(points),
+            keep_model_loaded: false,
+          },
+        } : {
           class_type: 'Sam2AutoSegmentation',
           inputs: {
             sam2_model: ['13', 0],
@@ -822,11 +839,13 @@ export function buildWorkflow(options: WorkflowBuildOptions): ComfyWorkflow {
             keep_model_loaded: false,
           },
         },
+        // SaveImageWithAlpha interprets 1 as transparent. Guided SAM returns 1 on the subject.
+        ...(points ? { '16': { class_type: 'InvertMask', inputs: { mask: ['14', 0] } } } : {}),
         '15': {
           class_type: 'SaveImageWithAlpha',
           inputs: {
             images: ['12', 0],
-            mask: ['14', 0],
+            mask: [points ? '16' : '14', 0],
             filename_prefix: filenamePrefix ?? 'ruinalike_asset_sam',
           },
         },
