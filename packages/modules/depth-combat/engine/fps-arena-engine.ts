@@ -67,6 +67,9 @@ const KNOWN_SPECTRUM_WEAPON_IDS = new Set([
   'frost_prism',
   'storm_staff',
   'astral_wand',
+  'm14_dmr',
+  'tesla_projector',
+  'void_lance',
 ]);
 
 /**
@@ -265,7 +268,7 @@ export class FpsArenaEngine {
     if (!has('shotgun_choke')) this.board.addItemToTray('shotgun_choke', 1);
     if (!has('precision_core')) this.board.addItemToTray('precision_core', 1);
     if (!has('disrupt_core')) this.board.addItemToTray('disrupt_core', 1);
-    if (!has('ward')) this.board.addItemToTray('ward', 1);
+    if (this.board.getDef('ward') && !has('ward')) this.board.addItemToTray('ward', 1);
     if (!has('flare')) this.board.addItemToTray('flare', 1);
     if (!has('m870_shotgun')) this.board.addItemToTray('m870_shotgun', 1);
     if (!has('combat_knife')) this.board.addItemToTray('combat_knife', 1);
@@ -1393,13 +1396,22 @@ export class FpsArenaEngine {
       (this.unarmed || this.knife >= this.getGuardKnifeCost(true));
   }
 
+  private hasAnyBloodPact(): boolean {
+    return (
+      this.hasCore('combat_knife', 'blood_pact_grip') ||
+      this.hasCore('hand_axe', 'blood_pact_grip') ||
+      this.hasCore('steel_pipe', 'blood_pact_grip')
+    );
+  }
+
   private getGuardKnifeCost(perfect = false): number {
     if(this.fieldEquipment)return perfect?0:this.blade?.upgrade==='tactical'||(this.bladePart==='grip'&&!this.firstGuardSpent)?1:2;
     const durable = this.meleeSpec.kind === 'knife' && this.hasCore('combat_knife', 'durable_grip');
+    const bloodPact = this.hasAnyBloodPact();
     const cost = this.tactical && !perfect ? this.meleeSpec.guardCost : this.meleeSpec.parryCost;
     const blade = this.blade;
     const mult = blade ? this.gear.get(blade.id)?.guard ?? 1 : 1;
-    return Math.max(1, Math.round(cost * (durable ? .5 : 1) * mult));
+    return Math.max(1, Math.round(cost * (durable ? .5 : 1) * mult) + (bloodPact ? 2 : 0));
   }
 
   /** Shoot a flying axe out of midair (RE4R skill moment + disrupt_core refund). */
@@ -1572,7 +1584,13 @@ export class FpsArenaEngine {
       prone.proneMs = 0;
       prone.getupMs = 0;
       prone.aiState = 'approach';
-      const rawDmg = this.healthDamage(prone.frozenTimer > 0 ? 240 : 120,prone);
+      const bloodPact = this.hasAnyBloodPact();
+      const baseExecDmg = Math.round((prone.frozenTimer > 0 ? 240 : 120) * (bloodPact ? 1.25 : 1));
+      const rawDmg = this.healthDamage(baseExecDmg, prone);
+      if (bloodPact) {
+        this.hp = Math.min(this.maxHp, this.hp + 8);
+        this.recordModTrigger('血契握把');
+      }
       if (prone.frozenTimer > 0) {
         prone.frozenTimer = 0;
         prone.chill = 0;
@@ -1783,6 +1801,11 @@ export class FpsArenaEngine {
     const hasSuper = this.hasCore(weapon.id, 'superconductor_coil');
     const hasChoke = this.hasCore(weapon.id, 'shotgun_choke');
     const hasFrostMag = this.hasCore(weapon.id, 'frost_mag');
+    const hasCryoLens = this.hasCore(weapon.id, 'cryo_lens');
+    const hasChainCap = this.hasCore(weapon.id, 'chain_capacitor');
+    const hasVoidLens = this.hasCore(weapon.id, 'void_lens');
+    const hasBloodPact = this.hasCore(weapon.id, 'blood_pact_grip');
+    const hasThermalVent = this.hasCore(weapon.id, 'thermal_vent');
     const hasFlux = this.hasAnyFluxConduit();
     const canShatterWeapon =
       Boolean(opts?.shatter) ||
@@ -1884,8 +1907,12 @@ export class FpsArenaEngine {
             pelletDmg *= 1.35;
             this.recordModTrigger('精准机芯');
           }
+          if (hasVoidLens) {
+            pelletDmg *= 1.25;
+            this.recordModTrigger('裂隙透镜');
+          }
           const baseStance = isFocused ? (critRoll ? 38 : 22) : critRoll ? 28 : 14;
-          stanceLoss = (baseStance * ((foe.getupMs ?? 0) > 0 ? 0.25 : 1)) / totalPellets;
+          stanceLoss = (baseStance * (hasVoidLens ? 1.5 : 1) * ((foe.getupMs ?? 0) > 0 ? 0.25 : 1)) / totalPellets;
           if (critRoll) agg.isCrit = true;
         } else {
           pelletDmg *= (near ? 1.85 : 1.1) * (this.mutator?.headshotMult ?? 1);
@@ -1893,13 +1920,18 @@ export class FpsArenaEngine {
             pelletDmg *= 1.35;
             this.recordModTrigger('精准机芯');
           }
-          stanceLoss = 14 / totalPellets;
+          if (hasVoidLens) {
+            pelletDmg *= 1.25;
+            this.recordModTrigger('裂隙透镜');
+          }
+          stanceLoss = (14 * (hasVoidLens ? 1.5 : 1)) / totalPellets;
           agg.isCrit = true;
         }
       } else if (part === 'weak') {
-        pelletDmg *= 2.4 * (hasPrecision ? 1.35 : 1);
+        pelletDmg *= 2.4 * (hasPrecision ? 1.35 : 1) * (hasVoidLens ? 1.25 : 1);
         if (hasPrecision) this.recordModTrigger('精准机芯');
-        stanceLoss = 22 / totalPellets;
+        if (hasVoidLens) this.recordModTrigger('裂隙透镜');
+        stanceLoss = (22 * (hasVoidLens ? 1.5 : 1)) / totalPellets;
         agg.isCrit = true;
       } else if (part === 'legs') {
         pelletDmg *= 0.65;
@@ -1959,6 +1991,15 @@ export class FpsArenaEngine {
       if (hasSuper && (weapon.resType === 'heat' || weapon.resType === 'mana')) {
         this.recordModTrigger('超导线圈');
       }
+      if (hasThermalVent && (weapon.resType === 'heat' || weapon.resType === 'mana')) {
+        this.recordModTrigger('散热阀门');
+      }
+      if (hasChainCap && (weapon.element === 'shock' || weapon.element === 'plasma')) {
+        this.recordModTrigger('连锁电容');
+      }
+      if (hasBloodPact && weapon.paradigm === 'melee') {
+        this.recordModTrigger('血契握把');
+      }
 
       let totalDmg = agg.totalDmg;
       let totalStance = agg.totalStance * (this.gear.get(weapon.id)?.stagger ?? 1);
@@ -1975,7 +2016,9 @@ export class FpsArenaEngine {
       // Cross-system Combo 1: Frost Shatter (2.8x for ice lance, 2.2x for heavy/melee weapon shatter)
       if (!agg.isArmor && canShatterWeapon && foe.frozenTimer > 0) {
         const cryoBonus = this.mutator?.shatterBonusMult ?? 1;
-        totalDmg *= (opts?.shatter ? 2.8 : 2.2) * cryoBonus;
+        const lensAdd = hasCryoLens ? 0.3 : 0;
+        totalDmg *= ((opts?.shatter ? 2.8 : 2.2) + lensAdd) * cryoBonus;
+        if (hasCryoLens) this.recordModTrigger('寒冰棱镜');
         totalStance += 24;
         foe.frozenTimer = 0;
         foe.chill = 0;
@@ -1988,17 +2031,20 @@ export class FpsArenaEngine {
       // Cross-system Combo 2: Burn Overload (shock/plasma/superconductor detonates burning enemy)
       if (!agg.isArmor && canOverloadWeapon && foe.burnTimer > 0) {
         const splashMult = this.mutator?.overloadSplashMult ?? 1;
-        totalDmg += 42 * splashMult;
+        const mainBase = hasChainCap ? 50 : 42;
+        const splashBase = hasChainCap ? 38 : 28;
+        totalDmg += mainBase * splashMult;
         totalStance += 25;
         foe.burnTimer = 0;
         agg.overloaded = true;
         agg.isCrit = true;
         this.stats.elementalCombos++;
         if (hasSuper) this.recordModTrigger('超导线圈');
+        if (hasChainCap) this.recordModTrigger('连锁电容');
         for (const other of this.livingEnemies) {
           if (other.uid === foe.uid) continue;
-          const splash = Math.round(28 * splashMult);
-          if (other.shieldHp > 0 && this.blindMs <= 0) {
+          const splash = Math.round(splashBase * splashMult);
+          if (other.shieldHp > 0 && this.blindMs <= 0 && other.downMs <= 0 && (other.proneMs ?? 0) <= 0) {
             other.shieldHp = Math.max(0, other.shieldHp - Math.round(splash * 2.5));
           } else {
             other.hp = Math.max(0, other.hp - splash);
@@ -2014,8 +2060,9 @@ export class FpsArenaEngine {
       let finalDmg = Math.max(1, Math.round(totalDmg));
       const finalStance = Math.round(totalStance*(weapon.stanceMultiplier??1));
 
-      // Shield Guard front energy barrier (bypassed when blinded; AP/overload shreds 2.5x)
-      if (foe.shieldHp > 0 && this.blindMs <= 0) {
+      let shieldBreakRefund: ArenaEvent['secondaryRefund'];
+      // Shield Guard front energy barrier (bypassed when blinded or staggered down; AP/overload shreds 2.5x)
+      if (foe.shieldHp > 0 && this.blindMs <= 0 && foe.downMs <= 0 && (foe.proneMs ?? 0) <= 0) {
         const shieldDmg = isAp || agg.overloaded || agg.shattered ? Math.round(finalDmg * 2.5) : Math.max(1, Math.round(finalDmg * 0.3));
         const absorbed = Math.min(foe.shieldHp, shieldDmg);
         foe.shieldHp = Math.max(0, foe.shieldHp - shieldDmg);
@@ -2025,6 +2072,10 @@ export class FpsArenaEngine {
         this.stats.damageDealt += absorbed;
         if (foe.shieldHp <= 0) {
           foe.downMs = Math.max(foe.downMs, 2400);
+          if (hasVoidLens) {
+            this.recordModTrigger('裂隙透镜');
+            shieldBreakRefund = { mana: 25, heat: 25 };
+          }
           events.push({
             kind: 'overload',
             enemyUid: foe.uid,
@@ -2035,6 +2086,7 @@ export class FpsArenaEngine {
             color: '#38bdf8',
             big: true,
             isCrit: true,
+            secondaryRefund: shieldBreakRefund,
           });
           this.pushLog(`${foe.uid} 能量护盾被击破！`);
         } else {
@@ -2098,9 +2150,13 @@ export class FpsArenaEngine {
         }
       }
 
-      const chillGain = (opts?.chillAdd ?? 0) + (hasFrostMag && weapon.resType === 'ammo' ? 26 : 0);
+      const chillGain =
+        (opts?.chillAdd ?? 0) +
+        (hasFrostMag && weapon.resType === 'ammo' ? 26 : 0) +
+        (hasCryoLens && weapon.resType === 'ammo' ? 34 : 0);
       if (chillGain > 0) {
         if (hasFrostMag && weapon.resType === 'ammo') this.recordModTrigger('寒霜弹匣');
+        if (hasCryoLens && weapon.resType === 'ammo') this.recordModTrigger('寒冰棱镜');
         foe.chill = Math.min(100, foe.chill + chillGain * (this.mutator?.chillAddMult ?? 1));
         if (foe.chill >= 100 && foe.frozenTimer <= 0) {
           foe.frozenTimer = 4.0;
@@ -2399,7 +2455,7 @@ export class FpsArenaEngine {
         const falloff = radius <= 1 ? 1 : 1 - 0.6 * (radius - 1);
         const dmg = Math.round(88 * falloff);
         const stanceLoss = Math.round(36 * falloff);
-        if (foe.shieldHp > 0 && this.blindMs <= 0) {
+        if (foe.shieldHp > 0 && this.blindMs <= 0 && foe.downMs <= 0 && (foe.proneMs ?? 0) <= 0) {
           foe.shieldHp = Math.max(0, foe.shieldHp - Math.round(dmg * 1.4));
         } else {
           foe.hp = Math.max(0, foe.hp - dmg);
@@ -2447,7 +2503,7 @@ export class FpsArenaEngine {
           foe.burnTimer = 0;
           this.stats.elementalCombos++;
         }
-        if (foe.shieldHp > 0 && this.blindMs <= 0) {
+        if (foe.shieldHp > 0 && this.blindMs <= 0 && foe.downMs <= 0 && (foe.proneMs ?? 0) <= 0) {
           foe.shieldHp = Math.max(0, foe.shieldHp - Math.round(dmg * 2.2));
         } else {
           foe.hp = Math.max(0, foe.hp - dmg);
@@ -2940,9 +2996,13 @@ export class FpsArenaEngine {
               Math.abs((foe.lanePosition ?? 0) - (smash?.x ?? this.tactical.position)) > (smash ? smash.half+.4 : .7))) continue;
         const kind = foe.spec.ranged ? 'ranged' : foe.spec.elite ? 'elite' : 'melee';
         const pursuit = chasing && !foe.spec.ranged;
+        const wScale = foe.spec.windupScale ?? 1;
         const planned: TacticalAttack = pursuit
-          ? { ...this.tactical.lockAttack(.48, 'mid', '追扑'), pursuit: true, windupKind: 'heavy', windupMs: 650 }
+          ? { ...this.tactical.lockAttack(.48, 'mid', '追扑'), pursuit: true, windupKind: 'heavy', windupMs: Math.round(650 * wScale) }
           : createEnemyAttack(this.tactical, kind, smash ? 0 : foe.attackIndex ?? 0);
+        if (!pursuit && planned.windupMs && wScale !== 1) {
+          planned.windupMs = Math.round(planned.windupMs * wScale);
+        }
         const weapon = this.enemyMelee(foe);
         if (weapon && !pursuit && !smash && !foe.spec.ranged && !planned.isGrab) {
           const heavy = planned.windupKind === 'heavy';
@@ -2955,6 +3015,9 @@ export class FpsArenaEngine {
         const canGrab = pursuit ? corridor.exitSide === 'rear' : moved;
         const grab = canGrab && !foe.spec.ranged && !smash
           ? createEnemyAttack(this.tactical, kind, foe.spec.elite ? 2 : 3) : undefined;
+        if (grab?.windupMs && wScale !== 1) {
+          grab.windupMs = Math.round(grab.windupMs * wScale);
+        }
         // Reserve time for the shortest possible strike, then roll once when committing.
         const windup = Math.min(planned.windupMs!, grab?.windupMs ?? Infinity);
         if (corridor && !foe.spec.ranged && !corridor.canStartMelee(

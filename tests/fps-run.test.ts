@@ -4,7 +4,11 @@ import path from 'node:path';
 import test from 'node:test';
 import { createEnemyAttack } from '../packages/combat-core/tactical.ts';
 import { GridCaseCatalogSchema } from '../packages/schema/grid-case.ts';
-import { FpsArenaEngine, ENEMY_SPECS } from '../packages/modules/depth-combat/engine/fps-arena-engine.ts';
+import {
+  FpsArenaEngine,
+  ENEMY_SPECS,
+  ROGUELITE_ENEMY_SPECS,
+} from '../packages/modules/depth-combat/engine/fps-arena-engine.ts';
 import {
   FPS_RUN_PRESETS,
   createFpsRunCatalog,
@@ -365,6 +369,7 @@ test('zero-audio redline covers all new spectrum run and UI files', () => {
     'packages/modules/depth-combat/components/hud/fps-viewmodel.ts',
     'packages/modules/depth-combat/components/hud/fps-vfx.ts',
     'packages/modules/depth-combat/components/hud/combat-art/spectrum.ts',
+    'packages/modules/depth-combat/components/fps/spectrum-profile.ts',
     'tools/combat-lab/FpsRunLab.vue',
   ];
   const forbidden = /\b(AudioContext|webkitAudioContext|createOscillator|HTMLAudioElement)\b|\.(mp3|wav|ogg)\b/i;
@@ -875,4 +880,207 @@ test('last two pipe points fund a sweep without a free repair or drawing a store
   assert.equal(c.triggerQuickKnife()[0].dmg,18);
   assert.equal(pipe.durability,0);
   assert.equal(c.unarmed,true);
+});
+
+test('extended Roguelite item library, L/T/U relics, slower thicker enemies, and stagger shield window work deterministically', () => {
+  const run = new FpsRunController(42, undefined, undefined, { mode: 'extraction' });
+  const items = Object.keys(run.catalog.items);
+  assert.equal(items.length, 50, 'extended Roguelite catalog must expose all 50 items');
+  for (const id of [
+    'm14_dmr',
+    'tesla_projector',
+    'void_lance',
+    'cryo_lens',
+    'chain_capacitor',
+    'void_lens',
+    'blood_pact_grip',
+    'thermal_vent',
+    'sealed_isotope',
+    'blackbox_recorder',
+    'crystalline_sample',
+    'encrypted_drive',
+  ]) {
+    assert.ok((run.catalog.items[id]?.value ?? 0) > 0, `${id} must carry positive barter/extraction value`);
+  }
+
+  // Roguelite enemies move slower, wind up slower, and have thicker HP than drill baseline
+  assert.ok(ROGUELITE_ENEMY_SPECS.infected.speed < ENEMY_SPECS.infected.speed);
+  assert.ok(ROGUELITE_ENEMY_SPECS.infected.windupMs > ENEMY_SPECS.infected.windupMs);
+  assert.ok(ROGUELITE_ENEMY_SPECS.infected.maxHp >= ENEMY_SPECS.infected.maxHp * 1.7);
+
+  // New competitive recipes enforce mutual exclusion
+  run.board.addItemToTray('cryo_catalyst', 1);
+  assert.equal(run.craftRecipe('craft_cryo_lens').ok, true);
+  assert.equal(run.craftRecipe('craft_frost_mag').ok, false);
+
+  // Staggered-down shield guard opens shield bypass window for non-AP pistol
+  const shieldArena = new FpsArenaEngine(createFpsRunCatalog(), {
+    ammoMode: 'pool',
+    customWave: {
+      key: 'shield_window',
+      label: '护盾破势测试',
+      desc: '',
+      enemies: [{ spec: ROGUELITE_ENEMY_SPECS.shield_guard, distance: 4.2 }],
+    },
+  });
+  const guardFoe = shieldArena.livingEnemies[0];
+  const hpBefore = guardFoe.hp;
+  const shieldBefore = guardFoe.shieldHp;
+  guardFoe.downMs = 2000;
+  shieldArena.fireWeapon(shieldArena.activeSpecs.sls_pistol, [{ enemyUid: guardFoe.uid, part: 'head' }], {
+    consumeResource: false,
+  });
+  assert.equal(guardFoe.shieldHp, shieldBefore, 'downed enemy shield must be bypassed');
+  assert.ok(guardFoe.hp < hpBefore, 'non-AP headshot during stagger down must damage HP directly');
+
+  // Verify L-shape cryo_lens and T-shape void_lens trigger in combat
+  const relicRun = new FpsRunController(17, undefined, undefined, { mode: 'extraction' });
+  relicRun.board.placed = [];
+  relicRun.board.tray = [];
+  relicRun.board.rebuildOccupancy();
+  const m14 = relicRun.board.addItemToTray('m14_dmr', 1)[0];
+  assert.equal(relicRun.board.placeFromTray(m14.uid, 0, 0, 0).ok, true); // occupies (0..1, 0..2)
+  const cryo = relicRun.board.addItemToTray('cryo_lens', 1)[0];
+  assert.equal(relicRun.board.placeFromTray(cryo.uid, 2, 0, 2).ok, true); // star left into (1,1)
+  const vlens = relicRun.board.addItemToTray('void_lens', 1)[0];
+  assert.equal(relicRun.board.placeFromTray(vlens.uid, 2, 2, 0).ok, true); // star left into (1,2)
+  const ammo = relicRun.board.addItemToTray('heavy_round', 8)[0];
+  assert.equal(relicRun.board.placeFromTray(ammo.uid, 5, 0, 0).ok, true);
+  const combat = relicRun.startCombat();
+  const target = combat.livingEnemies[0];
+  combat.fireWeapon(combat.activeSpecs.m14_dmr, [{ enemyUid: target.uid, part: 'head' }]);
+  assert.ok(target.chill >= 34, 'cryo_lens must add +34 chill on modern rifle hit');
+  assert.ok((combat.stats.modBreakdown['寒冰棱镜'] ?? 0) >= 1);
+  assert.ok((combat.stats.modBreakdown['裂隙透镜'] ?? 0) >= 1);
+});
+
+test('high-markup post-room barter shop enforces no-change trade, weapon protection, and meta discounts', () => {
+  const baseRun = new FpsRunController(17, undefined, undefined, { mode: 'extraction' });
+  const discRun = new FpsRunController(17, undefined, undefined, {
+    mode: 'extraction',
+    meta: { barterTier: 2 },
+  });
+
+  // Stage-0 meta stash import/export works only before first combat
+  const imported = baseRun.importStashItemToTray({ id: 'sealed_isotope' });
+  assert.equal(imported.ok, true);
+  const exported = baseRun.exportItemToStash(imported.uid!);
+  assert.equal(exported.ok, true);
+  assert.equal(exported.item?.value, 96);
+  baseRun.importStashItemToTray({ id: 'sealed_isotope' });
+
+  for (const r of [baseRun, discRun]) {
+    const c = r.startCombat();
+    for (const e of c.livingEnemies) e.hp = 0;
+    c.outcome = 'victory';
+    r.completeCombat();
+    r.advanceFromReport();
+    r.skipDraftForRest();
+    assert.equal(r.phase, 'shop');
+  }
+
+  assert.equal(baseRun.importStashItemToTray({ id: 'spray' }).ok, false, 'locked after combat starts');
+  assert.ok(
+    discRun.currentShopOffers[0].requiredValue < baseRun.currentShopOffers[0].requiredValue,
+    'barterTier upgrade must discount black-market markup',
+  );
+
+  // Under-paying with a low-value herb must be rejected without consuming items
+  const herbCand = baseRun.listBarterCandidates().find((c) => c.id === 'red_herb')!;
+  const ammoOffer = baseRun.currentShopOffers[0];
+  const underPay = baseRun.barterForShopOffers([ammoOffer.id], [herbCand.uid]);
+  assert.equal(underPay.ok, false);
+  assert.ok(baseRun.board.tray.some((i) => i.uid === herbCand.uid));
+
+  // Trading high-value sealed_isotope (96) for high-markup ammo (32) forfeits surplus with zero change
+  const isotope = baseRun.listBarterCandidates().find((c) => c.id === 'sealed_isotope')!;
+  const ammoBefore = inventory(baseRun, 'pistol_round');
+  const deal = baseRun.barterForShopOffers([ammoOffer.id], [isotope.uid]);
+  assert.equal(deal.ok, true);
+  assert.ok((deal.forfeitedValue ?? 0) > 0, 'surplus value must be forfeited with no change');
+  assert.ok(!baseRun.board.tray.some((i) => i.uid === isotope.uid));
+  assert.equal(inventory(baseRun, 'pistol_round'), ammoBefore + 10);
+
+  // Last remaining weapon cannot be traded away
+  baseRun.board.placed = baseRun.board.placed.filter((i) => i.id === 'sls_pistol');
+  baseRun.board.tray = [];
+  baseRun.board.rebuildOccupancy();
+  const lastGun = baseRun.listBarterCandidates().find((c) => c.id === 'sls_pistol')!;
+  assert.ok(lastGun.protectedReason);
+  assert.equal(
+    baseRun.barterForShopOffers([baseRun.currentShopOffers[2].id], [lastGun.uid]).ok,
+    false,
+  );
+});
+
+test('5-room extraction cycle supports safe Room-5 extraction, deep Room-10 1.35x push, and KIA safe-pocket rescue', () => {
+  const clearCurrentRoom = (run: FpsRunController, win = true) => {
+    const c = run.startCombat();
+    if (win) {
+      for (const e of c.livingEnemies) e.hp = 0;
+      c.outcome = 'victory';
+    } else {
+      c.hp = 0;
+      c.outcome = 'defeated';
+    }
+    run.completeCombat();
+  };
+
+  // 1. Safe extraction at Room 5
+  const safeRun = new FpsRunController(42, undefined, undefined, { mode: 'extraction' });
+  for (let room = 0; room < 5; room++) {
+    clearCurrentRoom(safeRun, true);
+    assert.equal(safeRun.phase, 'report');
+    safeRun.advanceFromReport();
+    assert.equal(safeRun.phase, 'draft');
+    assert.ok(safeRun.chooseDraft(safeRun.currentDrafts[0].id));
+    if (room < 4) {
+      assert.equal(safeRun.phase, 'shop');
+      safeRun.leaveShop();
+      assert.equal(safeRun.phase, 'route');
+      assert.ok(safeRun.chooseRoute(safeRun.currentRoutes[0].id));
+    } else {
+      assert.equal(safeRun.phase, 'extract', 'Room 5 must open extraction point');
+    }
+  }
+  assert.equal(safeRun.extractNow(), true);
+  const safeSummary = safeRun.buildRunSummary();
+  assert.equal(safeSummary.outcome, 'victory');
+  assert.equal(safeSummary.extractionStatus, 'extracted');
+  assert.equal(safeSummary.stagesCleared, 5);
+  assert.ok(safeSummary.extractedValue > 0);
+  assert.ok(safeSummary.extractedItems.length >= 5);
+
+  // 2. Push deeper past Room 5 into Room 6-10, then die at Room 7 with safePocketTier = 1
+  const deepRun = new FpsRunController(42, undefined, undefined, {
+    mode: 'extraction',
+    meta: { safePocketTier: 1 },
+  });
+  deepRun.board.addItemToTray('sealed_isotope', 1); // value 96 contraband
+  for (let room = 0; room < 5; room++) {
+    clearCurrentRoom(deepRun, true);
+    deepRun.advanceFromReport();
+    deepRun.skipDraftForRest();
+    if (room < 4) {
+      deepRun.leaveShop();
+      deepRun.chooseRoute(deepRun.currentRoutes[0].id);
+    }
+  }
+  assert.equal(deepRun.phase, 'extract');
+  assert.equal(deepRun.continueDeeper(), true);
+  assert.equal(deepRun.phase, 'shop', 'pushing deeper visits black-market supply before Room 6');
+  deepRun.leaveShop();
+  assert.ok(deepRun.chooseRoute(deepRun.currentRoutes[0].id));
+  assert.equal(deepRun.stageIndex, 5);
+  assert.equal(deepRun.extractionMultiplier, 1.35);
+
+  // Die in Room 6 -> loses un-insured gear, rescues top-value non-weapon item
+  clearCurrentRoom(deepRun, false);
+  assert.equal(deepRun.phase, 'ended');
+  const kiaSummary = deepRun.buildRunSummary();
+  assert.equal(kiaSummary.outcome, 'defeated');
+  assert.equal(kiaSummary.extractionStatus, 'kia');
+  assert.equal(kiaSummary.rescuedItems.length, 1);
+  assert.equal(kiaSummary.rescuedItems[0].id, 'sealed_isotope');
+  assert.ok(kiaSummary.lostValue > 0);
 });

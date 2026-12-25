@@ -932,6 +932,11 @@ export interface SpectrumModSummary extends Re4ModSummary {
   hasShotgunChoke: boolean;
   hasFrostMag: boolean;
   hasFluxConduit: boolean;
+  hasCryoLens: boolean;
+  hasChainCapacitor: boolean;
+  hasVoidLens: boolean;
+  hasBloodPactGrip: boolean;
+  hasThermalVent: boolean;
 }
 
 export function resolveRe4ModSummary(mod?: Partial<ResolvedWeaponMod> | null): Re4ModSummary {
@@ -971,6 +976,11 @@ export function resolveSpectrumModSummary(
     hasShotgunChoke: has('shotgun_choke', /收束|choke/i),
     hasFrostMag: has('frost_mag', /寒霜弹匣|frost_mag/i),
     hasFluxConduit: has('flux_conduit', /聚能转接|flux_conduit/i),
+    hasCryoLens: has('cryo_lens', /寒冰棱镜|cryo_lens/i),
+    hasChainCapacitor: has('chain_capacitor', /连锁电容|chain_capacitor/i),
+    hasVoidLens: has('void_lens', /裂隙透镜|void_lens/i),
+    hasBloodPactGrip: has('blood_pact_grip', /血契握把|blood_pact_grip/i),
+    hasThermalVent: has('thermal_vent', /散热阀门|thermal_vent/i),
   };
 }
 
@@ -1141,6 +1151,98 @@ export const SPECTRUM_RUN_WEAPONS: Record<string, FpsWeaponSpec> = {
     caseItemId: 'astral_wand',
     manaCost: 14,
   },
+  m14_dmr: {
+    ...RE4_BASE_WEAPONS.m24_sniper,
+    id: 'm14_dmr',
+    name: 'M14 精确射手步枪',
+    short: 'M14 步枪',
+    badge: '半自动 / 精确',
+    optic: 'iron',
+    rpm: 260,
+    magSize: 12,
+    reloadTime: 1.85,
+    damage: 62,
+    pellets: 1,
+    range: 20,
+    hipSpread: 46,
+    adsSpread: 2.4,
+    focusDuration: 0.32,
+    adsZoom: 1.75,
+    recoilPitch: 22,
+    ap: false,
+    pierce: false,
+    element: 'physical',
+    caseItemId: 'm14_dmr',
+    caseAmmoId: 'heavy_round',
+    info: {
+      tag: 'M14 DMR',
+      paradigm: '中距半自动精确点射',
+      ballistics: '消耗重弹，高爆头与破势效率',
+      alt: '右键精确瞄准',
+      feel: '连射节奏稳定，适合中距拆解弱点',
+    },
+  },
+  tesla_projector: {
+    ...v2ById.x09,
+    id: 'tesla_projector',
+    name: '弧光投射器',
+    short: '弧光投射',
+    badge: '重火 / 过载',
+    resType: 'heat',
+    magSize: 100,
+    heatPerShot: 34,
+    reloadTime: 1.4,
+    rpm: 180,
+    damage: 48,
+    range: 16,
+    adsZoom: 1.3,
+    adsSpread: 2.0,
+    hipSpread: 8,
+    focusDuration: 0.12,
+    recoilPitch: 10,
+    ap: false,
+    pierce: false,
+    element: 'plasma',
+    caseItemId: 'tesla_projector',
+    ammoPool: undefined,
+    info: {
+      tag: 'TESLA',
+      paradigm: '中近距高频等离子弧光',
+      ballistics: '命中燃烧目标立即引爆全场过载',
+      alt: 'R 键主动排热',
+      feel: '连发两枪即逼近过热，讲究穿插爆发',
+    },
+  },
+  void_lance: {
+    ...v2ById.storm_staff,
+    id: 'void_lance',
+    name: '虚空长矛',
+    short: '虚空长矛',
+    badge: '奥术 / 穿甲',
+    resType: 'mana',
+    magSize: 100,
+    manaCost: 26,
+    reloadTime: 1.0,
+    rpm: 75,
+    damage: 88,
+    range: 22,
+    adsZoom: 1.4,
+    adsSpread: 1.0,
+    hipSpread: 6,
+    focusDuration: 0.2,
+    recoilPitch: 18,
+    ap: true,
+    pierce: true,
+    element: 'shock',
+    caseItemId: 'void_lance',
+    info: {
+      tag: 'VOID LANCE',
+      paradigm: '高单发穿甲雷击长矛',
+      ballistics: '自带 AP 与直线贯穿，直击精英弱点与护盾',
+      alt: '自然回魔供能',
+      feel: '不吃占格弹药的重型破甲法器',
+    },
+  },
 };
 
 /**
@@ -1162,8 +1264,11 @@ export function resolveSpectrumWeaponSpec(
   const magBonus = mod.magBonus ?? 0;
   const hasLaser = Boolean(mod.hasLaser);
   const hasSuper = Boolean(mod.hasSuperconductor);
+  const hasThermalVent = Boolean(mod.hasThermalVent);
+  const hasBloodPact = Boolean(mod.hasBloodPactGrip);
 
   const isTechOrMagic = base.resType === 'heat' || base.resType === 'mana';
+  const isMelee = base.paradigm === 'melee';
   const hipSpread = Math.max(0.5, base.hipSpread * spreadMult);
   const adsSpread = Math.max(0.4, base.adsSpread * spreadMult);
   const focusDuration = hasLaser
@@ -1171,18 +1276,19 @@ export function resolveSpectrumWeaponSpec(
     : Math.max(0.1, base.focusDuration * focusTimeMult * (hasSuper && isTechOrMagic ? 0.72 : 1));
   const adsSpeed = base.adsSpeed / Math.max(0.55, focusTimeMult);
   const magSize = base.resType === 'ammo' ? Math.max(1, base.magSize + magBonus) : base.magSize;
-  const reloadTime = Math.max(
-    0.45,
-    base.reloadTime * reloadTimeMult * (hasSuper && isTechOrMagic ? 0.75 : 1),
+  const reloadTime = Math.max(0.45, base.reloadTime * reloadTimeMult);
+  const damage = Math.max(
+    1,
+    Math.round(base.damage * dmgMult * (hasBloodPact && isMelee ? 1.25 : 1)),
   );
-  const damage = Math.max(1, Math.round(base.damage * dmgMult * (hasSuper && isTechOrMagic ? 1.18 : 1)));
+  const ventMult = hasThermalVent && isTechOrMagic ? 0.78 : 1;
   const heatPerShot =
     base.heatPerShot !== undefined
-      ? Math.max(8, Math.round(base.heatPerShot * (hasSuper ? 0.72 : 1)))
+      ? Math.max(8, Math.round(base.heatPerShot * (hasSuper ? 0.72 : 1) * ventMult))
       : undefined;
   const manaCost =
     base.manaCost !== undefined
-      ? Math.max(4, Math.round(base.manaCost * (hasSuper ? 0.78 : 1)))
+      ? Math.max(4, Math.round(base.manaCost * (hasSuper ? 0.78 : 1) * ventMult))
       : undefined;
 
   return {

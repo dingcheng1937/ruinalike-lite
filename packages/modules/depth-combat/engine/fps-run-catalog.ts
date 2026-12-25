@@ -1,5 +1,5 @@
 import { GridCaseCatalogSchema, type GridCaseCatalog } from '../../../schema/grid-case.ts';
-import type { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
+import type { AttacheCaseBoard, CaseInstance } from '../../../shared/case/engine/case-board.ts';
 import { shapeGeometry } from '../../../shared/case/engine/shape.ts';
 
 export type FpsRunPresetId = 'precision_exec' | 'scifi_breaker' | 'elemental_combo' | 'melee';
@@ -49,7 +49,7 @@ export const FPS_RUN_PRESETS: readonly FpsRunPresetDef[] = [
       { id: 'flare', x: 4, y: 2, rotation: 0 },
       { id: 'green_herb', x: 5, y: 2, rotation: 0 },
     ],
-    tray: ['flux_core', 'precision_parts', 'red_herb'],
+    tray: ['flux_core', 'arc_relay', 'red_herb', 'encrypted_drive'],
   },
   {
     id: 'elemental_combo',
@@ -66,7 +66,7 @@ export const FPS_RUN_PRESETS: readonly FpsRunPresetDef[] = [
       { id: 'green_herb', x: 5, y: 1, rotation: 0 },
       { id: 'red_herb', x: 5, y: 2, rotation: 0 },
     ],
-    tray: ['flux_core', 'precision_parts'],
+    tray: ['cryo_catalyst', 'arc_relay', 'encrypted_drive'],
   },
   {
     id:'melee', name:'近战突围', tag:'冷兵器',
@@ -76,7 +76,7 @@ export const FPS_RUN_PRESETS: readonly FpsRunPresetDef[] = [
       {id:'combat_knife',x:5,y:0}, {id:'durable_grip',x:4,y:0},
       {id:'green_herb',x:0,y:2}, {id:'green_herb',x:1,y:2},
     ],
-    tray:['precision_parts','red_herb'],
+    tray:['precision_parts','red_herb','encrypted_drive'],
   },
 ];
 
@@ -91,14 +91,75 @@ export const FPS_RUN_PRESETS: readonly FpsRunPresetDef[] = [
 //   Let's verify shapeGeometry in grid-case tests: buffPoints are checked for adjacency against weapon cells,
 //   so putting a star *overlapping* a weapon is rejected! The star must be OUTSIDE the attachment and ON an adjacent weapon cell.
 
-export function createFpsRunCatalog(): GridCaseCatalog {
-  return GridCaseCatalogSchema.parse({
-    config: {
-      cols: 7,
-      rows: 4,
-      initialUnlockedRect: [0, 0, 7, 4],
-    },
-    items: {
+const ITEM_VALUES: Record<string, number> = {
+  sls_pistol: 52,
+  m870_shotgun: 68,
+  vector_smg: 62,
+  m24_sniper: 82,
+  m79_launcher: 84,
+  m14_dmr: 78,
+  combat_knife: 34,
+  hand_axe: 46,
+  steel_pipe: 40,
+  x09_railgun: 88,
+  helios_laser: 80,
+  tesla_projector: 82,
+  fire_tome: 72,
+  frost_prism: 70,
+  storm_staff: 68,
+  astral_wand: 76,
+  void_lance: 80,
+  pistol_round: 12,
+  shell_round: 14,
+  heavy_round: 18,
+  laser_sight: 36,
+  stagger_muzzle: 38,
+  disrupt_core: 42,
+  superconductor_coil: 48,
+  durable_grip: 34,
+  one_shot_shield: 44,
+  speed_loader: 38,
+  shotgun_choke: 36,
+  precision_core: 42,
+  frost_mag: 56,
+  flux_conduit: 64,
+  cryo_lens: 62,
+  chain_capacitor: 62,
+  void_lens: 68,
+  blood_pact_grip: 65,
+  thermal_vent: 60,
+  flare: 18,
+  green_herb: 12,
+  red_herb: 12,
+  mixed_herb: 28,
+  spray: 26,
+  flux_core: 36,
+  precision_parts: 34,
+  cryo_catalyst: 36,
+  arc_relay: 36,
+  gunsmith_kit: 34,
+  sealed_isotope: 96,
+  blackbox_recorder: 74,
+  crystalline_sample: 68,
+  encrypted_drive: 48,
+};
+
+export function estimateCaseInstanceValue(board: AttacheCaseBoard, inst: CaseInstance): number {
+  const def = board.getDef(inst);
+  const base = def?.value ?? ITEM_VALUES[inst.id] ?? 20;
+  const stackLimit = def?.stackLimit ?? 1;
+  if (stackLimit > 1) {
+    return Math.max(4, Math.round((base * (inst.count ?? 1)) / stackLimit));
+  }
+  if (inst.id === 'hand_axe' || inst.id === 'steel_pipe') {
+    return Math.max(10, Math.round((base * (inst.durability ?? 60)) / 60));
+  }
+  return base;
+}
+
+export function createFpsRunCatalog(options?: { baselineOnly?: boolean }): GridCaseCatalog {
+  const baselineOnly = Boolean(options?.baselineOnly);
+  const baseItems: Record<string, Record<string, unknown>> = {
       // ===== Modern Firearms & Melee =====
       sls_pistol: {
         id: 'sls_pistol',
@@ -463,8 +524,225 @@ export function createFpsRunCatalog(): GridCaseCatalog {
         glyph: '零件',
         color: '#fbbf24',
       },
+    };
+
+  const extendedItems: Record<string, Record<string, unknown>> = {
+    m14_dmr: {
+      id: 'm14_dmr',
+      name: 'M14 精确射手步枪',
+      type: 'weapon',
+      weaponId: 'shotgun',
+      description: '占格重弹 · 半自动中距精确点射，高爆头与破势效率。',
+      shapePattern: '▣▣\n▣▣\n▣▣',
+      glyph: 'M14',
+      color: '#eab308',
     },
-    recipes: [
+    tesla_projector: {
+      id: 'tesla_projector',
+      name: '弧光投射器',
+      type: 'weapon',
+      description: '过热等离子 · 中近距高频电浆弧光，命中燃烧目标立即引爆全场过载。',
+      shapePattern: '▣▣▣\n▣▣▣',
+      glyph: '弧光',
+      color: '#38bdf8',
+    },
+    void_lance: {
+      id: 'void_lance',
+      name: '虚空长矛',
+      type: 'weapon',
+      description: '魔力穿甲 · 高单发穿甲雷击长矛，无占格弹药负担，直击护盾与弱点。',
+      shapePattern: '▣\n▣\n▣',
+      glyph: '虚矛',
+      color: '#818cf8',
+    },
+    spray: {
+      id: 'spray',
+      name: '急救喷雾',
+      type: 'medical',
+      healAmount: 60,
+      description: '战术急救气雾剂，战中或整备立即恢复 +60 HP。',
+      shapePattern: '▣',
+      glyph: '喷雾',
+      color: '#34d399',
+    },
+    cryo_catalyst: {
+      id: 'cryo_catalyst',
+      name: '冷凝触媒',
+      type: 'component',
+      description: '共享稀缺原料：二选一合成 L 型遗物「寒霜弹匣」或「寒冰棱镜」。',
+      shapePattern: '▣',
+      glyph: '冷媒',
+      color: '#7dd3fc',
+    },
+    arc_relay: {
+      id: 'arc_relay',
+      name: '电弧继电器',
+      type: 'component',
+      description: '共享稀缺原料：二选一合成 T 型「聚能转接环」或 L 型「连锁电容」。',
+      shapePattern: '▣',
+      glyph: '继电',
+      color: '#2dd4bf',
+    },
+    gunsmith_kit: {
+      id: 'gunsmith_kit',
+      name: '枪械保养组',
+      type: 'component',
+      description: '共享稀缺原料：二选一合成「快速装弹器」或「霰弹收束器」。',
+      shapePattern: '▣',
+      glyph: '枪组',
+      color: '#fde047',
+    },
+    cryo_lens: {
+      id: 'cryo_lens',
+      name: '寒冰棱镜',
+      type: 'attachment',
+      lootTier: 'relic',
+      description: 'L 型遗物：星标(☆)指向现代枪械，命中附寒 +34，碎冰暴击倍率 +0.3×。',
+      shapePattern: '▣☆\n▣.',
+      glyph: '冰镜',
+      color: '#0ea5e9',
+      adjacencyMod: {
+        targetIds: ['sls_pistol', 'm870_shotgun', 'vector_smg', 'm24_sniper', 'm14_dmr'],
+        description: '实弹附寒 +34 · 碎冰倍率 +0.3×',
+      },
+    },
+    chain_capacitor: {
+      id: 'chain_capacitor',
+      name: '连锁电容',
+      type: 'attachment',
+      lootTier: 'relic',
+      description: 'L 型遗物：星标(☆)指向电/等离子武器，增伤 +15%，过载爆破与溅射伤害显著提升。',
+      shapePattern: '▣☆\n.▣',
+      glyph: '电容',
+      color: '#a855f7',
+      adjacencyMod: {
+        targetIds: ['storm_staff', 'astral_wand', 'x09_railgun', 'tesla_projector', 'void_lance'],
+        dmgMult: 1.15,
+        description: '电/等离子增伤+15% · 强化过载溅射',
+      },
+    },
+    void_lens: {
+      id: 'void_lens',
+      name: '裂隙透镜',
+      type: 'attachment',
+      lootTier: 'relic',
+      description: 'T 型双星遗物：星标(☆)指向任意武器，爆头/弱点伤害 ×1.25、破势 +50%，破盾回魔散热。',
+      shapePattern: '☆▣☆\n.▣.',
+      glyph: '裂镜',
+      color: '#6366f1',
+      adjacencyMod: {
+        targetTypes: ['weapon'],
+        description: '弱点/爆头×1.25 & 破势+50% · 破盾充能',
+      },
+    },
+    blood_pact_grip: {
+      id: 'blood_pact_grip',
+      name: '血契握把',
+      type: 'attachment',
+      lootTier: 'relic',
+      description: 'U 型异形遗物：星标(☆)指向近战武器，近战与处决伤害 +25%、处决回血 +8 HP，格挡刀耗 +2。',
+      shapePattern: '▣.▣\n▣.▣\n▣☆▣',
+      glyph: '血契',
+      color: '#ef4444',
+      adjacencyMod: {
+        targetIds: ['combat_knife', 'hand_axe', 'steel_pipe'],
+        description: '近战/处决 +25% & 处决回血+8 · 格挡耗耐+2',
+      },
+    },
+    thermal_vent: {
+      id: 'thermal_vent',
+      name: '散热阀门',
+      type: 'attachment',
+      lootTier: 'relic',
+      description: 'U 型异形遗物：星标(☆)指向重火/魔法武器，热耗与魔耗降低 22%，基础伤害 -5%。',
+      shapePattern: '▣.▣\n▣☆▣',
+      glyph: '阀门',
+      color: '#fb923c',
+      adjacencyMod: {
+        targetIds: [
+          'x09_railgun',
+          'helios_laser',
+          'tesla_projector',
+          'fire_tome',
+          'frost_prism',
+          'storm_staff',
+          'astral_wand',
+          'void_lance',
+        ],
+        dmgMult: 0.95,
+        description: '热耗/魔耗 -22% · 伤害 -5%',
+      },
+    },
+    sealed_isotope: {
+      id: 'sealed_isotope',
+      name: '密封同位素罐',
+      type: 'component',
+      lootTier: 'contraband',
+      description: '高价值封锁区战利品（4格）：无战斗属性，撑到第 5 房撤离可高额变现，或在黑市抵扣大批救命补给。',
+      shapePattern: '▣▣\n▣▣',
+      glyph: '同位素',
+      color: '#f59e0b',
+    },
+    blackbox_recorder: {
+      id: 'blackbox_recorder',
+      name: '战术黑匣子',
+      type: 'component',
+      lootTier: 'contraband',
+      description: '高价值封锁区战利品（3格长条）：卡占横向格位，撤离变现丰厚，也是黑市硬通货。',
+      shapePattern: '▣▣▣',
+      glyph: '黑匣',
+      color: '#fb923c',
+    },
+    crystalline_sample: {
+      id: 'crystalline_sample',
+      name: '异域晶簇',
+      type: 'component',
+      lootTier: 'contraband',
+      description: '高价值异常战利品（L型3格）：挤压配件走线空间，撤离带出或折价换弹药的艰难抉择。',
+      shapePattern: '▣.\n▣▣',
+      glyph: '晶簇',
+      color: '#38bdf8',
+    },
+    encrypted_drive: {
+      id: 'encrypted_drive',
+      name: '加密军用盘',
+      type: 'component',
+      lootTier: 'contraband',
+      description: '高价值情报战利品（2格）：可塞在背包边角带出撤离，也可在弹尽时抵扣一盒黑市弹药。',
+      shapePattern: '▣\n▣',
+      glyph: '军盘',
+      color: '#34d399',
+    },
+  };
+
+  const mergedItems = baselineOnly ? baseItems : { ...baseItems, ...extendedItems };
+  if (!baselineOnly) {
+    for (const [id, item] of Object.entries(mergedItems)) {
+      item.value = ITEM_VALUES[id] ?? 24;
+      if (id === 'frost_mag' || id === 'flux_conduit') item.lootTier = 'relic';
+      if (id === 'laser_sight' && item.adjacencyMod) {
+        item.adjacencyMod = {
+          ...(item.adjacencyMod as Record<string, unknown>),
+          targetIds: ['sls_pistol', 'm870_shotgun', 'vector_smg', 'm24_sniper', 'm14_dmr'],
+          focusTimeMult: 0.25,
+        };
+      }
+      if (id === 'speed_loader' && item.adjacencyMod) {
+        item.adjacencyMod = {
+          ...(item.adjacencyMod as Record<string, unknown>),
+          targetIds: ['sls_pistol', 'm870_shotgun', 'vector_smg', 'm24_sniper', 'm79_launcher', 'm14_dmr'],
+        };
+      }
+      if (id === 'frost_mag' && item.adjacencyMod) {
+        item.adjacencyMod = {
+          ...(item.adjacencyMod as Record<string, unknown>),
+          targetIds: ['sls_pistol', 'm870_shotgun', 'vector_smg', 'm24_sniper', 'm14_dmr'],
+        };
+      }
+    }
+  }
+
+  const baseRecipes = [
       {
         id: 'craft_superconductor',
         resultId: 'superconductor_coil',
@@ -500,7 +778,61 @@ export function createFpsRunCatalog(): GridCaseCatalog {
         label: '绿草 + 红草 → 混合草药',
         description: '恢复 +75 HP',
       },
-    ],
+    ];
+
+  const extendedRecipes = [
+    {
+      id: 'craft_frost_mag',
+      resultId: 'frost_mag',
+      ingredients: ['cryo_catalyst'],
+      label: '冷凝触媒 → 寒霜弹匣',
+      description: '与「寒冰棱镜」互斥',
+    },
+    {
+      id: 'craft_cryo_lens',
+      resultId: 'cryo_lens',
+      ingredients: ['cryo_catalyst'],
+      label: '冷凝触媒 → 寒冰棱镜',
+      description: '与「寒霜弹匣」互斥',
+    },
+    {
+      id: 'craft_flux_conduit',
+      resultId: 'flux_conduit',
+      ingredients: ['arc_relay'],
+      label: '电弧继电器 → 聚能转接环',
+      description: '与「连锁电容」互斥',
+    },
+    {
+      id: 'craft_chain_capacitor',
+      resultId: 'chain_capacitor',
+      ingredients: ['arc_relay'],
+      label: '电弧继电器 → 连锁电容',
+      description: '与「聚能转接环」互斥',
+    },
+    {
+      id: 'craft_speed_loader',
+      resultId: 'speed_loader',
+      ingredients: ['gunsmith_kit'],
+      label: '枪械保养组 → 快速装弹器',
+      description: '与「霰弹收束器」互斥',
+    },
+    {
+      id: 'craft_shotgun_choke',
+      resultId: 'shotgun_choke',
+      ingredients: ['gunsmith_kit'],
+      label: '枪械保养组 → 霰弹收束器',
+      description: '与「快速装弹器」互斥',
+    },
+  ];
+
+  return GridCaseCatalogSchema.parse({
+    config: {
+      cols: 7,
+      rows: 4,
+      initialUnlockedRect: [0, 0, 7, 4],
+    },
+    items: mergedItems,
+    recipes: baselineOnly ? baseRecipes : [...baseRecipes, ...extendedRecipes],
     initialLoadout: {
       placed: [
         { id: 'sls_pistol', x: 0, y: 0, rotation: 0 },

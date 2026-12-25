@@ -63,6 +63,8 @@ export const CaseItemDefSchema = z.object({
   adjacencyMod: CaseAdjacencyModSchema.optional(),
   stackLimit: z.number().int().min(2).max(999).optional(),
   unlockCellsOnAcquire: z.number().int().positive().optional(),
+  value: z.number().int().positive().optional(),
+  lootTier: z.enum(['contraband', 'relic', 'gear']).optional(),
 });
 
 export const CaseRecipeDefSchema = z.object({

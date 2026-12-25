@@ -1,11 +1,13 @@
 import type { GridCaseCatalog } from '../../../schema/grid-case.ts';
-import { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
+import { AttacheCaseBoard, type CaseInstance } from '../../../shared/case/engine/case-board.ts';
 import { startArena, makeSeededRng } from './corridor-adapter.ts';
 import { AXE, PIPE } from './melee.ts';
 import { combineKit, equipKit, formulas, isFieldKit, kitRecipes, organizeLoot } from './field-kit.ts';
 import {
   CORRIDOR_MUTATORS,
   ENEMY_SPECS,
+  ROGUELITE_ENEMY_SPECS,
+  type ArenaEnemySpec,
   type FpsArenaEngine,
   type ArenaBattleReport,
   type ArenaWaveDef,
@@ -14,23 +16,89 @@ import {
 import {
   applyFpsRunPresetToBoard,
   createFpsRunCatalog,
+  estimateCaseInstanceValue,
   type FpsRunPresetId,
 } from './fps-run-catalog.ts';
 
 import type { CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
 
-export type FpsRunPhase = 'prep' | 'combat' | 'report' | 'draft' | 'route' | 'ended';
+export type FpsRunPhase =
+  | 'prep'
+  | 'combat'
+  | 'report'
+  | 'draft'
+  | 'shop'
+  | 'extract'
+  | 'route'
+  | 'ended';
 
-export function loadingBayWave(front = 8, rear = 10): ArenaWaveDef {
+export type FpsRunMode = 'classic' | 'extraction';
+
+export interface FpsRunMetaBonuses {
+  packTier?: number;
+  safePocketTier?: number;
+  barterTier?: number;
+  bladeTier?: number;
+}
+
+export interface FpsRunOptions {
+  mode?: FpsRunMode;
+  maxRooms?: number;
+  extractionInterval?: number;
+  meta?: FpsRunMetaBonuses;
+}
+
+export interface ExtractedItemRecord {
+  id: string;
+  name: string;
+  count: number;
+  durability?: number;
+  value: number;
+  lootTier?: 'contraband' | 'relic' | 'gear';
+}
+
+export interface ShopOffer {
+  id: string;
+  title: string;
+  tag: string;
+  desc: string;
+  baseValue: number;
+  requiredValue: number;
+  markupRatio: number;
+  rewards?: Array<{ itemId: string; count: number; label: string }>;
+  healHp?: number;
+  repairKnife?: number;
+  repairMelee?: number;
+  purchased: boolean;
+}
+
+export interface BarterCandidate {
+  uid: string;
+  id: string;
+  name: string;
+  zone: 'gear' | 'store';
+  count: number;
+  value: number;
+  cells: number;
+  lootTier?: 'contraband' | 'relic' | 'gear';
+  locked: boolean;
+  protectedReason?: string;
+}
+
+export function loadingBayWave(
+  front = 8,
+  rear = 10,
+  spec: ArenaEnemySpec = ENEMY_SPECS.infected,
+): ArenaWaveDef {
   return {
     key: 'run_s1',
     room: 'loading',
     label: '装卸大厅 · 双线逼近',
-    desc: '两名感染者从两翼逼近。趁远点射，等敌人靠近侧翼油桶时引爆，或打腿后近身处决。',
+    desc: '两名感染者从两翼稳步逼近。瞄准头部或腿部破势省弹，盲目泼射躯干会迅速耗尽备弹。',
     props: [{ kind: 'barrel', distance: 7.9, lane: 1 }],
     enemies: [
-      { spec: ENEMY_SPECS.infected, distance: front },
-      { spec: ENEMY_SPECS.infected, distance: rear },
+      { spec, distance: front },
+      { spec, distance: rear },
     ],
   };
 }
@@ -47,7 +115,7 @@ export interface RunDraftOption {
   tag: string;
   shapeLabel: string;
   desc: string;
-  rarity: 'relic' | 'weapon' | 'mod' | 'supply';
+  rarity: 'relic' | 'weapon' | 'mod' | 'supply' | 'contraband';
 }
 
 export interface RunRouteChoice {
@@ -71,10 +139,12 @@ export interface StageRunReport {
   routeTitle?: string;
   weapons: string[];
   draftTitle?: string;
+  barterNotes?: string[];
 }
 
 export interface RunSummary {
   outcome: 'victory' | 'defeated';
+  extractionStatus: 'extracted' | 'deep_extracted' | 'kia' | 'classic_win';
   seed: number;
   stagesCleared: number;
   totalStages: number;
@@ -87,15 +157,20 @@ export interface RunSummary {
   finalHp: number;
   finalKnife: number;
   medals: string[];
+  extractionMultiplier: number;
+  extractedValue: number;
+  extractedItems: ExtractedItemRecord[];
+  rescuedItems: ExtractedItemRecord[];
+  lostValue: number;
 }
 
-const DRAFT_POOL: readonly RunDraftOption[] = [
+const CLASSIC_DRAFT_POOL: readonly RunDraftOption[] = [
   {
     id: 'draft_frost_mag',
     itemId: 'frost_mag',
     title: '寒霜弹匣',
     tag: 'L 型跨系遗物',
-    shapeLabel: '2格 L型 · 1☆',
+    shapeLabel: '2格 L型 · 1☆ · ◆56',
     desc: '实弹枪械命中附寒 +26，冻结后可切霰弹或处决触发 2.2× 碎冰暴击。',
     rarity: 'relic',
   },
@@ -104,7 +179,7 @@ const DRAFT_POOL: readonly RunDraftOption[] = [
     itemId: 'flux_conduit',
     title: '聚能转接环',
     tag: 'T 型双星遗物',
-    shapeLabel: '2格 T型 · 2☆',
+    shapeLabel: '2格 T型 · 2☆ · ◆64',
     desc: '任意实弹爆头或凌空断斧时，同步回魔 +22 并降低重火热量 28%。',
     rarity: 'relic',
   },
@@ -115,7 +190,7 @@ const DRAFT_POOL: readonly RunDraftOption[] = [
     extraCount: 6,
     title: 'M24 穿甲狙击 + AP×6',
     tag: '穿甲重狙',
-    shapeLabel: '3×2 格',
+    shapeLabel: '3×2 格 · ◆82',
     desc: '高倍光学镜 + 穿甲贯穿，一击击穿重甲精英与能量盾卫正面护盾。',
     rarity: 'weapon',
   },
@@ -126,7 +201,7 @@ const DRAFT_POOL: readonly RunDraftOption[] = [
     extraCount: 4,
     title: 'M79 榴弹发射器 + AP×4',
     tag: '高爆 AOE',
-    shapeLabel: '3×2 格',
+    shapeLabel: '3×2 格 · ◆84',
     desc: '重力抛射高爆榴弹，无视重甲范围破势与震退压制集群。',
     rarity: 'weapon',
   },
@@ -135,7 +210,7 @@ const DRAFT_POOL: readonly RunDraftOption[] = [
     itemId: 'astral_wand',
     title: '星界魔杖',
     tag: '多目标追踪',
-    shapeLabel: '2×2 格',
+    shapeLabel: '2×2 格 · ◆76',
     desc: '右键扫描锁定最多 6 个目标，左键齐射穿甲追踪飞弹引爆过载。',
     rarity: 'weapon',
   },
@@ -146,8 +221,8 @@ const DRAFT_POOL: readonly RunDraftOption[] = [
     extraCount: 10,
     title: 'Vector 冲锋枪 + 9mm×10',
     tag: '全自动压制',
-    shapeLabel: '2×2 格',
-    desc: '920 RPM 极速扫腿与叠加寒意，高速幼体群袭的克星。',
+    shapeLabel: '2×2 格 · ◆62',
+    desc: '920 RPM 极速扫腿与叠加寒意，高速敌群压制的利器。',
     rarity: 'weapon',
   },
   {
@@ -155,7 +230,7 @@ const DRAFT_POOL: readonly RunDraftOption[] = [
     itemId: 'speed_loader',
     title: '快速装弹器',
     tag: '星标配件',
-    shapeLabel: '1格 · 1☆',
+    shapeLabel: '1格 · 1☆ · ◆38',
     desc: '星标指向枪械：换弹时间 ×0.72，后坐回正速度显著加快。',
     rarity: 'mod',
   },
@@ -164,7 +239,7 @@ const DRAFT_POOL: readonly RunDraftOption[] = [
     itemId: 'shotgun_choke',
     title: '霰弹收束器',
     tag: '星标配件',
-    shapeLabel: '1格 · 1☆',
+    shapeLabel: '1格 · 1☆ · ◆36',
     desc: '星标指向霰弹/手枪/冲锋：大幅收束散布圈 ×0.68，中距弹丸更集中。',
     rarity: 'mod',
   },
@@ -173,7 +248,7 @@ const DRAFT_POOL: readonly RunDraftOption[] = [
     itemId: 'precision_core',
     title: '精准机芯',
     tag: '星标配件',
-    shapeLabel: '1格 · 1☆',
+    shapeLabel: '1格 · 1☆ · ◆42',
     desc: '星标指向任意武器：近距爆头与弱点伤害再乘 1.35×。',
     rarity: 'mod',
   },
@@ -184,47 +259,209 @@ const DRAFT_POOL: readonly RunDraftOption[] = [
     extraCount: 1,
     title: '混合草药 + 闪光弹',
     tag: '救急补给',
-    shapeLabel: '1格 + 1格',
+    shapeLabel: '1格 + 1格 · ◆46',
     desc: '提供 +75 HP 紧急回复与一枚全场致盲 3.5s 的战术闪光弹。',
     rarity: 'supply',
   },
 ];
 
+const EXTENDED_EXTRACTION_DRAFT_POOL: readonly RunDraftOption[] = [
+  ...CLASSIC_DRAFT_POOL,
+  {
+    id: 'draft_m14_dmr',
+    itemId: 'm14_dmr',
+    extraItemId: 'heavy_round',
+    extraCount: 6,
+    title: 'M14 精确步枪 + AP×6',
+    tag: '新武器 · 半自动精确',
+    shapeLabel: '2×3 格 · ◆78',
+    desc: '中距半自动高伤点射，兼顾爆头倍率与破势效率，也可在黑市高价抵扣。',
+    rarity: 'weapon',
+  },
+  {
+    id: 'draft_tesla_projector',
+    itemId: 'tesla_projector',
+    title: '弧光投射器',
+    tag: '新武器 · 等离子过载',
+    shapeLabel: '3×2 格 · ◆82',
+    desc: '不消耗占格弹药的等离子重火，命中燃烧目标立即触发全场过载爆破。',
+    rarity: 'weapon',
+  },
+  {
+    id: 'draft_void_lance',
+    itemId: 'void_lance',
+    title: '虚空长矛',
+    tag: '新武器 · 魔力穿甲',
+    shapeLabel: '1×3 格 · ◆80',
+    desc: '细长 3 格高单发穿甲雷击法器，自带 AP 贯穿直击重盾与精英弱点。',
+    rarity: 'weapon',
+  },
+  {
+    id: 'draft_cryo_lens',
+    itemId: 'cryo_lens',
+    title: '寒冰棱镜',
+    tag: 'L 型异形遗物',
+    shapeLabel: '2格 L型 · 1☆ · ◆62',
+    desc: '星标指向现代枪械：实弹命中附寒 +34，碎冰暴击倍率再 +0.3×。',
+    rarity: 'relic',
+  },
+  {
+    id: 'draft_chain_capacitor',
+    itemId: 'chain_capacitor',
+    title: '连锁电容',
+    tag: 'L 型异形遗物',
+    shapeLabel: '2格 L型 · 1☆ · ◆62',
+    desc: '星标指向电/等离子武器：增伤 +15%，过载爆破与全场溅射伤害显著强化。',
+    rarity: 'relic',
+  },
+  {
+    id: 'draft_void_lens',
+    itemId: 'void_lens',
+    title: '裂隙透镜',
+    tag: 'T 型双星遗物',
+    shapeLabel: '2格 T型 · 2☆ · ◆68',
+    desc: '星标指向任意武器：爆头/弱点 ×1.25、破势 +50%，破盾瞬间回魔与排热。',
+    rarity: 'relic',
+  },
+  {
+    id: 'draft_blood_pact_grip',
+    itemId: 'blood_pact_grip',
+    title: '血契握把',
+    tag: 'U 型异形遗物',
+    shapeLabel: '5格 U型 · 1☆ · ◆65',
+    desc: '星标指向近战武器：近战与处决伤害 +25%、处决回血 +8 HP，格挡刀耗 +2。',
+    rarity: 'relic',
+  },
+  {
+    id: 'draft_thermal_vent',
+    itemId: 'thermal_vent',
+    title: '散热阀门',
+    tag: 'U 型异形遗物',
+    shapeLabel: '3格 U型 · 1☆ · ◆60',
+    desc: '星标指向重火/魔法武器：热耗与魔耗降低 22%，基础伤害 -5%。',
+    rarity: 'relic',
+  },
+  {
+    id: 'draft_cryo_arc_kit',
+    itemId: 'cryo_catalyst',
+    extraItemId: 'gunsmith_kit',
+    extraCount: 1,
+    title: '冷凝触媒 + 枪械保养组',
+    tag: '双竞争原料',
+    shapeLabel: '1格 + 1格 · ◆70',
+    desc: '可在整备台分别二选一合成寒霜遗物与枪械配件，或拆单抵扣黑市补给。',
+    rarity: 'mod',
+  },
+  {
+    id: 'draft_sealed_isotope',
+    itemId: 'sealed_isotope',
+    title: '密封同位素罐',
+    tag: '高价值撤离战利品',
+    shapeLabel: '2×2 占4格 · ◆96',
+    desc: '无战斗属性。撑到第 5 房撤离可获巨额局外配给，也可在黑市忍痛换大批救命弹药。',
+    rarity: 'contraband',
+  },
+  {
+    id: 'draft_blackbox_recorder',
+    itemId: 'blackbox_recorder',
+    title: '战术黑匣子',
+    tag: '高价值撤离战利品',
+    shapeLabel: '1×3 占3格 · ◆74',
+    desc: '横向占 3 格的高价值军用黑匣。留着带出撤离，还是折价换一管急救喷雾？',
+    rarity: 'contraband',
+  },
+  {
+    id: 'draft_crystalline_sample',
+    itemId: 'crystalline_sample',
+    title: '异域晶簇',
+    tag: '高价值撤离战利品',
+    shapeLabel: 'L型 占3格 · ◆68',
+    desc: 'L 型异常结晶，挤压星标走线，撤离变现与黑市抵扣的硬通货。',
+    rarity: 'contraband',
+  },
+  {
+    id: 'draft_encrypted_drive',
+    itemId: 'encrypted_drive',
+    extraItemId: 'spray',
+    extraCount: 1,
+    title: '加密军用盘 + 急救喷雾',
+    tag: '战利品与急救',
+    shapeLabel: '1×2 格 + 1 格 · ◆74',
+    desc: '紧凑 2 格加密盘（◆48）配一罐 +60 HP 急救喷雾（◆26），进退皆宜。',
+    rarity: 'contraband',
+  },
+];
+
 const MUTATOR_KEYS = Object.keys(CORRIDOR_MUTATORS) as CorridorMutatorId[];
 
+function scaleEnemyForDepth(spec: ArenaEnemySpec, depthTier: number): ArenaEnemySpec {
+  if (depthTier <= 0) return spec;
+  return {
+    ...spec,
+    maxHp: Math.round(spec.maxHp * (1 + 0.24 * depthTier)),
+    maxStance: Math.round(spec.maxStance * (1 + 0.18 * depthTier)),
+    damage: Math.round(spec.damage * (1 + 0.15 * depthTier)),
+    maxShield: spec.maxShield ? Math.round(spec.maxShield * (1 + 0.22 * depthTier)) : undefined,
+  };
+}
+
 /**
- * Pure TS 3-stage tactical 2D FPS roguelite run controller.
- * Connects AttacheCaseBoard crafting/packing/salvaging -> FpsArenaEngine combat ->
- * dual-dimension report -> 3-choice blueprint draft -> branching route rewards -> boss corridor.
+ * Pure TS tactical 2D FPS roguelite run controller.
+ * Supports both classic 3-stage verification and 5-room extraction cycles with
+ * post-room high-markup barter shops, deep-sector push risk, and safe-pocket rescue.
  * Zero DOM / zero Vue / zero audio dependencies.
  */
 export class FpsRunController {
   readonly catalog: GridCaseCatalog;
   readonly board: AttacheCaseBoard;
   readonly seed: number;
+  readonly mode: FpsRunMode;
+  readonly extractionInterval: number;
+  readonly meta: Required<FpsRunMetaBonuses>;
   private readonly encounterRng: () => number;
 
   phase: FpsRunPhase = 'prep';
   stageIndex = 0;
-  readonly totalStages = 3;
+  totalStages: number;
   hp = 100;
   maxHp = 100;
   knife = 60;
   maxKnife = 100;
   outcome: 'victory' | 'defeated' | null = null;
+  extractionStatus: RunSummary['extractionStatus'] | null = null;
   activePreset: FpsRunPresetId | null = 'precision_exec';
   activeCombat: FpsArenaEngine | null = null;
   reports: StageRunReport[] = [];
   currentDrafts: RunDraftOption[] = [];
+  currentShopOffers: ShopOffer[] = [];
   currentRoutes: RunRouteChoice[] = [];
   selectedRouteTitle = '';
   emergencyNote = '';
+  lastShopNote = '';
   nextWave: ArenaWaveDef;
   private draftPickedIds = new Set<string>();
   readonly lockedIngredients = new Set<string>();
 
-  constructor(seed = 42, catalog?: GridCaseCatalog, battle?: {arena:FpsArenaEngine;wave:ArenaWaveDef}) {
+  constructor(
+    seed = 42,
+    catalog?: GridCaseCatalog,
+    battle?: { arena: FpsArenaEngine; wave: ArenaWaveDef },
+    options?: FpsRunOptions,
+  ) {
     this.seed = seed;
+    this.mode = options?.mode ?? 'classic';
+    this.extractionInterval = Math.max(2, options?.extractionInterval ?? 5);
+    this.meta = {
+      packTier: Math.max(0, Math.min(2, options?.meta?.packTier ?? 0)),
+      safePocketTier: Math.max(0, Math.min(2, options?.meta?.safePocketTier ?? 0)),
+      barterTier: Math.max(0, Math.min(3, options?.meta?.barterTier ?? 0)),
+      bladeTier: Math.max(0, Math.min(2, options?.meta?.bladeTier ?? 0)),
+    };
+    this.totalStages =
+      this.mode === 'extraction' ? (options?.maxRooms ?? 10) : 3;
+    this.maxHp = 100 + this.meta.bladeTier * 10;
+    this.hp = this.maxHp;
+    this.knife = Math.min(this.maxKnife, 60 + this.meta.bladeTier * 20);
     this.encounterRng = makeSeededRng(seed);
     this.catalog = catalog ?? createFpsRunCatalog();
     if (battle) {
@@ -239,6 +476,32 @@ export class FpsRunController {
     this.nextWave = this.buildStageOneWave();
   }
 
+  get isExtractionMode(): boolean {
+    return this.mode === 'extraction';
+  }
+
+  get currentCycleNumber(): number {
+    return Math.floor(this.stageIndex / this.extractionInterval) + 1;
+  }
+
+  get roomsUntilExtraction(): number {
+    if (!this.isExtractionMode) return Math.max(0, this.totalStages - this.stageIndex);
+    const rem = this.extractionInterval - (this.stageIndex % this.extractionInterval);
+    return rem;
+  }
+
+  get extractionMultiplier(): number {
+    if (!this.isExtractionMode) return 1;
+    const completedCycles = Math.floor(
+      this.reports.filter((r) => r.report.outcome === 'victory').length / this.extractionInterval,
+    );
+    return completedCycles >= 2 || this.stageIndex >= this.extractionInterval ? 1.35 : 1;
+  }
+
+  private enemyTable() {
+    return this.isExtractionMode ? ROGUELITE_ENEMY_SPECS : ENEMY_SPECS;
+  }
+
   private jitterDist(base: number): number {
     return Number((base + (this.encounterRng() * 1.1 - 0.5)).toFixed(1));
   }
@@ -249,9 +512,10 @@ export class FpsRunController {
   }
 
   private buildStageOneWave(): ArenaWaveDef {
+    const spec = this.isExtractionMode ? ROGUELITE_ENEMY_SPECS.infected : ENEMY_SPECS.infected;
     return {
       mutator: this.pickMutator(),
-      ...loadingBayWave(this.jitterDist(8), this.jitterDist(10)),
+      ...loadingBayWave(this.jitterDist(8), this.jitterDist(10), spec),
     };
   }
 
@@ -259,6 +523,7 @@ export class FpsRunController {
     const mArmory = this.pickMutator();
     const mArcane = this.pickMutator();
     const mMarket = this.pickMutator();
+    const E = this.enemyTable();
 
     return [
       {
@@ -277,15 +542,15 @@ export class FpsRunController {
         nextWave: {
           key: 'run_s2_armory',
           label: '军械外廊 · 盾卫伏击',
-          desc: '能量盾卫正面抗实弹：射击电箱破盾、AP 贯通或致盲绕盾，并留意后排飞斧。',
+          desc: '能量盾卫正面抗实弹：射击电箱破盾、AP 贯通、打腿破势跪倒或致盲绕盾。',
           mutator: mArmory,
           props: [
             { kind: 'electric_box', distance: 5.4, lane: 1 },
             { kind: 'barrel', distance: 7.4, lane: -1 },
           ],
           enemies: [
-            { spec: ENEMY_SPECS.shield_guard, distance: this.jitterDist(5.2) },
-            { spec: ENEMY_SPECS.thrower, distance: this.jitterDist(8.4) },
+            { spec: E.shield_guard, distance: this.jitterDist(5.2) },
+            { spec: E.thrower, distance: this.jitterDist(8.4) },
           ],
         },
       },
@@ -294,7 +559,7 @@ export class FpsRunController {
         sceneKey: 'arcane',
         title: '异常魔导室',
         tag: '元素 / 控再生',
-        desc: '遭遇再生体精英与高速幼体，入场前领取凛冬冰霜、炽炎法典与精密零件。',
+        desc: '遭遇再生体精英与幼体，入场前领取凛冬冰霜、炽炎法典与精密零件。',
         tradeoffNote: '放弃重火破甲线，优先补齐冰火异常与燃烧压制。',
         mutator: mArcane,
         rewards: [
@@ -306,16 +571,16 @@ export class FpsRunController {
         nextWave: {
           key: 'run_s2_arcane',
           label: '魔导隔间 · 再生狂潮',
-          desc: '再生体精英会持续回血：射击油桶或用火焰压制再生，配合幼体压境控场。',
+          desc: '再生体精英会持续回血：射击油桶或用火焰/冰冻压制再生。',
           mutator: mArcane,
           props: [
             { kind: 'barrel', distance: 5.6, lane: -1 },
             { kind: 'electric_box', distance: 6.9, lane: 1 },
           ],
           enemies: [
-            { spec: ENEMY_SPECS.latcher, distance: this.jitterDist(4.3) },
-            { spec: ENEMY_SPECS.regenerator, distance: this.jitterDist(6.4) },
-            { spec: ENEMY_SPECS.latcher, distance: this.jitterDist(7.5) },
+            { spec: E.latcher, distance: this.jitterDist(4.3) },
+            { spec: E.regenerator, distance: this.jitterDist(6.4) },
+            { spec: E.latcher, distance: this.jitterDist(7.5) },
           ],
         },
       },
@@ -324,7 +589,7 @@ export class FpsRunController {
         sceneKey: 'safehouse',
         title: '黑市改装间',
         tag: '混搭 / 跨系遗物',
-        desc: '遭遇高速幼体与投掷手，入场前领取跨系遗物与高频火力补充。',
+        desc: '遭遇近敌与投掷手，入场前领取跨系遗物与高频火力补充。',
         tradeoffNote: '没有恢复草药，但可立刻搭建「实弹 × 元素」混搭。',
         mutator: mMarket,
         rewards: [
@@ -335,12 +600,12 @@ export class FpsRunController {
         nextWave: {
           key: 'run_s2_market',
           label: '黑市暗廊 · 交叉火网',
-          desc: '幼体从近处扑来。击爆电箱拖住它，给拦截后排飞斧留出时间。',
+          desc: '近敌逼近，击爆电箱拖住前排，给拦截后排飞斧留出时间。',
           mutator: mMarket,
           props: [{ kind: 'electric_box', distance: 5.9, lane: -1 }],
           enemies: [
-            { spec: ENEMY_SPECS.latcher, distance: this.jitterDist(4.2) },
-            { spec: ENEMY_SPECS.thrower, distance: this.jitterDist(8.3) },
+            { spec: E.latcher, distance: this.jitterDist(4.2) },
+            { spec: E.thrower, distance: this.jitterDist(8.3) },
           ],
         },
       },
@@ -348,6 +613,7 @@ export class FpsRunController {
   }
 
   private buildFinalWave(mutator: CorridorMutatorId): ArenaWaveDef {
+    const E = this.enemyTable();
     return {
       key: 'run_s3_final',
       room: 'junction',
@@ -359,26 +625,317 @@ export class FpsRunController {
         { kind: 'electric_box', distance: 7.4, lane: 1 },
       ],
       enemies: [
-        { spec: ENEMY_SPECS.infected, distance: this.jitterDist(4.8) },
-        { spec: ENEMY_SPECS.thrower, distance: this.jitterDist(8.6) },
-        { spec: { ...ENEMY_SPECS.brute, hidden: false }, distance: this.jitterDist(9.4) },
+        { spec: E.infected, distance: this.jitterDist(4.8) },
+        { spec: E.thrower, distance: this.jitterDist(8.6) },
+        { spec: { ...E.brute, hidden: false }, distance: this.jitterDist(9.4) },
       ],
     };
   }
 
+  /**
+   * 5-room extraction cycle route generator:
+   * Tightens free ammo handouts so players feel real scarcity and must weigh carrying contraband
+   * to the Room 5 extraction lift vs trading high-value loot in the post-room black-market shop.
+   */
+  private buildExtractionRoutesForNextRoom(nextRoomIdx: number): RunRouteChoice[] {
+    const depthTier = Math.floor(nextRoomIdx / this.extractionInterval);
+    const stepInCycle = nextRoomIdx % this.extractionInterval; // 1, 2, 3, 4 (0 is start of cycle 2)
+    const S = (id: keyof typeof ROGUELITE_ENEMY_SPECS) =>
+      scaleEnemyForDepth(ROGUELITE_ENEMY_SPECS[id], depthTier);
+    const mA = this.pickMutator();
+    const mB = this.pickMutator();
+    const roomNum = nextRoomIdx + 1;
+
+    // Room 5 or Room 10: Extraction Lift Boss Gate!
+    if (stepInCycle === this.extractionInterval - 1) {
+      const bossWave: ArenaWaveDef = {
+        key: `extract_gate_r${roomNum}`,
+        room: 'junction',
+        label: `第 ${roomNum} 房 · 升降梯撤离封锁线（守关战）`,
+        desc: '封锁执行者·铁幕镇守撤离升降梯！利用打腿破势、穿甲/元素过载或场地机关破盾，胜出即可开启撤离点！',
+        mutator: mA,
+        props: [
+          { kind: 'barrel', distance: 5.5, lane: -1 },
+          { kind: 'electric_box', distance: 7.4, lane: 1 },
+        ],
+        enemies: [
+          { spec: { ...S('crawler'), hidden: false }, distance: this.jitterDist(4.9) },
+          { spec: S('warden'), distance: this.jitterDist(8.8) },
+          { spec: S('arcanist'), distance: this.jitterDist(10.4) },
+        ],
+      };
+      return [
+        {
+          id: 'armory',
+          sceneKey: 'armory',
+          title: `强袭撤离井（第 ${roomNum} 房守关）`,
+          tag: '高价值战利品 · 撤离门前',
+          desc: '直扑升降梯主井，回收一枚战术黑匣子（◆74）与 4 发重型穿甲弹，击溃铁幕开启撤离！',
+          tradeoffNote: '无战前生命恢复，携带黑匣子会占去 3 格空间。',
+          mutator: mA,
+          rewards: [
+            { itemId: 'blackbox_recorder', count: 1, label: '战术黑匣子（◆74 · 3格战利品）' },
+            { itemId: 'heavy_round', count: 4, label: '重型穿甲弹 ×4' },
+          ],
+          nextWave: bossWave,
+        },
+        {
+          id: 'safehouse',
+          sceneKey: 'safehouse',
+          title: `维修旁道切入（第 ${roomNum} 房守关）`,
+          tag: '应急喘息 · 撤离门前',
+          desc: '绕行电梯检修井，小幅修刀 +18 并拾取一枚闪光弹，迎战守关执行者。',
+          tradeoffNote: '放弃额外高价值黑匣子与穿甲弹，优先保命撤离。',
+          mutator: mA,
+          rewards: [{ itemId: 'flare', count: 1, label: '战术闪光弹 ×1' }],
+          repairKnife: 18,
+          healHp: 12,
+          nextWave: bossWave,
+        },
+      ];
+    }
+
+    // Room 6 (start of Deep Sector Cycle 2)
+    if (stepInCycle === 0) {
+      return [
+        {
+          id: 'armory',
+          sceneKey: 'armory',
+          title: `深层军械封锁廊（第 ${roomNum} 房）`,
+          tag: '深层区 · 估值×1.35',
+          desc: '深入二层封锁区：猎杀者与能量盾卫协同防守，固定缴获加密军用盘（◆48）与枪械保养组。',
+          tradeoffNote: '深层敌人生命与伤害显著提升，阵亡将损失全部未投保物品。',
+          mutator: mA,
+          rewards: [
+            { itemId: 'encrypted_drive', count: 1, label: '加密军用盘（◆48）' },
+            { itemId: 'gunsmith_kit', count: 1, label: '枪械保养组（二选一配件）' },
+          ],
+          nextWave: {
+            key: `run_r${roomNum}_deep_armory`,
+            room: 'loading',
+            label: `第 ${roomNum} 房 · 深层军械外廊`,
+            desc: '深层猎杀者切入接敌，盾卫稳步压线。',
+            mutator: mA,
+            props: [{ kind: 'electric_box', distance: 5.8, lane: 1 }],
+            enemies: [
+              { spec: S('hunter'), distance: this.jitterDist(5.4) },
+              { spec: S('shield_guard'), distance: this.jitterDist(7.6) },
+            ],
+          },
+        },
+        {
+          id: 'arcane',
+          sceneKey: 'arcane',
+          title: `深层异常样本库（第 ${roomNum} 房）`,
+          tag: '深层区 · 异形晶簇',
+          desc: '潜伏爬行者与异常术士盘踞样本库，缴获异域晶簇（◆68）与冷凝触媒。',
+          tradeoffNote: '无免费弹药补给，弹药缺口需靠黑市以物易物解决。',
+          mutator: mB,
+          rewards: [
+            { itemId: 'crystalline_sample', count: 1, label: '异域晶簇（◆68 · L型3格）' },
+            { itemId: 'cryo_catalyst', count: 1, label: '冷凝触媒（二选一冰系遗物）' },
+          ],
+          nextWave: {
+            key: `run_r${roomNum}_deep_arcane`,
+            room: 'corridor',
+            label: `第 ${roomNum} 房 · 深层样本管廊`,
+            desc: '前排潜伏爬行者骚扰，后排异常术士远程蓄力。',
+            mutator: mB,
+            props: [{ kind: 'barrel', distance: 6.1, lane: -1 }],
+            enemies: [
+              { spec: { ...S('crawler'), hidden: false }, distance: this.jitterDist(4.8) },
+              { spec: S('infected'), distance: this.jitterDist(6.6) },
+              { spec: S('arcanist'), distance: this.jitterDist(9.4) },
+            ],
+          },
+        },
+      ];
+    }
+
+    // Step 1 in cycle (Room 2 or Room 7)
+    if (stepInCycle === 1) {
+      return [
+        {
+          id: 'armory',
+          sceneKey: 'armory',
+          title: `军械外廊（第 ${roomNum} 房）`,
+          tag: '盾卫 / 军工原料',
+          desc: '能量盾卫与投掷手驻守。拾取枪械保养组与加密军用盘（◆48），不发免费成捆子弹。',
+          tradeoffNote: '需用破势跪倒、电箱或穿甲对付护盾；缺弹需在黑市折价置换。',
+          mutator: mA,
+          rewards: [
+            { itemId: 'gunsmith_kit', count: 1, label: '枪械保养组（可合装弹器/收束器）' },
+            { itemId: 'encrypted_drive', count: 1, label: '加密军用盘（◆48 · 2格战利品）' },
+          ],
+          nextWave: {
+            key: `run_r${roomNum}_armory`,
+            room: 'corridor',
+            label: `第 ${roomNum} 房 · 军械外廊伏击`,
+            desc: '打腿破势跪倒可打开护盾窗口，或射击右侧电箱破盾。',
+            mutator: mA,
+            props: [
+              { kind: 'electric_box', distance: 5.5, lane: 1 },
+              { kind: 'barrel', distance: 7.6, lane: -1 },
+            ],
+            enemies: [
+              { spec: S('shield_guard'), distance: this.jitterDist(5.6) },
+              { spec: S('thrower'), distance: this.jitterDist(8.8) },
+            ],
+          },
+        },
+        {
+          id: 'arcane',
+          sceneKey: 'arcane',
+          title: `冷凝管廊（第 ${roomNum} 房）`,
+          tag: '猎杀者 / 异常战利品',
+          desc: '猎杀者与潜伏爬行者出没。拾取冷凝触媒与异域晶簇（◆68）。',
+          tradeoffNote: 'L 型晶簇占 3 格，留着撤离还是下一站换草药弹药由你决定。',
+          mutator: mB,
+          rewards: [
+            { itemId: 'cryo_catalyst', count: 1, label: '冷凝触媒（可合寒霜匣/寒冰镜）' },
+            { itemId: 'crystalline_sample', count: 1, label: '异域晶簇（◆68 · L型战利品）' },
+          ],
+          nextWave: {
+            key: `run_r${roomNum}_cryo`,
+            room: 'corridor',
+            label: `第 ${roomNum} 房 · 冷凝暗廊`,
+            desc: '猎杀者中速突进，打腿减速或精防反击。',
+            mutator: mB,
+            props: [{ kind: 'barrel', distance: 5.9, lane: -1 }],
+            enemies: [
+              { spec: { ...S('crawler'), hidden: false }, distance: this.jitterDist(4.7) },
+              { spec: S('hunter'), distance: this.jitterDist(6.8) },
+            ],
+          },
+        },
+      ];
+    }
+
+    // Step 2 in cycle (Room 3 or Room 8)
+    if (stepInCycle === 2) {
+      return [
+        {
+          id: 'arcane',
+          sceneKey: 'arcane',
+          title: `审讯隔间（第 ${roomNum} 房）`,
+          tag: '再生精英 / 重型战利品',
+          desc: '再生体精英与异常术士把守，藏有密封同位素罐（◆96 · 4格巨额战利品）与电弧继电器！',
+          tradeoffNote: '同位素罐占满 2×2 四格且零战力，极大挤压备弹与配件空间。',
+          mutator: mA,
+          rewards: [
+            { itemId: 'sealed_isotope', count: 1, label: '密封同位素罐（◆96 · 2×2战利品）' },
+            { itemId: 'arc_relay', count: 1, label: '电弧继电器（可合转接环/电容）' },
+          ],
+          nextWave: {
+            key: `run_r${roomNum}_interrogation`,
+            room: 'corridor',
+            label: `第 ${roomNum} 房 · 审讯隔间`,
+            desc: '再生体持续回血，配合油桶燃烧或高爆发集火斩杀，注意打断后排术士。',
+            mutator: mA,
+            props: [
+              { kind: 'barrel', distance: 5.6, lane: -1 },
+              { kind: 'electric_box', distance: 7.2, lane: 1 },
+            ],
+            enemies: [
+              { spec: S('regenerator'), distance: this.jitterDist(6.0) },
+              { spec: S('arcanist'), distance: this.jitterDist(9.4) },
+            ],
+          },
+        },
+        {
+          id: 'blackmarket',
+          sceneKey: 'safehouse',
+          title: `封锁中庭（第 ${roomNum} 房）`,
+          tag: '重盾督军 / 新式主武器',
+          desc: '重盾督军正面封锁中庭！入场前可缴获 M14 精确射手步枪（◆78）或用于黑市抵扣。',
+          tradeoffNote: 'M14 占 2×3 六格且消耗稀缺重弹，需权衡自用还是卖给黑市换满包弹药。',
+          mutator: mB,
+          rewards: [
+            { itemId: 'm14_dmr', count: 1, label: 'M14 精确射手步枪（◆78 · 2×3）' },
+            { itemId: 'precision_parts', count: 1, label: '精密零件' },
+          ],
+          nextWave: {
+            key: `run_r${roomNum}_courtyard`,
+            room: 'loading',
+            label: `第 ${roomNum} 房 · 封锁中庭`,
+            desc: '重盾督军护盾厚重但行动迟缓，打腿跪倒或引爆电箱打开破局窗口。',
+            mutator: mB,
+            props: [{ kind: 'electric_box', distance: 5.7, lane: 1 }],
+            enemies: [
+              { spec: S('hunter'), distance: this.jitterDist(5.2) },
+              { spec: S('bulwark'), distance: this.jitterDist(7.8) },
+            ],
+          },
+        },
+      ];
+    }
+
+    // Step 3 in cycle (Room 4 or Room 9 — pre-extraction high pressure room)
+    return [
+      {
+        id: 'armory',
+        sceneKey: 'armory',
+        title: `高压突围廊（第 ${roomNum} 房 · 撤离前哨）`,
+        tag: '重甲电锯 / 高价值黑匣',
+        desc: '撤离点前的重兵防线：重甲电锯精英与投掷手驻守，缴获战术黑匣子（◆74）与超导核。',
+        tradeoffNote: '再撑过这一房与第 5 房守关即可撤离！非 AP 打电锯躯干会跳弹，务必瞄头/腿。',
+        mutator: mA,
+        rewards: [
+          { itemId: 'blackbox_recorder', count: 1, label: '战术黑匣子（◆74 · 1×3战利品）' },
+          { itemId: 'flux_core', count: 1, label: '超导核（可合超导线圈/一次性护盾）' },
+        ],
+        nextWave: {
+          key: `run_r${roomNum}_gauntlet`,
+          room: 'junction',
+          label: `第 ${roomNum} 房 · 撤离前哨交叉线`,
+          desc: '重甲电锯缓步压上，先清前排或利用机关削血，保留实力冲击撤离点。',
+          mutator: mA,
+          props: [
+            { kind: 'barrel', distance: 5.4, lane: -1 },
+            { kind: 'electric_box', distance: 7.5, lane: 1 },
+          ],
+          enemies: [
+            { spec: S('infected'), distance: this.jitterDist(5.2) },
+            { spec: { ...S('brute'), hidden: false }, distance: this.jitterDist(8.4) },
+            { spec: S('thrower'), distance: this.jitterDist(9.8) },
+          ],
+        },
+      },
+      {
+        id: 'arcane',
+        sceneKey: 'arcane',
+        title: `反应堆旁道（第 ${roomNum} 房 · 撤离前哨）`,
+        tag: '双精英压制 / 无弹药法器',
+        desc: '再生体与盾卫双线堵截，可拾取虚空长矛（◆80 · 自带穿甲魔力法器）缓解弹荒。',
+        tradeoffNote: '双精英极度考验过载/碎冰联动，虚空长矛也可在黑市换取海量补给。',
+        mutator: mB,
+        rewards: [
+          { itemId: 'void_lance', count: 1, label: '虚空长矛（◆80 · 1×3穿甲法器）' },
+          { itemId: 'red_herb', count: 1, label: '红色草药' },
+        ],
+        nextWave: {
+          key: `run_r${roomNum}_reactor`,
+          room: 'corridor',
+          label: `第 ${roomNum} 房 · 反应堆封锁廊`,
+          desc: '盾卫掩护再生体推进，穿甲贯通或引爆油桶电箱连锁破局。',
+          mutator: mB,
+          props: [
+            { kind: 'electric_box', distance: 5.6, lane: -1 },
+            { kind: 'barrel', distance: 7.0, lane: 1 },
+          ],
+          enemies: [
+            { spec: S('shield_guard'), distance: this.jitterDist(5.6) },
+            { spec: S('regenerator'), distance: this.jitterDist(7.8) },
+          ],
+        },
+      },
+    ];
+  }
+
   private buildDraftOptions(): RunDraftOption[] {
+    const pool = this.isExtractionMode ? EXTENDED_EXTRACTION_DRAFT_POOL : CLASSIC_DRAFT_POOL;
     const rewardRng = makeSeededRng(this.seed ^ (0x51a7 + this.stageIndex));
     const owned = new Set([...this.board.placed, ...this.board.tray].map((i) => i.id));
-    const relics = DRAFT_POOL.filter(
-      (o) => o.rarity === 'relic' && !this.draftPickedIds.has(o.id) && !owned.has(o.itemId),
-    );
-    const others = DRAFT_POOL.filter(
-      (o) =>
-        o.rarity !== 'relic' &&
-        !this.draftPickedIds.has(o.id) &&
-        (o.rarity === 'supply' || !owned.has(o.itemId)),
-    );
-
     const shuffle = <T,>(arr: T[]): T[] => {
       const copy = [...arr];
       for (let i = copy.length - 1; i > 0; i--) {
@@ -388,6 +945,46 @@ export class FpsRunController {
       return copy;
     };
 
+    if (this.isExtractionMode) {
+      const contrabands = shuffle(
+        pool.filter((o) => o.rarity === 'contraband' && !this.draftPickedIds.has(o.id)),
+      );
+      const relicsOrWeapons = shuffle(
+        pool.filter(
+          (o) =>
+            (o.rarity === 'relic' || o.rarity === 'weapon') &&
+            !this.draftPickedIds.has(o.id) &&
+            !owned.has(o.itemId),
+        ),
+      );
+      const others = shuffle(
+        pool.filter(
+          (o) =>
+            o.rarity !== 'contraband' &&
+            !this.draftPickedIds.has(o.id) &&
+            (o.rarity === 'supply' || !owned.has(o.itemId)),
+        ),
+      );
+      const picks: RunDraftOption[] = [];
+      if (contrabands.length > 0) picks.push(contrabands[0]);
+      if (relicsOrWeapons.length > 0) picks.push(relicsOrWeapons[0]);
+      for (const cand of [...others, ...shuffle([...pool])]) {
+        if (picks.length >= 3) break;
+        if (!picks.some((p) => p.id === cand.id)) picks.push(cand);
+      }
+      return picks;
+    }
+
+    const relics = pool.filter(
+      (o) => o.rarity === 'relic' && !this.draftPickedIds.has(o.id) && !owned.has(o.itemId),
+    );
+    const others = pool.filter(
+      (o) =>
+        o.rarity !== 'relic' &&
+        !this.draftPickedIds.has(o.id) &&
+        (o.rarity === 'supply' || !owned.has(o.itemId)),
+    );
+
     const picks: RunDraftOption[] = [];
     const sRelics = shuffle(relics);
     const sOthers = shuffle(others);
@@ -396,17 +993,334 @@ export class FpsRunController {
       if (picks.length >= 3) break;
       if (!picks.some((p) => p.id === cand.id)) picks.push(cand);
     }
-    for (const cand of shuffle([...DRAFT_POOL])) {
+    for (const cand of shuffle([...pool])) {
       if (picks.length >= 3) break;
       if (!picks.some((p) => p.id === cand.id)) picks.push(cand);
     }
     return picks;
   }
 
+  /**
+   * Builds the high-markup black-market barter shop after each cleared room in extraction mode.
+   * Low-intrinsic-value survival essentials carry a steep 2.2x-2.8x markup, forcing players to
+   * sacrifice high-value contraband, spare weapons, or relics with zero change returned.
+   */
+  private buildShopOffers(): ShopOffer[] {
+    const discountMult = [1, 0.9, 0.82, 0.75][this.meta.barterTier] ?? 1;
+    const roomInflation = 1 + this.stageIndex * 0.06;
+    const price = (rawMarkup: number) =>
+      Math.max(16, Math.round(rawMarkup * roomInflation * discountMult));
+
+    const allIds = new Set([...this.board.placed, ...this.board.tray].map((i) => i.id));
+    const usesHeavy =
+      allIds.has('m24_sniper') || allIds.has('m79_launcher') || allIds.has('m14_dmr');
+    const usesShell = allIds.has('m870_shotgun');
+    const shopRng = makeSeededRng(this.seed ^ (0x77b1 + this.stageIndex * 31));
+
+    const secondaryAmmo: ShopOffer = usesHeavy
+      ? {
+          id: 'shop_heavy_ammo',
+          title: '黑市穿甲弹包（AP ×6）',
+          tag: '急需弹药 · 高溢价',
+          desc: '基础估值 ◆14，黑市趁火打劫高价兜售。适合拿战利品或闲置副武器折价换取。',
+          baseValue: 14,
+          requiredValue: price(38),
+          markupRatio: Number((price(38) / 14).toFixed(1)),
+          rewards: [{ itemId: 'heavy_round', count: 6, label: '重型穿甲弹 ×6' }],
+          purchased: false,
+        }
+      : usesShell
+        ? {
+            id: 'shop_shell_ammo',
+            title: '黑市鹿弹盒（12G ×5）',
+            tag: '急需弹药 · 高溢价',
+            desc: '基础估值 ◆16，黑市高溢价供应，换取近距破势与清场火力。',
+            baseValue: 16,
+            requiredValue: price(36),
+            markupRatio: Number((price(36) / 16).toFixed(1)),
+            rewards: [{ itemId: 'shell_round', count: 5, label: '12G 霰弹 ×5' }],
+            purchased: false,
+          }
+        : {
+            id: 'shop_extra_9mm',
+            title: '军规扩容手枪弹（9mm ×12 + 闪光弹）',
+            tag: '弹药与控场 · 高溢价',
+            desc: '基础估值 ◆24，补充主力备弹并附带一枚致盲救命闪光弹。',
+            baseValue: 24,
+            requiredValue: price(52),
+            markupRatio: Number((price(52) / 24).toFixed(1)),
+            rewards: [
+              { itemId: 'pistol_round', count: 12, label: '9mm 弹药 ×12' },
+              { itemId: 'flare', count: 1, label: '闪光弹 ×1' },
+            ],
+            purchased: false,
+          };
+
+    const componentPool = [
+      { id: 'gunsmith_kit', name: '枪械保养组', desc: '可二选一合成快速装弹器或霰弹收束器。' },
+      { id: 'cryo_catalyst', name: '冷凝触媒', desc: '可二选一合成 L 型寒霜弹匣或寒冰棱镜。' },
+      { id: 'arc_relay', name: '电弧继电器', desc: '可二选一合成 T 型聚能转接环或 L 型连锁电容。' },
+      { id: 'precision_parts', name: '精密零件', desc: '可合成破势枪口、耐用刀柄或改造快拔包。' },
+    ];
+    const pickedComp = componentPool[Math.floor(shopRng() * componentPool.length)];
+
+    return [
+      {
+        id: 'shop_pistol_ammo',
+        title: '应急手枪弹匣（9mm ×10）',
+        tag: '基础备弹 · 高溢价',
+        desc: '基础估值仅 ◆12，黑市高溢价出售。溢出价值概不找零，建议多买凑单减少折损。',
+        baseValue: 12,
+        requiredValue: price(32),
+        markupRatio: Number((price(32) / 12).toFixed(1)),
+        rewards: [{ itemId: 'pistol_round', count: 10, label: '9mm 弹药 ×10' }],
+        purchased: false,
+      },
+      secondaryAmmo,
+      {
+        id: 'shop_med_spray',
+        title: '战地急救喷雾（+60 HP 医疗罐）',
+        tag: '救命医疗 · 高溢价',
+        desc: '基础估值 ◆26，入箱仅占 1 格，战中可随时恢复 +60 生命。',
+        baseValue: 26,
+        requiredValue: price(56),
+        markupRatio: Number((price(56) / 26).toFixed(1)),
+        rewards: [{ itemId: 'spray', count: 1, label: '急救喷雾 ×1' }],
+        purchased: false,
+      },
+      {
+        id: 'shop_blade_service',
+        title: '黑市砂轮整修（修刀 +35 / 副近战 +25 / 包扎 +15 HP）',
+        tag: '即刻整修 · 不占格',
+        desc: '当场打磨战术小刀与随身短斧/钢管并简单包扎，不占用任何背包格位。',
+        baseValue: 18,
+        requiredValue: price(40),
+        markupRatio: Number((price(40) / 18).toFixed(1)),
+        healHp: 15,
+        repairKnife: 35,
+        repairMelee: 25,
+        purchased: false,
+      },
+      {
+        id: 'shop_special_comp',
+        title: `黑市私货：${pickedComp.name} + 绿草`,
+        tag: '稀缺原料 · 高溢价',
+        desc: `${pickedComp.desc} 附赠一株绿色草药（+35 HP）。`,
+        baseValue: 36,
+        requiredValue: price(68),
+        markupRatio: Number((price(68) / 36).toFixed(1)),
+        rewards: [
+          { itemId: pickedComp.id, count: 1, label: pickedComp.name },
+          { itemId: 'green_herb', count: 1, label: '绿色草药 ×1' },
+        ],
+        purchased: false,
+      },
+    ];
+  }
+
+  listBarterCandidates(): BarterCandidate[] {
+    const allItems: Array<{ inst: CaseInstance; zone: 'gear' | 'store' }> = [
+      ...this.board.tray.map((inst) => ({ inst, zone: 'store' as const })),
+      ...this.board.placed.map((inst) => ({ inst, zone: 'gear' as const })),
+    ];
+    const weaponInstances = allItems.filter(({ inst }) => {
+      const def = this.board.getDef(inst);
+      return def?.type === 'weapon' || inst.id === 'combat_knife';
+    });
+
+    return allItems.map(({ inst, zone }) => {
+      const def = this.board.getDef(inst);
+      const locked = this.lockedIngredients.has(inst.uid);
+      const isWeapon = def?.type === 'weapon' || inst.id === 'combat_knife';
+      let protectedReason: string | undefined;
+      if (locked) protectedReason = '已锁定保护';
+      else if (isWeapon && weaponInstances.length <= 1) {
+        protectedReason = '最后一件防身武器，不可抵扣';
+      }
+      return {
+        uid: inst.uid,
+        id: inst.id,
+        name: def?.name ?? inst.id,
+        zone,
+        count: inst.count ?? 1,
+        value: estimateCaseInstanceValue(this.board, inst),
+        cells: this.board.cells(inst).length,
+        lootTier: def?.lootTier,
+        locked,
+        protectedReason,
+      };
+    });
+  }
+
+  barterForShopOffers(
+    offerIds: readonly string[],
+    paymentUids: readonly string[],
+  ): {
+    ok: boolean;
+    reason?: string;
+    spentValue?: number;
+    requiredValue?: number;
+    forfeitedValue?: number;
+  } {
+    if (this.phase !== 'shop') return { ok: false, reason: '当前不在黑市商店阶段' };
+    const uniqueOffers = [...new Set(offerIds)]
+      .map((id) => this.currentShopOffers.find((o) => o.id === id && !o.purchased))
+      .filter((o): o is ShopOffer => Boolean(o));
+    if (uniqueOffers.length === 0) return { ok: false, reason: '请至少选择一件待购补给' };
+
+    const candidates = new Map(this.listBarterCandidates().map((c) => [c.uid, c]));
+    const uniquePayments = [...new Set(paymentUids)];
+    if (uniquePayments.length === 0) return { ok: false, reason: '请从背包勾选用于抵扣的物品' };
+
+    const totalWeapons = [...this.board.placed, ...this.board.tray].filter((inst) => {
+      const def = this.board.getDef(inst);
+      return def?.type === 'weapon' || inst.id === 'combat_knife';
+    });
+    let weaponsSold = 0;
+    let spentValue = 0;
+
+    for (const uid of uniquePayments) {
+      const cand = candidates.get(uid);
+      if (!cand) return { ok: false, reason: '所选抵扣物品不存在' };
+      if (cand.protectedReason) return { ok: false, reason: `「${cand.name}」${cand.protectedReason}` };
+      const def = this.board.getDef(cand.id);
+      if (def?.type === 'weapon' || cand.id === 'combat_knife') weaponsSold++;
+      spentValue += cand.value;
+    }
+    if (weaponsSold >= totalWeapons.length) {
+      return { ok: false, reason: '必须至少保留一件可用武器防身' };
+    }
+
+    const requiredValue = uniqueOffers.reduce((sum, o) => sum + o.requiredValue, 0);
+    if (spentValue < requiredValue) {
+      return {
+        ok: false,
+        reason: `抵扣估值不足（已选 ◆${spentValue} / 需 ◆${requiredValue}）`,
+        spentValue,
+        requiredValue,
+      };
+    }
+
+    // Remove traded items from placed / tray
+    const paySet = new Set(uniquePayments);
+    const tradedNames: string[] = [];
+    for (const uid of uniquePayments) {
+      const c = candidates.get(uid)!;
+      tradedNames.push(`${c.name}(◆${c.value})`);
+    }
+    this.board.placed = this.board.placed.filter((i) => !paySet.has(i.uid));
+    this.board.tray = this.board.tray.filter((i) => !paySet.has(i.uid));
+    this.board.rebuildOccupancy();
+
+    for (const offer of uniqueOffers) {
+      offer.purchased = true;
+      if (offer.rewards) {
+        for (const rw of offer.rewards) this.grant(rw.itemId, rw.count);
+      }
+      if (offer.healHp) {
+        this.hp = Math.min(this.maxHp, this.hp + offer.healHp);
+      }
+      if (offer.repairKnife) {
+        this.knife = Math.min(this.maxKnife, this.knife + offer.repairKnife);
+      }
+      if (offer.repairMelee) {
+        for (const inst of [...this.board.placed, ...this.board.tray]) {
+          if (inst.id === 'hand_axe' || inst.id === 'steel_pipe') {
+            inst.durability = Math.min(60, (inst.durability ?? 60) + offer.repairMelee);
+          }
+        }
+      }
+    }
+    if (isFieldKit(this.board)) organizeLoot(this.board);
+
+    const forfeitedValue = spentValue - requiredValue;
+    const boughtNames = uniqueOffers.map((o) => o.title).join(' + ');
+    this.lastShopNote = `已用 ${tradedNames.join('、')} 置换「${boughtNames}」${forfeitedValue > 0 ? `（黑市吞没溢价差额 ◆${forfeitedValue}）` : ''}`;
+    if (this.latestReport) {
+      this.latestReport.barterNotes ??= [];
+      this.latestReport.barterNotes.push(this.lastShopNote);
+    }
+
+    return { ok: true, spentValue, requiredValue, forfeitedValue };
+  }
+
+  leaveShop(): void {
+    if (this.phase !== 'shop') return;
+    this.currentShopOffers = [];
+    this.currentRoutes = this.buildRouteChoicesForStage(this.stageIndex);
+    this.phase = 'route';
+  }
+
+  extractNow(): boolean {
+    if (this.phase !== 'extract') return false;
+    this.outcome = 'victory';
+    this.extractionStatus =
+      this.stageIndex + 1 >= this.extractionInterval * 2 ? 'deep_extracted' : 'extracted';
+    this.phase = 'ended';
+    return true;
+  }
+
+  continueDeeper(): boolean {
+    if (this.phase !== 'extract') return false;
+    if (this.stageIndex >= this.totalStages - 1) {
+      return this.extractNow();
+    }
+    this.currentShopOffers = this.buildShopOffers();
+    this.phase = 'shop';
+    return true;
+  }
+
+  /** Allows taking an item from meta stash into stage-0 prep tray before combat starts. */
+  importStashItemToTray(entry: { id: string; count?: number; durability?: number }): {
+    ok: boolean;
+    uid?: string;
+    reason?: string;
+  } {
+    if (this.phase !== 'prep' || this.stageIndex !== 0) {
+      return { ok: false, reason: '仅出发前（第 1 房整备）可从局外仓库提取物资' };
+    }
+    if (!this.board.getDef(entry.id)) {
+      return { ok: false, reason: '未知物资型号' };
+    }
+    const added = this.board.addItemToTray(entry.id, entry.count ?? 1);
+    const inst = added[0];
+    if (inst && entry.durability !== undefined) inst.durability = entry.durability;
+    if (isFieldKit(this.board)) organizeLoot(this.board);
+    return { ok: true, uid: inst?.uid };
+  }
+
+  /** Allows returning an item from stage-0 prep back to meta stash before combat starts. */
+  exportItemToStash(uid: string): { ok: boolean; item?: ExtractedItemRecord; reason?: string } {
+    if (this.phase !== 'prep' || this.stageIndex !== 0) {
+      return { ok: false, reason: '出发开战后无法再存回局外仓库，必须撑到撤离点！' };
+    }
+    const cand = this.listBarterCandidates().find((c) => c.uid === uid);
+    if (!cand) return { ok: false, reason: '找不到该物品' };
+    if (cand.protectedReason) return { ok: false, reason: cand.protectedReason };
+    const inst = [...this.board.placed, ...this.board.tray].find((i) => i.uid === uid)!;
+    const def = this.board.getDef(inst);
+    const record: ExtractedItemRecord = {
+      id: inst.id,
+      name: def?.name ?? inst.id,
+      count: inst.count ?? 1,
+      durability: inst.durability,
+      value: estimateCaseInstanceValue(this.board, inst),
+      lootTier: def?.lootTier,
+    };
+    this.board.placed = this.board.placed.filter((i) => i.uid !== uid);
+    this.board.tray = this.board.tray.filter((i) => i.uid !== uid);
+    this.board.rebuildOccupancy();
+    if (isFieldKit(this.board)) organizeLoot(this.board);
+    return { ok: true, item: record };
+  }
+
   private buildRouteChoicesForStage(stageIndex: number): RunRouteChoice[] {
+    if (this.isExtractionMode) {
+      return this.buildExtractionRoutesForNextRoom(stageIndex + 1);
+    }
+
     if (stageIndex === 0) {
       const pool = this.buildStageTwoRoutePool();
-      // Deterministic seed-driven 2-of-3 selection
       const dropIdx = Math.floor(this.encounterRng() * pool.length);
       return pool.filter((_, idx) => idx !== dropIdx).slice(0, 2);
     }
@@ -456,12 +1370,11 @@ export class FpsRunController {
   /** Presets can only be swapped before Stage 1 begins so mid-run loot is never overwritten. */
   applyPreset(presetId: FpsRunPresetId): boolean {
     if (this.phase !== 'prep' || this.stageIndex !== 0) return false;
-    // Presets occupy the entire grid, regardless of the last player's bag layout.
     if (isFieldKit(this.board)) this.board.bags = [{ id: '__base', uid: 'base', x: 0, y: 0, rotation: 0 }];
     const ok = applyFpsRunPresetToBoard(this.board, presetId);
     if (ok) this.activePreset = presetId;
     if (ok) this.lockedIngredients.clear();
-    if (ok && isFieldKit(this.board)) equipKit(this.board, false);
+    if (ok && isFieldKit(this.board)) equipKit(this.board, false, this.meta.packTier);
     return ok;
   }
 
@@ -469,17 +1382,23 @@ export class FpsRunController {
     if (this.phase !== 'prep' || this.stageIndex !== 0) return;
     if (starter) this.activePreset = null;
     this.lockedIngredients.clear();
-    equipKit(this.board,starter);
+    equipKit(this.board, starter, this.meta.packTier, this.isExtractionMode);
   }
 
   private carriesKnife() {
-    return !isFieldKit(this.board) || this.board.placed.some(i => i.id === 'combat_knife');
+    return !isFieldKit(this.board) || this.board.placed.some((i) => i.id === 'combat_knife');
   }
 
   /** Move the existing stack, never mint a second item when the case is full. */
   placeFirstFit(uid: string): boolean {
-    if (this.phase !== 'prep' && this.phase !== 'draft' && this.phase !== 'route') return false;
-    const item = this.board.tray.find(t => t.uid === uid);
+    if (
+      this.phase !== 'prep' &&
+      this.phase !== 'draft' &&
+      this.phase !== 'shop' &&
+      this.phase !== 'route'
+    )
+      return false;
+    const item = this.board.tray.find((t) => t.uid === uid);
     if (!item) return false;
     const attachment = !!this.board.getDef(item)?.adjacencyMod;
     let fallback: [number, number, number] | undefined;
@@ -488,9 +1407,8 @@ export class FpsRunController {
         for (let x = 0; x < this.board.cols; x++) {
           if (!this.board.canPlaceDefAt(item.id, x, y, rot).ok) continue;
           if (attachment) {
-            // Prefer a live star without moving any item the player already positioned.
             const trial = this.board.preview(uid, x, y, rot);
-            if (!trial.board.beltLinks().some(link => link.sourceUid === uid)) {
+            if (!trial.board.beltLinks().some((link) => link.sourceUid === uid)) {
               fallback ??= [x, y, rot];
               continue;
             }
@@ -520,12 +1438,16 @@ export class FpsRunController {
     const def = this.board.getDef(item);
     if ((def?.stackLimit ?? 1) > 1) return { ok: false, note: '弹药不能重复拆解' };
     if (mode === 'hand_axe' || mode === 'steel_pipe') {
-      const target = this.board.placed.find(i=>i.id===mode);
-      if (!target || (target.durability ?? 60) >= 60) return {ok:false,note:'没有需要修复的随身武器'};
+      const target = this.board.placed.find((i) => i.id === mode);
+      if (!target || (target.durability ?? 60) >= 60)
+        return { ok: false, note: '没有需要修复的随身武器' };
       this.board.tray.splice(idx, 1);
       const before = target.durability ?? 60;
-      target.durability = Math.min(60,before + 15);
-      return {ok:true,note:this.board.getDef(target)?.name + '修复 +' + (target.durability-before) + ' 耐久'};
+      target.durability = Math.min(60, before + 15);
+      return {
+        ok: true,
+        note: this.board.getDef(target)?.name + '修复 +' + (target.durability - before) + ' 耐久',
+      };
     }
     this.board.tray.splice(idx, 1);
 
@@ -538,12 +1460,15 @@ export class FpsRunController {
       };
     }
 
-    // Smart ammo choice matching weapons currently placed in the case
     const placedIds = new Set(this.board.placed.map((i) => i.id));
     let ammoId: 'pistol_round' | 'shell_round' | 'heavy_round' = 'pistol_round';
     let count = 6;
     let label = '9mm 弹药 ×6';
-    if (placedIds.has('m24_sniper') || placedIds.has('m79_launcher')) {
+    if (
+      placedIds.has('m24_sniper') ||
+      placedIds.has('m79_launcher') ||
+      placedIds.has('m14_dmr')
+    ) {
       ammoId = 'heavy_round';
       count = 4;
       label = '重型穿甲弹 ×4';
@@ -589,21 +1514,38 @@ export class FpsRunController {
   private ensurePlayableReserve(): void {
     this.emergencyNote = '';
     const hasMagicOrHeat = this.board.placed.some((i) =>
-      ['x09_railgun', 'helios_laser', 'fire_tome', 'frost_prism', 'storm_staff', 'astral_wand'].includes(i.id),
+      [
+        'x09_railgun',
+        'helios_laser',
+        'tesla_projector',
+        'fire_tome',
+        'frost_prism',
+        'storm_staff',
+        'astral_wand',
+        'void_lance',
+      ].includes(i.id),
     );
     const hasAmmo =
       (this.board.placed.some((i) => i.id === 'sls_pistol' || i.id === 'vector_smg') &&
         this.board.placed.some((i) => i.id === 'pistol_round')) ||
       (this.board.placed.some((i) => i.id === 'm870_shotgun') &&
         this.board.placed.some((i) => i.id === 'shell_round')) ||
-      (this.board.placed.some((i) => i.id === 'm24_sniper' || i.id === 'm79_launcher') &&
+      (this.board.placed.some(
+        (i) => i.id === 'm24_sniper' || i.id === 'm79_launcher' || i.id === 'm14_dmr',
+      ) &&
         this.board.placed.some((i) => i.id === 'heavy_round'));
     const hasKnife = this.board.placed.some((i) => i.id === 'combat_knife') && this.knife >= 2;
-    const backup = this.board.placed.filter(i=>i.id==='hand_axe'||i.id==='steel_pipe');
-    if (hasMagicOrHeat || hasAmmo || hasKnife || backup.some(item => {
-      const profile = item.id === 'hand_axe' ? AXE : PIPE;
-      return (item.durability ?? 60) >= profile.light.hitCost;
-    })) return;
+    const backup = this.board.placed.filter((i) => i.id === 'hand_axe' || i.id === 'steel_pipe');
+    if (
+      hasMagicOrHeat ||
+      hasAmmo ||
+      hasKnife ||
+      backup.some((item) => {
+        const profile = item.id === 'hand_axe' ? AXE : PIPE;
+        return (item.durability ?? 60) >= profile.light.hitCost;
+      })
+    )
+      return;
     if (backup.length) {
       backup[0].durability = 12;
       this.emergencyNote = '应急修复' + this.board.getDef(backup[0])?.name + '至 12 耐久';
@@ -625,15 +1567,23 @@ export class FpsRunController {
     }
   }
 
-  startCombat(mode: 'run' | 'practice' = 'run', practiceRoom?: CorridorRoomConfig): FpsArenaEngine {
+  startCombat(
+    mode: 'run' | 'practice' = 'run',
+    practiceRoom?: CorridorRoomConfig,
+  ): FpsArenaEngine {
     if (this.phase !== 'prep') throw new Error('必须先整备才能开战');
     this.ensurePlayableReserve();
     const combat = startArena({
-      grid:this.catalog, board:this.board, wave:this.nextWave, hp:this.hp, maxHp:this.maxHp,
-      knife:this.carriesKnife() ? this.knife : 0,
-      seed:this.seed ^ (0x473a + this.stageIndex),
-      corridorSeed:mode==='practice'?42:this.seed + this.stageIndex * 10007,
-      practice:mode==='practice',room: mode==='practice'?practiceRoom:undefined,
+      grid: this.catalog,
+      board: this.board,
+      wave: this.nextWave,
+      hp: this.hp,
+      maxHp: this.maxHp,
+      knife: this.carriesKnife() ? this.knife : 0,
+      seed: this.seed ^ (0x473a + this.stageIndex),
+      corridorSeed: mode === 'practice' ? 42 : this.seed + this.stageIndex * 10007,
+      practice: mode === 'practice',
+      room: mode === 'practice' ? practiceRoom : undefined,
     });
     this.activeCombat = combat;
     this.phase = 'combat';
@@ -651,19 +1601,21 @@ export class FpsRunController {
       stageLabel: this.nextWave.label,
       report: combat.buildBattleReport(),
       routeTitle: this.selectedRouteTitle || undefined,
-      weapons: combat.slots.filter(s => s.kind === 'weapon').map(s => s.label),
+      weapons: combat.slots.filter((s) => s.kind === 'weapon').map((s) => s.label),
     };
     this.reports.push(stageReport);
     this.activeCombat = null;
 
     if (combat.outcome !== 'victory' || this.hp <= 0) {
       this.outcome = 'defeated';
+      this.extractionStatus = 'kia';
       this.phase = 'ended';
       return stageReport;
     }
 
-    if (this.stageIndex >= this.totalStages - 1) {
+    if (!this.isExtractionMode && this.stageIndex >= this.totalStages - 1) {
       this.outcome = 'victory';
+      this.extractionStatus = 'classic_win';
       this.phase = 'ended';
       return stageReport;
     }
@@ -678,6 +1630,23 @@ export class FpsRunController {
     this.phase = 'draft';
   }
 
+  private advanceAfterDraft(): void {
+    this.currentDrafts = [];
+    if (this.isExtractionMode) {
+      const atExtractionPoint = (this.stageIndex + 1) % this.extractionInterval === 0;
+      if (atExtractionPoint || this.stageIndex >= this.totalStages - 1) {
+        this.phase = 'extract';
+        return;
+      }
+      this.lastShopNote = '';
+      this.currentShopOffers = this.buildShopOffers();
+      this.phase = 'shop';
+      return;
+    }
+    this.currentRoutes = this.buildRouteChoicesForStage(this.stageIndex);
+    this.phase = 'route';
+  }
+
   chooseDraft(draftId: string): boolean {
     if (this.phase !== 'draft') return false;
     const option = this.currentDrafts.find((d) => d.id === draftId);
@@ -686,9 +1655,8 @@ export class FpsRunController {
     if (this.latestReport) this.latestReport.draftTitle = option.title;
     this.board.addItemToTray(option.itemId, 1);
     if (option.extraItemId) this.grant(option.extraItemId, option.extraCount ?? 1);
-    this.currentDrafts = [];
-    this.currentRoutes = this.buildRouteChoicesForStage(this.stageIndex);
-    this.phase = 'route';
+    if (isFieldKit(this.board)) organizeLoot(this.board);
+    this.advanceAfterDraft();
     return true;
   }
 
@@ -697,9 +1665,7 @@ export class FpsRunController {
     if (this.latestReport) this.latestReport.draftTitle = '休整';
     this.hp = Math.min(this.maxHp, this.hp + 15);
     this.knife = Math.min(this.maxKnife, this.knife + 12);
-    this.currentDrafts = [];
-    this.currentRoutes = this.buildRouteChoicesForStage(this.stageIndex);
-    this.phase = 'route';
+    this.advanceAfterDraft();
   }
 
   chooseRoute(routeId: RunRouteChoice['id']): boolean {
@@ -722,6 +1688,21 @@ export class FpsRunController {
     this.currentRoutes = [];
     this.phase = 'prep';
     return true;
+  }
+
+  collectBoardInventoryRecords(): ExtractedItemRecord[] {
+    const all = [...this.board.placed, ...this.board.tray];
+    return all.map((inst) => {
+      const def = this.board.getDef(inst);
+      return {
+        id: inst.id,
+        name: def?.name ?? inst.id,
+        count: inst.count ?? 1,
+        durability: inst.durability,
+        value: estimateCaseInstanceValue(this.board, inst),
+        lootTier: def?.lootTier,
+      };
+    });
   }
 
   buildRunSummary(): RunSummary {
@@ -771,8 +1752,55 @@ export class FpsRunController {
     if (headshots >= 4 && accuracyPct >= 65) medals.push('精准死神');
     if (props >= 2) medals.push('爆破专家');
 
+    const mult = this.extractionMultiplier;
+    const allRecords = this.collectBoardInventoryRecords();
+    let extractedItems: ExtractedItemRecord[] = [];
+    let rescuedItems: ExtractedItemRecord[] = [];
+    let extractedValue = 0;
+    let lostValue = 0;
+
+    if (this.outcome === 'victory') {
+      extractedItems = allRecords.map((r) => ({
+        ...r,
+        value: Math.round(r.value * mult),
+      }));
+      extractedValue = extractedItems.reduce((s, i) => s + i.value, 0);
+      if (this.extractionStatus === 'deep_extracted') medals.push('深层满载撤离');
+      else if (this.isExtractionMode) medals.push('安全撤离');
+    } else if (this.isExtractionMode) {
+      const safeSlots = this.meta.safePocketTier;
+      const sorted = [...this.board.placed, ...this.board.tray].sort((a, b) => {
+        const lockA = this.lockedIngredients.has(a.uid) ? 1 : 0;
+        const lockB = this.lockedIngredients.has(b.uid) ? 1 : 0;
+        if (lockA !== lockB) return lockB - lockA;
+        return estimateCaseInstanceValue(this.board, b) - estimateCaseInstanceValue(this.board, a);
+      });
+      const nonWeapons = sorted.filter((i) => this.board.getDef(i)?.type !== 'weapon');
+      const rescuedSet = new Set(nonWeapons.slice(0, safeSlots).map((i) => i.uid));
+      for (const inst of [...this.board.placed, ...this.board.tray]) {
+        const def = this.board.getDef(inst);
+        const val = estimateCaseInstanceValue(this.board, inst);
+        const rec: ExtractedItemRecord = {
+          id: inst.id,
+          name: def?.name ?? inst.id,
+          count: inst.count ?? 1,
+          durability: inst.durability,
+          value: val,
+          lootTier: def?.lootTier,
+        };
+        if (rescuedSet.has(inst.uid)) {
+          rescuedItems.push(rec);
+          extractedValue += val;
+        } else {
+          lostValue += val;
+        }
+      }
+    }
+
     return {
       outcome: this.outcome ?? 'defeated',
+      extractionStatus:
+        this.extractionStatus ?? (this.outcome === 'victory' ? 'classic_win' : 'kia'),
       seed: this.seed,
       stagesCleared: this.reports.filter((stage) => stage.report.outcome === 'victory').length,
       totalStages: this.totalStages,
@@ -785,11 +1813,23 @@ export class FpsRunController {
       finalHp: this.hp,
       finalKnife: this.knife,
       medals,
+      extractionMultiplier: mult,
+      extractedValue,
+      extractedItems,
+      rescuedItems,
+      lostValue,
     };
   }
 
-  restart(seed = this.seed): void {
-    // Replace the board (including undo history), encounter RNG and every per-run field.
-    Object.assign(this, new FpsRunController(seed, this.catalog));
+  restart(seed = this.seed, nextMeta?: FpsRunMetaBonuses): void {
+    Object.assign(
+      this,
+      new FpsRunController(seed, this.catalog, undefined, {
+        mode: this.mode,
+        maxRooms: this.totalStages,
+        extractionInterval: this.extractionInterval,
+        meta: nextMeta ?? this.meta,
+      }),
+    );
   }
 }

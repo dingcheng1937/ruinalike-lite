@@ -20,6 +20,7 @@ const packs: Record<string, CaseItemDef> = {
     id: 'field_pack',
     type: 'bag',
     name: '基础包',
+    value: 18,
     shapePattern: '▣▣▣\n▣▣▣',
     description: '容纳 6 格。贴着精密零件可改造成快拔包。',
   },
@@ -27,6 +28,7 @@ const packs: Record<string, CaseItemDef> = {
     id: 'wide_pack',
     type: 'bag',
     name: '战术包',
+    value: 32,
     shapePattern: '▣▣▣▣\n▣▣▣▣',
     description: '容纳 8 格。可跨包摆放大型装备。',
   },
@@ -34,6 +36,7 @@ const packs: Record<string, CaseItemDef> = {
     id: 'reload_pack',
     type: 'bag',
     name: '快拔包',
+    value: 44,
     shapePattern: '▣▣▣\n▣▣▣',
     description: '完整装入的实弹枪械换弹时间缩短 15%。',
   },
@@ -41,6 +44,7 @@ const packs: Record<string, CaseItemDef> = {
     id: 'aid_pack',
     type: 'bag',
     name: '急救包',
+    value: 38,
     shapePattern: '▣▣\n▣▣',
     description: '完整装入的治疗物品恢复量增加 20%。',
   },
@@ -61,7 +65,9 @@ export function kitBonus(board: AttacheCaseBoard, item: CaseInstance) {
   if (bag?.id === 'aid_pack' && type === 'medical') return 'heal';
   if (
     bag?.id === 'reload_pack' &&
-    ['sls_pistol', 'm870_shotgun', 'm24_sniper', 'm79_launcher', 'vector_smg'].includes(item.id)
+    ['sls_pistol', 'm870_shotgun', 'm24_sniper', 'm79_launcher', 'vector_smg', 'm14_dmr'].includes(
+      item.id,
+    )
   )
     return 'reload';
 }
@@ -112,7 +118,7 @@ export function organizeLoot(b: AttacheCaseBoard) {
   b.history.clear();
 }
 
-export function equipKit(b: AttacheCaseBoard, starter: boolean) {
+export function equipKit(b: AttacheCaseBoard, starter: boolean, packTier = 0, tightAmmo = false) {
   Object.assign(b.itemsById, packs);
   if (b.itemsById.precision_parts) {
     b.itemsById.precision_parts = {
@@ -121,12 +127,16 @@ export function equipKit(b: AttacheCaseBoard, starter: boolean) {
     };
   }
   const put = (id: string, x: number, y: number, count = 1) => make(b, id, x, y, count);
-  b.bags = [put('field_pack', 0, 0), put('field_pack', 0, 2)];
+  const stackCount = tightAmmo ? 6 : 10;
+  b.bags = [
+    put(starter && packTier >= 1 ? 'wide_pack' : 'field_pack', 0, 0),
+    put(starter && packTier >= 2 ? 'wide_pack' : 'field_pack', 0, 2),
+  ];
   if (starter) {
     b.placed = [
       put('sls_pistol', 0, 0),
-      put('pistol_round', 2, 0, 10),
-      put('pistol_round', 2, 1, 10),
+      put('pistol_round', 2, 0, stackCount),
+      put('pistol_round', 2, 1, stackCount),
       put('combat_knife', 0, 2),
       put('flare', 1, 2),
       put('green_herb', 1, 3),
@@ -142,6 +152,12 @@ export function equipKit(b: AttacheCaseBoard, starter: boolean) {
     ];
   } else {
     b.bags.push(put('wide_pack', 3, 0), put('wide_pack', 3, 2));
+    if (b.itemsById.gunsmith_kit && !b.tray.some((i) => i.id === 'gunsmith_kit')) {
+      b.tray.push(put('gunsmith_kit', 0, 1));
+    }
+    if (b.itemsById.encrypted_drive && !b.tray.some((i) => i.id === 'encrypted_drive')) {
+      b.tray.push(put('encrypted_drive', 6, 2));
+    }
   }
   b.tray.push(put('reload_pack', 0, 2), put('aid_pack', 5, 0));
   b.rebuildOccupancy();

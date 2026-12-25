@@ -29,6 +29,7 @@ const models: Record<string, keyof typeof handling> = {
   vector_smg: 'vector',
   m870_shotgun: 'm870',
   m24_sniper: 'm24',
+  m14_dmr: 'm24',
   g19: 'g19',
   vector: 'vector',
   m870: 'm870',

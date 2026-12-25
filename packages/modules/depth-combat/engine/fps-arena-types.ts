@@ -91,6 +91,7 @@ export interface ArenaEnvProp extends ArenaEnvPropSpec {
 
 export interface ArenaEnemySpec {
   meleeWeapon?: string;
+  windupScale?: number;
   id: string;
   name: string;
   maxHp: number;
@@ -472,6 +473,167 @@ export const ENEMY_SPECS: Record<
     parts: ['body', 'legs', 'head', 'weak'],
     maxShield: 110,
     shieldRegenDelayMs: 4200,
+  },
+};
+
+export type RogueliteEnemyId =
+  | keyof typeof ENEMY_SPECS
+  | 'hunter'
+  | 'arcanist'
+  | 'crawler'
+  | 'bulwark'
+  | 'warden';
+
+/**
+ * Roguelite extraction enemy table:
+ * - ~22%-26% slower movement & ~25%-28% slower windup/recovery so players can read tells, aim weakpoints, and reposition.
+ * - ~70%-90% thicker HP & higher stance so raw body-shot spray drains ammo fast, forcing weakpoint play, star relics, and high-markup shop tradeoffs.
+ */
+export const ROGUELITE_ENEMY_SPECS: Record<RogueliteEnemyId, ArenaEnemySpec> = {
+  infected: {
+    ...ENEMY_SPECS.infected,
+    maxHp: 210,
+    maxStance: 56,
+    speed: 0.7,
+    windupMs: 1380,
+    restMs: 2050,
+    windupScale: 1.26,
+  },
+  thrower: {
+    ...ENEMY_SPECS.thrower,
+    maxHp: 240,
+    maxStance: 68,
+    speed: 0.42,
+    windupMs: 2350,
+    restMs: 4200,
+    windupScale: 1.25,
+  },
+  latcher: {
+    ...ENEMY_SPECS.latcher,
+    maxHp: 115,
+    maxStance: 32,
+    speed: 0.94,
+    windupMs: 1120,
+    restMs: 1750,
+    windupScale: 1.26,
+  },
+  brute: {
+    ...ENEMY_SPECS.brute,
+    maxHp: 560,
+    maxStance: 96,
+    speed: 0.5,
+    windupMs: 2280,
+    restMs: 2550,
+    windupScale: 1.24,
+  },
+  regenerator: {
+    ...ENEMY_SPECS.regenerator,
+    maxHp: 360,
+    maxStance: 72,
+    speed: 0.55,
+    windupMs: 1560,
+    restMs: 2100,
+    regenPerSec: 16,
+    windupScale: 1.25,
+  },
+  shield_guard: {
+    ...ENEMY_SPECS.shield_guard,
+    maxHp: 290,
+    maxStance: 78,
+    speed: 0.52,
+    windupMs: 1800,
+    restMs: 2250,
+    maxShield: 160,
+    shieldRegenDelayMs: 4500,
+    windupScale: 1.25,
+  },
+  hunter: {
+    id: 'hunter',
+    name: '猎杀者',
+    meleeWeapon: 'combat_knife',
+    maxHp: 185,
+    maxStance: 50,
+    speed: 0.96,
+    range: 1.5,
+    damage: 16,
+    windupMs: 1180,
+    restMs: 1680,
+    windupScale: 1.22,
+    ranged: false,
+    elite: false,
+    hidden: false,
+    parts: ['body', 'legs', 'head', 'hand'],
+  },
+  arcanist: {
+    id: 'arcanist',
+    name: '异常术士',
+    maxHp: 220,
+    maxStance: 58,
+    speed: 0.38,
+    range: 9.2,
+    damage: 22,
+    windupMs: 2450,
+    restMs: 4400,
+    windupScale: 1.25,
+    ranged: true,
+    elite: false,
+    hidden: false,
+    parts: ['body', 'legs', 'head', 'hand'],
+  },
+  crawler: {
+    id: 'crawler',
+    name: '潜伏爬行者',
+    maxHp: 105,
+    maxStance: 28,
+    speed: 1.02,
+    range: 1.25,
+    damage: 11,
+    windupMs: 1040,
+    restMs: 1580,
+    windupScale: 1.22,
+    ranged: false,
+    elite: false,
+    hidden: true,
+    parts: ['body', 'legs', 'head'],
+  },
+  bulwark: {
+    id: 'bulwark',
+    name: '重盾督军',
+    meleeWeapon: 'steel_pipe',
+    maxHp: 420,
+    maxStance: 95,
+    speed: 0.42,
+    range: 2.0,
+    damage: 28,
+    windupMs: 2150,
+    restMs: 2650,
+    windupScale: 1.25,
+    ranged: false,
+    elite: true,
+    hidden: false,
+    parts: ['body', 'legs', 'head', 'weak'],
+    maxShield: 210,
+    shieldRegenDelayMs: 4000,
+  },
+  warden: {
+    id: 'warden',
+    name: '封锁执行者·铁幕',
+    meleeWeapon: 'hand_axe',
+    maxHp: 880,
+    maxStance: 135,
+    speed: 0.46,
+    range: 2.25,
+    damage: 34,
+    windupMs: 2150,
+    restMs: 2450,
+    windupScale: 1.24,
+    ranged: false,
+    elite: true,
+    hidden: false,
+    parts: ['body', 'legs', 'head', 'hand', 'weak'],
+    maxShield: 190,
+    shieldRegenDelayMs: 4200,
+    enrageAtRatio: 0.45,
   },
 };
 
