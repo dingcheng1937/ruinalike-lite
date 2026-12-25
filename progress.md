@@ -8,9 +8,10 @@ Original prompt: 用 TODO / DONE / GOAL 清单管理任务。继续开发，使�
 
 - **DONE · [P1 最后一轮](artifacts/reports/p1-close/gate.md)**　只修两项 A 级问题。M24 射击后换匕首，左键与 V 按相同规则出刀。侧闪时准星与实际可出手状态一致。371 项单测和生产近战三战通过。
 - **已定**　执行[基础玩法计划](docs/core-gameplay-plan.md)。P1 达到可验证 P2 的标准即放行，不再追加微调。P2 物品与背包 → P3 三战综合验证 → P4 组装 Roguelite。
-- **已定**　B 级小问题由玩家记入 P3 调优欠债表，结合资源循环复核。C 级新招式、新机制与整体重做冻结到 P4 后。
+- **已定**　B 级小问题由玩家记入[P3 调优欠债表](docs/core-gameplay-plan.md#p3-调优欠债表b-级)，结合资源循环复核。C 级新招式、新机制与整体重做冻结到 P4 后。
 - **已定**　沿用 [演武场规则](artifacts/reports/melee-yard/gate.md)与[原后摇、防闪窗口](artifacts/reports/p1-melee/gate.md)，中央瞄准与 45° 分区移动不变。
-- **已否决**　不另写战斗或背包，不用自动结果代替真人体验判断。G1 已过，G2 待审，M5 等 G4。
+- **已定**　按[2.5D 评估工作流](docs/2.5d-workflow-plan.md)执行四阶段门禁：P1/G1 不变，P2 与 P3 期间冻结新美术管线与 C 级机制，许可审计只读先行。
+- **已否决**　不另写战斗或背包，不用自动结果代替真人体验判断。G1 已过，**G2 已挂起至 P4 后**，M5 等 G4。
 - **TODO · 下一卡**　Codex 单独执行，建议高推理档。沿用 AttacheCaseBoard 与 FieldKit，在[原版整备](http://127.0.0.1:5176/?kit)用同批物品重排布局。对照精密零件做破势枪口、耐用刀柄或快拔包，检查预览、消耗、撤销、箱满回滚和实战效果。
 - **TODO · 真人判断**　P2 观察能否看懂布局收益、是否愿意换装。失误归因与连续五分钟眩晕感只记录真人反馈，不重启 P1。
 
@@ -297,6 +298,25 @@ Original prompt: 用 TODO / DONE / GOAL 清单管理任务。继续开发，使�
 - 实机复核见 artifacts/spectrum-breach/e2e/2026-12-23T14-25-00-210Z/movement*.png。静止敌人使用现有站姿，只作观察目标，不攻击、不挡路。
 ## TODO
 - 真人试玩 http://127.0.0.1:5176/?drill=movement&seed=52 ，检查贴箱选边、闪避反馈强度、地图范围和视野舒适度。
+
+## GOAL Spectrum 九个战斗练习切换到无限走廊
+- 沿用移动训练的 WASD、Shift 单次闪避、贴箱绕行、鼠标观察和小地图。保留各练习武器与敌人配置，正式行动不启用练习移动。
+## DONE
+- SpectrumRunView.vue 与 fps-arena-engine.ts 仅在练习时启用 DrillCorridor。MovementHud.vue 和 MovementRadar.vue 供两种练习复用。drill-view.ts 通过 MovementCorridor 输出箱面遮挡范围，绘制和射击共享。前两段箱子靠左给敌人和油桶留出射界，举枪过渡到原精确瞄准。
+- 浏览器逐项验证 ?drill、melee、grab、axe、squad、last-guard、parts、firearms、loading。通过三游戏严格校验、Schema、图检查、类型、lint、232 项单测、全通关脚本、Spectrum 生产构建与 E2E、战斗实验室构建与回归。
+- 截图 artifacts/spectrum-breach/e2e/2026-12-23T15-07-35-884Z/drill-{cover,dodge,slide,firearms}.png。实验室结果 artifacts/combat-lab/2026-12-23T15-08-25-814Z。
+## TODO
+- 真人试玩 http://127.0.0.1:5176/?drill=firearms 与 ?drill=grab。检查自由观察切回举枪的手感、敌人贴箱逼近与后闪时机，按 Tab 切换练习。
+
+## GOAL 走廊敌人行为与可破坏掩体
+- 九个练习共享前排限制、掩体、近身受击和交互动画。正式短局与移动练习保留原行为。
+## DONE
+- drill-corridor.ts 管理前排、敌人选位与箱体耐久。走廊内步行、闪避和贴箱绕行都不能穿过活敌，受阻者让出攻击机会。E 蹲藏，右键探身。枪弹、飞斧和近战都可破箱，破坏状态在本局折返时保留。
+- fps-arena-engine.ts 统一 F 提示和判定，距离 1.9 米以内、横向偏差不超过 0.6 米、正面无遮挡。近身弹反保留踢击机会，踢开后要追近再处决。练习踢击仅作用于目标，旁人不受波及。
+- close-combat.ts 与 fps-stage-helpers.ts 实现第一人称抓抱、踢击、处决和受击反馈。交互用单独时间推进，冻结其余角色、在途飞斧、战斗计时和特效。抓抱接触后开放 1.4 秒挣脱窗口，F 连按四次或 V／空格用刀。
+- 严格校验、Schema、图、类型、lint、239 项单测、三份通关脚本通过。Spectrum 生产构建与九个练习回归通过，截图见 artifacts/spectrum-breach/e2e/2026-12-23T16-37-30-822Z。战斗实验室回归见 artifacts/combat-lab/2026-12-23T16-36-23-310Z。补测拔刀脱身收尾见 artifacts/cover-client-grab/shot-0.png。
+## TODO
+- 真人试玩 http://127.0.0.1:5176/?drill=squad ，按 Tab 切换练习。检查前排 1.55 米间距、箱体耐久、探身速度、受击方向和三种交互节奏。
 
 ## GOAL 《封锁异域》三战 Roguelite MVP
 - 将走廊战斗接入正式行动，打通两次构筑、终战、战绩和重开。每局重新整备，局外仅保留战绩。
