@@ -1,4 +1,4 @@
-import { lockMouse, fireMouse } from './corridor-controls.mjs';
+import { lockMouse, fireMouse, turnMouse } from './corridor-controls.mjs';
 // Run after pnpm build:spectrum. Exercise public controls only, in a fresh context.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -44,6 +44,41 @@ try {
     const hit = after.enemies.filter(e => e.hp < before.enemies.find(b => b.uid === e.uid).hp);
     assert.deepEqual(hit.map(e => e.uid).sort(), before.meleeTargets.sort());
   }
+  // Release a heavy swing off-axis with 400 ms left on an incoming fast cut.
+  // A crate may absorb the swing and freeze the arm, but must not delay defense.
+  await open('?drill=melee&kit=melee&room=wide_hall');
+  await ready();
+  await step(16);
+  await lockMouse(page);
+  await press('1');
+  await page.keyboard.down('w');
+  await page.mouse.down({ button: 'right' });
+  let approach = (await step(800)).combat;
+  for (let i = 0; i < 24 && !approach.enemies[0].attack; i++)
+    approach = (await step(35)).combat;
+  await page.keyboard.up('w');
+  const incoming = approach.enemies[0];
+  assert.equal(incoming.attack?.windupKind, 'fast');
+  await step(incoming.attack.windupMs - incoming.chargeMs - 417);
+  await turnMouse(page, 72 / approach.lookSensitivity);
+  assert.deepEqual((await step(17)).combat.meleeTargets, []);
+  await page.mouse.up({ button: 'right' });
+  await press('q');
+  const overlap = (await step(200)).combat;
+  assert.ok(overlap.defenseLocked && overlap.enemies[0].parryWindow);
+  await press('Space');
+  assert.equal((await step(0)).combat.tactical.guardHeld, false);
+  const returning = (await step(136)).combat;
+  assert.ok(returning.recoveringMelee && !returning.defenseLocked && returning.enemies[0].parryWindow);
+  await page.keyboard.down('Space');
+  const counter = (await step(130)).combat;
+  await page.keyboard.up('Space');
+  assert.equal(counter.stats.parries, 1);
+  assert.equal(counter.hp, 100);
+  await step(280);
+  await press('f');
+  assert.equal((await step(130)).combat.interaction?.kind, 'kick');
+
   for (const reduced of [false, true]) {
     await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' });
     await open('?drill=melee&kit=melee&room=wide_hall');

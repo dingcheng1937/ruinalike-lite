@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { createEnemyAttack } from '../packages/combat-core/tactical.ts';
 import { GridCaseCatalogSchema } from '../packages/schema/grid-case.ts';
 import { FpsArenaEngine, ENEMY_SPECS } from '../packages/modules/depth-combat/engine/fps-arena-engine.ts';
 import {
@@ -568,6 +569,32 @@ function preparedMelee() {
   foe.lanePosition = 0;
   return { arena, foe };
 }
+
+test('axe recovery can outlast a glint but still leave time to parry the incoming cut', () => {
+  const { arena: a, foe } = preparedMelee();
+  a.selectSlot(0);
+  foe.distance = 5; // Isolate the incoming attack from the player's hit reaction.
+  assert.ok(a.triggerQuickKnife('thrust').length);
+  foe.distance = 1.6;
+  foe.tacticalAttack = createEnemyAttack(a.tactical!, 'melee', 0);
+  const start = a.elapsedMs;
+  function sample(ms: number) {
+    a.elapsedMs = start + ms;
+    foe.chargeMs = foe.tacticalAttack!.windupMs! - (400 - ms);
+    return a.meleeGlint(foe);
+  }
+  assert.ok(sample(200) > 0);
+  assert.equal(a.meleeReturnProgress, 0);
+  assert.equal(a.triggerGuard(), null);
+  assert.equal(a.tactical!.guardHeld, false);
+  assert.equal(sample(310), 0);
+  assert.ok(a.recoveringMelee && !a.defenseLocked);
+  assert.equal(a.meleeReturnProgress, 10 / 550);
+  a.triggerGuard();
+  assert.equal(foe.defended, 'perfect');
+  a.elapsedMs = start + 850;
+  assert.equal(a.meleeReturnProgress, 1);
+});
 
 test('weapon lockout blocks either dodge chord order, never movement, and survives a slot change', () => {
   for (const [slot,lock,delay,heavyLock,heavyDelay] of [[0,200,560,300,850],[1,170,480,250,700],[2,100,300,150,420]]) {

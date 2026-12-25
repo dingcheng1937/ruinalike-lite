@@ -1,12 +1,27 @@
-import { BEND, FOLLOW, LIFT, REACH } from '../hud/action-frames.ts';
+import { actionGeometry, BEND, FOLLOW, LIFT, REACH } from '../hud/action-frames.ts';
 import type { ArenaEnemy } from '../../engine/fps-arena-types.ts';
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 export const FALL_SECONDS = .58;
+// The lift frames already contain the weapon. Only the follow frames need a moving tool.
+export const CUT_HANDOFF_MS = 65;
+
+// The weapon is painted into the lift frame, even for enemies without a
+// targetable hand. Transform its metal edge around the atlas torso pivot.
+export function liftedWeaponPoint(sheet: Parameters<typeof actionGeometry>[0], pose: number) {
+  if (pose < LIFT || pose >= FOLLOW) return undefined;
+  const { angle, pivot } = actionGeometry(sheet, pose);
+  const x = sheet === 'brute' ? 66 : 54;
+  const y = sheet === 'brute' ? 64 : 31;
+  return {
+    lx: 80 + (x - 80) * Math.cos(angle) - (y - pivot) * Math.sin(angle),
+    ly: pivot + (x - 80) * Math.sin(angle) + (y - pivot) * Math.cos(angle),
+  };
+}
 
 // Angles use the collider's foot pivot (one unit = .08 radians). Return one
 // transform for both the pixel mask and artwork, even during a committed swing.
-export function enemyMotion(e: ArenaEnemy, fallAge?: number) {
+export function enemyMotion(e: ArenaEnemy, fallAge?: number, corridor = false) {
   const hit = clamp(e.recentHitMs / 260);
   const impulse = Math.sin(Math.PI * hit ** 2) * (e.hitPower ?? 1);
   const direction = e.hitDirection ?? 1;
@@ -57,18 +72,23 @@ export function enemyMotion(e: ArenaEnemy, fallAge?: number) {
     }
   } else if (charge) {
     // Telegraph the strike with the pose and lean, keeping the same silhouette scale.
-    const prep = clamp(e.chargeMs / (duration - 140));
+    const close = corridor && !e.spec.ranged && e.smashBay === undefined;
+    const prep = clamp(e.chargeMs / Math.max(1, duration - 140));
     const release = clamp(1 - (duration - e.chargeMs) / 140) ** 2;
     const tension = Math.sin(prep * Math.PI / 2) * (1 - release);
     // Switch to the low weapon frame on the downswing, before contact is resolved.
-    const descending = duration - e.chargeMs <= 65;
+    const descending = duration - e.chargeMs <= CUT_HANDOFF_MS;
     if (grab) {
-      actionPose = REACH + Math.round(7 * (.55 * prep + .45 * release));
+      // Open both arms early, then reach forward on the lunge.
+      const open = close ? .68 * (1 - (1 - prep) ** 2) + .32 * release : .55 * prep + .45 * release;
+      actionPose = REACH + Math.round(7 * open);
       drift -= .06 * tension;
     } else if (descending) {
       actionPose = FOLLOW + Math.round(7 * release);
     } else {
-      actionPose = LIFT + Math.round(7 * tension);
+      // A heavy cut settles overhead. A fast cut stays cocked to the side.
+      const lift = close ? (heavy ? clamp(prep * 1.6) : .56 * tension) : tension;
+      actionPose = LIFT + Math.round(7 * lift);
       drift += (heavy ? .08 : -.07) * tension;
     }
     pose = grab || descending ? 0 : 1;

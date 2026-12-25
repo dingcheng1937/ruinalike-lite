@@ -5,7 +5,7 @@ import { drawMeleeGrip, drawMeleeTool, drawFists, drawInteraction, drawStrike } 
 import { axePoint } from '../../engine/drill-corridor';
 import { drawWrist, drawMeleeSight, drawResource } from './combat-instruments';
 import { drawFirearm } from '../hud/firearm-view';
-import { enemyMotion, FALL_SECONDS } from './enemy-motion';
+import { CUT_HANDOFF_MS, enemyMotion, FALL_SECONDS, liftedWeaponPoint } from './enemy-motion';
 import { rotateAnchor, sceneFor, type DrillView } from './drill-view';
 import type { ArenaEnemy, ArenaEnvProp, ArenaEvent, ArenaIncomingAxe, FpsArenaEngine } from '../../engine/fps-arena-engine';
 import {
@@ -194,7 +194,7 @@ function tacticalLayout(
   const player = engine.tactical!;
   const hud = enemyToHudShape(e, engine);
   const { sheet } = resolveEnemyVisual(hud, false);
-  const motion = enemyMotion(e, age);
+  const motion = enemyMotion(e, age, !!engine.corridor);
   if (motion.actionPose !== undefined) motion.pose = motion.actionPose;
   const p = projectTacticalEnemy(
     (e.lanePosition ?? 0) - player.position, e.visualDistance, worldW, worldH, player.crouchProgress, engine.corridor ? .85 : 1.2,
@@ -840,6 +840,62 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
         hoverPart: hoveredHit?.layout.enemy.uid === e.uid ? hoveredHit.part : null,
       },
     );
+    if (!engine.tactical || engine.interaction || e.hp <= 0) return;
+    // Draw the cue with the attacker so nearer bodies and cover occlude both.
+    const flash = engine.meleeGlint(e);
+    const edge = flash > 0 && liftedWeaponPoint(l.sheet, pose.pose);
+    if (edge) {
+      const rise = l.height * (1 - legY(edge.lx / 160, edge.ly / 300, pose.stride, false, l.crouchDrop));
+      const angle = pose.swayAngle * .08;
+      const dx = (edge.lx / 160 - .5) * l.width;
+      const x = l.x + dx * Math.cos(angle) + rise * Math.sin(angle);
+      const y = l.y - rise * Math.cos(angle) + dx * Math.sin(angle);
+      if (!ctx.drillView?.covers(x, y, e.visualDistance)) {
+        spriteCtx.save();
+        spriteCtx.translate(x, y);
+        spriteCtx.globalAlpha = flash;
+        spriteCtx.fillStyle = '#fffbe6';
+        spriteCtx.shadowColor = '#ffcd59';
+        spriteCtx.shadowBlur = 10;
+        const r = Math.min(23, Math.max(9, l.height * .045)) * (.65 + .35 * flash);
+        spriteCtx.beginPath();
+        for (let i = 0; i < 8; i++) {
+          const length = i % 2 ? r * .18 : r;
+          spriteCtx.lineTo(Math.cos(i * Math.PI / 4) * length, Math.sin(i * Math.PI / 4) * length);
+        }
+        spriteCtx.fill();
+        spriteCtx.restore();
+      }
+    }
+    const attack = e.chargeMs ? e.tacticalAttack : e.contactSwing;
+    if (!engine.corridor || !axeImg || !attack || attack.isGrab || e.spec.ranged || e.smashBay !== undefined) return;
+    // Hand off from the baked-in weapon to the moving one on the same frame.
+    const elapsed = e.chargeMs ? e.chargeMs - (attack.windupMs ?? e.spec.windupMs)
+      : 180 - (e.contactMs ?? 0);
+    if (elapsed < -CUT_HANDOFF_MS || elapsed >= 110) return;
+    const t = Math.min(1, 1 + elapsed / CUT_HANDOFF_MS);
+    const k = t * (.5 + .5 * t);
+    const follow = Math.max(0, elapsed / 110);
+    const heavy = attack.windupKind === 'heavy';
+    const target = projectTacticalGround(attack.center - engine.corridor.x, 1.2, worldW, worldH);
+    const end = rotateAnchor(engine.corridor, target.x, worldH * .53);
+    const span = Math.min(l.height, worldH * 1.3) * (.24 + .29 * k);
+    spriteCtx.save();
+    spriteCtx.translate(
+      l.x + (end.x - l.x) * k + (heavy ? -.07 : -.24) * (1 - k) * l.height
+        + follow * (e.parriedMs ? -.42 : heavy ? .1 : .35) * worldW,
+      (l.y - l.height * (heavy ? .85 : .76)) * (1 - k) + end.y * k + follow * (e.parriedMs ? -.56 : .48) * worldH,
+    );
+    spriteCtx.rotate((heavy ? -.3 : -1.28) + k * 1.25 + follow * (e.parriedMs ? -2 : .9));
+    spriteCtx.globalAlpha = Math.min(1, (1 - follow) * 1.65);
+    const kind = engine.enemyMelee(e)?.kind ?? 'axe';
+    if (kind === 'axe') spriteCtx.drawImage(axeImg,-span/2,-span/2,span,span);
+    else {
+      spriteCtx.scale(span/400,span/400);
+      spriteCtx.translate(0,100);
+      drawMeleeTool(spriteCtx,kind);
+    }
+    spriteCtx.restore();
   };
 
   if (engine.tactical) {
@@ -870,41 +926,6 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     layouts.forEach(drawEnemy);
   }
 
-  if (engine.corridor && axeImg) {
-    for (const l of layouts) {
-      const e = l.enemy;
-      const attack = e.chargeMs ? e.tacticalAttack : e.contactSwing;
-      if (!attack || attack.isGrab || e.spec.ranged || e.smashBay !== undefined) continue;
-      // Keep the locked weapon trajectory through the impact frame. A parry deflects it upward.
-      const elapsed = e.chargeMs ? e.chargeMs - (attack.windupMs ?? e.spec.windupMs)
-        : 180 - (e.contactMs ?? 0);
-      if (elapsed <= -145 || elapsed >= 110) continue;
-      const t = Math.min(1, 1 + elapsed / 145);
-      const k = t * t;
-      const follow = Math.max(0, elapsed / 110);
-      const heavy = attack.windupKind === 'heavy';
-      const target = projectTacticalGround(attack.center - engine.corridor.x, 1.2, worldW, worldH);
-      const end = rotateAnchor(engine.corridor, target.x, worldH * .53);
-      const span = Math.min(l.height, worldH * 1.3) * (.19 + .34 * k);
-      spriteCtx.save();
-      ctx.drillView?.clip(spriteCtx, e.distance);
-      spriteCtx.translate(
-        l.x + (end.x - l.x) * k + (heavy ? -.07 : -.24) * (1 - k) * l.height
-          + follow * (e.parriedMs ? -.42 : heavy ? .1 : .35) * worldW,
-        (l.y - l.height * .94) * (1 - k) + end.y * k + follow * (e.parriedMs ? -.56 : .48) * worldH,
-      );
-      spriteCtx.rotate((heavy ? -.3 : -1.28) + k * 1.25 + follow * (e.parriedMs ? -2 : .9));
-      spriteCtx.globalAlpha = Math.min(1, t * 3, (1 - follow) * 1.65);
-      const kind = engine.enemyMelee(e)?.kind ?? 'axe';
-      if (kind === 'axe') spriteCtx.drawImage(axeImg,-span/2,-span/2,span,span);
-      else {
-        spriteCtx.scale(span/400,span/400);
-        spriteCtx.translate(0,100);
-        drawMeleeTool(spriteCtx,kind);
-      }
-      spriteCtx.restore();
-    }
-  }
   for (const axe of engine.incomingAxes) {
     const st = getAxeWorldState(engine, axe, noSway, worldW, worldH);
     spriteCtx.save();
@@ -978,9 +999,11 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     nextMuzzle = { x: width / 2, y: height };
   } else if (ctx.meleePose && (ctx.meleePose.charging || ctx.meleePose.remaining > 0 ||
       engine.tactical?.guardHeld || w.paradigm==='melee')) {
-    wrist = drawMeleeGrip(spriteCtx,width,height,engine.meleeSpec.kind,!!engine.tactical?.guardHeld,
-      ctx.knifeThrustProgress ?? 0,ctx.meleePose.remaining,ctx.meleePose.heavy,engine.knife,
-      spriteBank.meleeGrip(engine.meleeSpec.kind));
+    wrist = drawMeleeGrip(spriteCtx, width, height, engine.meleeSpec.kind, {
+      guarding: !!engine.tactical?.guardHeld, charge: ctx.knifeThrustProgress ?? 0,
+      remaining: ctx.meleePose.remaining, heavy: ctx.meleePose.heavy,
+      returnProgress: engine.meleeReturnProgress, reduced: !!ctx.reducedMotion, impact,
+    }, engine.knife, spriteBank.meleeGrip(engine.meleeSpec.kind));
     wrist.y += dy;
     nextMuzzle = { x: width/2, y: height };
   } else if (w.drawSeconds || w.id==='crossbow') {
@@ -1141,25 +1164,6 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
         } else {
           drawKickPrompt(overlayCtx, x, y);
         }
-      }
-      const flash = engine.meleeGlint(e);
-      if (flash > 0) {
-        const x = l.x - l.width * .18;
-        const y = Math.max(cam.camY - height / (2 * scale) + 36, l.y - l.height * .73);
-        overlayCtx.save();
-        overlayCtx.translate(x, y);
-        overlayCtx.globalAlpha = flash;
-        overlayCtx.fillStyle = '#fffbe6';
-        overlayCtx.shadowColor = '#ffcd59';
-        overlayCtx.shadowBlur = 14;
-        const r = 12 + flash * 16;
-        overlayCtx.beginPath();
-        for (let i = 0; i < 8; i++) {
-          const length = i % 2 ? r * .18 : r;
-          overlayCtx.lineTo(Math.cos(i * Math.PI / 4) * length, Math.sin(i * Math.PI / 4) * length);
-        }
-        overlayCtx.fill();
-        overlayCtx.restore();
       }
     }
     overlayCtx.restore();

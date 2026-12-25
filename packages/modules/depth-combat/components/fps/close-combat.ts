@@ -131,20 +131,79 @@ function drawGripLayers(c: Ink, layers: GripLayers, tilt: number, durability: nu
   c.drawImage(layers.fingers, -160, -348, 320, 880);
 }
 
-export function drawMeleeGrip(c:Ink,w:number,h:number,kind:'knife'|'axe'|'pipe',
-  guarding:boolean,charge:number,remaining:number,heavy:boolean,durability:number,
-  layers: GripLayers | null = null) {
-  const thrust = kind==='knife';
-  const hit = guarding ? 0 : Math.sin(Math.PI * unit(remaining) * .74);
-  const cross = thrust ? 271 : heavy ? 205 : 319;
+type Tool = 'knife' | 'axe' | 'pipe';
+type GripPose = { x: number; y: number; tilt: number; scale: number };
+type GripMotion = {
+  guarding: boolean;
+  charge: number;
+  remaining: number;
+  heavy: boolean;
+  returnProgress: number;
+  reduced: boolean;
+  impact?: { kind: string; timer: number };
+};
+
+function blendGrip(a: GripPose, b: GripPose, t: number): GripPose {
+  return {
+    x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t,
+    tilt: a.tilt + (b.tilt - a.tilt) * t, scale: a.scale + (b.scale - a.scale) * t,
+  };
+}
+
+// Knuckles relative to screen centre, in the same 720-high space as the arm art.
+// The engine resolves a strike on release. Frame zero is therefore contact.
+export function meleeGripPose(kind: Tool, halfWidth: number, motion: GripMotion): GripPose {
+  const { guarding, charge, remaining, heavy, returnProgress, reduced, impact } = motion;
+  const knife = kind === 'knife';
+  const scale = knife ? 1.03 : 1.18;
+  const rest = { x: Math.min(halfWidth - 112, 322), y: 550, tilt: -.23, scale };
+  // A blocked blow forces guard down immediately. Finish its recoil without
+  // keeping the player in guard or delaying the next action.
+  const dropped = !guarding && impact?.kind === 'block' && impact.timer > 0 && !remaining && !charge;
+  if (guarding || dropped) {
+    const parry = impact?.kind === 'parry';
+    const recoil = !reduced && impact && (parry || impact.kind === 'block')
+      ? Math.sin(Math.PI * unit((.32 - impact.timer) / .18)) : 0;
+    const brace = { x: 166 + recoil * (parry ? 42 : 12), y: 468 + recoil * (parry ? -36 : 24),
+      tilt: -1.15 + recoil * (parry ? .26 : -.09), scale };
+    return dropped && impact ? blendGrip(brace, rest, reduced ? 1 : ease(1 - impact.timer / .32)) : brace;
+  }
+  const drawn = { x: Math.min(halfWidth - 112, 388), y: knife ? 505 : kind === 'axe' ? 407 : 475,
+    tilt: knife ? -.06 : kind === 'axe' ? .28 : .42, scale };
+  const ready = blendGrip(rest, drawn, ease(charge));
+  if (remaining <= 0 || returnProgress >= 1) return ready;
+
+  let contact: GripPose, follow: GripPose;
+  if (knife) {
+    contact = { x: 82, y: heavy ? 414 : 431, tilt: -.29, scale: heavy ? .76 : .82 };
+    follow = { ...contact, x: 72, y: contact.y - 9, scale: contact.scale - .035 };
+  } else if (kind === 'axe') {
+    contact = { x: 195, y: heavy ? 462 : 485, tilt: -.6, scale: 1.05 };
+    follow = { x: heavy ? 56 : 88, y: heavy ? 566 : 533, tilt: heavy ? -1.04 : -.92, scale: 1.11 };
+  } else {
+    contact = { x: 231, y: heavy ? 441 : 466, tilt: -1.01, scale: 1.04 };
+    follow = { x: heavy ? -80 : -36, y: 488, tilt: -1.09, scale: 1.1 };
+  }
+  // Pause the contact pose with the hit. Keep the return independent of that hold.
+  const travel = ease((1 - remaining) * 5);
+  const swing = blendGrip(contact, follow, reduced ? travel * .38 : travel);
+  const t = unit(returnProgress);
+  const pose = blendGrip(swing, ready, knife ? 1 - (1 - t) ** 3 : t * (2 - t));
+  if (!reduced && !knife) {
+    const arc = Math.sin(Math.PI * t);
+    pose.y += arc * (kind === 'axe' ? -69 : 45);
+    pose.tilt += arc * (kind === 'axe' ? .21 : -.16);
+  }
+  return pose;
+}
+
+export function drawMeleeGrip(c:Ink,w:number,h:number,kind:Tool,motion:GripMotion,
+  durability:number,layers: GripLayers | null = null) {
   const ratio = h/720;
+  const { x, y, tilt, scale } = meleeGripPose(kind, w*.5/ratio, motion);
   c.save();
   c.translate(w/2,0);
   c.scale(ratio,ratio);
-  const x = guarding ? 166 : Math.min(w*.5/ratio-112,322 + charge*66) - hit*cross;
-  const y = guarding ? 468 : 550 - charge*90 - hit*(thrust ? 162 : heavy ? 138 : 72);
-  const tilt = guarding ? -1.15 : -.23 + charge*.62 - hit*(thrust ? .12 : heavy ? .28 : .95);
-  const scale = (thrust ? 1.03 : 1.18) - (thrust ? .25 : .08)*hit;
   if (layers) {
     c.translate(x, y);
     c.scale(scale, scale);
@@ -329,18 +388,28 @@ export function drawStrike(
     c.translate(340 + t * 550, -180 + t * 520);
     c.rotate(1.6 + 2 * t);
     if (axe) c.drawImage(axe, -94, -94, 188, 188);
-  } else if (hurt || guard) {
+  } else if (guard) {
+    // A brief glint at the crossing blades leaves the stagger and kick cue visible.
+    const pulse = unit(t / .45);
+    c.globalAlpha = (1 - pulse) ** 2;
+    c.translate(0, -12);
+    c.fillStyle = kind === 'parry' ? '#c6fbff' : '#ffdb92';
+    for (let i = 0; i < 7; i++) {
+      c.rotate(2 * Math.PI / 7);
+      c.fillRect(6 + pulse * 42, -1.5, i % 2 ? 13 : 24, 3);
+    }
+  } else if (hurt) {
     c.rotate(source === 'heavy' ? 1.25 : -0.49);
     c.translate(-t * 525, 0);
     shape(
       c,
       'M-362 7 Q-84 -51 350 -16 L360 0 Q-63 5 -362 7Z',
-      guard ? '#ddffffba' : '#ffb185b8',
+      '#ffb185b8',
       '#ffeecc88',
       2,
     );
   }
-  if (hurt || guard)
+  if (hurt || (guard && source === 'axe'))
     for (let i = 0; i < 19; i++) {
       c.save();
       c.rotate(i * 2.4);

@@ -1178,6 +1178,13 @@ export class FpsArenaEngine {
   private meleeReadyMs = 0;
   get defenseLocked() { return this.elapsedMs < this.defenseReadyMs }
 
+  // The cancellable part of recovery runs on arena time, even during local hitstop.
+  get meleeReturnProgress() {
+    if (this.defenseLocked) return 0;
+    if (!this.recoveringMelee) return 1;
+    return (this.elapsedMs - this.defenseReadyMs) / (this.meleeReadyMs - this.defenseReadyMs);
+  }
+
   // Preview and impact query the same geometry, without consuming stamina or RNG.
   meleePreview() {
     const charge = this.meleeCharge;

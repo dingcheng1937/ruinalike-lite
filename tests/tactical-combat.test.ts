@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { TacticalPlayer, createEnemyAttack } from '../packages/combat-core/tactical.ts';
 import { strikeMotion } from '../packages/modules/depth-combat/components/fps/close-combat.ts';
-import { actionGeometry, BEND, LIFT, REACH } from '../packages/modules/depth-combat/components/hud/action-frames.ts';
-import { enemyMotion } from '../packages/modules/depth-combat/components/fps/enemy-motion.ts';
+import { actionGeometry, BEND, FOLLOW, LIFT, REACH } from '../packages/modules/depth-combat/components/hud/action-frames.ts';
+import { CUT_HANDOFF_MS, enemyMotion, liftedWeaponPoint } from '../packages/modules/depth-combat/components/fps/enemy-motion.ts';
 import { loadingBayWave } from '../packages/modules/depth-combat/engine/fps-run.ts';
 import { projectTacticalEnemy, projectTacticalGround, roomSurface } from '../packages/combat-space/tactical-projection.ts';
 import { FpsVfxPool } from '../packages/modules/depth-combat/components/hud/fps-vfx.ts';
@@ -1403,6 +1403,29 @@ test('melee glint pulses once while defense remains available, throwers never fl
   const {c: ranged, foe} = partsEncounter();
   foe.chargeMs = foe.spec.windupMs - 200;
   assert.equal(ranged.meleeGlint(foe), 0);
+});
+
+test('corridor cuts hold distinct weapon silhouettes until the moving blade takes over', () => {
+  const points = [0, 1].map(index => {
+    const c = createEncounter(index);
+    const e = c.enemies[0];
+    const end = e.tacticalAttack!.windupMs!;
+    const pose = () => enemyMotion(e, undefined, true).actionPose!;
+    e.chargeMs = end - 200;
+    const edge = liftedWeaponPoint('default', pose());
+    assert.ok(edge && c.meleeGlint(e) > 0);
+    e.chargeMs = end - CUT_HANDOFF_MS - 1;
+    assert.ok(pose() < FOLLOW);
+    e.chargeMs++;
+    assert.ok(pose() >= FOLLOW);
+    assert.equal(liftedWeaponPoint('default', pose()), undefined);
+    return edge;
+  });
+  assert.ok(points[0].lx < points[1].lx);
+  const grab = createEncounter(3).enemies[0];
+  const arms = enemyMotion(grab, undefined, true).actionPose!;
+  assert.ok(arms >= REACH && arms < LIFT);
+  assert.equal(liftedWeaponPoint('default', arms), undefined);
 });
 
 test('grab and weapon windups separate early and the bent stagger has its own head anchor', () => {
