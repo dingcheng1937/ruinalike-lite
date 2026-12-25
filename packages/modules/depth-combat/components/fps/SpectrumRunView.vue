@@ -144,7 +144,7 @@ const run = new FpsRunController(props.initialSeed, runCatalog, props.battle, {
   mode: !props.drill && !props.battle && !classicModeParam ? 'extraction' : 'classic',
   meta: metaState.value.upgrades,
 });
-if (props.initialPreset && props.initialPreset !== 'precision_exec') {
+if (!run.isExtractionMode && props.initialPreset && props.initialPreset !== 'precision_exec') {
   run.applyPreset(props.initialPreset);
 }
 
@@ -171,7 +171,7 @@ let deltaX = 0, deltaY = 0;
 let travelX = 0, travelY = 0;
 if (meleeKit && !props.drill && !props.battle) run.applyPreset('melee');
 const kitEntry = props.standalone && !meleeKit && new URLSearchParams(location.search).has('kit');
-if (!props.drill && !props.battle) run.prepareKit(kitEntry);
+if (!props.drill && !props.battle && !run.isExtractionMode) run.prepareKit(kitEntry);
 const stageSize = ref({ width: 960, height: 640 });
 const baseScale = ref(1);
 const record = ref<SavedRunRecord>(loadRecord());
@@ -1070,6 +1070,9 @@ function checkCombatEnd(c: FpsArenaEngine): void {
     }
     return;
   }
+  if (!props.drill && run.isExtractionMode && c.corridor?.cleared && !c.outcome) {
+    c.outcome = 'victory';
+  }
   if (presentation && c.outcome) {
     if (!roomResult.value) {
       pointer.release();
@@ -1199,7 +1202,7 @@ function tickFrame(now: number): void {
     if (!aimStep.frozenByHitstop && aimStep.dt > 0) {
       const dt = aimStep.dt;
       if(w.drawSeconds||w.id==='crossbow')uiTick.value++;
-      if(w.drawSeconds&&mouseDown&&weaponRaised(c)&&aim.fireCooldown<=0&&c.activeAmmo?.mag&&c.activeItem?.durability)c.drawTime+=dt;
+      if(w.drawSeconds&&mouseDown&&weaponRaised(c)&&aim.fireCooldown<=0&&c.activeAmmo?.mag&&(c.activeItem?.durability??1)>0)c.drawTime+=dt;
       gun.clock += dt;
       if (c.corridor) {
         c.corridor.lookRelative(deltaX, deltaY, lookSensitivity(w));
@@ -2015,10 +2018,12 @@ onMounted(() => {
                 return {
                   id: p.prop.id,
                   kind: p.prop.kind,
+                  distance: p.prop.distance,
                   x: rect ? rect.left + sp.x : sp.x,
                   y: rect ? rect.top + sp.y : sp.y,
                 };
               }),
+              incomingAxes: c.incomingAxes.length,
               enemies: c.livingEnemies.map((e) => ({
                 uid: e.uid,
                 limbHits: e.limbHits,
@@ -2377,6 +2382,9 @@ onUnmounted(() => {
             返回标题
           </button>
         </div>
+        <p v-if="run.milestoneNote" class="fr-sub" style="color: #fde68a; margin: 0 0 10px" data-testid="run-milestone-note">
+          ★ {{ run.milestoneNote }}
+        </p>
         <div class="fr-report-grid">
           <div class="fr-card">
             <h3>RPG 构筑贡献</h3>

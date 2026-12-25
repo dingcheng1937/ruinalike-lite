@@ -35,6 +35,7 @@ const urlSeed = Number(urlParams.get('seed'));
 const ink = ref(urlParams.get('drill') === 'ink');
 const movement = ref(urlParams.get('drill') === 'movement');
 const drill = ref(urlParams.has('drill'));
+const classicMode = ref(urlParams.has('classic'));
 const mode = ref<'title' | 'run'>(drill.value || urlParams.has('kit') ? 'run' : 'title');
 const runInstanceKey = ref(0);
 const selectedPreset = ref<FpsRunPresetId>('precision_exec');
@@ -83,6 +84,10 @@ function pickRandomSeed(): void {
 
 function startRun(): void {
   settingsOpen.value = false;
+  const url = new URL(location.href);
+  if (classicMode.value) url.searchParams.set('classic', '1');
+  else url.searchParams.delete('classic');
+  history.replaceState(null, '', url);
   runInstanceKey.value++;
   mode.value = 'run';
 }
@@ -132,18 +137,49 @@ function exitToTitle(): void {
 
         <main class="sb-hero">
           <div class="sb-hero-left">
-            <p class="sb-kicker">SECTOR LOCKDOWN · 5-ROOM EXTRACTION × HIGH-MARKUP BARTER × 7×4 CASE</p>
+            <p class="sb-kicker">SECTOR LOCKDOWN · SURVIVAL CRAFT × 5-ROOM EXTRACTION × 7×4 CASE</p>
             <h1 class="sb-heading">SPECTRUM BREACH</h1>
-            <h2 class="sb-subheading">封锁异域 · 战术 2.5D FPS 搜打撤构筑肉鸽</h2>
+            <h2 class="sb-subheading">封锁异域 · 白手搜打撤战术 2.5D FPS</h2>
             <p class="sb-lead">
-              每 5 个房间开启一次升降梯撤离点。敌人沉稳耐打、弹药紧缺：每房战后可在高溢价黑市忍痛用高价值战利品或多余装备折价换取救命补给，或咬牙背到撤离点带回局外整备仓升级养成。
+              从 2 个基础包与 6 件原始素材起步：亲手制作简易小刀、木弓与木箭，第 2 房解锁简易弩与破甲矢，打通第 2 房才获配仅 4 发子弹的稀缺手枪。在有限纵深走廊与高溢价黑市间权衡生存与带货，突破第 5 房守关战安全撤离。
             </p>
 
             <div class="sb-section">
               <div class="sb-section-head">
-                <span>选择初始流派</span>
+                <span>行动模式</span>
+                <div style="display: flex; gap: 6px">
+                  <button
+                    type="button"
+                    class="sb-chip"
+                    :class="{ 'is-active': !classicMode }"
+                    data-testid="title-mode-extraction"
+                    @click="classicMode = false"
+                  >
+                    搜打撤主线（弓刀起步）
+                  </button>
+                  <button
+                    type="button"
+                    class="sb-chip"
+                    :class="{ 'is-active': classicMode }"
+                    data-testid="title-mode-classic"
+                    @click="classicMode = true"
+                  >
+                    经典三战（满配流派）
+                  </button>
+                </div>
               </div>
-              <div class="sb-preset-grid">
+              <div v-if="!classicMode" class="sb-preset-grid" style="grid-template-columns: 1fr">
+                <div class="sb-preset-card is-active" data-testid="title-survival-overview">
+                  <div class="sb-preset-top">
+                    <strong>白手求生 · 极简开局</strong>
+                    <span>2 基础包 · 6 原始素材</span>
+                  </div>
+                  <p>
+                    开局零枪械、零星标配件与零爆炸机关：用铁片/布条/木板/绳子/木条束自制小刀、木弓与木箭迎战，后续逐房解锁简易弩、稀缺手枪、星标遗物与高溢价黑市易物。
+                  </p>
+                </div>
+              </div>
+              <div v-else class="sb-preset-grid">
                 <button
                   v-for="preset in FPS_RUN_PRESETS"
                   :key="preset.id"

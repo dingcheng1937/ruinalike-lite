@@ -22,6 +22,7 @@ import {
   diagnoseCaseAttachments,
   estimateCaseInstanceValue,
   FPS_RUN_PRESETS,
+  SURVIVAL_REPAIR_SPEC,
   type FpsRunPresetId,
 } from '../../engine/fps-run-catalog';
 import { BENCHMARK_SEEDS, type ExtractedItemRecord, type FpsRunController } from '../../engine/fps-run';
@@ -38,7 +39,7 @@ import {
 } from './spectrum-profile';
 
 type KitSession = Pick<FpsRunController, 'board'|'catalog'|'lockedIngredients'|'nextWave'|'hp'|'knife'|'stageIndex'|'seed'> &
-  Partial<Pick<FpsRunController,'activePreset'|'salvageTrayItem'|'maxKnife'|'isExtractionMode'|'roomsUntilExtraction'|'importStashItemToTray'|'exportItemToStash'>> & {totalStages:number};
+  Partial<Pick<FpsRunController,'activePreset'|'salvageTrayItem'|'maxKnife'|'isExtractionMode'|'roomsUntilExtraction'|'importStashItemToTray'|'exportItemToStash'|'quickCraftStarterGear'|'repairWeaponWithMaterial'|'milestoneNote'>> & {totalStages:number};
 const props = defineProps<{ run: KitSession; standalone: boolean; custom?:boolean; revision?:number; onRecipe?:(f:Formula)=>string; blocked?:boolean }>();
 const emit = defineEmits<{
   change: [];
@@ -103,6 +104,48 @@ function upgradeMetaInPrep(key: MetaUpgradeKey) {
   const res = buyMetaUpgrade(key);
   metaProfile.value = res.profile;
   message.value = res.ok ? '特勤养成升级成功（下局/新整备全面生效）' : (res.reason ?? '升级失败');
+}
+const showMetaDrawerBtn = computed(
+  () =>
+    !props.custom &&
+    run.stageIndex === 0 &&
+    !!run.importStashItemToTray &&
+    (metaProfile.value.extractions > 0 ||
+      metaProfile.value.stash.length > 0 ||
+      metaProfile.value.supplyPoints > 0),
+);
+const canQuickCraftStarter = computed(
+  () =>
+    !props.custom &&
+    !!run.isExtractionMode &&
+    run.stageIndex === 0 &&
+    !!run.quickCraftStarterGear &&
+    !ready.value &&
+    board.value.tray.some((i) => i.id === 'scrap') &&
+    board.value.tray.some((i) => i.id === 'plank'),
+);
+const currentRepairInfo = computed(() => {
+  const i = current.value;
+  if (!i || !run.repairWeaponWithMaterial) return null;
+  const spec = SURVIVAL_REPAIR_SPEC[i.id];
+  if (!spec) return null;
+  const cur = i.durability ?? spec.max;
+  if (cur >= spec.max) return null;
+  const hasMat = [...board.value.placed, ...board.value.tray].some(
+    (m) => m.id === spec.mat && !locked.value.has(m.uid),
+  );
+  return { ...spec, cur, hasMat };
+});
+function runQuickCraftStarter() {
+  if (!run.quickCraftStarterGear) return;
+  const res = run.quickCraftStarterGear();
+  selected.value = '';
+  refresh(res.note);
+}
+function repairSelectedWeapon() {
+  if (!current.value || !run.repairWeaponWithMaterial) return;
+  const res = run.repairWeaponWithMaterial(current.value.uid);
+  refresh(res.note);
 }
 const wave = run.nextWave;
 const mod = wave.mutator ? CORRIDOR_MUTATORS[wave.mutator] : null;
@@ -242,10 +285,14 @@ const craftHeadline = computed(() => {
 const help = computed(() => {
   if (craftPreview.value) return craftPreview.value.detail;
   const i = current.value;
-  if(!i && props.custom)return '选择物品查看用途，双击穿戴。合成需要同页材料共边。';
-  if (!i) return '注意备弹与空间：高价值战利品（◆）占格无战力，撑到第 5 房撤离可高额变现，也可在房后黑市折价换救命弹药草药。';
+  if (!i && props.custom) return '选择物品查看用途，双击穿戴。合成需要同页材料共边。';
+  if (!i && run.isExtractionMode && run.stageIndex === 0 && !ready.value) {
+    return '第 1 房白手起步：点击主背包相邻材料合成「简易小刀」「简易木弓」「木箭×4」，双击放入装备栏后即可出发。';
+  }
+  if (!i && run.milestoneNote) return run.milestoneNote;
+  if (!i) return '注意备弹与空间：高价值战利品（◆）占格无战力，撑到第 5 房撤离可高额变现，也可在房后黑市折价换救命物资。';
   const info = diag.value.find((d) => d.uid === i.uid);
-  const valTag = `估值 ◆${itemVal(i)}`;
+  const valTag = run.stageIndex === 0 && run.isExtractionMode ? '' : `估值 ◆${itemVal(i)}`;
   return [valTag, info?.reason, def(i).description].filter(Boolean).join(' · ');
 });
 const bonusList = computed(() =>
@@ -609,11 +656,13 @@ defineExpose({
         </div>
         <button class="intel" @click="panel = 'intel'">{{ wave.label }}　<span>敌情 ↗</span></button>
         <div class="vital">
-          生命 <b>{{ run.hp }}</b
-          >　刀耐久 <b>{{ run.knife }}</b>
+          生命 <b>{{ run.hp }}</b>
+          <template v-if="!run.isExtractionMode || board.placed.some((i) => i.id === 'combat_knife')">
+            　刀耐久 <b>{{ run.knife }}</b>
+          </template>
         </div>
         <button
-          v-if="!custom && run.stageIndex === 0 && run.importStashItemToTray"
+          v-if="showMetaDrawerBtn"
           data-testid="kit-open-stash"
           @click="reloadMeta(); panel = 'stash'"
         >
@@ -623,7 +672,7 @@ defineExpose({
         <button v-if="standalone" data-testid="spectrum-exit-title" @click="emit('exit')">返回标题</button>
       </header>
       <slot v-if="custom" name="controls" :busy="carrying" :selected="current" :refresh="refresh" />
-      <nav v-else-if="run.stageIndex === 0" :inert="carrying">
+      <nav v-else-if="run.stageIndex === 0 && !run.isExtractionMode" :inert="carrying">
         <small>起始配置</small>
         <button
           :class="{ active: !run.activePreset }"
@@ -640,6 +689,19 @@ defineExpose({
           @click="emit('preset', p.id)"
         >
           {{ p.tag }}
+        </button>
+        <span class="push">#{{ run.seed }}</span>
+      </nav>
+      <nav v-else-if="run.stageIndex === 0 && run.isExtractionMode" :inert="carrying">
+        <small>白手起步</small>
+        <span>铁片+布条→小刀 · 木板+绳子→木弓 · 木条束→木箭×4</span>
+        <button
+          v-if="canQuickCraftStarter"
+          class="active"
+          data-testid="run-quick-starter"
+          @click="runQuickCraftStarter"
+        >
+          一键制成并装备弓刀
         </button>
         <span class="push">#{{ run.seed }}</span>
       </nav>
@@ -726,7 +788,12 @@ defineExpose({
                 </div>
                 <img v-else :src="def(i).icon" :style="iconStyle(i)" draggable="false" alt="" />
                 <span class="caption">{{ name(i) }}</span>
-                <u v-if="!isBag(i)" class="val-tag" :class="{ gold: def(i).lootTier === 'contraband' }">◆{{ itemVal(i) }}</u>
+                <u
+                  v-if="!isBag(i) && !(run.isExtractionMode && run.stageIndex === 0)"
+                  class="val-tag"
+                  :class="{ gold: def(i).lootTier === 'contraband' }"
+                  >◆{{ itemVal(i) }}</u
+                >
                 <strong v-if="(i.count ?? 1) > 1">×{{ i.count }}</strong>
                 <em v-if="locked.has(i.uid)">锁</em>
                 <em v-else-if="i.durability!==undefined">耐 {{ i.durability }}</em>
@@ -830,7 +897,15 @@ defineExpose({
           <button @click="rotate">旋转</button>
           <button @click="toggleLock">{{ locked.has(selected) ? '解除锁定' : '锁定合成' }}</button>
           <button
-            v-if="!custom && run.stageIndex === 0 && !isBag(current) && run.exportItemToStash"
+            v-if="currentRepairInfo"
+            :disabled="!currentRepairInfo.hasMat"
+            data-testid="kit-repair-weapon"
+            @click="repairSelectedWeapon"
+          >
+            用{{ currentRepairInfo.matName }}修理 (+{{ currentRepairInfo.gain }})
+          </button>
+          <button
+            v-if="showMetaDrawerBtn && !isBag(current) && run.exportItemToStash"
             data-testid="kit-stow-stash"
             @click="stowSelectedToStash"
           >

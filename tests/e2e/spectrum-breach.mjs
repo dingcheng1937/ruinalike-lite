@@ -126,7 +126,8 @@ try {
   await page.getByTestId('settings-style-realistic').click();
   await page.getByRole('button', { name: '关闭' }).click();
 
-  // 3. Pick preset & enter 7x4 prep phase
+  // 3. Pick classic preset & enter 7x4 prep phase
+  await page.getByTestId('title-mode-classic').click();
   await page.getByTestId('title-preset-precision_exec').click();
   await page.getByTestId('spectrum-start-run').click();
   await page.getByTestId('run-prep').waitFor({ state: 'visible', timeout: 5000 });
@@ -224,8 +225,6 @@ try {
   // Carry the actual case into the next fight. A fresh fight must not inherit a held trigger.
   await page.getByTestId('run-to-draft').click();
   await page.getByTestId('run-draft-skip').click();
-  await page.getByTestId('run-shop').waitFor({ state: 'visible', timeout: 5000 });
-  await page.getByTestId('run-shop-leave').click();
   await page.getByTestId('run-route-0').click();
   await page.getByTestId('run-start-combat').click();
   await page.getByTestId('run-combat').waitFor();
@@ -263,10 +262,12 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
   await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByTestId('title-mode-extraction').click();
   const finalRecord = await playThreeBattles(page, runDir);
   await page.setViewportSize({ width: 900, height: 720 });
 
-  // The sci-fi preset has separate charge/release and continuous beam paths.
+  // The sci-fi preset has separate charge/release and continuous beam paths (classic mode).
+  await page.getByTestId('title-mode-classic').click();
   await page.getByTestId('title-preset-scifi_breaker').click();
   await page.getByTestId('spectrum-start-run').click();
   await page.getByTestId('run-start-combat').click();
