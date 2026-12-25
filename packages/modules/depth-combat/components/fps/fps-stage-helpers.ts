@@ -1,6 +1,7 @@
 import { PURSUIT_MS } from '../../../../combat-core/corridor-rooms';
 import { legY } from '../hud/fps-sprite-collider';
 import type { FirearmMotion } from '../../engine/firearm-motion';
+import { drawTrainingTarget, drawWoodBarrel } from './yard-art';
 import { drawMeleeGrip, drawMeleeTool, drawFists, drawInteraction, drawStrike } from './close-combat';
 import { axePoint } from '../../engine/drill-corridor';
 import { drawWrist, drawMeleeSight, drawResource } from './combat-instruments';
@@ -199,6 +200,10 @@ function tacticalLayout(
   const p = projectTacticalEnemy(
     (e.lanePosition ?? 0) - player.position, e.visualDistance, worldW, worldH, player.crouchProgress, engine.corridor ? .85 : 1.2,
   );
+  if (e.training) {
+    p.width *= e.training.size;
+    p.height *= e.training.size;
+  }
   let crouchDrop = 0;
   if (engine.corridor) {
     // Project both ends of the upright sprite with the same camera as the crate faces.
@@ -757,7 +762,8 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     const crouch = engine.tactical?.crouchProgress ?? 0;
     ctx.drillView.draw(spriteCtx, engine.corridor, crouch, vp, cam);
     const front = engine.frontEnemy;
-    if (front && front.distance > 0) ctx.drillView.drawFront(spriteCtx, engine.corridor, crouch, front.distance);
+    if (engine.corridor.yard) ctx.drillView.drawScale(spriteCtx,engine.corridor,crouch);
+    else if (front && front.distance > 0) ctx.drillView.drawFront(spriteCtx, engine.corridor, crouch, front.distance);
   } else if (engine.tactical) {
     drawTacticalCorridor(spriteCtx, worldW, worldH, engine.mutator?.atmosphere ?? 'standard', renderStyle, ctx.corridorTextures, engine.tactical, engine.room);
   }
@@ -792,6 +798,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     const e = l.enemy;
     const held = ctx.reactions?.get(e.uid);
     const pose = held ? (held.pose ??= {pose:l.pose,swayAngle:l.swayAngle,stride:l.stride}) : l;
+    if (e.training) return drawTrainingTarget(spriteCtx,{...l,swayAngle:pose.swayAngle});
     const enemyFog = computeSpriteFogFactor(e.visualDistance, atmSpec.fogDensity, fxCfg.spriteFogMax);
     spriteBank.drawSpriteTarget(
       spriteCtx,
@@ -915,6 +922,15 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       ...props.map((p) => ({ depth: p.prop.distance, draw: () => drawProp(p) })),
       ...layouts.map((l) => ({ depth: l.enemy.visualDistance, draw: () => drawEnemy(l) })),
     ];
+    const room = engine.corridor;
+    if (room?.yard) for (const {box,lift,roll} of room.yard.barrels.values()) {
+      const depth = box.z - room.z;
+      if (depth <= 0) continue;
+      const ground = projectTacticalGround(box.x-room.x,depth,worldW,worldH,engine.tactical.crouchProgress,.3);
+      const foot = rotateAnchor(room,ground.x,ground.y);
+      const top = rotateAnchor(room,ground.x,ground.y-ground.scale);
+      layers.push({ depth, draw:()=>drawWoodBarrel(spriteCtx,foot.x,foot.y,foot.y-top.y,lift,roll) });
+    }
     for (const layer of layers.sort((a, b) => b.depth - a.depth)) {
       spriteCtx.save();
       ctx.drillView?.clip(spriteCtx, layer.depth);
@@ -1001,9 +1017,10 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       engine.tactical?.guardHeld || w.paradigm==='melee')) {
     wrist = drawMeleeGrip(spriteCtx, width, height, engine.meleeSpec.kind, {
       guarding: !!engine.tactical?.guardHeld, charge: ctx.knifeThrustProgress ?? 0,
+      halfAngle: engine.meleeSpec[ctx.meleePose.heavy ? 'heavy' : 'light'].coneHalfAngleDeg,
       remaining: ctx.meleePose.remaining, heavy: ctx.meleePose.heavy,
       returnProgress: engine.meleeReturnProgress, reduced: !!ctx.reducedMotion, impact,
-    }, engine.knife, spriteBank.meleeGrip(engine.meleeSpec.kind));
+    }, engine.meleePercent, spriteBank.meleeGrip(engine.meleeSpec.kind));
     wrist.y += dy;
     nextMuzzle = { x: width/2, y: height };
   } else if (w.drawSeconds || w.id==='crossbow') {
@@ -1332,7 +1349,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     isEmpty: w.resType === 'ammo' && !!pool && pool.mag <= 0,
     isOutOfRange,
     hoverLabel,
-    knifeRatio: engine.maxKnife > 0 ? engine.knife / engine.maxKnife : 0,
+    knifeRatio: engine.meleePercent / 100,
     showKnifeArc: Boolean(
       engine.guardRemainingMs > 0 || (ctx.knifeThrustProgress ?? 0) > 0 || engine.grabbedByUid,
     ),

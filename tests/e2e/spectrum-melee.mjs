@@ -1,3 +1,4 @@
+import { exerciseYard } from './spectrum-yard.mjs';
 import { lockMouse, fireMouse, turnMouse } from './corridor-controls.mjs';
 // Run after pnpm build:spectrum. Exercise public controls only, in a fresh context.
 import assert from 'node:assert/strict';
@@ -27,8 +28,10 @@ try {
       return window.__fpsRunDebug();
     }, ms);
   const press = (key) => page.keyboard.press(key);
+  await open('?drill=yard');
+  await exerciseYard(page);
   // Compare the identities shown by the sight with the actual damage recipients.
-  for (const [slot, count] of [['1', 2], ['2', 3], ['3', 1]]) {
+  for (const [slot, count] of [['1', 3], ['2', 2], ['3', 1]]) {
     await open('?drill=squad&kit=melee&room=wide_hall');
     await ready();
     await step(16);
@@ -36,7 +39,8 @@ try {
     await press(slot);
     assert.deepEqual((await step(17)).combat.meleeTargets, []);
     await page.keyboard.down('w');
-    const before = (await step(790)).combat;
+    let before = (await step(790)).combat;
+    for (let i=0;slot==='3' && i<14 && !before.meleeTargets.length;i++) before=(await step(50)).combat;
     await page.keyboard.up('w');
     assert.equal(before.meleeTargets.length, count);
     await fireMouse(page);
@@ -88,13 +92,13 @@ try {
     await press('3');
     await page.keyboard.down('w');
     for (let i = 0; i < 16; i++) {
-      if ((await step(60)).combat.enemies[0].distance <= 1.86) break;
+      if ((await step(60)).combat.enemies[0].distance <= 1.63) break;
     }
-    await page.keyboard.up('w');
+    // At knife reach the enemy has begun its tell. Interrupt, then follow the knockback.
     await press('v');
     const hit = (await step(0)).combat;
     assert.equal(hit.knife, 58);
-    assert.equal(hit.meleeStopMs, reduced ? 0 : 50);
+    assert.equal(hit.meleeStopMs, reduced ? 0 : 100);
     assert.equal(hit.reacting.length, reduced ? 0 : 1);
     if (!reduced) await press('v');
     const feedback = (await step(16)).combat;
@@ -107,6 +111,7 @@ try {
     assert.equal(locked.tactical.guardHeld, false);
     assert.equal(locked.knife, 58);
     const follow = (await step(260)).combat;
+    await page.keyboard.up('w');
     assert.equal(follow.knife, reduced ? 58 : 56);
     assert.equal(follow.buffered, undefined);
     await step(115);
@@ -140,7 +145,7 @@ try {
   assert.equal((await step(0)).combat.stamina, 100);
   await page.mouse.down(right);
   await step(850);
-  assert.equal((await step(0)).combat.meleeCharge.cost, 45);
+  assert.equal((await step(0)).combat.meleeCharge.cost, 54);
   assert.ok(await page.getByTestId('melee-charge').isVisible());
   await page.keyboard.down('Space');
   await page.mouse.up(right);
@@ -153,7 +158,7 @@ try {
   await page.mouse.up(right);
   assert.equal((await step(0)).combat.stamina, 100);
   await page.keyboard.down('v');
-  assert.equal((await step(0)).combat.stamina, 82);
+  assert.equal((await step(0)).combat.stamina, 86);
   await step(400);
   await page.keyboard.up('v');
   assert.ok((await step(0)).combat.stamina >= 85);
@@ -178,14 +183,18 @@ try {
   await page.mouse.down(right);
   await step(850);
   await page.mouse.up(right);
-  assert.equal((await step(0)).combat.stamina, 55);
+  assert.equal((await step(0)).combat.stamina, 64);
+  await step(450);
+  await page.mouse.down(right);
+  await step(830);
+  await page.mouse.up(right);
   await step(450);
   for (let i = 0; i < 3; i++) {
     await press('v');
     await step(320);
   }
   const low = (await step(16)).combat;
-  assert.ok(low.stamina >= 5 && low.stamina < 18);
+  assert.ok(low.stamina >= 5 && low.stamina < 14);
   assert.match(await page.getByTestId('melee-hud').innerText(), /仅可精防/);
   await press('v');
   assert.match((await step(16)).combat.meleeWarning, /体力不足/);
@@ -221,7 +230,7 @@ try {
         } else if (!c.recoveringMelee) {
           if (c.meleeCharge) {
             if (c.meleeCharge.power === 1 && c.meleeTargets.length) await page.mouse.up(right);
-          } else if (c.activeWeaponId === 'hand_axe' && c.knife >= 6 && c.stamina >= 45) {
+          } else if (c.activeWeaponId === 'hand_axe' && c.knife >= 6 && c.stamina >= 54) {
             await page.mouse.down(right);
           } else if (c.meleeTargets.length) await fireMouse(page);
         }

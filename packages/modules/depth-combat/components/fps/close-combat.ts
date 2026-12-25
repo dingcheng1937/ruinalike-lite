@@ -134,6 +134,7 @@ function drawGripLayers(c: Ink, layers: GripLayers, tilt: number, durability: nu
 type Tool = 'knife' | 'axe' | 'pipe';
 type GripPose = { x: number; y: number; tilt: number; scale: number };
 type GripMotion = {
+  halfAngle?: number;
   guarding: boolean;
   charge: number;
   remaining: number;
@@ -173,22 +174,24 @@ export function meleeGripPose(kind: Tool, halfWidth: number, motion: GripMotion)
   const ready = blendGrip(rest, drawn, ease(charge));
   if (remaining <= 0 || returnProgress >= 1) return ready;
 
+  const angle = motion.halfAngle ?? (kind === 'axe' ? 42 : 27);
+  const sweep = Math.sin(angle * Math.PI/180) * Math.min(halfWidth,510);
   let contact: GripPose, follow: GripPose;
   if (knife) {
     contact = { x: 82, y: heavy ? 414 : 431, tilt: -.29, scale: heavy ? .76 : .82 };
     follow = { ...contact, x: 72, y: contact.y - 9, scale: contact.scale - .035 };
   } else if (kind === 'axe') {
     contact = { x: 195, y: heavy ? 462 : 485, tilt: -.6, scale: 1.05 };
-    follow = { x: heavy ? 56 : 88, y: heavy ? 566 : 533, tilt: heavy ? -1.04 : -.92, scale: 1.11 };
+    follow = { x: 170 - sweep, y: heavy ? 586 : 559, tilt: -1.16 - sweep/1600, scale: 1.11 };
   } else {
     contact = { x: 231, y: heavy ? 441 : 466, tilt: -1.01, scale: 1.04 };
-    follow = { x: heavy ? -80 : -36, y: 488, tilt: -1.09, scale: 1.1 };
+    follow = { x: 153 - sweep, y: 488, tilt: -1.09, scale: 1.1 };
   }
   // Pause the contact pose with the hit. Keep the return independent of that hold.
-  const travel = ease((1 - remaining) * 5);
+  const travel = 1 - (1 - unit((1 - remaining) * (knife ? 7 : 5.5))) ** 3;
   const swing = blendGrip(contact, follow, reduced ? travel * .38 : travel);
   const t = unit(returnProgress);
-  const pose = blendGrip(swing, ready, knife ? 1 - (1 - t) ** 3 : t * (2 - t));
+  const pose = blendGrip(swing, ready, knife ? 1 - (1 - t) ** 4 : t * (2 - t));
   if (!reduced && !knife) {
     const arc = Math.sin(Math.PI * t);
     pose.y += arc * (kind === 'axe' ? -69 : 45);

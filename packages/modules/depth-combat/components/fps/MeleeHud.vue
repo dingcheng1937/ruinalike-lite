@@ -17,7 +17,7 @@ const message = computed(() => {
   const { warning, charge, result, guard } = props.state;
   if (warning) return warning;
   if (charge) {
-    if (current.value < MELEE.heavy) return `重击需 ${MELEE.heavy}`;
+    if (current.value < charge.minimum) return `重击需 ${charge.minimum}`;
     if (charge.recovering) return '收招中';
     if (!charge.ready) return '蓄力中';
     const label = charge.power === 1 ? '满蓄' : charge.limited ? '体力受限' : '重击';

@@ -1,4 +1,4 @@
-import { AXE, DEFENSE_LOCK, FIST, KNIFE, MELEE, chargedStrike, meleeCharge, sweepMelee, type Strike } from './melee.ts';
+import { ATTACK_COST, AXE, DEFENSE_LOCK, FIST, KNIFE, MELEE, chargedStrike, meleeCharge, sweepMelee, type Strike } from './melee.ts';
 import { projectTacticalEnemy, TACTICAL_LANE_WIDTH, TACTICAL_ROOMS, type TacticalRoom } from '../../../combat-space/tactical-projection.ts';
 import { RETREAT_MS, type CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
 import { DrillCorridor, axePoint } from './drill-corridor.ts';
@@ -145,6 +145,14 @@ export class FpsArenaEngine {
     if (item) item.durability = value;
     else this.knifeReserve = value;
   }
+  readonly equipmentCaps = new Map<string,number>();
+  get meleeDurabilityMax() {
+    if (this.alternateMelee) return 60;
+    const blade = this.fieldEquipment && this.blade;
+    return blade ? this.equipmentCaps.get(blade.uid) ?? this.maxKnife : this.maxKnife;
+  }
+  get meleePercent() { return Math.max(0, Math.min(100, Math.round(100 * this.knife / Math.max(1,this.meleeDurabilityMax)))) }
+  get attackCost() { return ATTACK_COST[this.meleeSpec.kind] }
   get canFinish() { return this.meleeSpec.kind === 'knife' && this.knife >= 18 }
   get meleeName() { return this.activeSpecs[this.blade?.id ?? 'combat_knife']?.short ?? '小刀' }
 
@@ -1099,7 +1107,7 @@ export class FpsArenaEngine {
 
   get meleeCharge() {
     if (this.chargeStartMs === undefined) return;
-    return meleeCharge(this.elapsedMs - this.chargeStartMs, this.stamina, this.recoveringMelee);
+    return meleeCharge(this.elapsedMs - this.chargeStartMs, this.stamina, this.recoveringMelee, this.meleeSpec.kind);
   }
 
   beginMeleeCharge() {
@@ -1121,7 +1129,7 @@ export class FpsArenaEngine {
     this.cancelMeleeCharge();
     if (!charge) return [];
     if (!charge.ready) {
-      if (this.stamina < MELEE.heavy) this.warnMelee(`体力不足 · 重击需 ${MELEE.heavy}`);
+      if (this.stamina < this.attackCost.heavy) this.warnMelee(`体力不足 · 重击需 ${this.attackCost.heavy}`);
       return [];
     }
     return this.strikeMelee('thrust', charge);
@@ -1143,7 +1151,7 @@ export class FpsArenaEngine {
       this.warnMelee('耐久不足');
       return [];
     }
-    const staminaCost = weak ? MELEE.fist : charge?.cost ?? (mode === 'light' ? MELEE.light : MELEE.heavy);
+    const staminaCost = weak ? MELEE.fist : charge?.cost ?? (mode === 'light' ? this.attackCost.light : this.attackCost.heavy);
     if (this.stamina < staminaCost) {
       this.warnMelee(`体力不足 · 需 ${staminaCost}`);
       return [];
@@ -1154,14 +1162,19 @@ export class FpsArenaEngine {
     this.meleeReadyMs = this.elapsedMs + action.recoveryMs;
     const lock = weak ? 0 : DEFENSE_LOCK[this.meleeSpec.kind][mode];
     this.defenseReadyMs = this.elapsedMs + Math.min(action.recoveryMs, lock);
-    const { targets, box } = sweepMelee(action, this.livingEnemies, this.tactical.position, this.corridor);
+    const { targets, box, obstacles } = sweepMelee(action, this.livingEnemies, this.tactical.position, this.corridor);
     const cost = targets.length || box ? action.hitCost : action.missCost;
     this.knife = Math.max(0, this.knife - cost);
-    if (box) return [{...this.strikeBox(box.bay, weak ? 12 : mode === 'thrust' ? 65 : 40),
-      isQuickKnife:true, meleeStopMs:action.hitstopMs}];
-    if (!targets.length) return [{ kind:'safe', label:weak ? '挥空' : mode === 'thrust' ? '空刺' : '挥刀',
-      color:'#cbd5e1', isQuickKnife:true, sfx:mode === 'thrust' ? 'stab' : 'slash' }];
-    const events = targets.map(({foe, distance}, i) => {
+    const p = this.corridor;
+    const yard = p?.yard;
+    const strike = yard?.beginStrike(staminaCost,cost);
+    // Capture all flight paths before applying knockback or breaking a box.
+    const flights = new Map<number,number>();
+    if (p && yard) for (const hit of obstacles) {
+      const barrel = hit.box && yard.barrels.get(hit.box.bay);
+      if (barrel) flights.set(barrel.box.bay,yard.launch(p,barrel,this.livingEnemies,action.damage));
+    }
+    const events: ArenaEvent[] = targets.map(({foe, distance}, i) => {
       if (!i) return this.primaryStrike(foe, mode, action, distance);
       const dealt = Math.min(foe.hp, this.healthDamage(Math.round(action.damage * action.pierceFalloff[i-1]), foe));
       foe.hp -= dealt;
@@ -1171,6 +1184,23 @@ export class FpsArenaEngine {
       return {kind:'hit' as const, enemyUid:foe.uid, dmg:dealt, label:'扫击 −'+dealt,
         color:'#cbd5e1', isQuickKnife:true, meleeStopMs:action.hitstopMs};
     });
+    if (strike) strike.hits = events.map((ev,i) => ({ name:targets[i].foe.spec.name, damage:ev.dmg ?? 0 }));
+    if (p) for (const {box:cover} of obstacles) {
+      const metres = cover && flights.get(cover.bay);
+      let event: ArenaEvent;
+      if (cover && metres === undefined) {
+        const before = p.integrity(cover.bay);
+        event = this.strikeBox(cover.bay, weak ? 12 : mode === 'thrust' ? 65 : 40);
+        strike?.contacts.push({name:p.solid(cover) ? '木箱' : '木箱破碎',damage:before-p.integrity(cover.bay)});
+      } else {
+        const label = cover ? '木桶' : '触墙';
+        event = {kind:'hit',hitSource:'wood',label,color:'#ffa362'};
+        strike?.contacts.push({name:label,metres});
+      }
+      events.push({...event, isQuickKnife:true, meleeStopMs:action.hitstopMs});
+    }
+    if (!events.length) events.push({ kind:'safe', label:weak ? '挥空' : mode === 'thrust' ? '空刺' : '挥刀',
+      color:'#cbd5e1', isQuickKnife:true, sfx:mode === 'thrust' ? 'stab' : 'slash' });
     this.checkVictory();
     return events;
   }
@@ -1190,8 +1220,9 @@ export class FpsArenaEngine {
     const charge = this.meleeCharge;
     const action = this.meleeAction(charge ? 'thrust' : 'light');
     const sweep = sweepMelee(action, this.livingEnemies, this.tactical?.position ?? 0, this.corridor);
-    const cost = action === FIST ? MELEE.fist : charge?.cost ?? MELEE.light;
-    const ready = this.knife >= action.hitCost && !this.recoveringMelee && !this.tactical?.guardHeld && this.stamina >= cost &&
+    const cost = action === FIST ? MELEE.fist : charge?.cost ?? this.attackCost.light;
+    const ready = !this.interaction && !this.grabbedByUid && !this.corridor?.dodging &&
+      this.knife >= action.hitCost && !this.recoveringMelee && !this.tactical?.guardHeld && this.stamina >= cost &&
       (!charge || charge.ready);
     return { action, ready, ...sweep };
   }
@@ -1670,9 +1701,9 @@ export class FpsArenaEngine {
       return true;
     }
     if (weapon.resType === 'durability') {
-      if (this.knife < 2 || this.stamina < MELEE.light) return false;
+      if (this.knife < 2 || this.stamina < this.attackCost.light) return false;
       this.knife = Math.max(0, this.knife - 2);
-      this.stamina -= MELEE.light;
+      this.stamina -= this.attackCost.light;
       return true;
     }
     if (weapon.resType === 'consumable') {
@@ -2552,7 +2583,7 @@ export class FpsArenaEngine {
     const wasClear = p.cleared;
     const events = this.stepCombat(dtSec, clockSec * 1000);
     // Damage, death and the last kill take precedence over both exit clocks.
-    if (this.outcome || p.cleared !== wasClear || this.grabbedByUid) return events;
+    if (p.yard || this.outcome || p.cleared !== wasClear || this.grabbedByUid) return events;
     const outcome = p.updateExit(from, clockSec * 1000);
     if (outcome) {
       this.outcome = outcome;
@@ -2574,11 +2605,12 @@ export class FpsArenaEngine {
     const priorDepths = corridor && this.enemies.map(e => corridor.z + e.distance);
     if (this.tactical && !this.grabbedByUid) {
       if (corridor) {
-        const dz = corridor.advance(this.tactical, this.drawTime>0&&!corridor.dodging ? dtSec*(this.activeWeapon.linkedPart==='sling'?.88:.62) : dtSec, this.frontEnemy?.distance);
+        const dz = corridor.advance(this.tactical, this.drawTime>0&&!corridor.dodging ? dtSec*(this.activeWeapon.linkedPart==='sling'?.88:.62) : dtSec, this.frontEnemy?.distance ?? (corridor.yard ? corridor.yard.room.forwardWall-corridor.z : Infinity));
         this.shiftPlayerDepth(dz);
-        corridor.updatePursuit(dz, clockMs);
+        if (corridor.yard) corridor.yard.advance(dtSec);
+        else corridor.updatePursuit(dz, clockMs);
       } else this.tactical.step(dtSec);
-      this.coordinateSquad(this.tactical, dtSec);
+      if (!corridor?.yard) this.coordinateSquad(this.tactical, dtSec);
     }
     const moved = this.tactical && priorPosition !== this.tactical.position;
     this.playerInvulnMs = Math.max(0, this.playerInvulnMs - dtMs);
@@ -2702,7 +2734,7 @@ export class FpsArenaEngine {
         foe.stunMs = Math.max(0, foe.stunMs - dtMs);
         continue;
       }
-      if (this.blindMs > 0) continue;
+      if (foe.training || this.blindMs > 0) continue;
 
       // Regenerator elite heals steadily unless suppressed by burn or freeze
       if (
@@ -2900,11 +2932,9 @@ export class FpsArenaEngine {
         const weapon = this.enemyMelee(foe);
         if (weapon && !pursuit && !smash && !foe.spec.ranged && !planned.isGrab) {
           const heavy = planned.windupKind === 'heavy';
-          const action = heavy ? weapon.heavy : weapon.light;
-          const base = heavy ? AXE.heavy : AXE.light;
-          // The existing attack sequence sets the tell and contact time.
-          // Scale the locked arc relative to the original axe, not player damage.
-          planned.halfWidth *= Math.sqrt(action.coneHalfAngleDeg / base.coneHalfAngleDeg);
+          // Enemy tells have independent widths from the player sweep.
+          const arc = weapon.kind === 'knife' ? 6 : weapon.kind === 'pipe' ? (heavy ? 27 : 55) : (heavy ? 21 : 32);
+          planned.halfWidth *= Math.sqrt(arc / (heavy ? 21 : 32));
           planned.name = weapon.kind === 'axe' ? (heavy ? '蓄力重劈' : '斜劈')
             : weapon.kind === 'knife' ? (heavy ? '突刺' : '挥刀') : (heavy ? '重砸' : '横扫');
         }
@@ -3148,7 +3178,9 @@ export class FpsArenaEngine {
     foe.tacticalAttack = undefined;
     const armed = !attack?.isGrab && !attack?.pursuit && this.enemyMelee(foe);
     const move = attack?.windupKind === 'heavy' ? 'heavy' : 'light';
-    const reach = armed ? 1.12 * armed[move].reach / AXE[move].reach : 1.12;
+    // Enemy lunges retain their own reach at the end of the approach.
+    const lunge = armed && armed.kind === 'knife' ? (move === 'heavy' ? 2.95 : 2.75) : armed && armed[move].reach;
+    const reach = lunge ? 1.12 * lunge / AXE[move].reach : 1.12;
     const tooFar = this.corridor
       ? Math.hypot(foe.distance, (foe.lanePosition ?? 0) - this.corridor.x) > reach ||
         !this.corridor.reachable(foe)
@@ -3342,7 +3374,7 @@ export class FpsArenaEngine {
   }
 
   private checkVictory(): void {
-    if (this.interaction) return;
+    if (this.corridor?.yard || this.interaction) return;
     if (this.grabbedByUid && !this.enemies.some(e => e.uid === this.grabbedByUid && e.hp > 0)) this.clearGrab();
     if (!this.outcome && this.enemies.length > 0 && this.enemies.every((e) => e.hp <= 0)) {
       if (this.corridor?.room) {

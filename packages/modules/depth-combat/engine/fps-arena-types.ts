@@ -132,6 +132,8 @@ export interface ArenaIncomingAxe {
 }
 
 export interface ArenaEnemy extends TargetStatusState {
+  training?: { kind: 'straw' | 'armored' | 'giant' | 'post' | 'bag'; size: number };
+
   damageTakenMult?: number;
   weakpointMarked?: boolean;
   coverBay?: number;

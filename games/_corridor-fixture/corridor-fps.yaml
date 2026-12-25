@@ -206,8 +206,8 @@ weapons:
       parryCost: 2
       parryWindowMs: 260
       light:
-        reach: 2.75
-        wallReach: 2.4
+        reach: 1.49
+        wallReach: 1.49
         coneHalfAngleDeg: 6
         sweepSteps: 13
         damage: 18
@@ -219,8 +219,8 @@ weapons:
         recoveryMs: 300
         pierceFalloff: []
       heavy:
-        reach: 2.95
-        wallReach: 2.7
+        reach: 1.69
+        wallReach: 1.69
         coneHalfAngleDeg: 6
         sweepSteps: 5
         damage: 38
@@ -278,7 +278,7 @@ weapons:
       light:
         reach: 2.85
         wallReach: 2.55
-        coneHalfAngleDeg: 32
+        coneHalfAngleDeg: 51
         sweepSteps: 13
         damage: 39
         stance: 18
@@ -289,10 +289,11 @@ weapons:
         recoveryMs: 560
         pierceFalloff:
           - 0.45
+          - 0.3
       heavy:
         reach: 3
         wallReach: 2.8
-        coneHalfAngleDeg: 21
+        coneHalfAngleDeg: 42
         sweepSteps: 5
         damage: 86
         stance: 44
@@ -301,7 +302,7 @@ weapons:
         missCost: 0
         hitstopMs: 100
         recoveryMs: 850
-        pierceFalloff: [0.45]
+        pierceFalloff: [0.45, 0.3]
   steel_pipe:
     id: steel_pipe
     tab: 0
@@ -349,7 +350,7 @@ weapons:
       light:
         reach: 3.15
         wallReach: 2.95
-        coneHalfAngleDeg: 55
+        coneHalfAngleDeg: 34
         sweepSteps: 13
         damage: 23
         stance: 26
@@ -360,7 +361,6 @@ weapons:
         recoveryMs: 480
         pierceFalloff:
           - 0.8
-          - 0.55
       heavy:
         reach: 3.25
         wallReach: 3

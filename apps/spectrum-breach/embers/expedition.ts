@@ -379,6 +379,7 @@ export class Expedition extends Workshop {
       knife: this.knife,
       fieldEquipment: true,
     });
+    for (const item of this.gear) if (item.id === 'combat_knife') arena.equipmentCaps.set(item.uid,this.max(item));
     arena.firstGuardSpent = this.state.firstGuard;
     arena.firstAimSpent = this.state.firstAim;
     if (this.remaining) restoreEnemies(arena, this.remaining);

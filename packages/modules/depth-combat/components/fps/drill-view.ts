@@ -66,7 +66,7 @@ export class DrillView {
     if (key !== this.cache) {
       this.cache = key;
       this.cover = [];
-      this.scene.draw(p, p.bays, 0, {
+      this.scene.draw(p, p.yard ? p.bays.filter(b=>!p.yard?.barrels.has(b.bay)) : p.bays, 0, {
         x: (640 - left) * sx,
         y: (360 - top) * sy,
         focal: focal * sx,
@@ -149,7 +149,27 @@ export class DrillView {
     const key = [p.cleared, p.revision, p.x, p.z].join('/');
     if (key === this.rearKey) return;
     this.rearKey = key;
-    this.rear.draw(p, [...p.bays].reverse(), 0, undefined, true);
+    this.rear.draw(p, p.bays.filter(b=>!p.yard?.barrels.has(b.bay)).reverse(), 0, undefined, true);
+  }
+
+  drawScale(ctx: CanvasRenderingContext2D, p:DrillCorridor, crouch:number) {
+    const eye = CORRIDOR_CAMERA_SPEC.eyeY-.47*crouch;
+    for (let z=12;z>=-2;z--) {
+      const d=z-p.z;
+      if (d<.5) continue;
+      const point=(x:number)=>rotateAnchor(p,640+(x-p.x)*focal/d,720*.43+eye*focal/d);
+      const left=point(-1), right=point(1);
+      ctx.save();
+      this.clip(ctx,d);
+      ctx.strokeStyle='#ebca80aa';
+      ctx.lineWidth= Math.max(1,6/d);
+      ctx.beginPath();ctx.moveTo(left.x,left.y);ctx.lineTo(right.x,right.y);ctx.stroke();
+      ctx.fillStyle='#ffe2a3';
+      ctx.font='bold '+Math.max(10,130/d*left.scale)+'px monospace';
+      ctx.textAlign='right';
+      ctx.fillText(z+' m',left.x-6,left.y);
+      ctx.restore();
+    }
   }
 
   drawFront(ctx: CanvasRenderingContext2D, p: DrillCorridor, crouch: number, distance: number) {

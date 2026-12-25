@@ -1,3 +1,4 @@
+import type { MeleeYard } from './melee-yard.ts';
 import {
   BAY,
   CorridorMovement,
@@ -11,6 +12,7 @@ import {
 
 /** The player and boxes use world metres. Arena distances stay relative to the player. */
 export class DrillCorridor extends CorridorMovement {
+  yard?: MeleeYard;
   bays: Crate[] = [];
   boxes: Crate[] = [];
   revision = 0;
@@ -27,7 +29,7 @@ export class DrillCorridor extends CorridorMovement {
   }
   damageBox(bay: number, amount: number) {
     const box = this.boxAt(bay);
-    if (!this.solid(box)) return false;
+    if (!this.solid(box) || this.yard?.barrels.has(bay)) return false;
     this.damage.set(bay, Math.min(100, 100 - this.integrity(bay) + amount));
     this.revision++;
     this.debris = { box, age: 0 };
@@ -41,14 +43,19 @@ export class DrillCorridor extends CorridorMovement {
 
   // Segment against solid crate volumes. The nearest entry wins from either side.
   trace(x: number, z: number, tx: number, tz: number, y = 0.5, ty = y) {
+    return this.firstCover(x, z, tx, tz, y, ty)?.box;
+  }
+
+  firstCover(x: number, z: number, tx: number, tz: number, y = .5, ty = y, ignore?: Crate, padding = 0) {
     let first = Infinity;
     let hit: Crate | undefined;
     for (const b of this.boxes) {
+      if (b === ignore) continue;
       let lo = 0,
         hi = 1;
       for (const [origin, delta, min, max] of [
-        [x, tx - x, b.x - b.half, b.x + b.half],
-        [z, tz - z, b.z - b.half, b.z + b.half],
+        [x, tx - x, b.x - b.half - padding, b.x + b.half + padding],
+        [z, tz - z, b.z - b.half - padding, b.z + b.half + padding],
         [y, ty - y, 0, b.height],
       ]) {
         if (Math.abs(delta) < 1e-8) {
@@ -68,7 +75,7 @@ export class DrillCorridor extends CorridorMovement {
         hit = b;
       }
     }
-    return hit;
+    return hit && { box: hit, fraction: first };
   }
 
   frontTarget(e: ArenaEnemy, others: ArenaEnemy[]) {
@@ -100,7 +107,7 @@ export class DrillCorridor extends CorridorMovement {
   }
 
   push(e: ArenaEnemy, distance: number) {
-    if (e.grabMissMs) return;
+    if (e.grabMissMs || e.training?.kind === 'bag' || e.training?.kind === 'post') return;
     const box = this.pushObstacle(e, distance);
     e.distance = box ? Math.max(e.distance, box.z - box.half - 0.26 - this.z) : distance;
   }

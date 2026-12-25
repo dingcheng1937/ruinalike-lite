@@ -494,7 +494,7 @@ test('light slash vs hold thrust bonus in recovery window', () => {
   assert.equal(c.knife, k0 - 2);
 
   c.elapsedMs += 300;
-  f.distance = 2.0;
+  f.distance = 1.5;
   f.recoveryMs = 500;
   const thrustEv = c.triggerQuickKnife('thrust');
   assert.equal(thrustEv[0].dmg, Math.round(38 * 1.35));
@@ -1493,7 +1493,7 @@ test('yaw, tip distance and depleted guard respect contact geometry', () => {
   assert.equal(c.knife,100);
   p.yaw = 0;
   e.lanePosition = 0;
-  e.distance = 2.6;
+  e.distance = 1.42;
   c.elapsedMs += 300;
   assert.equal(c.triggerQuickKnife()[0].dmg,16);
   c.elapsedMs += 300;

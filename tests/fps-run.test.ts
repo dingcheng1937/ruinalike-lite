@@ -565,7 +565,7 @@ function preparedMelee() {
   const foe = arena.enemies[0];
   foe.hp = 500;
   foe.stance = 500;
-  foe.distance = 2;
+  foe.distance = 1.6;
   foe.lanePosition = 0;
   return { arena, foe };
 }
@@ -630,7 +630,7 @@ test('weapon lockout blocks either dodge chord order, never movement, and surviv
 });
 
 test('melee preview matches the actual knife, axe and pipe sweep, including cover', () => {
-  for (const [slot,count,heavyCount] of [[0,2,2],[1,3,2],[2,1,1]]) {
+  for (const [slot,count,heavyCount] of [[0,3,3],[1,2,2],[2,1,1]]) {
     for (const heavy of [false,true]) {
       const { arena:a, foe } = preparedMelee();
       a.selectSlot(slot);
@@ -642,7 +642,7 @@ test('melee preview matches the actual knife, axe and pipe sweep, including cove
       assert.ok(preview.ready);
       assert.equal(preview.targets.length,heavy?heavyCount:count);
       const events=heavy?a.releaseMeleeCharge():a.triggerQuickKnife();
-      assert.deepEqual(events.map(e=>e.enemyUid),preview.targets.map(t=>t.foe.uid));
+      assert.deepEqual(events.filter(e=>e.enemyUid).map(e=>e.enemyUid),preview.targets.map(t=>t.foe.uid));
       assert.ok(!a.meleePreview().ready);
       assert.equal(before-a.knife,preview.action.hitCost);
     }
@@ -650,8 +650,8 @@ test('melee preview matches the actual knife, axe and pipe sweep, including cove
   const {arena:a,foe}=preparedMelee();
   const p=a.corridor!,box=p.boxAt(0);
   p.x=foe.lanePosition=box.x;
-  p.z=box.z-1.3;
-  foe.distance=2.4;
+  p.z=box.z-.9;
+  foe.distance=1.6;
   a.enemies=[foe];
   assert.equal(a.meleePreview().targets.length,0);
   assert.equal(a.meleePreview().box?.bay,0);
@@ -664,7 +664,7 @@ test('melee preview matches the actual knife, axe and pipe sweep, including cove
 test('a knife thrust stops at the nearest body even with the rear enemy listed first', () => {
   for (const heavy of [false, true]) {
     const { arena, foe } = preparedMelee();
-    const rear = { ...foe, uid: 'rear', distance: 2.5 };
+    const rear = { ...foe, uid: 'rear', distance: 1.65 };
     arena.enemies = [rear, foe];
     if (heavy) {
       arena.beginMeleeCharge();
@@ -692,23 +692,23 @@ test('charge scales one player strike, capped by time and available stamina', ()
     assert.equal(arena.stamina, stamina - (preview.ready ? preview.cost : 0));
     assert.equal(arena.knife, knife - (preview.ready ? 4 : 0));
     assert.equal(arena.meleeSpec.heavy.damage, 38);
-    return { damage: events[0]?.dmg, push: foe.distance - 2, preview };
+    return { damage: events[0]?.dmg, push: foe.distance - 1.6, preview };
   };
   assert.equal(strike(219).damage, undefined);
   assert.equal(strike(900, 21).damage, undefined);
   const min = strike(220);
   const mid = strike(510);
   const full = strike(800);
-  assert.deepEqual([min.preview.cost, mid.preview.cost, full.preview.cost], [30, 38, 45]);
+  assert.deepEqual([min.preview.cost, mid.preview.cost, full.preview.cost], [24, 30, 36]);
   assert.ok(min.damage! < mid.damage! && mid.damage! < full.damage!);
   assert.ok(min.push < mid.push && mid.push < full.push && full.push > .72);
   assert.ok(Math.abs(full.push - 1.08) < .001);
   assert.deepEqual(strike(5000), full);
-  const capped = strike(800, 34);
+  const capped = strike(800, 28);
   assert.ok(capped.preview.limited);
   assert.ok(capped.damage! < mid.damage! && capped.damage! > min.damage!);
   assert.ok(capped.push < mid.push && capped.push > min.push);
-  assert.equal(capped.preview.cost, 34);
+  assert.equal(capped.preview.cost, 28);
 });
 
 test('misses and multi-target hits pay once, rejected swings do not consume durability', () => {
@@ -717,12 +717,12 @@ test('misses and multi-target hits pay once, rejected swings do not consume dura
   const knife = c.knife;
   foe.distance = 9;
   c.triggerQuickKnife();
-  assert.equal(c.stamina, 82);
+  assert.equal(c.stamina, 76);
   assert.equal(c.knife, knife);
   c.elapsedMs += 560;
   foe.distance = 2;
   c.enemies.push({ ...foe, uid: 'second', distance: 2.2 });
-  c.stamina = 18;
+  c.stamina = 24;
   assert.equal(c.triggerQuickKnife().length, 2);
   assert.equal(c.stamina, 0);
   c.elapsedMs += 560;
@@ -838,7 +838,7 @@ test('normal supplies sustain a no-shot run via every second-stage encounter', (
             const { targets, box } = a.meleePreview();
             if (a.meleeCharge) {
               if (a.meleeCharge.power === 1 && targets.length) a.releaseMeleeCharge();
-            } else if (a.stamina >= 45 && a.knife >= 6 && a.meleeSpec.kind === 'axe') {
+            } else if (a.stamina >= a.attackCost.full && a.knife >= 6 && a.meleeSpec.kind === 'axe') {
               a.beginMeleeCharge();
             } else if (targets.length || box) a.triggerQuickKnife();
           }

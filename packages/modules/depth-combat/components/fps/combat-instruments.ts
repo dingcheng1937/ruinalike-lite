@@ -25,11 +25,13 @@ export function drawCondition(c: Ink, durability: number, tilt: number) {
   c.save();
   c.translate(0, -103);
   c.rotate(clamp(tilt, -.22, .22) - tilt);
-  panel(c, 40, 42);
+  panel(c, 64, 44);
+  c.fillStyle = '#495664';
+  c.fillRect(-25, 11, 50, 5);
   c.fillStyle = durability < 10 ? '#ff9168' : '#ffd591';
-  c.fillRect(-12, -14, 24, 3);
+  c.fillRect(-25, 11, durability * .5, 5);
   c.textAlign = 'center';
-  c.fillText(String(durability), 0, 4, 35);
+  c.fillText(durability+'%', 0, -4, 52);
   c.restore();
 }
 
@@ -118,77 +120,58 @@ export function drawWrist(
 }
 
 export function drawMeleeSight(c: Ink, engine: FpsArenaEngine, width: number, height: number) {
-  const { action, targets, ready } = engine.meleePreview();
-  const active = targets.length > 0;
+  const { action, targets, obstacles, ready } = engine.meleePreview();
+  const stab = action.coneHalfAngleDeg < 10;
   const charged = !!engine.meleeCharge;
-  const single = action.pierceFalloff.length === 0;
-  const span = Math.min(width * 0.25, (height * 0.31 * action.coneHalfAngleDeg) / 55);
-  const base = charged ? 35 : 18;
+  const half = action.coneHalfAngleDeg * Math.PI / 180;
+  const radius = Math.min(height * .32,width * .24);
+  const span = radius * Math.sin(half);
+  const base = charged ? 37 : 24;
+  const curve = (x:number) => base - .22*(radius-Math.sqrt(Math.max(0,radius*radius-x*x)));
   const path = new Path2D();
-  const ticks = new Path2D();
-  if (single) {
-    const y = charged ? 28 : 7;
-    path.moveTo(0, -y - 12);
-    path.lineTo(0, -y);
-    path.moveTo(0, y);
-    path.lineTo(0, y + 9);
-    if (active) {
-      ticks.moveTo(-4, -y - 7);
-      ticks.lineTo(0, -y - 12);
-      ticks.lineTo(4, -y - 7);
-    }
+  const marks = new Path2D();
+  const stops = new Path2D();
+  if (stab) {
+    const y = charged ? 28 : 8;
+    path.moveTo(-5,-y-7); path.lineTo(0,-y-14); path.lineTo(5,-y-7);
+    path.moveTo(0,-y-14); path.lineTo(0,-y);
+    path.moveTo(0,y); path.lineTo(0,y+10);
   } else {
-    const gap = charged ? 27 : 8;
-    const curve = (t: number) => base + 13 - 20 * t * t;
-    for (const side of [-1, 1]) {
-      path.moveTo(side * gap, curve(gap / span));
-      path.quadraticCurveTo(
-        (side * (span + gap)) / 2,
-        base + 13 - (20 * gap) / span,
-        side * span,
-        curve(1),
-      );
-      path.lineTo(side * span, curve(1) - 8);
-    }
-    const yaw = engine.corridor?.yaw ?? 0;
-    const x = engine.corridor?.x ?? 0;
-    const marked: number[] = [];
-    for (const { foe } of targets) {
-      const angle = (Math.atan2((foe.lanePosition ?? 0) - x, foe.distance) * 180) / Math.PI - yaw;
-      const t = clamp(angle / action.coneHalfAngleDeg, -1, 1);
-      // Stack ticks for enemies in the same lane without shifting their bearing.
-      const markX = span * t;
-      const y = curve(t) + 14 * marked.filter(px => Math.abs(px - markX) < 6).length;
-      marked.push(markX);
-      ticks.moveTo(markX, y - 5);
-      ticks.lineTo(markX + 2 * t, y + 5);
+    path.moveTo(-span,curve(span)-8);
+    for (let i=-30;i<=30;i++) path.lineTo(span*i/30,curve(span*i/30));
+    path.lineTo(span,curve(span)-8);
+  }
+  for (const group of [targets,obstacles]) {
+    const marked:number[] = [];
+    for (const {angle} of group) {
+      const x = radius*Math.sin(clamp(angle,-half,half));
+      const y = curve(x) + marked.filter(px=>Math.abs(px-x)<12).length*12;
+      marked.push(x);
+      if (group === targets) {
+        marks.moveTo(x,y-6); marks.lineTo(x,y+5);
+      } else {
+        stops.moveTo(x-8,y+9); stops.lineTo(x+8,y+9);
+        stops.moveTo(x-5,y+14); stops.lineTo(x+5,y+14);
+      }
     }
   }
   c.save();
-  c.translate(width / 2, height / 2);
-  if (!active) {
-    const scale = charged ? 0.82 : 0.46;
-    c.scale(scale, scale);
-    c.globalAlpha = 0.42;
-  }
+  c.translate(width/2,height/2);
   c.lineCap = 'round';
-  if (!ready) c.setLineDash([4, 6]);
-  c.strokeStyle = '#08161b';
-  c.lineWidth = 4;
-  c.stroke(path);
-  c.strokeStyle = ready ? '#abfff1' : '#bfced2';
-  c.lineWidth = 2;
-  c.stroke(path);
+  if (!targets.length && !obstacles.length && !charged) c.globalAlpha = .45;
+  function paint(shape:Path2D,color:string,size:number) {
+    c.strokeStyle='#101416'; c.lineWidth=size+3; c.stroke(shape);
+    c.strokeStyle=color; c.lineWidth=size; c.stroke(shape);
+  }
+  if (!ready) c.setLineDash([4,5]);
+  paint(path,ready ? '#b5fff2' : '#cad0d6',1.8);
   c.setLineDash([]);
-  c.strokeStyle = '#1a1510';
-  c.lineWidth = 6;
-  c.stroke(ticks);
-  c.strokeStyle = ready ? '#ffce6c' : '#adb7b9';
-  c.lineWidth = 3;
-  c.stroke(ticks);
+  c.globalAlpha = ready ? 1 : .68;
+  paint(marks,'#ffdb57',4);
+  paint(stops,'#ff8441',3);
   c.fillStyle = '#efffff';
   c.beginPath();
-  c.arc(0, 0, 2.25, 0, Math.PI * 2);
+  c.arc(0,0,2.25,0,Math.PI*2);
   c.fill();
   c.restore();
 }

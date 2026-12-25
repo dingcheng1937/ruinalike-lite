@@ -7,6 +7,7 @@ const props = defineProps<{
   mode: ReturnType<typeof useRelativeMouse>['mode']['value'];
   yaw: number;
   training?: boolean;
+  yard?: boolean;
 }>();
 defineEmits<{ capture: [] }>();
 const corridorKeys = computed(() => {
@@ -23,8 +24,9 @@ const corridorKeys = computed(() => {
 <template>
   <div v-if="mode !== 'locked' && mode !== 'drag'" class="fr-mouse-gate" @mousedown.stop>
     <div>
-      <strong>{{ mode === 'lost' ? '鼠标已释放 · 已暂停' : '中央瞄准' }}</strong>
-      <p>
+      <strong>{{ mode === 'lost' ? '鼠标已释放 · 已暂停' : yard ? '近战演武场' : '中央瞄准' }}</strong>
+      <p v-if="yard">WASD 移动，左键轻击，按住右键蓄力后松开重击。<br>数字键换武器，Z / X 切换练习区。</p>
+      <p v-else>
         移动鼠标转头，<template v-if="!training">右键举枪或近战蓄力，</template>超过 45° 时 WASD
         随视角转向。
       </p>
@@ -37,7 +39,7 @@ const corridorKeys = computed(() => {
       >
         {{
           mode === 'requesting' ? '正在进入…' : mode === 'lost' ? '点击继续'
-            : training ? '开始训练' : '进入战斗'
+            : yard ? '进入演武场' : training ? '开始训练' : '进入战斗'
         }}
       </button>
       <small>进入后尝试锁定鼠标　·　Esc 释放　·　Tab 暂停　·　Q 回正</small>
