@@ -159,7 +159,7 @@ function exitToTitle(): void {
                 data-testid="spectrum-start-drill"
                 @click="startDrillRun"
               >
-                手枪+小刀练习
+                走廊战斗练习
               </button>
               <button
                 type="button"
