@@ -15,6 +15,7 @@
 
 ## 本轮边界
 
-- 当前只启动 P1。已按反馈提高近战消耗和后摇、区分攻击范围、将读数移至武器与护腕，并为踢击增加碰撞。先看[本轮试玩单](../artifacts/reports/p1-melee/gate.md)，[首轮数据](../artifacts/reports/p1/gate.md)保留作对照。复用 [Spectrum 战斗验收场景](spectrum-combat-plan.md)和[近战验收记录](../artifacts/reports/melee/gate.md)。后续按真人试玩反馈定向调整。
+- **P1 近战基线已确认。** 以 `e5cf414` 的出招消耗、后摇与防闪窗口、各武器命中范围、准星、武器与护腕读数、踢击碰撞为准。当前停止近战调参。后续根据具体反馈从这版增量调整，按[基线参数与测试条件](../artifacts/reports/p1-melee/gate.md)复测。
+- P1 战斗与控制整体仍待真人放行。复用 [Spectrum 战斗验收场景](spectrum-combat-plan.md)，保留[首轮数据](../artifacts/reports/p1/gate.md)与[近战验收记录](../artifacts/reports/melee/gate.md)作历史对照。
 - 按[基础框架与复用约定](framework-baseline.md)，走廊共用 `startArena`、`FpsArenaEngine`、`SpectrumRunView`，整备共用 `AttacheCaseBoard` 和 `FieldKit`。保留三战作为验证入口。《余烬行动》的十格、弓弩与改装不自动引入正式玩法。
 - P1–P4 是玩法打磨顺序。[探索合流路线图](corridor-fps-roadmap.md)的 G1 已通过，G2 仍待人工审阅数据结构与四类线索效果。P1 不授权冻结 Schema、启动隔离病房或提前实施 M5。
