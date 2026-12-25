@@ -71,6 +71,28 @@ test('knife reach includes body margin and the giant shares its visual scale', (
   }
 });
 
+test('a side dodge allows a melee strike and the sight reports the same readiness', () => {
+  const { c, p } = practice(1);
+  p.key('ShiftLeft', true);
+  p.key('KeyD', true);
+  c.step(1 / 60);
+  assert.ok(p.dodging);
+  const preview = c.meleePreview();
+  assert.ok(preview.ready && preview.targets.length);
+  const hits = c.triggerQuickKnife();
+  assert.deepEqual(hits.map((e) => e.enemyUid), preview.targets.map((t) => t.foe.uid));
+  assert.equal(c.stamina, 76);
+  assert.equal(c.meleePreview().ready, false);
+  c.step(.6);
+  c.triggerGuard();
+  assert.ok(c.tactical?.guardHeld);
+  assert.equal(c.meleePreview().ready, false);
+  c.releaseGuard();
+  c.stamina = 23;
+  assert.equal(c.meleePreview().ready, false);
+  assert.deepEqual(c.triggerQuickKnife(), []);
+});
+
 test('all weapons share the preview, increasing costs and distinct repair caps', () => {
   for (const heavy of [false, true]) {
     const primary: number[] = [];

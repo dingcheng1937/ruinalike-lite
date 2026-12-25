@@ -28,6 +28,28 @@ try {
       return window.__fpsRunDebug();
     }, ms);
   const press = (key) => page.keyboard.press(key);
+  // A shot's mechanical cooldown must not swallow a subsequent knife click.
+  await open('?drill=firearms');
+  await ready();
+  await step(16);
+  await lockMouse(page);
+  await press('4');
+  await page.mouse.down({ button: 'right' });
+  const rifle = (await step(890)).combat;
+  assert.equal(rifle.activeWeaponId, 'm24_sniper');
+  await fireMouse(page);
+  await page.mouse.up({ button: 'right' });
+  assert.equal((await step(0)).combat.ammo.mag, rifle.ammo.mag - 1);
+  await press('5');
+  const knife = (await step(140)).combat;
+  assert.equal(knife.activeWeaponId, 'combat_knife');
+  await fireMouse(page);
+  const slash = (await step(0)).combat;
+  assert.equal(slash.stamina, knife.stamina - 14);
+  assert.ok(slash.recoveringMelee && slash.knifeSlashTimer > 0);
+  await fireMouse(page);
+  assert.equal((await step(0)).combat.stamina, slash.stamina);
+
   await open('?drill=yard');
   await exerciseYard(page);
   // Compare the identities shown by the sight with the actual damage recipients.

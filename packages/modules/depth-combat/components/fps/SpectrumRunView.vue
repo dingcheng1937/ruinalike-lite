@@ -739,11 +739,13 @@ function firePrimary(draw?:number): void {
   }
 
   const w = c.activeWeapon;
-  if (aim.reloading || aim.fireCooldown > 0 || (w.drawSeconds&&draw===undefined)) return;
+  if (aim.reloading) return;
+  // A switched-in melee weapon uses its own recovery, just like V.
   if (w.paradigm === 'melee') {
     performKnifeAttack(c, 'light');
     return;
   }
+  if (aim.fireCooldown > 0 || (w.drawSeconds && draw === undefined)) return;
   if (!weaponRaised(c) || w.paradigm === 'charge_pierce' || w.paradigm === 'beam') return;
 
   if (w.resType === 'ammo') {

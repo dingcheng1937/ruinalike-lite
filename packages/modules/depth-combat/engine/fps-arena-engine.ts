@@ -1221,7 +1221,7 @@ export class FpsArenaEngine {
     const action = this.meleeAction(charge ? 'thrust' : 'light');
     const sweep = sweepMelee(action, this.livingEnemies, this.tactical?.position ?? 0, this.corridor);
     const cost = action === FIST ? MELEE.fist : charge?.cost ?? this.attackCost.light;
-    const ready = !this.interaction && !this.grabbedByUid && !this.corridor?.dodging &&
+    const ready = !this.interaction && !this.grabbedByUid &&
       this.knife >= action.hitCost && !this.recoveringMelee && !this.tactical?.guardHeld && this.stamina >= cost &&
       (!charge || charge.ready);
     return { action, ready, ...sweep };
