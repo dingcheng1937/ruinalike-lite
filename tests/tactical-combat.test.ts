@@ -493,6 +493,7 @@ test('light slash vs hold thrust bonus in recovery window', () => {
   assert.equal(lightEv[0].dmg, 18);
   assert.equal(c.knife, k0 - 2);
 
+  c.elapsedMs += 300;
   f.distance = 2.0;
   f.recoveryMs = 500;
   const thrustEv = c.triggerQuickKnife('thrust');
@@ -1060,6 +1061,7 @@ test('a broken blade keeps held guard, limits punches and switches back after re
   assert.deepEqual(c.triggerQuickKnife(), []);
   c.step(.5);
   assert.equal(c.triggerQuickKnife()[0]?.dmg, 5);
+  c.elapsedMs += 500;
   c.knife = 12;
   assert.equal(c.unarmed, false);
   c.triggerQuickKnife();
@@ -1188,6 +1190,7 @@ test('drill crouch, peek, axe interception and break persist across bays without
   assert.equal(c.hp, 84);
   const hp = e.hp;
   c.triggerQuickKnife('light');
+  c.elapsedMs += 300;
   c.triggerQuickKnife('light');
   assert.equal(p.integrity(0), 0);
   assert.equal(e.hp, hp);
@@ -1315,7 +1318,68 @@ test('barrel uses a two metre ground circle including lateral offset, with no di
   assert.deepEqual(c.triggerProp('oil'),[]);
 });
 
-test('kick never interrupts an attacker in the second rank', () => {
+test('kick snapshots the path, applies one hit per bystander and preserves side splash', () => {
+  const {c,e}=frontRank(4);
+  const [,near,rear,side]=c.enemies;
+  e.downMs=900;
+  near.distance=near.visualDistance=1.92;
+  near.lanePosition=.12;
+  rear.distance=rear.visualDistance=3.15;
+  rear.lanePosition=0;
+  side.lanePosition=.75;
+  c.triggerExecute();
+  c.step(.219);
+  assert.equal(c.stats.damageDealt,0);
+  c.step(.002);
+  assert.deepEqual(c.enemies.map(o=>o.hp),[40,96,96,105]);
+  assert.equal(c.stats.damageDealt,143);
+  assert.equal(c.interaction?.swept?.length,3);
+  assert.equal(rear.visualDistance,3.15);
+  c.step(.34);
+  assert.equal(rear.visualDistance,rear.distance);
+  assert.equal(c.stats.damageDealt,143);
+});
+
+test('a lethal kick collision caps damage and clears the fight after the animation', () => {
+  const { c, e } = frontRank(2);
+  const rear = c.enemies[1];
+  rear.lanePosition = 0;
+  rear.distance = rear.visualDistance = 3.2;
+  rear.hp = 12;
+  e.hp = 60;
+  e.downMs = 900;
+  c.triggerExecute();
+  c.step(.23);
+  assert.equal(c.stats.damageDealt, 72);
+  assert.equal(c.livingEnemies.length, 0);
+  assert.equal(c.outcome, null);
+  c.step(.33);
+  assert.equal(c.outcome, 'victory');
+});
+
+test('only a kicked body breaks the first crate, leaving the rear attacker protected', () => {
+  const {c,e,p}=frontRank(2);
+  const box=p.boxAt(0),rear=c.enemies[1];
+  c.tactical!.position=p.x=e.lanePosition=rear.lanePosition=box.x;
+  p.z=box.z-3;
+  rear.distance=rear.visualDistance=4;
+  p.push(e,4.1);
+  assert.equal(p.integrity(0),100);
+  e.distance=1.6;
+  e.downMs=900;
+  c.triggerExecute();
+  c.step(.21);
+  assert.equal(p.integrity(0),100);
+  c.step(.02);
+  assert.equal(p.integrity(0),0);
+  assert.ok(!p.boxes.some(b=>b.bay===0));
+  assert.equal(e.hp,40);
+  assert.equal(rear.hp,120);
+  assert.equal(rear.distance,4);
+  assert.equal(c.stats.damageDealt,80);
+});
+
+test('kick never interrupts an off-path attacker in the second rank', () => {
   const {c,e} = frontRank(2);
   e.downMs = 900;
   const rear = c.enemies[1];
@@ -1381,18 +1445,20 @@ test('interaction rush precedes a short impulse at contact and respects reduced 
   }
 });
 
-test('close sweep hits each visible foe once, applies control only to the primary and spends once', () => {
+test('knife thrust hits only the central foe, spends once and respects recovery', () => {
   const { c } = frontRank(3);
   const before = c.knife;
   for (const e of c.enemies) e.chargeMs = 50;
   const events = c.triggerQuickKnife();
-  assert.deepEqual(events.map(ev=>ev.dmg), [14,9,5]);
-  assert.equal(new Set(events.map(ev=>ev.enemyUid)).size,3);
+  assert.deepEqual(events.map(ev=>ev.dmg), [14]);
+  assert.equal(new Set(events.map(ev=>ev.enemyUid)).size,1);
   assert.equal(c.knife, before-2);
   assert.equal(c.stats.interrupts,1);
-  assert.equal(c.stats.damageDealt,28);
+  assert.equal(c.stats.damageDealt,14);
   assert.equal(c.enemies[1].chargeMs,50);
   assert.equal(events[0].meleeStopMs,100);
+  assert.equal(c.triggerQuickKnife('thrust').length,0);
+  c.elapsedMs += 300;
   assert.equal(c.triggerQuickKnife('thrust').length,1);
 });
 
@@ -1405,7 +1471,9 @@ test('yaw, tip distance and depleted guard respect contact geometry', () => {
   p.yaw = 0;
   e.lanePosition = 0;
   e.distance = 2.6;
+  c.elapsedMs += 300;
   assert.equal(c.triggerQuickKnife()[0].dmg,16);
+  c.elapsedMs += 300;
   c.knife = 0;
   e.distance = 1.55;
   assert.equal(c.triggerQuickKnife()[0].dmg,5);

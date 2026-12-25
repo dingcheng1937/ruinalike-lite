@@ -152,12 +152,12 @@ export class CorridorMovement {
     return !!this.direction && (this.held.has('ShiftLeft') || this.held.has('ShiftRight'));
   }
 
-  key(code: string, down: boolean) {
+  key(code: string, down: boolean, allowDodge = true) {
     if (!Object.hasOwn(directions, code) && code !== 'ShiftLeft' && code !== 'ShiftRight') return false;
     const before = this.combo;
     if (down) this.held.add(code);
     else this.held.delete(code);
-    if (!before && this.combo && this.cooldown <= 0) {
+    if (allowDodge && !before && this.combo && this.cooldown <= 0) {
       this.dash = this.direction!;
       this.lastDodge = this.dash;
       this.remaining = DODGE.duration;

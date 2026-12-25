@@ -3,6 +3,7 @@ import { legY } from '../hud/fps-sprite-collider';
 import type { FirearmMotion } from '../../engine/firearm-motion';
 import { drawMeleeGrip, drawMeleeTool, drawFists, drawInteraction, drawStrike } from './close-combat';
 import { axePoint } from '../../engine/drill-corridor';
+import { drawWrist, drawMeleeSight, drawResource } from './combat-instruments';
 import { drawFirearm } from '../hud/firearm-view';
 import { enemyMotion, FALL_SECONDS } from './enemy-motion';
 import { rotateAnchor, sceneFor, type DrillView } from './drill-view';
@@ -118,6 +119,7 @@ export interface FpsRenderCanvasContext {
   ps1Tier: Ps1ResolutionTier;
   screenAim: { x: number; y: number };
   showReticle?: boolean;
+  resource?: {main:string;sub:string;empty:boolean};
   worldAim: { x: number; y: number };
   lastMuzzle: { x: number; y: number };
   lockedEnemyUids: readonly string[];
@@ -952,6 +954,8 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   vfx.drawParticles(spriteCtx, 'screen');
 
   let nextMuzzle = ctx.lastMuzzle;
+  let grip = { x: width*.66, y: height*.80 };
+  let wrist: ReturnType<typeof drawMeleeGrip> | undefined;
   const inScope = !aim.reloading && !engine.tactical?.guardHeld && w.optic === 'scope' && aim.adsProgress > 0.58;
   const handsImg = spriteBank.handsImage;
   const specQuad = SPECTRUM_HAND_QUAD[w.id];
@@ -973,10 +977,10 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     drawFists(spriteCtx, width, height, !!engine.tactical?.guardHeld, ctx.knifeSlashTimer ?? 0);
     nextMuzzle = { x: width / 2, y: height };
   } else if (ctx.meleePose && (ctx.meleePose.charging || ctx.meleePose.remaining > 0 ||
-      engine.tactical?.guardHeld || w.paradigm==='melee') &&
-      (engine.meleeSpec.kind !== 'knife' || ctx.meleePose.remaining > 0 || ctx.meleePose.charging)) {
-    drawMeleeGrip(spriteCtx,width,height,engine.meleeSpec.kind,!!engine.tactical?.guardHeld,
-      ctx.knifeThrustProgress ?? 0,ctx.meleePose.remaining,ctx.meleePose.heavy);
+      engine.tactical?.guardHeld || w.paradigm==='melee')) {
+    wrist = drawMeleeGrip(spriteCtx,width,height,engine.meleeSpec.kind,!!engine.tactical?.guardHeld,
+      ctx.knifeThrustProgress ?? 0,ctx.meleePose.remaining,ctx.meleePose.heavy,engine.knife);
+    wrist.y += dy;
     nextMuzzle = { x: width/2, y: height };
   } else if (w.drawSeconds || w.id==='crossbow') {
     const g=spriteCtx, draw=engine.drawFraction, bow=!!w.drawSeconds;
@@ -998,6 +1002,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       stroke(bow?'M-29 -38L-23 -57L-43 -47':'M-8 11L0 -12L8 11','#94acb1',5);
     }
     g.restore();nextMuzzle={x,y};
+    grip = { x, y: y + height*.12 };
   } else if (ctx.firearm) {
     const { x, y } = ctx.firearm.gunPose;
     nextMuzzle = { x, y: y - dy };
@@ -1016,6 +1021,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       juice,
       now,
     );
+    grip = m.grip;
     nextMuzzle = { x: m.muzzleX, y: m.muzzleY };
   } else if (handsImg && w.re4HandKind) {
     const m = drawHandsViewmodel(
@@ -1030,6 +1036,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       engine.guardRemainingMs > 0,
       ctx.knifeThrustProgress ?? 0,
     );
+    grip = m.grip;
     nextMuzzle = { x: m.muzzleX, y: m.muzzleY };
   } else {
     drawSpectrumViewmodel(spriteCtx, w, aim, screenAim, { width, height }, juice, now);
@@ -1059,8 +1066,30 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
         overlayCtx.translate((impact.side==='left'?1:-1)*width*.05*force,height*(impact.source==='heavy'?.17:.1)*force);
         overlayCtx.rotate((impact.side==='left'?1:-1)*.04*force);
       }
-      drawFirearm(overlayCtx, ctx.firearm);
+      const pose = ctx.firearm.gunPose;
+      drawFirearm(overlayCtx, ctx.firearm, scoped => {
+        if (!engine.corridor) return;
+        const scale = Math.max(.78, Math.min(height / 720, 1.35));
+        drawWrist(overlayCtx, engine, {
+          x: scoped ? width / 2 + 158 * scale : pose.x + 145 * scale - 80 * Math.sin(pose.angle),
+          y: scoped ? height * .92 : pose.y + 158,
+          tilt: pose.angle - .09,
+        }, width, height, true);
+      });
       overlayCtx.restore();
+    } else if (engine.corridor) {
+      if (!wrist && ctx.fists) {
+        const held = !!engine.tactical.guardHeld;
+        wrist = {x: width/2 + height*(held ? .24 : .45), y: height*(held ? .79 : .94),tilt:-.15};
+      }
+      const fallback = {
+        x: ctx.resource ? grip.x + 145 : width * .78,
+        y: height * .92,
+        tilt: -.09,
+      };
+      drawWrist(overlayCtx, engine, wrist ?? fallback, width, height, !wrist);
+      if (!wrist && ctx.resource)
+        drawResource(overlayCtx, ctx.resource, grip.x, grip.y + dy, width, height);
     }
 
     // Keep cues attached to the attacker's silhouette.
@@ -1137,7 +1166,9 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       if (engine.corridor && impact.source) drawStrike(overlayCtx,width,height,impact.kind,impact.source,impact.side,impact.timer/.32,axeImg);
       drawContactCue(overlayCtx, width, height, impact);
     }
-    if (!ctx.firearm && ctx.showReticle) drawSpectrumReticle(overlayCtx, screenAim, w, aim, juice);
+    if (engine.corridor && w.paradigm === 'melee' && engine.activeSlot.kind === 'weapon')
+      drawMeleeSight(overlayCtx, engine, width, height);
+    else if (!ctx.firearm && ctx.showReticle) drawSpectrumReticle(overlayCtx, screenAim, w, aim, juice);
     return nextMuzzle;
   }
 

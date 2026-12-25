@@ -569,6 +569,87 @@ function preparedMelee() {
   return { arena, foe };
 }
 
+test('weapon lockout blocks either dodge chord order, never movement, and survives a slot change', () => {
+  for (const [slot,lock,delay,heavyLock,heavyDelay] of [[0,200,560,300,850],[1,170,480,250,700],[2,100,300,150,420]]) {
+    for (const heavy of [false, true]) {
+      const {arena:a}=preparedMelee();
+      a.selectSlot(slot);
+      const p=a.corridor!;
+      const [one,two]=heavy ? ['ShiftLeft','KeyD'] : ['KeyD','ShiftLeft'];
+      assert.ok(a.triggerQuickKnife(heavy ? 'thrust' : 'light').length);
+      a.selectSlot((slot+1)%3);
+      a.elapsedMs += (heavy ? heavyLock : lock)-1;
+      assert.equal(a.triggerGuard(),null);
+      assert.ok(!a.tactical?.guardHeld);
+      p.key(one,true);
+      p.key(two,true);
+      assert.equal(p.dodging,null);
+      assert.equal(p.direction,'KeyD');
+      a.elapsedMs++;
+      assert.equal(p.dodging,null);
+      a.triggerGuard();
+      assert.ok(a.tactical?.guardHeld);
+      a.releaseGuard();
+      p.key(two,false);
+      p.key(two,true);
+      assert.equal(p.dodging,'KeyD');
+      p.release();
+      a.elapsedMs += (heavy ? heavyDelay-heavyLock : delay-lock)-1;
+      assert.deepEqual(a.triggerQuickKnife(),[]);
+      a.elapsedMs++;
+      assert.ok(a.triggerQuickKnife().length);
+    }
+  }
+});
+
+test('melee preview matches the actual knife, axe and pipe sweep, including cover', () => {
+  for (const [slot,count,heavyCount] of [[0,2,2],[1,3,2],[2,1,1]]) {
+    for (const heavy of [false,true]) {
+      const { arena:a, foe } = preparedMelee();
+      a.selectSlot(slot);
+      a.enemies = [0,.58,-.62].map((lanePosition,i) => ({...foe, uid:'T'+i, lanePosition}));
+      if (heavy) { a.beginMeleeCharge(); a.elapsedMs+=800 }
+      const before=a.knife;
+      const preview=a.meleePreview();
+      assert.equal(a.knife,before);
+      assert.ok(preview.ready);
+      assert.equal(preview.targets.length,heavy?heavyCount:count);
+      const events=heavy?a.releaseMeleeCharge():a.triggerQuickKnife();
+      assert.deepEqual(events.map(e=>e.enemyUid),preview.targets.map(t=>t.foe.uid));
+      assert.ok(!a.meleePreview().ready);
+      assert.equal(before-a.knife,preview.action.hitCost);
+    }
+  }
+  const {arena:a,foe}=preparedMelee();
+  const p=a.corridor!,box=p.boxAt(0);
+  p.x=foe.lanePosition=box.x;
+  p.z=box.z-1.3;
+  foe.distance=2.4;
+  a.enemies=[foe];
+  assert.equal(a.meleePreview().targets.length,0);
+  assert.equal(a.meleePreview().box?.bay,0);
+  p.damageBox(0,100);
+  assert.equal(a.meleePreview().targets[0].foe.uid,foe.uid);
+  foe.distance=4;
+  assert.equal(a.meleePreview().targets.length,0);
+});
+
+test('a knife thrust stops at the nearest body even with the rear enemy listed first', () => {
+  for (const heavy of [false, true]) {
+    const { arena, foe } = preparedMelee();
+    const rear = { ...foe, uid: 'rear', distance: 2.5 };
+    arena.enemies = [rear, foe];
+    if (heavy) {
+      arena.beginMeleeCharge();
+      arena.elapsedMs += 800;
+    }
+    assert.deepEqual(arena.meleePreview().targets.map(t => t.foe.uid), [foe.uid]);
+    const hits = heavy ? arena.releaseMeleeCharge() : arena.triggerQuickKnife();
+    assert.deepEqual(hits.map(hit => hit.enemyUid), [foe.uid]);
+    assert.equal(rear.hp, 500);
+  }
+});
+
 test('charge scales one player strike, capped by time and available stamina', () => {
   const strike = (ms: number, stamina = 100) => {
     const { arena, foe } = preparedMelee();
@@ -591,32 +672,36 @@ test('charge scales one player strike, capped by time and available stamina', ()
   const min = strike(220);
   const mid = strike(510);
   const full = strike(800);
-  assert.deepEqual([min.preview.cost, mid.preview.cost, full.preview.cost], [22, 29, 36]);
+  assert.deepEqual([min.preview.cost, mid.preview.cost, full.preview.cost], [30, 38, 45]);
   assert.ok(min.damage! < mid.damage! && mid.damage! < full.damage!);
   assert.ok(min.push < mid.push && mid.push < full.push && full.push > .72);
   assert.ok(Math.abs(full.push - 1.08) < .001);
   assert.deepEqual(strike(5000), full);
-  const capped = strike(800, 29);
+  const capped = strike(800, 34);
   assert.ok(capped.preview.limited);
-  assert.equal(capped.damage, mid.damage);
-  assert.equal(capped.push, mid.push);
+  assert.ok(capped.damage! < mid.damage! && capped.damage! > min.damage!);
+  assert.ok(capped.push < mid.push && capped.push > min.push);
+  assert.equal(capped.preview.cost, 34);
 });
 
 test('misses and multi-target hits pay once, rejected swings do not consume durability', () => {
   const { arena: c, foe } = preparedMelee();
+  c.selectSlot(0);
   const knife = c.knife;
   foe.distance = 9;
   c.triggerQuickKnife();
-  assert.equal(c.stamina, 88);
+  assert.equal(c.stamina, 82);
   assert.equal(c.knife, knife);
+  c.elapsedMs += 560;
   foe.distance = 2;
   c.enemies.push({ ...foe, uid: 'second', distance: 2.2 });
-  c.stamina = 12;
+  c.stamina = 18;
   assert.equal(c.triggerQuickKnife().length, 2);
   assert.equal(c.stamina, 0);
+  c.elapsedMs += 560;
   assert.deepEqual(c.triggerQuickKnife(), []);
   assert.match(c.meleeWarning, /体力不足/);
-  assert.equal(c.knife, knife - 2);
+  assert.equal(c.knife, knife - 3);
   c.step(.1);
   assert.equal(c.stamina, 1);
 });
@@ -709,11 +794,29 @@ test('normal supplies sustain a no-shot run via every second-stage encounter', (
       const a=run.startCombat();
       if (stage===1) routes.add(run.nextWave.key);
       a.corridor!.key('KeyW',true);
-      for(let t=0;t<120&&!a.outcome;t++) {
-        if (a.knife<3) a.selectSlot(a.activeSlotIndex===0 ? 1 : 2);
-        if (a.grabbedByUid) for(let k=0;k<5;k++) a.struggle();
-        a.triggerQuickKnife();
-        for(let j=0;j<27&&!a.outcome;j++) a.step(1/60);
+      let guardTicks = 0;
+      for (let t = 0; t < 1200 && !a.outcome; t++) {
+        if (a.grabbedByUid) a.struggle();
+        else if (!a.interaction) {
+          a.corridor!.key('KeyW', true);
+          if (a.knife < 3 && a.activeSlotIndex < 2) a.selectSlot(a.activeSlotIndex + 1);
+          if (guardTicks) {
+            if (!--guardTicks) a.releaseGuard();
+          } else if (!a.defenseLocked && !a.guardRecoveryMs &&
+                     a.livingEnemies.some(e => a.isEnemyInYellowWindow(e))) {
+            a.triggerGuard();
+            guardTicks = 6;
+          } else if (a.getExecutionTarget()) a.triggerExecute();
+          else if (!a.recoveringMelee) {
+            const { targets, box } = a.meleePreview();
+            if (a.meleeCharge) {
+              if (a.meleeCharge.power === 1 && targets.length) a.releaseMeleeCharge();
+            } else if (a.stamina >= 45 && a.knife >= 6 && a.meleeSpec.kind === 'axe') {
+              a.beginMeleeCharge();
+            } else if (targets.length || box) a.triggerQuickKnife();
+          }
+        }
+        for (let j = 0; j < 3 && !a.outcome; j++) a.step(1/60);
       }
       assert.equal(a.outcome,'victory',run.nextWave.key);
       assert.equal(a.stats.shotsFired,0);

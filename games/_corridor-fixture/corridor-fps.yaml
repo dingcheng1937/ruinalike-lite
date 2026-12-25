@@ -208,7 +208,7 @@ weapons:
       light:
         reach: 2.75
         wallReach: 2.4
-        coneHalfAngleDeg: 45
+        coneHalfAngleDeg: 6
         sweepSteps: 13
         damage: 18
         stance: 12
@@ -216,12 +216,12 @@ weapons:
         hitCost: 2
         missCost: 0
         hitstopMs: 50
-        recoveryMs: 200
-        pierceFalloff: [0.6, 0.35]
+        recoveryMs: 300
+        pierceFalloff: []
       heavy:
         reach: 2.95
         wallReach: 2.7
-        coneHalfAngleDeg: 14
+        coneHalfAngleDeg: 6
         sweepSteps: 5
         damage: 38
         stance: 26
@@ -229,7 +229,7 @@ weapons:
         hitCost: 4
         missCost: 0
         hitstopMs: 100
-        recoveryMs: 260
+        recoveryMs: 420
         pierceFalloff: []
   hand_axe:
     id: hand_axe
@@ -286,7 +286,7 @@ weapons:
         hitCost: 3
         missCost: 0
         hitstopMs: 50
-        recoveryMs: 410
+        recoveryMs: 560
         pierceFalloff:
           - 0.45
       heavy:
@@ -300,8 +300,8 @@ weapons:
         hitCost: 6
         missCost: 0
         hitstopMs: 100
-        recoveryMs: 660
-        pierceFalloff: []
+        recoveryMs: 850
+        pierceFalloff: [0.45]
   steel_pipe:
     id: steel_pipe
     tab: 0
@@ -357,7 +357,7 @@ weapons:
         hitCost: 2
         missCost: 0
         hitstopMs: 50
-        recoveryMs: 350
+        recoveryMs: 480
         pierceFalloff:
           - 0.8
           - 0.55
@@ -372,7 +372,7 @@ weapons:
         hitCost: 4
         missCost: 0
         hitstopMs: 100
-        recoveryMs: 520
+        recoveryMs: 700
         pierceFalloff:
           - 0.5
   flare:

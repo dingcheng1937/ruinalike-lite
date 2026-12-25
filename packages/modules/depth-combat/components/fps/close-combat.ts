@@ -1,5 +1,7 @@
 import type { FpsArenaEngine } from '../../engine/fps-arena-engine.ts';
 
+import { drawCondition, drawWrist } from './combat-instruments.ts';
+
 type Ink = CanvasRenderingContext2D;
 const unit = (v: number) => Math.min(1, Math.max(0, v));
 const ease = (v: number) => {
@@ -40,6 +42,7 @@ function arm(
   tilt: number,
   scale: number,
   knife: boolean | 'axe' | 'pipe' | 'knife' = false,
+  durability?: number,
 ) {
   c.save();
   c.translate(x, y);
@@ -62,6 +65,7 @@ function arm(
       c.translate(-14, 0);
       c.rotate(-.13);
       drawMeleeTool(c,knife);
+      if (durability !== undefined) drawCondition(c, durability, tilt - .13);
     }
     c.restore();
   }
@@ -114,18 +118,21 @@ export function drawMeleeTool(c: Ink, kind: 'knife' | 'pipe' | 'axe') {
 }
 
 export function drawMeleeGrip(c:Ink,w:number,h:number,kind:'knife'|'axe'|'pipe',
-  guarding:boolean,charge:number,remaining:number,heavy:boolean) {
-  const thrust = heavy && kind==='knife';
+  guarding:boolean,charge:number,remaining:number,heavy:boolean,durability:number) {
+  const thrust = kind==='knife';
   const hit = guarding ? 0 : Math.sin(Math.PI * unit(remaining) * .74);
-  const cross = heavy ? 205 : 319;
+  const cross = thrust ? 271 : heavy ? 205 : 319;
+  const ratio = h/720;
   c.save();
   c.translate(w/2,0);
-  c.scale(h/720,h/720);
-  const x = guarding ? 166 : 322 + charge*66 - hit*cross;
-  const y = guarding ? 468 : 603 - charge*120 - hit*(heavy ? 138 : 72);
-  arm(c,x,y,1,guarding ? -1.15 : -.23 + charge*.62 - hit*(heavy ? .28 : .95),
-    (kind==='knife' ? 1.03 : 1.18) - (thrust ? .44 : .08)*hit,kind);
+  c.scale(ratio,ratio);
+  const x = guarding ? 166 : Math.min(w*.5/ratio-112,322 + charge*66) - hit*cross;
+  const y = guarding ? 468 : 550 - charge*90 - hit*(thrust ? 162 : heavy ? 138 : 72);
+  const tilt = guarding ? -1.15 : -.23 + charge*.62 - hit*(thrust ? .12 : heavy ? .28 : .95);
+  const scale = (thrust ? 1.03 : 1.18) - (thrust ? .25 : .08)*hit;
+  arm(c,x,y,1,tilt,scale,kind,durability);
   c.restore();
+  return {x:w/2+(x-Math.sin(tilt)*107*scale)*ratio,y:(y+Math.cos(tilt)*107*scale)*ratio,tilt};
 }
 
 export function drawFists(c: Ink, w: number, h: number, guarding: boolean, remaining: number) {
@@ -214,7 +221,10 @@ export function drawInteraction(
     }
     c.restore();
   }
-  c.translate((shoulder?.x ?? w / 2) - motion.x * .35, motion.y * .45);
+  const originX = (shoulder?.x ?? w / 2) - motion.x * .35;
+  const originY = motion.y * .45;
+  let cuff: { x: number; y: number; tilt: number } | undefined;
+  c.translate(originX, originY);
   c.scale(h / 720, h / 720);
   if (a.kind === 'kick') {
     const k = ease(t / 0.4) * (1 - ease((t - 0.43) / 0.57));
@@ -224,15 +234,11 @@ export function drawInteraction(
     const down = ease(t / 0.3) * (1 - ease((t - 0.72) / 0.28));
     const thrust = ease((t - 0.29) / 0.19) * (1 - ease((t - 0.57) / 0.21));
     arm(c, -280 + 184 * down, 820 - 318 * down, -1, -0.61, 1);
-    arm(
-      c,
-      448 - 161 * down - 83 * thrust,
-      896 - 780 * down + 120 * thrust,
-      1,
-      -0.75 + 0.61 * thrust,
-      1.09,
-      true,
-    );
+    const x = 448 - 161 * down - 83 * thrust;
+    const y = 896 - 780 * down + 120 * thrust;
+    const tilt = -.75 + .61 * thrust;
+    arm(c, x, y, 1, tilt, 1.09, true);
+    cuff = { x: x - Math.sin(tilt)*117, y: y + Math.cos(tilt)*117, tilt };
   } else {
     const pull = a.kind === 'grab' ? ease(t) : 1 - ease(t);
     const fight = a.kind === 'grab' ? Math.sin(a.ms * 0.043) * 5 + engine.struggleProgress * .48 : 0;
@@ -241,8 +247,14 @@ export function drawInteraction(
     const handX = 300 - 224 * pull + fight;
     const handY = 876 + (chest - 876) * pull;
     for (const side of [-1, 1]) arm(c, side * handX, handY, side, -0.58, 1.1);
+    cuff = { x: handX + Math.sin(.58)*118, y: handY + Math.cos(.58)*118, tilt: -.58 };
   }
   c.restore();
+  if (cuff && cuff.y < 750 && engine.corridor) {
+    drawWrist(c, engine, {
+      x: originX + cuff.x * h / 720, y: originY + cuff.y * h / 720, tilt: cuff.tilt,
+    }, w, h);
+  }
 }
 
 export function drawStrike(

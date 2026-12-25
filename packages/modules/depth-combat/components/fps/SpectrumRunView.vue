@@ -1297,6 +1297,8 @@ function tickFrame(now: number): void {
         ps1Tier: ps1Tier.value,
         screenAim,
         showReticle: weaponRaised(c),
+        resource: c.corridor && c.activeSlot.kind === 'weapon' && !isFirearm(c) &&
+          w.paradigm !== 'melee' ? activeAmmoReadout.value : undefined,
         firearm: isFirearm(c) && !c.tactical?.guardHeld && !c.grabbedByUid &&
           knifeSlashTimer <= 0 && kickTimer <= 0 ? gun : undefined,
         worldAim,
@@ -1334,7 +1336,7 @@ const activeAmmoReadout = computed(() => {
     const pool = c.activeAmmo;
     return {
       main: c.activeItem?.durability===0?'已损坏':pool ? String(pool.mag).padStart(2, '0') : '00',
-      sub:c.activeItem?.durability===0?'换武器或撤退修理':w.drawSeconds?'可射 '+Math.min(c.activeItem?.durability??0,(pool?.mag??0)+(pool?.reserve??0))+' · 蓄力 '+Math.round(c.drawFraction*100)+'%':w.id==='crossbow'?(aim.reloading?'上弦 '+Math.round((1-aim.reloadTimer/aim.reloadDuration)*100)+'%':pool?.mag?'已上弦':'R 上弦')+' · 耐 '+c.activeItem?.durability:pool ? `/ ${pool.reserve}` : '',
+      sub:c.activeItem?.durability===0?'换武器或撤退修理':w.drawSeconds?'耐 '+(c.activeItem?.durability??0)+' · 可射 '+Math.min(c.activeItem?.durability??0,(pool?.mag??0)+(pool?.reserve??0))+' · 蓄力 '+Math.round(c.drawFraction*100)+'%':w.id==='crossbow'?(aim.reloading?'上弦 '+Math.round((1-aim.reloadTimer/aim.reloadDuration)*100)+'%':pool?.mag?'已上弦':'R 上弦')+' · 耐 '+c.activeItem?.durability:pool ? `/ ${pool.reserve}` : '',
       empty: !!pool && pool.mag <= 0,
     };
   }
@@ -1532,7 +1534,10 @@ function onKeyDown(e: KeyboardEvent): void {
   }
   if (c.corridor && c.corridor.key(e.code, true)) {
     e.preventDefault();
-    if (c.corridor.dodging) cancelTrigger();
+    if (c.corridor.dodging) {
+      meleeFeedback.queued = undefined;
+      cancelTrigger();
+    }
     return;
   }
   if (c.corridor && e.code.startsWith('Arrow')) return;
@@ -1563,6 +1568,7 @@ function onKeyDown(e: KeyboardEvent): void {
     startReload();
   } else if (e.code === 'Space') {
     e.preventDefault();
+    if (c.defenseLocked) return;
     cancelTrigger();
     // Interrupt immediately without resetting the weapon's mechanical fire interval.
     interruptReload();
@@ -1760,6 +1766,11 @@ onMounted(() => {
               stamina: c.stamina,
               meleeCharge: c.meleeCharge,
               meleeWarning: c.meleeWarning,
+              defenseLocked: c.defenseLocked,
+              guardRecoveryMs: c.guardRecoveryMs,
+              recoveringMelee: c.recoveringMelee,
+              meleeTargets: c.activeWeapon.paradigm === 'melee'
+                ? c.meleePreview().targets.map(({foe}) => foe.uid) : undefined,
               fists: showFists(c),
               kickTimer,
               knifeSlashTimer,
@@ -1822,6 +1833,7 @@ onMounted(() => {
                 lanePosition: e.lanePosition,
                 attack: e.chargeMs > 0 ? e.tacticalAttack : undefined,
                 chargeMs: e.chargeMs,
+                parryWindow: c.isEnemyInYellowWindow(e),
                 counterWindowMs: e.counterWindowMs ?? 0,
                 decals: e.decals.length,
               })),
@@ -2035,12 +2047,12 @@ onUnmounted(() => {
       <MeleeHud v-if="drillHud && !pauseCaseOpen && !waitingForMouse && !runActiveCombat.outcome && !grabHud"
         :state="drillHud.melee" />
       <footer v-if="!pauseCaseOpen && !runActiveCombat.outcome" class="fr-bottom">
-        <span>生命 {{ runActiveCombat.hp }}　
+        <span><template v-if="!drillHud">生命 {{ runActiveCombat.hp }}</template>
           <span v-if="runActiveCombat.unarmed" class="fr-unarmed">{{runActiveCombat.fieldEquipment&&!runActiveCombat.blade?'未装备刀':'武器已损坏'}} · 徒手防御会扣血</span>
-          <template v-else-if="runActiveCombat.activeWeapon.paradigm !== 'melee'">{{ runActiveCombat.meleeName }} {{ runActiveCombat.knife }}</template>
+          <template v-else-if="!drillHud && runActiveCombat.activeWeapon.paradigm !== 'melee'">{{ runActiveCombat.meleeName }} {{ runActiveCombat.knife }}</template>
         </span>
         <span v-if="runActiveCombat.unarmed && runActiveCombat.activeWeapon.paradigm === 'melee'">双拳</span>
-        <span v-else-if="!isFirearm(runActiveCombat)" class="fr-ammo-num" :class="{ 'is-empty': activeAmmoReadout.empty }">
+        <span v-else-if="!isFirearm(runActiveCombat) && (!drillHud || runActiveCombat.activeSlot.kind === 'heal')" class="fr-ammo-num" :class="{ 'is-empty': activeAmmoReadout.empty }">
           {{ runActiveCombat.activeSlot.label }}
           <strong>{{ activeAmmoReadout.main }}</strong><span>{{ activeAmmoReadout.sub }}</span>
         </span>
@@ -2054,7 +2066,7 @@ onUnmounted(() => {
           <p class="fr-desc">移动鼠标转头，准星固定在中央。举枪降低灵敏度，松开右键保持朝向。Q 回正，Esc 释放鼠标。超过 45° 时 WASD 随视角转向，已起步的闪避保持原方向。</p>
           <p v-if="runActiveCombat.fieldEquipment" class="fr-desc">弓按住左键蓄力，松开发射。弩按 R 上弦。匕首精防后左键反刺。数字键按本页顺序换装备。</p>
           <p class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
-          <p class="fr-desc">近战左键或 V 轻击（12 体力）。近战右键按住蓄力，松开重击（22–36），金环满时伤害与击退最高。空格取消蓄力并举防，接招消耗 20，精防只需 5。体力每秒恢复 10。</p>
+          <p class="fr-desc">近战左键或 V 轻击（18 体力）。右键蓄力，松开重击（30–45）。收招前段不能防闪，后段可举防或闪避。空格取消蓄力并举防，接招消耗 20，精防只需 5。体力每秒恢复 10。</p>
           <p class="fr-desc">WASD 行走，Shift + WASD 闪避，撞箱后按住方向绕行。E 蹲伏，F 踢击或持刀处决。武器损坏后改用双拳，防御仍会扣血。红线标记最前排活敌，击退后可追击。</p>
           <p v-if="practiceRoom" class="fr-desc">普通格挡后踉跄 0.8 秒，松开空格再按才能恢复防御。蹲躲抓抱可让敌人原地硬直 1 秒，不能踢飞。被抓后撤退计时暂停，挣脱后继续。</p>
           <p class="fr-desc">精防后按敌人头顶的 F 踢开前方人群。扑抓只能按 E 蹲避，不能格挡或精防。被抓时快速连按 F 挣脱，停手后进度会回落，生命会持续减少。</p>

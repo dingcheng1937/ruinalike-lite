@@ -27,6 +27,23 @@ try {
       return window.__fpsRunDebug();
     }, ms);
   const press = (key) => page.keyboard.press(key);
+  // Compare the identities shown by the sight with the actual damage recipients.
+  for (const [slot, count] of [['1', 2], ['2', 3], ['3', 1]]) {
+    await open('?drill=squad&kit=melee&room=wide_hall');
+    await ready();
+    await step(16);
+    await lockMouse(page);
+    await press(slot);
+    assert.deepEqual((await step(17)).combat.meleeTargets, []);
+    await page.keyboard.down('w');
+    const before = (await step(790)).combat;
+    await page.keyboard.up('w');
+    assert.equal(before.meleeTargets.length, count);
+    await fireMouse(page);
+    const after = (await step(0)).combat;
+    const hit = after.enemies.filter(e => e.hp < before.enemies.find(b => b.uid === e.uid).hp);
+    assert.deepEqual(hit.map(e => e.uid).sort(), before.meleeTargets.sort());
+  }
   for (const reduced of [false, true]) {
     await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' });
     await open('?drill=melee&kit=melee&room=wide_hall');
@@ -50,9 +67,14 @@ try {
     assert.equal(feedback.trauma > 0, !reduced);
     assert.equal(feedback.camera.shakeX, 0);
     assert.equal(feedback.camera.shakeY, 0);
-    const follow = (await step(55)).combat;
+    await press('Space');
+    const locked = (await step(55)).combat;
+    assert.equal(locked.tactical.guardHeld, false);
+    assert.equal(locked.knife, 58);
+    const follow = (await step(260)).combat;
     assert.equal(follow.knife, reduced ? 58 : 56);
     assert.equal(follow.buffered, undefined);
+    await step(115);
     await page.keyboard.down('Space');
     const guard = (await step(16)).combat;
     assert.equal(guard.knifeSlashTimer, 0);
@@ -83,7 +105,7 @@ try {
   assert.equal((await step(0)).combat.stamina, 100);
   await page.mouse.down(right);
   await step(850);
-  assert.equal((await step(0)).combat.meleeCharge.cost, 36);
+  assert.equal((await step(0)).combat.meleeCharge.cost, 45);
   assert.ok(await page.getByTestId('melee-charge').isVisible());
   await page.keyboard.down('Space');
   await page.mouse.up(right);
@@ -96,10 +118,10 @@ try {
   await page.mouse.up(right);
   assert.equal((await step(0)).combat.stamina, 100);
   await page.keyboard.down('v');
-  assert.equal((await step(0)).combat.stamina, 88);
+  assert.equal((await step(0)).combat.stamina, 82);
   await step(400);
   await page.keyboard.up('v');
-  assert.ok((await step(0)).combat.stamina >= 91);
+  assert.ok((await step(0)).combat.stamina >= 85);
   await page.mouse.down(right);
   await step(400);
   await press('Tab');
@@ -121,14 +143,14 @@ try {
   await page.mouse.down(right);
   await step(850);
   await page.mouse.up(right);
-  assert.equal((await step(0)).combat.stamina, 64);
-  await step(110);
-  for (let i = 0; i < 5; i++) {
+  assert.equal((await step(0)).combat.stamina, 55);
+  await step(450);
+  for (let i = 0; i < 3; i++) {
     await press('v');
-    await step(65);
+    await step(320);
   }
   const low = (await step(16)).combat;
-  assert.ok(low.stamina >= 5 && low.stamina < 12);
+  assert.ok(low.stamina >= 5 && low.stamina < 18);
   assert.match(await page.getByTestId('melee-hud').innerText(), /仅可精防/);
   await press('v');
   assert.match((await step(16)).combat.meleeWarning, /体力不足/);
@@ -142,14 +164,37 @@ try {
     await lockMouse(page);
     let state = await step(20);
     await page.keyboard.down('w');
-    for (let i = 0; i < 80 && state.combat && !state.combat.outcome; i++) {
+    let guard = 0;
+    for (let i = 0; i < 600 && state.combat && !state.combat.outcome; i++) {
       const c = state.combat;
-      if (c.grabbed) for (let k = 0; k < 5; k++) await press('f');
-      if (!c.tactical.moving) await page.keyboard.down('w');
-      if (c.knife < 3) await press(c.activeWeaponId === 'hand_axe' ? '2' : '3');
-      await fireMouse(page);
-      state = await step(450);
+      if (c.grabbed) await press('f');
+      else if (!c.interaction) {
+        if (!c.tactical.moving) {
+          await page.keyboard.up('w');
+          await page.keyboard.down('w');
+        }
+        if (c.knife < 3) await press(c.activeWeaponId === 'hand_axe' ? '2' : '3');
+        if (guard) {
+          if (!--guard) await page.keyboard.up('Space');
+        } else if (!c.defenseLocked && !c.guardRecoveryMs && c.enemies.some(e => e.parryWindow)) {
+          await page.keyboard.down('Space');
+          await page.mouse.up(right);
+          guard = 6;
+        } else if (c.enemies.some(e => e.executable)) {
+          await page.mouse.up(right);
+          await press('f');
+        } else if (!c.recoveringMelee) {
+          if (c.meleeCharge) {
+            if (c.meleeCharge.power === 1 && c.meleeTargets.length) await page.mouse.up(right);
+          } else if (c.activeWeaponId === 'hand_axe' && c.knife >= 6 && c.stamina >= 45) {
+            await page.mouse.down(right);
+          } else if (c.meleeTargets.length) await fireMouse(page);
+        }
+      }
+      state = await step(50);
     }
+    await page.keyboard.up('Space');
+    await page.mouse.up(right);
     await page.keyboard.up('w');
     assert.equal(state.combat?.outcome, 'victory');
     assert.equal(state.combat.stats.shotsFired, 0);

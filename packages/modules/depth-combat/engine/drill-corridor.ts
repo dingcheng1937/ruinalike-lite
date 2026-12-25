@@ -87,10 +87,9 @@ export class DrillCorridor extends CorridorMovement {
     );
   }
 
-  push(e: ArenaEnemy, distance: number) {
-    if (e.grabMissMs) return;
+  private pushObstacle(e: ArenaEnemy, distance: number) {
     const x = e.lanePosition ?? 0;
-    const box = [...this.boxes]
+    return [...this.boxes]
       .reverse()
       .find(
         (b) =>
@@ -98,14 +97,48 @@ export class DrillCorridor extends CorridorMovement {
           b.z > this.z + e.distance &&
           b.z - b.half - 0.26 < this.z + distance,
       );
+  }
+
+  push(e: ArenaEnemy, distance: number) {
+    if (e.grabMissMs) return;
+    const box = this.pushObstacle(e, distance);
     e.distance = box ? Math.max(e.distance, box.z - box.half - 0.26 - this.z) : distance;
+  }
+
+  // Snapshot the existing longitudinal knockback path before moving the front row.
+  // Two 26 cm body radii touch at this depth. The first solid box ends the sweep.
+  kickPath(foe: ArenaEnemy, enemies: ArenaEnemy[]) {
+    const end = foe.distance + 2.5;
+    const box = this.pushObstacle(foe, end);
+    const stop = box ? Math.max(foe.distance, box.z - this.z - box.half - .26) : end;
+    const contacts: { other: ArenaEnemy; at: number; collision: boolean }[] = [];
+    for (const other of enemies) {
+      if (other === foe || other.grabMissMs) continue;
+      const dx = (other.lanePosition ?? 0) - (foe.lanePosition ?? 0);
+      const dz = other.distance - foe.distance;
+      const entry = dz - Math.sqrt(Math.max(0, .52 ** 2 - dx ** 2));
+      const collision = dz > 0 && Math.abs(dx) <= .52 && entry <= stop - foe.distance &&
+        (!box || this.z + other.distance < box.z - box.half);
+      const swept = this.inKickArc(other);
+      if (!collision && !swept) continue;
+      const at = swept ? 0 : Math.max(0, entry) / Math.max(.001, stop - foe.distance);
+      contacts.push({ other, at, collision });
+    }
+    return { box, stop, contacts: contacts.sort((a, b) => a.at - b.at) };
   }
   moved = false;
 
-  constructor(seed: number, room?: CorridorRoomConfig) {
+  override key(code: string, down: boolean) {
+    // Record held keys even when a new dash is denied. Never replay a held chord.
+    return super.key(code, down, this.allowDodge());
+  }
+
+  constructor(seed: number, room?: CorridorRoomConfig, allowDodge = () => true) {
     super(seed, room);
+    this.allowDodge = allowDodge;
     this.refresh();
   }
+  private readonly allowDodge: () => boolean;
 
   override boxAt(bay: number) {
     const box = super.boxAt(bay);

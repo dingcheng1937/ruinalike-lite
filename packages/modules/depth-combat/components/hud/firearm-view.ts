@@ -116,6 +116,14 @@ function drawAmmo(c: Ctx, range: FirearmMotion, scoped: boolean) {
     py = range.sight.y - 72;
   c.save();
   c.translate(px, Math.max(a.reloading ? 76 : 25, py));
+  if (!scoped) {
+    c.rotate(angle);
+    c.fillStyle = '#192733';
+    c.fillRect(-43,-24,86,48);
+    c.fillStyle = '#88959a';
+    c.fillRect(-32,-23,64,2);
+    c.scale(.86,.86);
+  }
   c.fillStyle = '#09121bf2';
   c.strokeStyle = '#687b89';
   c.lineWidth = 1.5;
@@ -148,11 +156,13 @@ function drawAmmo(c: Ctx, range: FirearmMotion, scoped: boolean) {
   c.restore();
 }
 
-export function drawFirearm(c: Ctx, range: FirearmMotion) {
+export function drawFirearm(c: Ctx, range: FirearmMotion, drawGrip?: (scoped: boolean) => void) {
   const { aim, weapon, sight } = range;
   const scoped = !aim.reloading && weapon.optic === 'scope' && aim.adsProgress > 0.58;
   if (scoped) drawSniperScopeOverlay(c, aim, sight, range.viewport, range.clock * 1000, false, range.shoulderAim ? 'C' : 'Shift');
   else drawGun(c, range);
+  // The receiver display sits above the player's gloved fingers.
+  drawGrip?.(scoped);
   drawAmmo(c, range, scoped);
   if (!range.ready) return;
   c.save();

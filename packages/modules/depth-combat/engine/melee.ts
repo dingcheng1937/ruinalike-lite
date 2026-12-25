@@ -10,7 +10,7 @@ export const KNIFE: MeleeProfile = {
   light: {
     reach: 2.75,
     wallReach: 2.4,
-    coneHalfAngleDeg: 45,
+    coneHalfAngleDeg: 6,
     sweepSteps: 13,
     damage: 18,
     stance: 12,
@@ -18,13 +18,13 @@ export const KNIFE: MeleeProfile = {
     hitCost: 2,
     missCost: 0,
     hitstopMs: 50,
-    recoveryMs: 200,
-    pierceFalloff: [0.6, 0.35],
+    recoveryMs: 300,
+    pierceFalloff: [],
   },
   heavy: {
     reach: 2.95,
     wallReach: 2.7,
-    coneHalfAngleDeg: 14,
+    coneHalfAngleDeg: 6,
     sweepSteps: 5,
     damage: 38,
     stance: 26,
@@ -32,7 +32,7 @@ export const KNIFE: MeleeProfile = {
     hitCost: 4,
     missCost: 0,
     hitstopMs: 100,
-    recoveryMs: 260,
+    recoveryMs: 420,
     pierceFalloff: [],
   },
 };
@@ -49,7 +49,7 @@ export const AXE: MeleeProfile = {
     stance: 18,
     push: 0.4,
     hitCost: 3,
-    recoveryMs: 410,
+    recoveryMs: 560,
     pierceFalloff: [0.45],
   },
   heavy: {
@@ -61,7 +61,8 @@ export const AXE: MeleeProfile = {
     stance: 44,
     push: 0.8,
     hitCost: 6,
-    recoveryMs: 660,
+    recoveryMs: 850,
+    pierceFalloff: [0.45],
   },
 };
 export const PIPE: MeleeProfile = {
@@ -76,7 +77,7 @@ export const PIPE: MeleeProfile = {
     damage: 23,
     stance: 26,
     push: 0.95,
-    recoveryMs: 350,
+    recoveryMs: 480,
     pierceFalloff: [0.8, 0.55],
   },
   heavy: {
@@ -87,13 +88,14 @@ export const PIPE: MeleeProfile = {
     damage: 46,
     stance: 56,
     push: 1.3,
-    recoveryMs: 520,
+    recoveryMs: 700,
     pierceFalloff: [0.5],
   },
 };
 
 export const FIST = {
   ...KNIFE.light,
+  coneHalfAngleDeg: 45,
   reach: 2,
   wallReach: 1.85,
   damage: 6,
@@ -105,8 +107,15 @@ export const FIST = {
 export type Strike = MeleeProfile['light'];
 
 export const MELEE = {
-  light: 12, heavy: 22, full: 36, block: 20, parry: 5,
+  fist: 12, light: 18, heavy: 30, full: 45, block: 20, parry: 5,
   minMs: 220, fullMs: 800,
+} as const;
+
+// The part of recovery before a guard or dodge may begin, in arena milliseconds.
+export const DEFENSE_LOCK = {
+  knife: { light: 100, thrust: 150 },
+  axe: { light: 200, thrust: 300 },
+  pipe: { light: 170, thrust: 250 },
 } as const;
 
 // The preview and the released strike use the same affordable point on the curve.

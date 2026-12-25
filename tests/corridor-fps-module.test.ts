@@ -186,6 +186,7 @@ test('YAML light attack controls real contact range, cost and feedback independe
   foe.distance = 2.3;
   assert.equal(a.triggerQuickKnife()[0].kind,'safe');
   foe.distance = 1.55;
+  a.elapsedMs += action.recoveryMs;
   const ev = a.triggerQuickKnife()[0];
   assert.equal(ev.dmg,24);
   assert.equal(ev.meleeStopMs,32);

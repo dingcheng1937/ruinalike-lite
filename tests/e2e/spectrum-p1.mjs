@@ -83,7 +83,7 @@ async function checkGun(drillName) {
 }
 
 // A single opening changes. All scripts keep moving forward and use the
-// same light-attack cadence after the opening. Use 50 ms samples for the lunge.
+// same 450 ms cadence except 'paced', which waits for recovery. Sample every 50 ms.
 async function compare(slot, opening) {
   const { page, read } = await drill('?drill=squad&kit=melee&room=wide_hall');
   try {
@@ -93,7 +93,8 @@ async function compare(slot, opening) {
     assert.equal(weapon, ['hand_axe', 'steel_pipe', 'combat_knife'][slot - 1]);
     assert.equal(c.enemies.length, 3);
     const startKnife = c.knife;
-    let nextLight = opening === 'light' ? 450 : Infinity;
+    const paced = opening === 'paced';
+    let nextLight = opening === 'light' || paced ? 450 : Infinity;
     let guarding = false;
     let firstKill = null;
     let openingHP;
@@ -107,7 +108,7 @@ async function compare(slot, opening) {
     }
     while (ms < 10000 && c.enemies.length && !c.outcome) {
       if (opening === 'heavy' && ms === 850) {
-        assert.equal(c.meleeCharge?.cost, 36);
+        assert.equal(c.meleeCharge?.power, 1);
         await page.mouse.up({ button: 'right' });
         nextLight = ms + 700;
       }
@@ -122,9 +123,9 @@ async function compare(slot, opening) {
         }
       }
       if (c.grabbed) await page.keyboard.press('f');
-      else if (ms >= nextLight) {
+      else if (ms >= nextLight && (!paced || !c.recoveringMelee)) {
         await page.keyboard.press('v');
-        nextLight = ms + 450;
+        nextLight = paced ? ms : ms + 450;
       }
       c = (await read(50)).combat;
       ms += 50;
@@ -164,7 +165,7 @@ try {
   console.log('Center aim OK');
   const rows = [];
   for (const slot of [1, 2, 3]) {
-    for (const opening of ['light', 'heavy', 'guard', 'block']) {
+    for (const opening of ['light', 'heavy', 'guard', 'block', 'paced']) {
       const row = await compare(slot, opening);
       rows.push(row);
       console.log(JSON.stringify(row));

@@ -642,7 +642,7 @@ export function drawHandsViewmodel(
   juice: FpsJuiceConfig,
   guarding = false,
   thrustProgress = 0,
-): { muzzleX: number; muzzleY: number } {
+): { muzzleX: number; muzzleY: number; grip: {x:number;y:number} } {
   const ads = easeOutCubic(state.adsProgress);
   const quadW = Math.max(1, handsImg.naturalWidth / 2);
   const quadH = Math.max(1, handsImg.naturalHeight / 2);
@@ -767,7 +767,7 @@ export function drawHandsViewmodel(
     ctx.restore();
   }
 
-  return { muzzleX, muzzleY };
+  return { muzzleX, muzzleY, grip: {x:cx, y:cy} };
 }
 
 /**
@@ -828,7 +828,7 @@ export function drawSpectrumHandsViewmodel(
   size: CanvasSize,
   juice: FpsJuiceConfig,
   nowMs = performance.now(),
-): { muzzleX: number; muzzleY: number } {
+): { muzzleX: number; muzzleY: number; grip: {x:number;y:number} } {
   const ads = easeOutCubic(state.adsProgress);
   const quadW = Math.max(1, sheetImg.naturalWidth / 2);
   const quadH = Math.max(1, sheetImg.naturalHeight / 2);
@@ -920,7 +920,7 @@ export function drawSpectrumHandsViewmodel(
   );
   ctx.restore();
 
-  return { muzzleX, muzzleY };
+  return { muzzleX, muzzleY, grip: {x:cx, y:cy} };
 }
 
 /**

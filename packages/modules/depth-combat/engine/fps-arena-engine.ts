@@ -1,4 +1,4 @@
-import { AXE, FIST, KNIFE, MELEE, chargedStrike, meleeCharge, sweepMelee, type Strike } from './melee.ts';
+import { AXE, DEFENSE_LOCK, FIST, KNIFE, MELEE, chargedStrike, meleeCharge, sweepMelee, type Strike } from './melee.ts';
 import { projectTacticalEnemy, TACTICAL_LANE_WIDTH, TACTICAL_ROOMS, type TacticalRoom } from '../../../combat-space/tactical-projection.ts';
 import { RETREAT_MS, type CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
 import { DrillCorridor, axePoint } from './drill-corridor.ts';
@@ -109,14 +109,14 @@ export class FpsArenaEngine {
   interaction?: {
     kind: 'kick' | 'finish' | 'grab' | 'escape';
     foe: ArenaEnemy; start: number; ms: number; duration: number;
-    swept?: { foe: ArenaEnemy; start: number }[];
+    swept?: { foe: ArenaEnemy; start: number; at: number }[];
   };
   get canStruggle() {
     return !!this.grabbedByUid && (!this.interaction || this.interaction.ms >= GRAB.latchMs);
   }
 
   enableCorridor(seed: number, room?: CorridorRoomConfig) {
-    this.corridor = new DrillCorridor(seed, room);
+    this.corridor = new DrillCorridor(seed, room, () => !this.defenseLocked);
     for (const e of this.enemies) {
       e.lanePosition = Math.max(-1.6, Math.min(1.6, e.lanePosition ?? 0));
       this.corridor.resolveEnemy(e, e.distance);
@@ -155,7 +155,7 @@ export class FpsArenaEngine {
 
   guardRemainingMs = 0;
   guardRecoveryMs = 0;
-  private weakAttackReadyMs = 0;
+  private defenseReadyMs = 0;
   guardBrokenMs = 0;
   guardNeedsRelease = false;
   grabbedByUid: string | null = null;
@@ -956,9 +956,9 @@ export class FpsArenaEngine {
     this.outcome = null;
     this.guardRemainingMs = 0;
     this.guardRecoveryMs = 0;
-    this.weakAttackReadyMs = 0;
+    this.defenseReadyMs = 0;
     this.guardBrokenMs = 0;
-    this.heavyGearReadyMs = 0;
+    this.meleeReadyMs = 0;
     this.guardNeedsRelease = false;
     this.interaction = undefined;
     this.clearGrab();
@@ -1138,21 +1138,22 @@ export class FpsArenaEngine {
     const base = this.meleeAction(mode);
     const action = charge ? chargedStrike(base, this.meleeSpec.light.push, charge.power) : base;
     const weak = action === FIST;
-    if (this.elapsedMs < this.heavyGearReadyMs || (weak && this.elapsedMs < this.weakAttackReadyMs)) return [];
+    if (this.recoveringMelee) return [];
     if (this.knife < action.hitCost) {
       this.warnMelee('耐久不足');
       return [];
     }
-    const staminaCost = charge?.cost ?? (mode === 'light' ? MELEE.light : MELEE.heavy);
+    const staminaCost = weak ? MELEE.fist : charge?.cost ?? (mode === 'light' ? MELEE.light : MELEE.heavy);
     if (this.stamina < staminaCost) {
       this.warnMelee(`体力不足 · 需 ${staminaCost}`);
       return [];
     }
     this.meleeNotice = undefined;
     this.stamina -= staminaCost;
-    if(this.fieldEquipment&&!this.firstAction)this.firstAction=this.knife?mode==='thrust'?'突刺':'挥刀':'拳击';
-    if (!weak && this.meleeSpec.kind !== 'knife') this.heavyGearReadyMs = this.elapsedMs + action.recoveryMs;
-    if (weak) this.weakAttackReadyMs = this.elapsedMs + 500;
+    if(this.fieldEquipment&&!this.firstAction)this.firstAction=this.knife?this.meleeSpec.kind==='knife'?'突刺':'挥砍':'拳击';
+    this.meleeReadyMs = this.elapsedMs + action.recoveryMs;
+    const lock = weak ? 0 : DEFENSE_LOCK[this.meleeSpec.kind][mode];
+    this.defenseReadyMs = this.elapsedMs + Math.min(action.recoveryMs, lock);
     const { targets, box } = sweepMelee(action, this.livingEnemies, this.tactical.position, this.corridor);
     const cost = targets.length || box ? action.hitCost : action.missCost;
     this.knife = Math.max(0, this.knife - cost);
@@ -1174,8 +1175,20 @@ export class FpsArenaEngine {
     return events;
   }
 
-  private heavyGearReadyMs = 0;
-  get recoveringMelee() { return this.elapsedMs < this.heavyGearReadyMs }
+  private meleeReadyMs = 0;
+  get defenseLocked() { return this.elapsedMs < this.defenseReadyMs }
+
+  // Preview and impact query the same geometry, without consuming stamina or RNG.
+  meleePreview() {
+    const charge = this.meleeCharge;
+    const action = this.meleeAction(charge ? 'thrust' : 'light');
+    const sweep = sweepMelee(action, this.livingEnemies, this.tactical?.position ?? 0, this.corridor);
+    const cost = action === FIST ? MELEE.fist : charge?.cost ?? MELEE.light;
+    const ready = this.knife >= action.hitCost && !this.recoveringMelee && !this.tactical?.guardHeld && this.stamina >= cost &&
+      (!charge || charge.ready);
+    return { action, ready, ...sweep };
+  }
+  get recoveringMelee() { return this.elapsedMs < this.meleeReadyMs }
 
   private primaryStrike(target: ArenaEnemy, mode: 'light' | 'thrust', action: Strike, distance: number): ArenaEvent {
     const weak = action === FIST;
@@ -1245,7 +1258,7 @@ export class FpsArenaEngine {
           : `刺击 −${dealt}`
         : finisher
           ? `补刀 −${dealt}!`
-          : `轻挥 −${dealt}`;
+          : `直刺 −${dealt}`;
     this.pushLog(`${label} (${target.uid})`);
     return {
         kind: 'hit',
@@ -1405,7 +1418,7 @@ export class FpsArenaEngine {
   }
 
   triggerGuard(): ArenaEvent | null {
-    if (this.paused || this.outcome) return null;
+    if (this.paused || this.outcome || this.defenseLocked) return null;
     if (this.grabbedByUid || this.interaction) return null;
     this.cancelMeleeCharge();
     if (this.guardBrokenMs > 0 || this.guardNeedsRelease) {
@@ -1564,6 +1577,9 @@ export class FpsArenaEngine {
     }
 
     rawDmg = this.healthDamage(rawDmg,foe);
+    const path = this.corridor?.kickPath(foe, this.livingEnemies);
+    const collided = path && (path.box || path.contacts.some(c => c.collision));
+    if (collided) rawDmg += this.healthDamage(30, foe);
     const dealt = Math.min(foe.hp, rawDmg);
     foe.hp = Math.max(0, foe.hp - rawDmg);
     foe.hitFlash = 1;
@@ -1572,11 +1588,11 @@ export class FpsArenaEngine {
     this.stats.executions++;
     this.stats.damageDealt += dealt;
     const hitDist = foe.distance;
-    if (this.corridor) {
-      this.corridor.push(foe, hitDist + 2.5);
-      for (const other of this.livingEnemies) {
-        if (other === foe || other.grabMissMs || !this.corridor.inKickArc(other)) continue;
-        const dmg = Math.min(other.hp, Math.round((18 - 2 * Math.min(3, other.distance)) * (other.damageTakenMult ?? 1)));
+    if (this.corridor && path) {
+      foe.distance = path.stop;
+      for (const { other, at, collision } of path.contacts) {
+        const splash = Math.round((18 - 2 * Math.min(3, other.distance)) * (other.damageTakenMult ?? 1));
+        const dmg = Math.min(other.hp, collision ? Math.max(splash, this.healthDamage(30, other)) : splash);
         other.hp -= dmg;
         this.stats.damageDealt += dmg;
         other.chargeMs = 0;
@@ -1590,9 +1606,10 @@ export class FpsArenaEngine {
         other.hitFlash = 1;
         other.recentHitMs = 260;
         other.recentHitPart = 'body';
-        if (this.interaction) (this.interaction.swept ??= []).push({ foe: other, start: other.visualDistance });
+        if (this.interaction) (this.interaction.swept ??= []).push({ foe: other, start: other.visualDistance, at });
         this.corridor.push(other, other.distance + 1.8);
       }
+      if (path.box) this.corridor.damageBox(path.box.bay, 100);
     } else for (const other of this.livingEnemies) {
       if (other.uid === foe.uid) {
         other.distance = Math.min(12.2, Math.max(3.8, other.distance + (this.tactical ? 1.85 : 1.8)));
@@ -1612,7 +1629,7 @@ export class FpsArenaEngine {
       }
     }
     this.checkVictory();
-    const labelPrefix = this.tactical ? '踹飞' : '体术处决';
+    const labelPrefix = path?.box ? '踹飞撞箱' : collided ? '踹飞撞击' : this.tactical ? '踹飞' : '体术处决';
     this.pushLog(`${shattered ? `碎冰${labelPrefix}` : labelPrefix} ${foe.uid} −${dealt}`);
     return {
       kind: shattered ? 'shatter' : 'execute',
@@ -2509,7 +2526,8 @@ export class FpsArenaEngine {
     const ease = 1 - (1 - travel) ** 2;
     a.foe.visualDistance = a.start + (a.foe.distance - a.start) * ease;
     for (const swept of a.swept ?? []) {
-      swept.foe.visualDistance = swept.start + (swept.foe.distance - swept.start) * ease;
+      const progress = ease >= 1 ? 1 : Math.max(0, ease - swept.at) / Math.max(.001, 1 - swept.at);
+      swept.foe.visualDistance = swept.start + (swept.foe.distance - swept.start) * progress;
     }
     if (a.ms >= a.duration) {
       this.interaction = undefined;
