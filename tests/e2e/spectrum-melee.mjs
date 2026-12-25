@@ -221,7 +221,7 @@ try {
   await press('v');
   assert.match((await step(16)).combat.meleeWarning, /体力不足/);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await open('?kit=melee');
+  await open('?kit=melee&classic=1');
   assert.equal((await step(0)).activePreset, 'melee');
   const battles = [];
   for (let stage = 0; stage < 3; stage++) {

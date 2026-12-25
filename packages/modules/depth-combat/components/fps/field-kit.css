@@ -237,6 +237,33 @@ article {
 .item.moving {
   opacity: 0.4;
 }
+.item.is-contraband {
+  border-color: #f59e0b;
+  box-shadow: inset 0 0 12px #f59e0b2e;
+}
+.item.is-relic {
+  border-color: #38bdf8;
+}
+.item .val-tag {
+  position: absolute;
+  top: 2px;
+  left: 3px;
+  z-index: 3;
+  text-decoration: none;
+  font-size: 10px;
+  line-height: 1.2;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: #070e19d8;
+  color: #94a3b8;
+  pointer-events: none;
+}
+.item .val-tag.gold {
+  color: #fde68a;
+  background: #451a03e6;
+  border: 1px solid #f59e0b88;
+  font-weight: 700;
+}
 .item img {
   position: absolute;
   object-fit: contain;

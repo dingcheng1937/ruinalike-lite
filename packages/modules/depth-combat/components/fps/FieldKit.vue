@@ -18,12 +18,27 @@ import {
   type Formula,
   type Zone,
 } from '../../engine/field-kit';
-import { diagnoseCaseAttachments, FPS_RUN_PRESETS, type FpsRunPresetId } from '../../engine/fps-run-catalog';
-import { BENCHMARK_SEEDS, type FpsRunController } from '../../engine/fps-run';
+import {
+  diagnoseCaseAttachments,
+  estimateCaseInstanceValue,
+  FPS_RUN_PRESETS,
+  type FpsRunPresetId,
+} from '../../engine/fps-run-catalog';
+import { BENCHMARK_SEEDS, type ExtractedItemRecord, type FpsRunController } from '../../engine/fps-run';
 import { CORRIDOR_MUTATORS } from '../../engine/fps-arena-engine';
+import {
+  buyMetaUpgrade,
+  depositSingleItemToStash,
+  loadMetaProfile,
+  META_UPGRADE_DEFS,
+  sellStashItem,
+  STASH_CAPACITY,
+  withdrawStashItem,
+  type MetaUpgradeKey,
+} from './spectrum-profile';
 
 type KitSession = Pick<FpsRunController, 'board'|'catalog'|'lockedIngredients'|'nextWave'|'hp'|'knife'|'stageIndex'|'seed'> &
-  Partial<Pick<FpsRunController,'activePreset'|'salvageTrayItem'|'maxKnife'>> & {totalStages:number};
+  Partial<Pick<FpsRunController,'activePreset'|'salvageTrayItem'|'maxKnife'|'isExtractionMode'|'roomsUntilExtraction'|'importStashItemToTray'|'exportItemToStash'>> & {totalStages:number};
 const props = defineProps<{ run: KitSession; standalone: boolean; custom?:boolean; revision?:number; onRecipe?:(f:Formula)=>string; blocked?:boolean }>();
 const emit = defineEmits<{
   change: [];
@@ -41,7 +56,54 @@ const pages = computed(() => Math.max(storagePages(board.value), storagePages(ru
 const selected = ref('');
 const locked = ref(run.lockedIngredients);
 const message = ref('');
-const panel = ref<'recipes' | 'options' | 'intel' | ''>('');
+const panel = ref<'recipes' | 'options' | 'intel' | 'stash' | ''>('');
+const metaProfile = ref(loadMetaProfile());
+function reloadMeta() {
+  metaProfile.value = loadMetaProfile();
+}
+function itemVal(i: CaseInstance): number {
+  return estimateCaseInstanceValue(board.value, i);
+}
+function takeStashToBag(stashUid: string) {
+  if (!run.importStashItemToTray) return;
+  const pulled = withdrawStashItem(stashUid);
+  if (!pulled.ok || !pulled.entry) return;
+  const res = run.importStashItemToTray(pulled.entry);
+  if (!res.ok) {
+    depositSingleItemToStash(pulled.entry);
+    reloadMeta();
+    message.value = res.reason ?? '提取失败';
+    return;
+  }
+  reloadMeta();
+  refresh(`已从局外仓库取出「${pulled.entry.name}」放入主背包`);
+}
+function stowSelectedToStash() {
+  if (!current.value || !run.exportItemToStash) return;
+  const res = run.exportItemToStash(current.value.uid);
+  if (!res.ok || !res.item) {
+    message.value = res.reason ?? '无法存入局外仓库';
+    return;
+  }
+  const dep = depositSingleItemToStash(res.item as ExtractedItemRecord);
+  reloadMeta();
+  selected.value = '';
+  refresh(
+    dep.liquidatedValue > 0
+      ? `仓库已满，「${res.item.name}」已直接折算配给 +◆${dep.liquidatedValue}`
+      : `已将「${res.item.name}」存入局外仓库`,
+  );
+}
+function cashOutStash(stashUid: string) {
+  const res = sellStashItem(stashUid);
+  metaProfile.value = res.profile;
+  if (res.ok) message.value = `已变现局外物资 +◆${res.gained}`;
+}
+function upgradeMetaInPrep(key: MetaUpgradeKey) {
+  const res = buyMetaUpgrade(key);
+  metaProfile.value = res.profile;
+  message.value = res.ok ? '特勤养成升级成功（下局/新整备全面生效）' : (res.reason ?? '升级失败');
+}
 const wave = run.nextWave;
 const mod = wave.mutator ? CORRIDOR_MUTATORS[wave.mutator] : null;
 const grids: Partial<Record<Zone, HTMLElement>> = {};
@@ -181,9 +243,10 @@ const help = computed(() => {
   if (craftPreview.value) return craftPreview.value.detail;
   const i = current.value;
   if(!i && props.custom)return '选择物品查看用途，双击穿戴。合成需要同页材料共边。';
-  if (!i) return '把红草放到绿草旁合成混合草药，或将精密零件贴着基础包摆放，升级为快拔包。';
+  if (!i) return '注意备弹与空间：高价值战利品（◆）占格无战力，撑到第 5 房撤离可高额变现，也可在房后黑市折价换救命弹药草药。';
   const info = diag.value.find((d) => d.uid === i.uid);
-  return [info?.reason, def(i).description].filter(Boolean).join(' · ');
+  const valTag = `估值 ◆${itemVal(i)}`;
+  return [valTag, info?.reason, def(i).description].filter(Boolean).join(' · ');
 });
 const bonusList = computed(() =>
   board.value.placed
@@ -538,13 +601,24 @@ defineExpose({
         </div>
         <div class="title">
           <h2>战间整备</h2>
-          <small>SPECTRUM BREACH</small>
+          <small>{{
+            run.isExtractionMode
+              ? `第 ${run.stageIndex + 1} 房 · 再战 ${run.roomsUntilExtraction} 房抵达撤离点`
+              : 'SPECTRUM BREACH'
+          }}</small>
         </div>
         <button class="intel" @click="panel = 'intel'">{{ wave.label }}　<span>敌情 ↗</span></button>
         <div class="vital">
           生命 <b>{{ run.hp }}</b
           >　刀耐久 <b>{{ run.knife }}</b>
         </div>
+        <button
+          v-if="!custom && run.stageIndex === 0 && run.importStashItemToTray"
+          data-testid="kit-open-stash"
+          @click="reloadMeta(); panel = 'stash'"
+        >
+          局外仓 ({{ metaProfile.stash.length }}) · ◆{{ metaProfile.supplyPoints }}
+        </button>
         <button v-if="!custom" @click="panel = 'options'">设置</button>
         <button v-if="standalone" data-testid="spectrum-exit-title" @click="emit('exit')">返回标题</button>
       </header>
@@ -629,6 +703,8 @@ defineExpose({
                   i.id,
                   {
                     'fr-tray-btn': z === 'store',
+                    'is-contraband': def(i).lootTier === 'contraband',
+                    'is-relic': def(i).lootTier === 'relic',
                     chosen: selected === i.uid,
                     ready: relevant.has(i.uid),
                     linked: diag.some((d) => d.uid === i.uid && d.status === 'active'),
@@ -650,6 +726,7 @@ defineExpose({
                 </div>
                 <img v-else :src="def(i).icon" :style="iconStyle(i)" draggable="false" alt="" />
                 <span class="caption">{{ name(i) }}</span>
+                <u v-if="!isBag(i)" class="val-tag" :class="{ gold: def(i).lootTier === 'contraband' }">◆{{ itemVal(i) }}</u>
                 <strong v-if="(i.count ?? 1) > 1">×{{ i.count }}</strong>
                 <em v-if="locked.has(i.uid)">锁</em>
                 <em v-else-if="i.durability!==undefined">耐 {{ i.durability }}</em>
@@ -752,6 +829,13 @@ defineExpose({
           </button>
           <button @click="rotate">旋转</button>
           <button @click="toggleLock">{{ locked.has(selected) ? '解除锁定' : '锁定合成' }}</button>
+          <button
+            v-if="!custom && run.stageIndex === 0 && !isBag(current) && run.exportItemToStash"
+            data-testid="kit-stow-stash"
+            @click="stowSelectedToStash"
+          >
+            存回局外仓
+          </button>
           <template
             v-if="
               !custom && inventory && !isBag(current) && !locked.has(selected) && (def(current).stackLimit ?? 1) === 1
@@ -861,6 +945,53 @@ defineExpose({
           <p v-for="(enemy, k) in wave.enemies" :key="k">
             {{ enemy.spec.hidden ? '未知重装目标' : enemy.spec.name }}　{{ enemy.distance.toFixed(1) }} m
           </p>
+        </template>
+        <template v-if="panel === 'stash'">
+          <h2>局外整备仓 &amp; 特勤养成</h2>
+          <p>
+            配给点 <b>◆{{ metaProfile.supplyPoints }}</b>　·　仓库容量
+            <b>{{ metaProfile.stash.length }} / {{ STASH_CAPACITY }}</b>　·　累计安全撤离
+            <b>{{ metaProfile.extractions }}</b> 次（出发开战后局内物品若阵亡将遗失）
+          </p>
+          <div v-if="metaProfile.stash.length === 0" class="recipe">
+            <div>
+              <b>局外仓库暂无存货</b>
+              <p>成功在撤离点（每 5 房）带出的装备与异形遗物会存入此处，供下局出发前自由提取带入。</p>
+            </div>
+          </div>
+          <div v-for="st in metaProfile.stash" :key="st.stashUid" class="recipe">
+            <div>
+              <b>{{ st.name }} <span v-if="st.count > 1">×{{ st.count }}</span> · ◆{{ st.value }}</b>
+              <p>{{ def(st.id)?.description ?? '撤离缴获物资' }}</p>
+            </div>
+            <div class="ops">
+              <button class="craft" :data-testid="'stash-take-' + st.id" @click="takeStashToBag(st.stashUid)">
+                取出入包
+              </button>
+              <button @click="cashOutStash(st.stashUid)">变现 +◆{{ st.value }}</button>
+            </div>
+          </div>
+          <h3 style="margin: 14px 0 6px; font-size: 15px">局外永久特勤养成</h3>
+          <div v-for="up in META_UPGRADE_DEFS" :key="up.key" class="recipe">
+            <div>
+              <b>{{ up.title }}（Lv.{{ metaProfile.upgrades[up.key] }} / {{ up.costs.length }}）</b>
+              <p>当前：{{ up.tiers[metaProfile.upgrades[up.key]] }}</p>
+            </div>
+            <button
+              :disabled="
+                metaProfile.upgrades[up.key] >= up.costs.length ||
+                metaProfile.supplyPoints < up.costs[metaProfile.upgrades[up.key]]
+              "
+              :data-testid="'prep-upgrade-' + up.key"
+              @click="upgradeMetaInPrep(up.key)"
+            >
+              {{
+                metaProfile.upgrades[up.key] >= up.costs.length
+                  ? '已满级'
+                  : `升级 ◆${up.costs[metaProfile.upgrades[up.key]]}`
+              }}
+            </button>
+          </div>
         </template>
         <template v-if="panel === 'options'">
           <h2>行动设置</h2>

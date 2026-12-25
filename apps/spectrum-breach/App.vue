@@ -2,7 +2,17 @@
 import { computed, defineAsyncComponent, ref } from 'vue';
 import SpectrumRunView from '../../packages/modules/depth-combat/components/fps/SpectrumRunView.vue';
 import {
-  loadRecord, loadSpectrumStyle, STYLE_OPTIONS, type SavedRunRecord,
+  buyMetaUpgrade,
+  loadMetaProfile,
+  loadRecord,
+  loadSpectrumStyle,
+  META_UPGRADE_DEFS,
+  sellStashItem,
+  STASH_CAPACITY,
+  STYLE_OPTIONS,
+  type MetaUpgradeKey,
+  type SavedRunRecord,
+  type SpectrumMetaProfile,
 } from '../../packages/modules/depth-combat/components/fps/spectrum-profile';
 import {
   CORRIDOR_STYLE_LABELS,
@@ -32,7 +42,10 @@ const selectedSeed = ref<number>(Number.isInteger(urlSeed) && urlSeed > 0 ? urlS
 const renderStyle = ref<CorridorStylePresetId>(savedStyle.preset);
 const ps1Tier = ref<Ps1ResolutionTier>(savedStyle.ps1Tier);
 const settingsOpen = ref(false);
+const metaOpen = ref(false);
+const metaFeedback = ref('');
 const localRecord = ref<SavedRunRecord>(loadRecord());
+const metaProfile = ref<SpectrumMetaProfile>(loadMetaProfile());
 
 
 const styleBadgeText = computed(() => CORRIDOR_STYLE_LABELS[renderStyle.value] + ' · 720p');
@@ -49,6 +62,19 @@ function onChildStyleChange(payload: { preset: CorridorStylePresetId; ps1Tier: P
 
 function onRecordUpdated(next: SavedRunRecord): void {
   localRecord.value = next;
+  metaProfile.value = loadMetaProfile();
+}
+
+function handleTitleUpgrade(key: MetaUpgradeKey): void {
+  const res = buyMetaUpgrade(key);
+  metaProfile.value = res.profile;
+  metaFeedback.value = res.ok ? '特勤养成已升级！本局出发立即生效' : (res.reason ?? '升级失败');
+}
+
+function handleTitleSellStash(stashUid: string): void {
+  const res = sellStashItem(stashUid);
+  metaProfile.value = res.profile;
+  if (res.ok) metaFeedback.value = `已变现局外物资 +◆${res.gained}`;
 }
 
 function pickRandomSeed(): void {
@@ -78,6 +104,7 @@ function exitToTitle(): void {
     history.replaceState(null, '', url);
   }
   localRecord.value = loadRecord();
+  metaProfile.value = loadMetaProfile();
   mode.value = 'title';
 }
 </script>
@@ -105,11 +132,11 @@ function exitToTitle(): void {
 
         <main class="sb-hero">
           <div class="sb-hero-left">
-            <p class="sb-kicker">SECTOR LOCKDOWN · 7×4 CASE × REAL-TIME 2.5D FPS</p>
+            <p class="sb-kicker">SECTOR LOCKDOWN · 5-ROOM EXTRACTION × HIGH-MARKUP BARTER × 7×4 CASE</p>
             <h1 class="sb-heading">SPECTRUM BREACH</h1>
-            <h2 class="sb-subheading">封锁异域 · 全谱系战术 2D FPS 构筑肉鸽</h2>
+            <h2 class="sb-subheading">封锁异域 · 战术 2.5D FPS 搜打撤构筑肉鸽</h2>
             <p class="sb-lead">
-              在 7×4 手提箱中安排武器、补给与星标配件。用枪械或法器压制远处的敌人，也可以带上短斧、钢管和小刀，靠走位与精防突破封锁。
+              每 5 个房间开启一次升降梯撤离点。敌人沉稳耐打、弹药紧缺：每房战后可在高溢价黑市忍痛用高价值战利品或多余装备折价换取救命补给，或咬牙背到撤离点带回局外整备仓升级养成。
             </p>
 
             <div class="sb-section">
@@ -170,6 +197,14 @@ function exitToTitle(): void {
               <button
                 type="button"
                 class="sb-btn-secondary"
+                data-testid="spectrum-open-meta"
+                @click="metaProfile = loadMetaProfile(); metaFeedback = ''; metaOpen = true"
+              >
+                局外仓库与养成 (◆{{ metaProfile.supplyPoints }})
+              </button>
+              <button
+                type="button"
+                class="sb-btn-secondary"
                 data-testid="spectrum-open-settings"
                 @click="settingsOpen = true"
               >
@@ -180,21 +215,24 @@ function exitToTitle(): void {
 
           <aside class="sb-hero-right">
             <div class="sb-panel">
-              <h3>本地战绩档案</h3>
+              <h3>特勤档案 &amp; 局外整备仓</h3>
               <div class="sb-record-grid">
                 <div>
-                  <span>最高评级</span>
-                  <strong class="sb-grade">{{ localRecord.bestGrade }}</strong>
+                  <span>配给点数</span>
+                  <strong class="sb-grade">◆{{ metaProfile.supplyPoints }}</strong>
                 </div>
                 <div>
-                  <span>突破胜场</span>
-                  <strong>{{ localRecord.wins }}</strong>
+                  <span>成功撤离</span>
+                  <strong>{{ metaProfile.extractions }}</strong>
                 </div>
                 <div>
-                  <span>累计行动</span>
-                  <strong>{{ localRecord.runs }}</strong>
+                  <span>仓库存货</span>
+                  <strong>{{ metaProfile.stash.length }}/{{ STASH_CAPACITY }}</strong>
                 </div>
               </div>
+              <p class="sb-panel-desc" style="margin: 8px 0 0">
+                出发前可在第 1 房整备台取出仓库物资带入；中途阵亡将损失未投保携带物。
+              </p>
             </div>
 
             <div class="sb-panel">
@@ -226,6 +264,68 @@ function exitToTitle(): void {
             </div>
           </aside>
         </main>
+      </div>
+
+      <div v-if="metaOpen" class="sb-modal-backdrop" data-testid="spectrum-meta-modal" @click.self="metaOpen = false">
+        <div class="sb-modal" style="width: min(720px, 92%)">
+          <div class="sb-modal-head">
+            <h3>局外整备仓 &amp; 特勤永久养成（配给 ◆{{ metaProfile.supplyPoints }}）</h3>
+            <button type="button" class="sb-close-btn" @click="metaOpen = false">关闭</button>
+          </div>
+
+          <p v-if="metaFeedback" style="margin: 0; font-size: 12px; color: #fde68a">{{ metaFeedback }}</p>
+
+          <div class="sb-modal-block">
+            <h4>永久特勤养成（跨局生效）</h4>
+            <div class="sb-meta-grid">
+              <div v-for="up in META_UPGRADE_DEFS" :key="up.key" class="sb-meta-card">
+                <div>
+                  <strong>{{ up.title }}（Lv.{{ metaProfile.upgrades[up.key] }}/{{ up.costs.length }}）</strong>
+                  <p>{{ up.tiers[metaProfile.upgrades[up.key]] }}</p>
+                </div>
+                <button
+                  type="button"
+                  class="sb-style-btn is-active"
+                  :disabled="
+                    metaProfile.upgrades[up.key] >= up.costs.length ||
+                    metaProfile.supplyPoints < up.costs[metaProfile.upgrades[up.key]]
+                  "
+                  :data-testid="'title-upgrade-' + up.key"
+                  @click="handleTitleUpgrade(up.key)"
+                >
+                  {{
+                    metaProfile.upgrades[up.key] >= up.costs.length
+                      ? '已满级'
+                      : `升级 ◆${up.costs[metaProfile.upgrades[up.key]]}`
+                  }}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="sb-modal-block">
+            <h4>局外整备仓库（{{ metaProfile.stash.length }} / {{ STASH_CAPACITY }} · 开局整备可取出带入）</h4>
+            <p v-if="metaProfile.stash.length === 0" class="sb-panel-desc">
+              仓库为空。在第 5 / 10 房升降梯撤离点安全撤离即可将新武器、L/T/U 异形遗物带回仓库。
+            </p>
+            <div v-else class="sb-stash-list">
+              <div v-for="item in metaProfile.stash" :key="item.stashUid" class="sb-stash-row">
+                <div>
+                  <strong>{{ item.name }} <span v-if="item.count > 1">×{{ item.count }}</span></strong>
+                  <small>估值 ◆{{ item.value }}</small>
+                </div>
+                <button
+                  type="button"
+                  class="sb-close-btn"
+                  :data-testid="'title-sell-' + item.id"
+                  @click="handleTitleSellStash(item.stashUid)"
+                >
+                  变现 +◆{{ item.value }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div v-if="settingsOpen" class="sb-modal-backdrop" data-testid="spectrum-settings-modal" @click.self="settingsOpen = false">
@@ -780,6 +880,46 @@ function exitToTitle(): void {
   border: 1px solid rgba(251, 191, 36, 0.4);
   color: #fde68a;
   white-space: nowrap;
+}
+
+.sb-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sb-meta-card,
+.sb-stash-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+.sb-meta-card strong,
+.sb-stash-row strong {
+  display: block;
+  font-size: 12px;
+  color: #f8fafc;
+}
+
+.sb-meta-card p,
+.sb-stash-row small {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.sb-stash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  overflow: auto;
 }
 
 @media (max-width: 960px) {

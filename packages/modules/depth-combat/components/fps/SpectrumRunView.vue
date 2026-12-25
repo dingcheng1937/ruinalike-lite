@@ -14,7 +14,19 @@ import MeleeYardHud from './MeleeYardHud.vue';
 import MovementHud from './MovementHud.vue';
 import CorridorLookHud from './CorridorLookHud.vue';
 import { useRelativeMouse } from './use-relative-mouse';
-import { loadRecord, saveRunResult, loadSpectrumStyle, STYLE_OPTIONS, type SavedRunRecord } from './spectrum-profile';
+import {
+  buyMetaUpgrade,
+  loadMetaProfile,
+  loadRecord,
+  loadSpectrumStyle,
+  META_UPGRADE_DEFS,
+  saveRunResult,
+  settleRunExtractionToMeta,
+  STYLE_OPTIONS,
+  type MetaUpgradeKey,
+  type SavedRunRecord,
+  type SpectrumMetaProfile,
+} from './spectrum-profile';
 import art from '@combat-art';
 import FieldKit from './FieldKit.vue';
 import {
@@ -121,7 +133,17 @@ for (const item of Object.values(runCatalog.items)) {
   item.icon = resolveSpectrumItemArt(item.id, item.name);
 }
 
-const run = new FpsRunController(props.initialSeed, runCatalog, props.battle);
+const classicModeParam = new URLSearchParams(location.search).has('classic');
+const metaState = ref<SpectrumMetaProfile>(loadMetaProfile());
+const extractionSettlement = ref<{ pointsGained: number; stashedCount: number } | null>(null);
+const selectedShopOffers = ref<string[]>([]);
+const selectedBarterPayments = ref<string[]>([]);
+const shopFeedback = ref('');
+
+const run = new FpsRunController(props.initialSeed, runCatalog, props.battle, {
+  mode: !props.drill && !props.battle && !classicModeParam ? 'extraction' : 'classic',
+  meta: metaState.value.upgrades,
+});
 if (props.initialPreset && props.initialPreset !== 'precision_exec') {
   run.applyPreset(props.initialPreset);
 }
@@ -425,9 +447,14 @@ function selectPreset(id: FpsRunPresetId | null): void {
 
 function switchSeed(seed: number) {
   const preset = run.activePreset;
-  run.restart(seed);
+  metaState.value = loadMetaProfile();
+  run.restart(seed, metaState.value.upgrades);
   if (preset) run.applyPreset(preset);
   run.prepareKit(!preset);
+  selectedShopOffers.value = [];
+  selectedBarterPayments.value = [];
+  shopFeedback.value = '';
+  extractionSettlement.value = null;
   packKey.value++;
   caseRev.value++;
   uiTick.value++;
@@ -537,6 +564,23 @@ function startRunCombat(): void {
   }, 30);
 }
 
+function settleEndedRunIfNeeded(): void {
+  if (run.phase === 'ended' && !resultRecordedForRun) {
+    resultRecordedForRun = true;
+    const sum = run.buildRunSummary();
+    record.value = saveRunResult(sum.grade, sum.outcome === 'victory');
+    if (run.isExtractionMode) {
+      const settled = settleRunExtractionToMeta(sum);
+      metaState.value = settled.profile;
+      extractionSettlement.value = {
+        pointsGained: settled.pointsGained,
+        stashedCount: settled.stashedItems.length,
+      };
+    }
+    emit('record-updated', record.value);
+  }
+}
+
 function finishCombatNow(): void {
   pointer.release();
   if (pendingCompleteTimer) {
@@ -544,12 +588,7 @@ function finishCombatNow(): void {
     pendingCompleteTimer = 0;
   }
   run.completeCombat();
-  if (run.phase === 'ended' && !resultRecordedForRun) {
-    resultRecordedForRun = true;
-    const sum = run.buildRunSummary();
-    record.value = saveRunResult(sum.grade, sum.outcome === 'victory');
-    emit('record-updated', record.value);
-  }
+  settleEndedRunIfNeeded();
   mouseDown = false;
   rmbDown = false;
   held.clear();
@@ -558,13 +597,21 @@ function finishCombatNow(): void {
   caseRev.value++;
 }
 
+function resetShopSelections(): void {
+  selectedShopOffers.value = [];
+  selectedBarterPayments.value = [];
+  shopFeedback.value = '';
+}
+
 function goToDraft(): void {
   run.advanceFromReport();
+  resetShopSelections();
   uiTick.value++;
 }
 
 function pickDraft(draftId: string): void {
   if (run.chooseDraft(draftId)) {
+    resetShopSelections();
     caseRev.value++;
     uiTick.value++;
   }
@@ -572,6 +619,61 @@ function pickDraft(draftId: string): void {
 
 function skipDraft(): void {
   run.skipDraftForRest();
+  resetShopSelections();
+  uiTick.value++;
+}
+
+function toggleShopOffer(offerId: string): void {
+  const idx = selectedShopOffers.value.indexOf(offerId);
+  if (idx >= 0) selectedShopOffers.value.splice(idx, 1);
+  else selectedShopOffers.value.push(offerId);
+  shopFeedback.value = '';
+}
+
+function toggleBarterPayment(uid: string): void {
+  const idx = selectedBarterPayments.value.indexOf(uid);
+  if (idx >= 0) selectedBarterPayments.value.splice(idx, 1);
+  else selectedBarterPayments.value.push(uid);
+  shopFeedback.value = '';
+}
+
+function confirmBarterTrade(): void {
+  const res = run.barterForShopOffers(selectedShopOffers.value, selectedBarterPayments.value);
+  if (!res.ok) {
+    shopFeedback.value = res.reason ?? '交易未达成';
+    return;
+  }
+  selectedShopOffers.value = [];
+  selectedBarterPayments.value = [];
+  shopFeedback.value = run.lastShopNote || '黑市以物易物成交';
+  caseRev.value++;
+  uiTick.value++;
+}
+
+function proceedFromShop(): void {
+  resetShopSelections();
+  run.leaveShop();
+  uiTick.value++;
+}
+
+function confirmExtractNow(): void {
+  if (run.extractNow()) {
+    settleEndedRunIfNeeded();
+    uiTick.value++;
+  }
+}
+
+function confirmPushDeeper(): void {
+  if (run.continueDeeper()) {
+    resetShopSelections();
+    settleEndedRunIfNeeded();
+    uiTick.value++;
+  }
+}
+
+function buyUpgradeAtEnd(key: MetaUpgradeKey): void {
+  const res = buyMetaUpgrade(key);
+  metaState.value = res.profile;
   uiTick.value++;
 }
 
@@ -1428,6 +1530,35 @@ const runDrafts = computed(() => {
   void uiTick.value;
   return run.currentDrafts;
 });
+const runShopOffers = computed(() => {
+  void uiTick.value;
+  return run.currentShopOffers;
+});
+const runBarterCandidates = computed(() => {
+  void uiTick.value;
+  void caseRev.value;
+  return run.listBarterCandidates();
+});
+const shopSelectedRequired = computed(() =>
+  runShopOffers.value
+    .filter((o) => !o.purchased && selectedShopOffers.value.includes(o.id))
+    .reduce((s, o) => s + o.requiredValue, 0),
+);
+const shopSelectedOffered = computed(() =>
+  runBarterCandidates.value
+    .filter((c) => !c.protectedReason && selectedBarterPayments.value.includes(c.uid))
+    .reduce((s, c) => s + c.value, 0),
+);
+const extractionPreviewItems = computed(() => {
+  void uiTick.value;
+  void caseRev.value;
+  return run.collectBoardInventoryRecords();
+});
+const extractionPreviewTotal = computed(() =>
+  Math.round(
+    extractionPreviewItems.value.reduce((s, i) => s + i.value, 0) * run.extractionMultiplier,
+  ),
+);
 const runRoutes = computed(() => {
   void uiTick.value;
   return run.currentRoutes;
@@ -1806,6 +1937,20 @@ onMounted(() => {
         }).length,
         links: kit.beltLinks().length,
         unlinkedCount: diagnoseCaseAttachments(kit).filter(d => d.status !== 'active').length,
+        mode: run.mode,
+        meta: metaState.value,
+        shopOffers: run.currentShopOffers.map((o) => ({
+          id: o.id,
+          title: o.title,
+          requiredValue: o.requiredValue,
+          purchased: o.purchased,
+        })),
+        barterCandidates: run.listBarterCandidates().map((b) => ({
+          uid: b.uid,
+          id: b.id,
+          value: b.value,
+          protectedReason: b.protectedReason ?? null,
+        })),
         draftOptions: run.currentDrafts.map((d) => ({ id: d.id, title: d.title })),
         routes: run.currentRoutes.map((r) => ({ id: r.id, title: r.title, sceneKey: r.sceneKey })),
         latestReport: run.latestReport,
@@ -2309,10 +2454,199 @@ onUnmounted(() => {
       </div>
     </section>
 
+      <!-- ==================== PHASE 4.5: HIGH-MARKUP BLACK MARKET BARTER SHOP ==================== -->
+    <section v-else-if="runPhase === 'shop'" class="fr-center-panel" data-testid="run-shop">
+      <div class="fr-report-wrap">
+        <header class="fr-prep-head">
+          <div>
+            <h2>第 {{ runStageIndex + 1 }} 房后 · 黑市高溢价易物台（以物易物 · 概不找零）</h2>
+            <p class="fr-sub">
+              生命 {{ runHp }}/{{ run.maxHp }} · 刀耐久 {{ runKnife }}/{{ run.maxKnife }} · 距撤离点还剩
+              <b>{{ Math.max(1, run.extractionInterval - ((runStageIndex + 1) % run.extractionInterval)) }}</b>
+              房 · 勾选背包高价值物品抵扣急需补给
+            </p>
+          </div>
+          <button type="button" class="fr-primary-btn" data-testid="run-shop-leave" @click="proceedFromShop">
+            离开黑市 · 选择下一房间 →
+          </button>
+        </header>
+
+        <div class="fr-shop-layout">
+          <div class="fr-card">
+            <h3>1. 勾选背包抵扣筹码（已选 ◆{{ shopSelectedOffered }}）</h3>
+            <p class="fr-dim" style="margin: 0 0 8px; font-size: 11.5px">
+              金色为纯占格高价值战利品；也可忍痛割让闲置武器或异形遗物换取眼下生机。
+            </p>
+            <div class="fr-barter-list">
+              <button
+                v-for="cand in runBarterCandidates"
+                :key="cand.uid"
+                type="button"
+                class="fr-barter-item"
+                :class="{
+                  'is-selected': selectedBarterPayments.includes(cand.uid),
+                  'is-contraband': cand.lootTier === 'contraband',
+                  'is-disabled': !!cand.protectedReason,
+                }"
+                :disabled="!!cand.protectedReason"
+                :data-testid="'barter-pay-' + cand.id"
+                @click="toggleBarterPayment(cand.uid)"
+              >
+                <img class="fr-barter-icon" :src="resolveSpectrumItemArt(cand.id, cand.name)" alt="" />
+                <div class="fr-barter-info">
+                  <strong>
+                    {{ cand.name }}
+                    <span v-if="cand.count > 1">×{{ cand.count }}</span>
+                  </strong>
+                  <small>
+                    {{ cand.zone === 'gear' ? '装备栏' : '主背包' }} · {{ cand.cells }}格
+                    <template v-if="cand.lootTier === 'contraband'"> · 战利品</template>
+                    <template v-if="cand.protectedReason"> · {{ cand.protectedReason }}</template>
+                  </small>
+                </div>
+                <b class="fr-val-badge" :class="{ gold: cand.lootTier === 'contraband' }">◆{{ cand.value }}</b>
+              </button>
+            </div>
+          </div>
+
+          <div class="fr-card">
+            <h3>2. 勾选急需高溢价补给（需抵扣 ◆{{ shopSelectedRequired }}）</h3>
+            <p class="fr-dim" style="margin: 0 0 8px; font-size: 11.5px">
+              黑市溢价 2.1×–2.7× 且溢出差额不找零，可同时勾选多件补给凑单减少折损。
+            </p>
+            <div class="fr-offer-list">
+              <button
+                v-for="offer in runShopOffers"
+                :key="offer.id"
+                type="button"
+                class="fr-offer-card"
+                :class="{
+                  'is-selected': selectedShopOffers.includes(offer.id),
+                  'is-sold': offer.purchased,
+                }"
+                :disabled="offer.purchased"
+                :data-testid="'shop-offer-' + offer.id"
+                @click="toggleShopOffer(offer.id)"
+              >
+                <div class="fr-offer-top">
+                  <span class="fr-tag">{{ offer.tag }} · {{ offer.markupRatio }}×溢价</span>
+                  <b class="fr-price-tag">
+                    {{ offer.purchased ? '已置换' : `要价 ◆${offer.requiredValue}` }}
+                    <small v-if="!offer.purchased">（原值 ◆{{ offer.baseValue }}）</small>
+                  </b>
+                </div>
+                <strong>{{ offer.title }}</strong>
+                <p class="fr-desc" style="margin: 2px 0 0">{{ offer.desc }}</p>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <footer class="fr-shop-bar">
+          <div class="fr-shop-summary">
+            <span>
+              已选筹码 <b>◆{{ shopSelectedOffered }}</b> / 要价总额 <b>◆{{ shopSelectedRequired }}</b>
+            </span>
+            <small v-if="shopSelectedRequired > 0 && shopSelectedOffered > shopSelectedRequired" class="fr-warn-text">
+              注意：黑市不找零，将吞没溢出差额 ◆{{ shopSelectedOffered - shopSelectedRequired }}（可再勾选一件补给凑单）
+            </small>
+            <small v-else-if="shopFeedback" class="fr-ok-text">{{ shopFeedback }}</small>
+          </div>
+          <button
+            type="button"
+            class="fr-primary-btn"
+            data-testid="run-shop-confirm"
+            :disabled="shopSelectedRequired <= 0 || shopSelectedOffered < shopSelectedRequired"
+            @click="confirmBarterTrade"
+          >
+            确认以物易物置换
+          </button>
+        </footer>
+      </div>
+    </section>
+
+    <!-- ==================== PHASE 4.8: ROOM 5 / 10 EXTRACTION POINT ==================== -->
+    <section v-else-if="runPhase === 'extract'" class="fr-center-panel" data-testid="run-extract">
+      <div class="fr-report-wrap">
+        <div class="fr-prep-head">
+          <div>
+            <h2>第 {{ runStageIndex + 1 }} 房升降梯已肃清 · 撤离点开启！</h2>
+            <p class="fr-sub">
+              当前生命 {{ runHp }}/{{ run.maxHp }} · 刀耐久 {{ runKnife }}/{{ run.maxKnife }} · 当前撤离倍率
+              <b>×{{ run.extractionMultiplier.toFixed(2) }}</b>
+            </p>
+          </div>
+        </div>
+
+        <div class="fr-card">
+          <h3>当前背包待撤离物资清单（预估带出总值 ◆{{ extractionPreviewTotal }}）</h3>
+          <div class="fr-pill-list" style="margin-top: 8px">
+            <span
+              v-for="(item, idx) in extractionPreviewItems"
+              :key="idx"
+              class="fr-pill"
+              :class="{ 'is-gold': item.lootTier === 'contraband' }"
+            >
+              {{ item.name }}<template v-if="item.count > 1">×{{ item.count }}</template> · ◆{{
+                Math.round(item.value * run.extractionMultiplier)
+              }}
+            </span>
+          </div>
+          <p class="fr-dim" style="margin: 10px 0 0; font-size: 12px">
+            撤离规则：纯战利品（同位素罐、黑匣子、晶簇、军用盘）撤离后自动变现为局外配给点 ◆；缴获的新武器、L/T/U 异形遗物与多余医疗品将存入局外整备仓库，供下局配装带入！
+          </p>
+        </div>
+
+        <div class="fr-route-grid">
+          <div class="fr-card fr-extract-card is-safe">
+            <span class="fr-tag">落袋为安 · 零风险入库</span>
+            <h3>呼叫撤离升降梯（带出 ◆{{ extractionPreviewTotal }}）</h3>
+            <p class="fr-desc">
+              立即结束本轮封锁区行动，将全部战利品与缴获装备安全带回局外整备仓，升级永久特勤养成。
+            </p>
+            <button
+              type="button"
+              class="fr-primary-btn"
+              data-testid="run-extract-now"
+              @click="confirmExtractNow"
+            >
+              安全撤离并结算物资
+            </button>
+          </div>
+
+          <div v-if="runStageIndex < run.totalStages - 1" class="fr-card fr-extract-card is-deep">
+            <span class="fr-tag" style="background: rgba(239,68,68,0.2); color: #fca5a5">
+              高风险高回报 · 深层封锁区
+            </span>
+            <h3>放弃撤离 · 深入第 {{ runStageIndex + 2 }}–{{ run.totalStages }} 房（估值 ×1.35）</h3>
+            <p class="fr-desc">
+              先前往黑市补给，再杀入下一周期 5 个深层房间！深层带出总估值提升至 1.35×，但若中途阵亡，除保险安全箱外的携带物将全部遗失！
+            </p>
+            <button
+              type="button"
+              class="fr-btn is-danger"
+              data-testid="run-extract-deeper"
+              @click="confirmPushDeeper"
+            >
+              放弃撤离 · 深入下一封锁区 →
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ==================== PHASE 5: BRANCHING ROUTES ==================== -->
     <section v-else-if="runPhase === 'route'" class="fr-center-panel" data-testid="run-route">
       <div class="fr-report-wrap">
-        <h2>{{ runStageIndex === 0 ? '第二战 · 选择路线' : '终战前 · 选择补给' }}</h2>
+        <h2>
+          {{
+            run.isExtractionMode
+              ? `前往第 ${runStageIndex + 2} 房 · 选择推进路线（距撤离点 ${Math.max(1, run.extractionInterval - ((runStageIndex + 1) % run.extractionInterval))} 房）`
+              : runStageIndex === 0
+                ? '第二战 · 选择路线'
+                : '终战前 · 选择补给'
+          }}
+        </h2>
         <p class="fr-sub">生命 {{ runHp }} · 刀耐久 {{ runKnife }}　/　{{ latestRep?.draftTitle }}　/　选定后立即领取，进入下一战整备。</p>
         <div class="fr-route-grid">
           <div v-for="(rt, idx) in runRoutes" :key="rt.id" class="fr-card fr-route-card">
@@ -2349,15 +2683,84 @@ onUnmounted(() => {
       <div class="fr-report-wrap">
         <div class="fr-end-head">
           <div>
-            <h2>{{ runSummary.outcome === 'victory' ? '封锁线突破成功！' : '行动失败' }}</h2>
+            <h2>
+              {{
+                runSummary.extractionStatus === 'deep_extracted'
+                  ? '深层封锁区满载撤离成功！'
+                  : runSummary.extractionStatus === 'extracted'
+                    ? '升降梯安全撤离成功！'
+                    : runSummary.outcome === 'victory'
+                      ? '封锁线突破成功！'
+                      : '行动阵亡 · 物资遗失'
+              }}
+            </h2>
             <p class="fr-desc">
-              种子 #{{ runSummary.seed }} · 已完成 {{ runSummary.stagesCleared }} / {{ runSummary.totalStages }} 战 · 最终 HP {{ runSummary.finalHp }} · 刀耐久 {{ runSummary.finalKnife }}
+              种子 #{{ runSummary.seed }} · 已肃清 {{ runSummary.stagesCleared }} 房 · 最终 HP {{ runSummary.finalHp }} · 刀耐久 {{ runSummary.finalKnife }}
             </p>
           </div>
           <div class="fr-grade-badge" :class="`grade-${runSummary.grade}`">{{ runSummary.grade }}</div>
         </div>
+
+        <div v-if="run.isExtractionMode" class="fr-card">
+          <h3>
+            {{
+              runSummary.outcome === 'victory'
+                ? `撤离物资结算（倍率 ×${runSummary.extractionMultiplier.toFixed(2)} · 总估值 ◆${runSummary.extractedValue}）`
+                : `阵亡损毁报告（遗失物资估值 ◆${runSummary.lostValue}）`
+            }}
+          </h3>
+          <p v-if="extractionSettlement" class="fr-sub" style="color: #fde68a">
+            本局入账配给点 <b>+◆{{ extractionSettlement.pointsGained }}</b> · 新存入局外仓库装备
+            <b>{{ extractionSettlement.stashedCount }}</b> 件 · 当前局外配给余额
+            <b>◆{{ metaState.supplyPoints }}</b>（仓库 {{ metaState.stash.length }} 件）
+          </p>
+          <div v-if="runSummary.outcome === 'victory' && runSummary.extractedItems.length" class="fr-pill-list" style="margin-top: 8px">
+            <span
+              v-for="(it, idx) in runSummary.extractedItems"
+              :key="idx"
+              class="fr-pill"
+              :class="{ 'is-gold': it.lootTier === 'contraband' }"
+            >
+              {{ it.name }}<template v-if="it.count > 1">×{{ it.count }}</template> · ◆{{ it.value }}
+            </span>
+          </div>
+          <div v-else-if="runSummary.rescuedItems.length" class="fr-pill-list" style="margin-top: 8px">
+            <span v-for="(it, idx) in runSummary.rescuedItems" :key="idx" class="fr-pill is-gold">
+              保险箱抢救：{{ it.name }} · ◆{{ it.value }}
+            </span>
+          </div>
+          <p v-else-if="runSummary.outcome !== 'victory'" class="fr-dim" style="margin: 6px 0 0; font-size: 12px">
+            未升级「阵亡保险安全箱」，本次携带的战利品与装备已在封锁区全部遗失。可在下方用局外配给点升级保险箱与扩容包具。
+          </p>
+
+          <div class="fr-meta-inline">
+            <div v-for="up in META_UPGRADE_DEFS" :key="up.key" class="fr-meta-chip-card">
+              <div>
+                <strong>{{ up.title }} Lv.{{ metaState.upgrades[up.key] }}/{{ up.costs.length }}</strong>
+                <small>{{ up.tiers[metaState.upgrades[up.key]] }}</small>
+              </div>
+              <button
+                type="button"
+                class="fr-btn"
+                :disabled="
+                  metaState.upgrades[up.key] >= up.costs.length ||
+                  metaState.supplyPoints < up.costs[metaState.upgrades[up.key]]
+                "
+                :data-testid="'end-upgrade-' + up.key"
+                @click="buyUpgradeAtEnd(up.key)"
+              >
+                {{
+                  metaState.upgrades[up.key] >= up.costs.length
+                    ? '已满级'
+                    : `升级 ◆${up.costs[metaState.upgrades[up.key]]}`
+                }}
+              </button>
+            </div>
+          </div>
+        </div>
+
         <div class="fr-card">
-          <h3>三战总览</h3>
+          <h3>行动战斗统计</h3>
           <div class="fr-pill-list" style="margin-bottom:8px">
             <span v-for="m in runSummary.medals" :key="m" class="fr-pill">★ {{ m }}</span>
             <span v-if="runSummary.medals.length === 0" class="fr-sub">继续优化构筑与弹反可解锁战术勋章</span>
@@ -2635,7 +3038,51 @@ onUnmounted(() => {
 .fr-grade-badge.grade-B { border-color: #4ade80; color: #86efac; background: rgba(74,222,128,0.14); }
 .fr-grade-badge.grade-C { border-color: #94a3b8; color: #cbd5e1; background: rgba(148,163,184,0.14); }
 .fr-end-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.fr-shop-layout { display: grid; grid-template-columns: 1fr 1.1fr; gap: 12px; }
+.fr-barter-list, .fr-offer-list { display: flex; flex-direction: column; gap: 6px; max-height: 360px; overflow: auto; padding-right: 4px; }
+.fr-barter-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  padding: 7px 10px; border-radius: 7px; background: rgba(15,23,42,0.82);
+  border: 1px solid rgba(148,163,184,0.26); color: #e2e8f0; cursor: pointer;
+}
+.fr-barter-item.is-contraband { border-color: rgba(245,158,11,0.55); background: rgba(69,26,3,0.32); }
+.fr-barter-item.is-selected { border-color: #fbbf24; box-shadow: 0 0 0 1px #fbbf24; background: rgba(251,191,36,0.16); }
+.fr-barter-item.is-disabled { opacity: 0.48; cursor: not-allowed; }
+.fr-barter-icon { width: 34px; height: 34px; object-fit: contain; flex-shrink: 0; }
+.fr-barter-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fr-barter-info strong { font-size: 12.5px; color: #f8fafc; }
+.fr-barter-info small { font-size: 10.5px; color: #94a3b8; }
+.fr-val-badge { font-size: 12px; padding: 2px 7px; border-radius: 4px; background: rgba(15,23,42,0.9); color: #cbd5e1; }
+.fr-val-badge.gold, .fr-pill.is-gold { color: #fde68a; border: 1px solid rgba(245,158,11,0.6); background: rgba(120,53,15,0.45); }
+.fr-offer-card {
+  display: flex; flex-direction: column; gap: 4px; width: 100%; text-align: left;
+  padding: 9px 11px; border-radius: 7px; background: rgba(15,23,42,0.85);
+  border: 1px solid rgba(56,189,248,0.28); color: #e2e8f0; cursor: pointer;
+}
+.fr-offer-card.is-selected { border-color: #38bdf8; box-shadow: 0 0 0 1px #38bdf8; background: rgba(56,189,248,0.15); }
+.fr-offer-card.is-sold { opacity: 0.45; cursor: not-allowed; }
+.fr-offer-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.fr-price-tag { font-size: 12.5px; color: #fca5a5; }
+.fr-price-tag small { color: #94a3b8; font-weight: 400; font-size: 10.5px; }
+.fr-shop-bar {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 10px 14px; border-radius: 8px; background: rgba(15,23,42,0.92); border: 1px solid rgba(251,191,36,0.38);
+}
+.fr-shop-summary { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.fr-warn-text { color: #fbbf24; font-size: 11.5px; }
+.fr-ok-text { color: #4ade80; font-size: 11.5px; }
+.fr-extract-card { display: flex; flex-direction: column; gap: 8px; justify-content: space-between; }
+.fr-extract-card.is-safe { border-color: rgba(74,222,128,0.5); }
+.fr-extract-card.is-deep { border-color: rgba(248,113,113,0.5); }
+.fr-btn.is-danger { border-color: rgba(248,113,113,0.65); color: #fecaca; background: rgba(127,29,29,0.45); }
+.fr-meta-inline { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.fr-meta-chip-card {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  padding: 8px 10px; border-radius: 6px; background: rgba(2,6,23,0.6); border: 1px solid rgba(148,163,184,0.22);
+}
+.fr-meta-chip-card strong { display: block; font-size: 12px; color: #f8fafc; }
+.fr-meta-chip-card small { font-size: 10.5px; color: #94a3b8; }
 @media (max-width: 920px) {
-  .fr-report-grid, .fr-route-grid, .fr-draft-grid { grid-template-columns: 1fr; }
+  .fr-report-grid, .fr-route-grid, .fr-draft-grid, .fr-shop-layout, .fr-meta-inline { grid-template-columns: 1fr; }
 }
 </style>

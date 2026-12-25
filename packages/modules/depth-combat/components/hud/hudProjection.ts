@@ -224,7 +224,7 @@ export function parryWindowSpec(
  */
 export function resolveEnemyVisual(enemy: HudEnemy, hasRecentHit: boolean): EnemyVisualInfo {
   const unknown = isUnknownEnemy(enemy);
-  const isHeavy = /重甲|守卫|电锯|屠夫|盾卫|brute|heavy/i.test(enemy.name);
+  const isHeavy = /重甲|守卫|电锯|屠夫|盾卫|督军|铁幕|执行者|brute|bulwark|warden|heavy/i.test(enemy.name);
   const isLatcher = /幼体|潜伏|猎手|latcher|crawler/i.test(enemy.name);
   let pose = 0;
   if (enemy.down > 0) pose = 3;

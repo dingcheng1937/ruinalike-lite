@@ -95,12 +95,25 @@ const SPECTRUM_ITEM_BY_ID: Record<string, string> = {
   mixed_herb: ITEM_ART.herbMixed,
   flux_core: fluxCore,
   precision_parts: precisionParts,
+  spray: ITEM_ART.spray,
+  m14_dmr: m24Sniper,
+  tesla_projector: x09Railgun,
+  void_lance: stormStaff,
+  cryo_catalyst: frostMag,
+  arc_relay: fluxConduit,
+  gunsmith_kit: precisionParts,
+  cryo_lens: frostPrism,
+  chain_capacitor: superconductorCoil,
+  void_lens: astralWand,
+  blood_pact_grip: durableGrip,
+  thermal_vent: heliosLaser,
 };
 
 /** Quadrant map for first-person photorealistic 2x2 weapon hand sheets. */
 export const SPECTRUM_HAND_QUAD: Record<string, { sheet: 'scifi' | 'arcane'; qx: 0 | 1; qy: 0 | 1 }> = {
   x09_railgun: { sheet: 'scifi', qx: 0, qy: 0 },
   x09: { sheet: 'scifi', qx: 0, qy: 0 },
+  tesla_projector: { sheet: 'scifi', qx: 0, qy: 0 },
   helios_laser: { sheet: 'scifi', qx: 1, qy: 0 },
   helios: { sheet: 'scifi', qx: 1, qy: 0 },
   vector_smg: { sheet: 'scifi', qx: 0, qy: 1 },
@@ -108,6 +121,7 @@ export const SPECTRUM_HAND_QUAD: Record<string, { sheet: 'scifi' | 'arcane'; qx:
   fire_tome: { sheet: 'arcane', qx: 0, qy: 0 },
   frost_prism: { sheet: 'arcane', qx: 1, qy: 0 },
   storm_staff: { sheet: 'arcane', qx: 0, qy: 1 },
+  void_lance: { sheet: 'arcane', qx: 0, qy: 1 },
   astral_wand: { sheet: 'arcane', qx: 1, qy: 1 },
 };
 
@@ -117,8 +131,32 @@ const pipeIcon = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://
   <rect x="170" y="18" width="30" height="28" rx="4"/><rect x="15" y="21" width="66" height="22" rx="3" fill="#41332d"/>
   <path d="M22 43l6-22m4 22l6-22m4 22l6-22m4 22l6-22m4 22l6-22m4 22l6-22" stroke="#94664e" stroke-width="4"/></g></svg>`);
 
+const lootSvgIcons: Record<string, string> = {
+  sealed_isotope:
+    'data:image/svg+xml,' +
+    encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f59e0b"/><stop offset="1" stop-color="#78350f"/></linearGradient></defs><rect x="14" y="10" width="68" height="76" rx="10" fill="#1e293b" stroke="#fbbf24" stroke-width="3"/><rect x="24" y="22" width="48" height="52" rx="6" fill="url(#g)" opacity=".9"/><circle cx="48" cy="48" r="14" fill="#0f172a" stroke="#fde68a" stroke-width="2.5"/><circle cx="48" cy="48" r="5" fill="#fef08a"/></svg>`,
+    ),
+  blackbox_recorder:
+    'data:image/svg+xml,' +
+    encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 64"><rect x="8" y="10" width="164" height="44" rx="6" fill="#7c2d12" stroke="#fb923c" stroke-width="3"/><path d="M24 10v44M52 10v44M128 10v44M156 10v44" stroke="#fed7aa" stroke-width="3" opacity=".6"/><rect x="64" y="20" width="52" height="24" rx="3" fill="#0f172a" stroke="#fdba74" stroke-width="2"/><circle cx="78" cy="32" r="5" fill="#ef4444"/><path d="M90 32h18" stroke="#38bdf8" stroke-width="3"/></svg>`,
+    ),
+  crystalline_sample:
+    'data:image/svg+xml,' +
+    encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><polygon points="30,12 52,24 46,78 18,74 14,38" fill="#0284c7" stroke="#bae6fd" stroke-width="2.5"/><polygon points="50,36 82,42 78,82 42,80" fill="#38bdf8" stroke="#e0f2fe" stroke-width="2.5"/><polygon points="38,26 64,18 66,58 40,62" fill="#7dd3fc" opacity=".85"/></svg>`,
+    ),
+  encrypted_drive:
+    'data:image/svg+xml,' +
+    encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 120"><rect x="12" y="10" width="40" height="100" rx="6" fill="#0f172a" stroke="#34d399" stroke-width="3"/><rect x="20" y="20" width="24" height="16" rx="2" fill="#1e293b" stroke="#6ee7b7" stroke-width="2"/><path d="M20 50h24M20 62h18M20 74h24" stroke="#34d399" stroke-width="3" stroke-linecap="round"/><circle cx="32" cy="94" r="6" fill="#10b981"/></svg>`,
+    ),
+};
+
 export function resolveSpectrumItemArt(itemId: string, fallbackName = ''): string {
   if (itemId === 'hand_axe') return flyingAxe;
   if (itemId === 'steel_pipe') return pipeIcon;
+  if (lootSvgIcons[itemId]) return lootSvgIcons[itemId];
   return SPECTRUM_ITEM_BY_ID[itemId] ?? resolveItemArt(fallbackName || itemId);
 }

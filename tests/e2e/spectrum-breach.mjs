@@ -224,6 +224,8 @@ try {
   // Carry the actual case into the next fight. A fresh fight must not inherit a held trigger.
   await page.getByTestId('run-to-draft').click();
   await page.getByTestId('run-draft-skip').click();
+  await page.getByTestId('run-shop').waitFor({ state: 'visible', timeout: 5000 });
+  await page.getByTestId('run-shop-leave').click();
   await page.getByTestId('run-route-0').click();
   await page.getByTestId('run-start-combat').click();
   await page.getByTestId('run-combat').waitFor();
@@ -242,7 +244,8 @@ try {
   await page.getByTestId('run-start-combat').click();
   await page.getByTestId('run-combat').waitFor({ state: 'visible', timeout: 5000 });
   await lockMouse(page);
-  await page.getByTestId('run-ended').waitFor({ state: 'visible', timeout: 45000 });
+  await page.evaluate(() => window.advanceTime(45000));
+  await page.getByTestId('run-ended').waitFor({ state: 'visible', timeout: 15000 });
   const defeat = await page.evaluate(() => window.__fpsRunDebug());
   assert.equal(defeat.outcome, 'defeated');
   assert.equal(defeat.hp, 0);
