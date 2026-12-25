@@ -13,7 +13,6 @@ type Point = [number, number, number];
 type Vertex = { x: number; y: number; z: number; u: number; v: number };
 const { eyeY, ceilingH, fovDeg } = CORRIDOR_CAMERA_SPEC;
 const NEAR = 0.04;
-const FOG = 0xff262019;
 
 // Clip in camera space before projecting. This also handles a box right under the viewer.
 function clip(vertices: Vertex[]) {
@@ -43,7 +42,9 @@ export class MovementCorridor {
   private context: CanvasRenderingContext2D;
   private surfaces: TextureSet;
 
-  constructor(context: CanvasRenderingContext2D, surfaces: TextureSet) {
+  private theme?: import('./movement-surfaces').SurfaceTheme;
+  constructor(context: CanvasRenderingContext2D, surfaces: TextureSet, theme?: import('./movement-surfaces').SurfaceTheme) {
+    this.theme = theme;
     this.context = context;
     this.surfaces = surfaces;
     this.frame = context.createImageData(context.canvas.width, context.canvas.height);
@@ -84,7 +85,8 @@ export class MovementCorridor {
       return { x: x * cy - z * sy, y: forward * sp - y * cp, z: forward * cp + y * sp, u, v };
     };
 
-    this.buffer.fill(FOG);
+    const [fr, fg, fb] = this.theme?.fog ?? [25, 32, 38];
+    this.buffer.fill(0xff000000 | (fb << 16) | (fg << 8) | fr);
     let currentCrate: Crate | undefined;
     const face = (
       a: Point,
@@ -179,9 +181,9 @@ export class MovementCorridor {
             const gap = Math.max(0, Math.max(dx, dzBox) - box.half);
             intensity *= Math.min(1, 0.18 + gap * 2.4);
           }
-          let red = (rgb & 255) * intensity + 25 * fade;
-          let green = ((rgb >>> 8) & 255) * intensity + 32 * fade;
-          let blue = ((rgb >>> 16) & 255) * intensity + 38 * fade;
+          let red = (rgb & 255) * intensity + fr * fade;
+          let green = ((rgb >>> 8) & 255) * intensity + fg * fade;
+          let blue = ((rgb >>> 16) & 255) * intensity + fb * fade;
           const index = row * width + col;
           if (texture === this.surfaces.enemy || texture === this.surfaces.shadow) {
             const alpha = ((rgb >>> 24) / 255) * opacity;
@@ -213,6 +215,10 @@ export class MovementCorridor {
         const start = Math.max(i * BAY, rear);
         const end = (i + 1) * BAY;
         if (end > start) section(start, end);
+      }
+      if (this.theme && !p.cleared) {
+        const far = room.forwardWall + 3;
+        face([-x,h,far], [x,h,far], [x,0,far], [-x,0,far], t.gate('wall'));
       }
       if (p.rearSealed) {
         face([x, h, rear], [-x, h, rear], [-x, 0, rear], [x, 0, rear], t.gate('wall'), .78);

@@ -95,6 +95,8 @@ const props = withDefaults(
     initialSeed?: number;
     standalone?: boolean;
     drill?: boolean;
+    presentation?: import('./drill-presentation').DrillPresentation;
+    worldHeight?: number;
     renderStyle?: CorridorStylePresetId;
     ps1Tier?: Ps1ResolutionTier;
   }>(),
@@ -126,8 +128,9 @@ if (props.initialPreset && props.initialPreset !== 'precision_exec') {
 
 const aim = createFpsAimState(FPS_WORLD_W, FPS_WORLD_H);
 const vfx = new FpsVfxPool();
-const spriteBank = new SpriteAssetBank();
-const corridorTextures: TacticalCorridorTextures = {};
+const presentation = props.presentation;
+const spriteBank = presentation?.sprites ?? new SpriteAssetBank();
+const corridorTextures: TacticalCorridorTextures = presentation?.textures ?? {};
 const sfx = new PlaceholderSfx();
 const sfxEnabled = ref(false);
 const juice: FpsJuiceConfig = { ...FPS_JUICE_PRESETS.tactical, flash: false, vfx: false, hitstop: false };
@@ -164,7 +167,7 @@ const roomNames: Record<CorridorRoomId, string> = {
 const roomParam = new URLSearchParams(location.search).get('room');
 const roomId = props.drill && roomParam && Object.hasOwn(CORRIDOR_ROOMS, roomParam)
   ? roomParam as CorridorRoomId : undefined;
-const practiceRoom: CorridorRoomConfig | undefined = props.battle?.arena.corridor?.room ?? (roomId && CORRIDOR_ROOMS[roomId]);
+const practiceRoom: CorridorRoomConfig | undefined = presentation?.room ?? props.battle?.arena.corridor?.room ?? (roomId && CORRIDOR_ROOMS[roomId]);
 const rearCanvas = ref<HTMLCanvasElement>();
 const roomResult = ref('');
 
@@ -172,6 +175,7 @@ const drillModes = ['1v1 博弈','快劈重劈','扑抓脱困','后排飞斧','�
 const YARD = 9;
 let yard: MeleeYard | undefined;
 let drillView: DrillView | undefined;
+watch(() => props.worldHeight, height => { if (height) drillView?.resize(height); });
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 function secondsLeft(ms: number) {
   return (Math.ceil(Math.max(0, ms - 1e-6) / 100) / 10).toFixed(1);
@@ -438,7 +442,7 @@ function startDrill(mode: number, station = 0, keep = false) {
     gear:new Map(previous.board.placed.map(item => [item.id,item.durability])),
   };
   yard = mode === YARD ? new MeleeYard(station) : undefined;
-  drillView = undefined;
+  if (!presentation) drillView = undefined;
   if (pendingCompleteTimer) window.clearTimeout(pendingCompleteTimer);
   pendingCompleteTimer = 0;
   roomResult.value = '';
@@ -446,6 +450,12 @@ function startDrill(mode: number, station = 0, keep = false) {
   if (partsResult.value) previousPartsResult.value = partsResult.value;
   partsResult.value = '';
   run.restart(42);
+  if (presentation) {
+    run.applyPreset(presentation.preset);
+    run.nextWave = presentation.wave;
+    startRunCombat();
+    return;
+  }
   run.board.placed = [];
   run.board.tray = [];
   run.board.rebuildOccupancy();
@@ -958,6 +968,14 @@ function checkCombatEnd(c: FpsArenaEngine): void {
     }
     return;
   }
+  if (presentation && c.outcome) {
+    if (!roomResult.value) {
+      pointer.release();
+      releaseCombatInputs();
+      roomResult.value = c.outcome === 'victory' ? '已通过房间' : '倒下';
+    }
+    return;
+  }
   if (practiceRoom && (c.outcome === 'evacuated' || c.outcome === 'victory')) {
     pointer.release();
     roomResult.value = c.outcome === 'victory' ? '已通过房间'
@@ -1000,8 +1018,10 @@ function updateSizes(): void {
   }
   if (!worldSpriteCanvas) worldSpriteCanvas = document.createElement('canvas');
   if (!propScratchCanvas) propScratchCanvas = document.createElement('canvas');
-  worldSpriteCanvas.width = Math.max(160, Math.floor(rect.width));
-  worldSpriteCanvas.height = Math.max(120, Math.floor(rect.height));
+  if (!props.worldHeight) {
+    worldSpriteCanvas.width = Math.max(160, Math.floor(rect.width));
+    worldSpriteCanvas.height = Math.max(120, Math.floor(rect.height));
+  }
 }
 
 // A fallen enemy is visual only, even during the delay before the combat report.
@@ -1290,7 +1310,7 @@ function tickFrame(now: number): void {
       if (c.corridor) {
         drillHud.value = drillSnapshot(c);
         if (!drillView && Object.values(corridorTextures).every(img => img.complete)) {
-          drillView = new DrillView(corridorTextures);
+          drillView = new DrillView(corridorTextures, presentation?.surfaces, props.worldHeight);
         }
         if (rearCanvas.value) drillView?.drawRear(c.corridor, rearCanvas.value);
       }
@@ -1303,6 +1323,9 @@ function tickFrame(now: number): void {
         reducedMotion: reducedMotion.matches,
         drillView,
         worldSpriteCanvas,
+        worldHeight: props.worldHeight,
+        restX: presentation?.restX,
+        paperFog: presentation ? 'rgb(' + presentation.surfaces.fog.join(',') + ')' : undefined,
         propScratchCanvas,
         corridorTextures,
         engine: c,
@@ -1532,6 +1555,10 @@ function onKeyDown(e: KeyboardEvent): void {
   const c = currentCombat();
   if (!c || (c.outcome && !props.drill)) return;
   if (e.repeat) return;
+  if (presentation && e.code === 'KeyT' && !pauseCaseOpen.value) {
+    startDrill(drillMode.value);
+    return;
+  }
   if (e.code === 'Tab' || e.code === 'Escape') {
     e.preventDefault();
     if (e.code === 'Escape' && (pauseCaseOpen.value || waitingForMouse.value)) return;
@@ -1691,7 +1718,7 @@ const previousText = debugHost.render_game_to_text;
 const previousAdvance = debugHost.advanceTime;
 const enableTestHook = typeof __RUINALIKE_TEST_HOOK__ === 'undefined' || __RUINALIKE_TEST_HOOK__;
 
-onMounted(() => {
+function preloadDefaultArt() {
   for (const key of Object.keys(CORRIDOR_TEXTURES) as (keyof TacticalCorridorTextures)[]) {
     const texture = new Image();
     texture.src = CORRIDOR_TEXTURES[key];
@@ -1719,6 +1746,10 @@ onMounted(() => {
     electricBox: SPECTRUM_PROP_ART.electricBox,
     flyingAxe: SPECTRUM_PROP_ART.flyingAxe,
   });
+}
+
+onMounted(() => {
+  if (!presentation) preloadDefaultArt();
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => updateSizes());
     if (stageEl.value) resizeObserver.observe(stageEl.value);
@@ -1750,9 +1781,7 @@ onMounted(() => {
         assetsReady:
           (!c?.corridor || !!drillView) &&
           spriteBank.spritesReady &&
-          !!spriteBank.handsImage &&
-          !!spriteBank.handsScifiImage &&
-          !!spriteBank.handsArcaneImage &&
+          (presentation || (!!spriteBank.handsImage && !!spriteBank.handsScifiImage && !!spriteBank.handsArcaneImage)) &&
           Object.values(corridorTextures).every((texture) => texture.complete && texture.naturalWidth > 0),
         hp: c?.hp ?? run.hp,
         knife: c?.knife ?? run.knife,
@@ -1768,7 +1797,7 @@ onMounted(() => {
         ammoInCase: boardAmmoSummary(kit),
         mutator: run.nextWave.mutator ?? null,
         renderStyle: renderStyle.value,
-        ps1Tier: ps1Tier.value,
+        ps1Tier: props.worldHeight ? props.worldHeight + 'p' : ps1Tier.value,
         resolution: [worldSpriteCanvas?.width, worldSpriteCanvas?.height],
         postFxActive: Boolean(fpsCanvasEl.value && renderStyle.value !== 'realistic'),
         placedWeapons: kit.placed.filter((i) => {
@@ -1879,7 +1908,7 @@ onMounted(() => {
               partPoint: (uid: string, part: Part) => {
                 const l = layouts.get(uid);
                 if (!l || !rect) return null;
-                const local = spriteBank.getPartLocalCenter(l.sheet, l.pose, l.parts, part);
+                const local = spriteBank.forEnemy(l.enemy.spec.id).getPartLocalCenter(l.sheet, l.pose, l.parts, part);
                 const rx = (local.lx / 160 - 0.5) * l.width;
                 const ry = (legY(local.lx / 160, local.ly / 300, l.stride, false, l.crouchDrop) - 1) * l.height;
                 const rad = l.swayAngle * 0.08;
@@ -1939,6 +1968,7 @@ onUnmounted(() => {
 
 <template>
   <div
+    v-if="!presentation || runPhase !== 'prep'"
     class="fr-shell"
     :class="{ 'is-standalone': props.standalone }"
     :style="{ '--foam-bg': `url(${FOAM_BG})` }"
@@ -1982,11 +2012,14 @@ onUnmounted(() => {
         <span v-for="note in battle.notices" :key="note">{{ note }}</span>
       </div>
       <canvas ref="fpsCanvasEl" class="fr-fps-canvas" />
-      <CorridorLookHud v-if="drillHud && !pauseCaseOpen && !runActiveCombat.outcome"
+      <slot v-if="presentation && !pauseCaseOpen" name="drill-overlay"
+        :mode="mouseMode" :capture="pointer.capture" :result="roomResult" :lines="drillHud?.lines"
+        :retry="() => startDrill(drillMode)" :combat="runActiveCombat" />
+      <CorridorLookHud v-if="drillHud && !pauseCaseOpen && !runActiveCombat.outcome && (!presentation || !waitingForMouse)"
         :yard="!!drillHud.yard" :mode="mouseMode" :yaw="drillHud.position.yaw" @capture="pointer.capture" />
       <MeleeYardHud v-if="drillHud?.yard && !pauseCaseOpen" :state="drillHud.yard" />
-      <MovementHud v-if="drillHud && !drillHud.yard && !pauseCaseOpen && !partsResult" v-bind="drillHud" combat :class="{ bounded: practiceRoom }" />
-      <template v-if="!drillHud?.yard && practiceRoom && (roomId || battle) && drillHud?.lines && !pauseCaseOpen && !partsResult">
+      <MovementHud v-if="!presentation && drillHud && !drillHud.yard && !pauseCaseOpen && !partsResult" v-bind="drillHud" combat :class="{ bounded: practiceRoom }" />
+      <template v-if="!presentation && !drillHud?.yard && practiceRoom && (roomId || battle) && drillHud?.lines && !pauseCaseOpen && !partsResult">
         <aside class="room-plan" aria-label="房间俯视图">
           <strong>{{ roomId ? roomNames[roomId] : runNextWave.label }}</strong>
           <svg :viewBox="[-practiceRoom.halfWidth - .65, -drillHud.lines.mapTop,
@@ -2036,12 +2069,14 @@ onUnmounted(() => {
             <i><b :style="{ transform: 'scaleX(' + drillHud.lines.progress + ')' }" /></i>
           </div>
         </div>
+      </template>
+      <template v-if="drillHud?.lines && practiceRoom && (roomId || battle || presentation) && !pauseCaseOpen && !partsResult">
         <div v-if="!roomResult && (drillHud.lines.guardBrokenMs || drillHud.lines.guardNeedsRelease)"
           class="guard-stagger" data-testid="guard-stagger">
           <strong v-if="drillHud.lines.guardBrokenMs">踉跄 · {{ secondsLeft(drillHud.lines.guardBrokenMs) }} 秒</strong>
           <span v-if="drillHud.lines.guardNeedsRelease">松开空格再按以防御</span>
         </div>
-        <div v-if="roomResult" class="exit-result" @mousedown.stop>
+        <div v-if="!presentation && roomResult" class="exit-result" @mousedown.stop>
           <strong>{{ roomResult }}</strong>
           <button type="button" @click="startDrill(drillMode)">再练一次</button>
         </div>
@@ -2092,15 +2127,16 @@ onUnmounted(() => {
           <strong>{{ activeAmmoReadout.main }}</strong><span>{{ activeAmmoReadout.sub }}</span>
         </span>
       </footer>
-      <button v-if="!pauseCaseOpen && (!runActiveCombat.outcome || drill)" class="fr-pause"
+      <button v-if="!pauseCaseOpen && (!runActiveCombat.outcome || drill) && (!presentation || !waitingForMouse)" class="fr-pause"
         @mousedown.stop @click="toggleTacticalPause">Tab 暂停</button>
 
       <div v-if="pauseCaseOpen" class="fr-modal-backdrop" @mousedown.stop>
         <div class="fr-modal">
-          <h3>战术暂停 · {{ drill ? drillModes[drillMode] : runNextWave.label }}</h3>
-          <p class="fr-desc">移动鼠标转头，准星固定在中央。举枪降低灵敏度，松开右键保持朝向。Q 回正，Esc 释放鼠标。超过 45° 时 WASD 随视角转向，已起步的闪避保持原方向。</p>
+          <h3>战术暂停 · {{ presentation?.wave.label ?? (drill ? drillModes[drillMode] : runNextWave.label) }}</h3>
+          <p v-if="presentation" class="fr-desc">鼠标转头，Q 回正，G 切换精度，T 重开。数字键换武器。清场后越过前方或后方的线并停留 {{ LEAVE_MS / 1000 }} 秒。</p>
+          <p v-else class="fr-desc">移动鼠标转头，准星固定在中央。举枪降低灵敏度，松开右键保持朝向。Q 回正，Esc 释放鼠标。超过 45° 时 WASD 随视角转向，已起步的闪避保持原方向。</p>
           <p v-if="runActiveCombat.fieldEquipment" class="fr-desc">弓按住左键蓄力，松开发射。弩按 R 上弦。匕首精防后左键反刺。数字键按本页顺序换装备。</p>
-          <p class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
+          <p v-if="!presentation" class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
           <p class="fr-desc">左键或 V 轻击，右键蓄力松开重击。匕首、钢管、短斧分别可打 1、2、3 人，轻击耗 14、18、24，重击耗 24–36、30–45、36–54。金色刻度表示目标，橙色挡线表示障碍，断线表示暂不能出手。收招前段不能防闪，后段可举防或闪避。空格取消蓄力并举防，接招消耗 20，精防只需 5。体力每秒恢复 10。</p>
           <p class="fr-desc">WASD 行走，Shift + WASD 闪避，撞箱后按住方向绕行。E 蹲伏，F 踢击或持刀处决。武器损坏后改用双拳，防御仍会扣血。红线标记最前排活敌，击退后可追击。</p>
           <p v-if="practiceRoom" class="fr-desc">普通格挡后踉跄 0.8 秒，松开空格再按才能恢复防御。蹲躲抓抱可让敌人原地硬直 1 秒，不能踢飞。被抓后撤退计时暂停，挣脱后继续。</p>
@@ -2110,7 +2146,7 @@ onUnmounted(() => {
           <span v-if="runActiveCombat.mutator">{{ runActiveCombat.mutator.name }}</span>
           <div class="fr-top-actions" @mousedown.stop>
             <div v-if="drill" class="fr-style-pills">
-              <button v-for="(name,i) in drillModes" :key="name" type="button" class="fr-style-chip"
+              <button v-for="(name,i) in (presentation ? ['重新开始'] : drillModes)" :key="name" type="button" class="fr-style-chip"
                 :data-testid="'drill-'+i" :class="{ 'is-active':drillMode===i }" @click="startDrill(i)">{{ name }}</button>
               <button class="fr-style-chip" @click="exitToTitle">退出</button>
             </div>

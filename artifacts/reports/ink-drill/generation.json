@@ -1,0 +1,46 @@
+{
+  "generator": "ImageGen",
+  "scope": "仅泵房 Demo 新增图层。每个文件对应一次参考图生成，不含前期风格探索。提示词依赖当时的参考图，无法单独还原原图。",
+  "files": [
+    {
+      "file": "hook.webp",
+      "sourcePngBytes": 1263917,
+      "webpBytes": 57414,
+      "quality": 82,
+      "transparent": true,
+      "prompt": "Create a usable 2D game enemy sprite atlas on TRANSPARENT background. VERY WIDE panoramic canvas 3:1. EXACTLY FIVE separate full-body illustrations in ONE SINGLE HORIZONTAL ROW, same person in five different poses for an animation. Equally spaced vertical cells of same width at center x 10%, 30%, 50%, 70%, 90%, ALL FEET ALIGNED NEAR BOTTOM of canvas. Each illustration completely separated, absolutely no overlaps or bleed between cells, visible gaps. NO ground, shadows, particles, scenery, UI, words, writing, outlines around cells, no panel borders. Crisp silhouette opaque interiors with opaque cream highlights, dark ink outline. Full figures looking directly toward viewer, menacing front view, centered heads, perfectly readable at tiny 100px. Use the supplied images for clothing and style only. Consistent simple bold Chinese guohua sumi ink wash on warm ivory, very few large value shapes. Aged maritime industrial horror, deep charcoal black with warm grey and only one spot of cinnabar. Show ONLY the HOODED HOOK FISHERMAN. Same lean sinister hooded salvage worker as left figure of first reference. Black ragged raincoat, single small dirty white lifebuoy with two faded vermilion bands over shoulder, gaunt ivory face dark eye sockets under a black hood, rubber boots and short curved hand gaff in his right (viewer's LEFT) hand. NO player axe or any background. FIVE increasingly lower poses from left to right: (1) stalking toward viewer standing upright in three quarter stride holding short hooked gaff down on our left, other hand reaching forward. (2) Standing front facing, angry, RAISE short gaff up on left above shoulder about to strike, free hand low. (3) Recoiling from hit, still standing, shoulders bent back, arms to sides, head recoiling. (4) Stunned kneeling on one knee, slumped, head down, arms drooping, about 65% height. (5) Lying flat collapsed on side on ground horizontally head to RIGHT boots on LEFT, entirely below the others' knees and at far RIGHT, fuIl body compressed into last fifth. Preserve open negative spaces around limbs, keep width narrow so all five characters are clearly separate. No clipped feet or weapons. No extra subjects."
+    },
+    {
+      "file": "bell.webp",
+      "sourcePngBytes": 1374258,
+      "webpBytes": 57244,
+      "quality": 82,
+      "transparent": true,
+      "prompt": "Create a usable 2D game enemy sprite atlas on TRANSPARENT background. VERY WIDE panoramic canvas 3:1. EXACTLY FIVE separate full-body illustrations in ONE SINGLE HORIZONTAL ROW, same person in five different poses for an animation. Equally spaced vertical cells of same width at center x 10%, 30%, 50%, 70%, 90%, ALL FEET ALIGNED NEAR BOTTOM of canvas. Each illustration completely separated, absolutely no overlaps or bleed between cells, visible gaps. NO ground, shadows, particles, scenery, UI, words, writing, outlines around cells, no panel borders. Crisp silhouette opaque interiors with opaque cream highlights, dark ink outline. Full figures looking directly toward viewer, menacing front view, centered heads, perfectly readable at tiny 100px. Use the supplied images for clothing and style only. Consistent simple bold Chinese guohua sumi ink wash on warm ivory, very few large value shapes. Aged maritime industrial horror, deep charcoal black with warm grey and only one spot of cinnabar. Redesign the existing pose sheet in image 1. Keep the pose layout, align the positions of the heads, feet, hands and preserve the 5-count and gaps, but replace EVERY CHARACTER by the deep-sea hardhat diver from the RIGHT of second reference, NOT fisherman. Short hulking stomping heavyweight with a huge antique bronze diving bell worn over shoulders and head, round dark porthole with one big white reflection, lead boots and heavy gauntlets, dark tattered charcoal-gray suit. Tiny vermilion marker cloth at wrist. Wields short industrial chainsaw low in right hand (left of picture), easily readable chain blade. Poses: 1 advance, 2 attacking lifting saw high, 3 recoil, 4 kneeling, 5 prone flat, boots to left, bell to right. Keep a clear transparent GAP between silhouettes. NO rescue rings, no hoods or hats, no faces, no extra figures. No scenery, no arms from player, only FIVE illustrations including the final horizontal prone pose. Keep every limb and body within a cell, no clipping, on transparent background."
+    },
+    {
+      "file": "flag.webp",
+      "sourcePngBytes": 1286949,
+      "webpBytes": 62300,
+      "quality": 82,
+      "transparent": true,
+      "prompt": "Create a usable 2D game enemy sprite atlas on TRANSPARENT background. VERY WIDE panoramic canvas 3:1. EXACTLY FIVE separate full-body illustrations in ONE SINGLE HORIZONTAL ROW, same person in five different poses for an animation. Equally spaced vertical cells of same width at center x 10%, 30%, 50%, 70%, 90%, ALL FEET ALIGNED NEAR BOTTOM of canvas. Each illustration completely separated, absolutely no overlaps or bleed between cells, visible gaps. NO ground, shadows, particles, scenery, UI, words, writing, outlines around cells, no panel borders. Crisp silhouette opaque interiors with opaque cream highlights, dark ink outline. Full figures looking directly toward viewer, menacing front view, centered heads, perfectly readable at tiny 100px. Use the supplied images for clothing and style only. Consistent simple bold Chinese guohua sumi ink wash on warm ivory, very few large value shapes. Aged maritime industrial horror, deep charcoal black with warm grey and only one spot of cinnabar. VARIANT of atlas from image one, replace every character by the thin haunted FLAG SIGNALMAN (the far back middle figure in image TWO). EXACTLY preserve poses, cell locations. Lanky Chinese fisherman with a flat conical straw rain hat and torn charcoal robe, no life ring, one vermilion red triangular maritime signal pennant attached to his back like a samurai sashimono, a small sharp THROWING HATCHET in his right hand on our left, other hand reaching. Only one very distinct bright red triangular flag per figure. Pose #1 facing us advancing with small hatchet down, #2 holding up hatchet ready to throw it, #3 recoiling, #4 kneeling, #5 horizontal compact collapsed corpse, head on right side. DO NOT CLIP FLAGS. Maintain visible transparent gaps. No life ring, no hooks, no other figures. Consistent design facing us. Transparent background."
+    },
+    {
+      "file": "axe.webp",
+      "sourcePngBytes": 1456376,
+      "webpBytes": 12314,
+      "quality": 82,
+      "transparent": true,
+      "prompt": "Isolate the short rescue hatchet on the RIGHT FOREGROUND of this painting as a separate transparent inventory item. Just ONE single upright hatchet, orthographic, full length exactly vertical, ink black axe blade faces LEFT with a prominent small crescent notch on the back at TOP RIGHT like reference, long straight wood handle pointing straight DOWN aligned vertically, THREE thick white cloth bands tied around upper handle, tiny red knot. Do NOT draw the hand or arm holding it! Show full object floating alone. Thick loose sumi brush outlines and simple black gray watercolor washes with opaque ivory highlights. Beautifully designed Chinese maritime tool, readable even tiny. Fill height with breathing room. NO scenery, no other items, no ink drops or shadows or floor, true transparent PNG background."
+    },
+    {
+      "file": "wall.webp",
+      "sourcePngBytes": 2415846,
+      "webpBytes": 19038,
+      "quality": 74,
+      "transparent": false,
+      "prompt": "Create ONE square, edge-to-edge orthographic wall TEXTURE for a vintage Chinese water pump house in an ink wash horror game, matching the pale grey background industrial structures in image 1. Perfectly straight-on elevation. Exactly FLAT wall module. No illustration frame. No perspective. No floor or ceiling plane. No player, people, creatures, axe, props in front, no text. Top 20% of this warm rice paper white concrete wall shows a beautiful vigorous wet sumi-e black ink wave that runs horizontally along the entire top edge like an upside down ocean with a few tendrils escaping upwards, leaving the midsection calm. One large recognizable hand drawn faded steel flywheel with a hub and six spokes and a wide curved water pipe, small pressure gauge and valve on the far LEFT THIRD, passing out of left edge near bottom. Slim arched factory window with faint glass panes upper right third. One black industrial pendant lamp dangling near middle from short cord. Lower quarter faint broken tile wainscot line with soft shadow at wall base. Thin vermilion thread tied to pipe. AIRY, highly simplified Chinese ink-and-wash concept painting. Restrained light warm gray dry brush and black pen on light cream white. Leave lots of empty light paper, broad ink washes and sparse edges, same painterly energy as references. Light values of the background, never compete with black enemies. No depth, square texture only."
+    }
+  ]
+}

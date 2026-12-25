@@ -120,20 +120,25 @@ export function drawMeleeTool(c: Ink, kind: 'knife' | 'pipe' | 'axe') {
 type GripLayers = { arm: CanvasImageSource; weapon: CanvasImageSource; fingers: CanvasImageSource };
 
 // All five transparent images share the same pivot. Keep the old tool and readout transform.
-function drawGripLayers(c: Ink, layers: GripLayers, tilt: number, durability: number) {
+function drawGripLayers(c: Ink, layers: GripLayers, tilt: number, durability: number, defer = false) {
   c.drawImage(layers.arm, -160, -348, 320, 880);
   c.save();
   c.translate(-14, 0);
   c.rotate(-.13);
   c.drawImage(layers.weapon, -160, -348, 320, 880);
-  drawCondition(c, durability, tilt - .13);
+  // Capture the actual tool pivot, including camera movement, for a crisp HUD pass.
+  const pivot = defer ? c.getTransform() : undefined;
+  if (!defer) drawCondition(c, durability, tilt - .13);
   c.restore();
   c.drawImage(layers.fingers, -160, -348, 320, 880);
+  return pivot;
 }
 
 type Tool = 'knife' | 'axe' | 'pipe';
 type GripPose = { x: number; y: number; tilt: number; scale: number };
 type GripMotion = {
+  restX?: number;
+  deferCondition?: boolean;
   halfAngle?: number;
   guarding: boolean;
   charge: number;
@@ -157,7 +162,7 @@ export function meleeGripPose(kind: Tool, halfWidth: number, motion: GripMotion)
   const { guarding, charge, remaining, heavy, returnProgress, reduced, impact } = motion;
   const knife = kind === 'knife';
   const scale = knife ? 1.03 : 1.18;
-  const rest = { x: Math.min(halfWidth - 112, 322), y: 550, tilt: -.23, scale };
+  const rest = { x: Math.min(halfWidth - 112, motion.restX ?? 322), y: 550, tilt: -.23, scale };
   // A blocked blow forces guard down immediately. Finish its recoil without
   // keeping the player in guard or delaying the next action.
   const dropped = !guarding && impact?.kind === 'block' && impact.timer > 0 && !remaining && !charge;
@@ -201,7 +206,10 @@ export function meleeGripPose(kind: Tool, halfWidth: number, motion: GripMotion)
 }
 
 export function drawMeleeGrip(c:Ink,w:number,h:number,kind:Tool,motion:GripMotion,
-  durability:number,layers: GripLayers | null = null) {
+  durability:number,layers: GripLayers | null = null): {
+    x: number; y: number; tilt: number; conditionPivot?: DOMMatrix;
+  } {
+  let conditionPivot: DOMMatrix | undefined;
   const ratio = h/720;
   const { x, y, tilt, scale } = meleeGripPose(kind, w*.5/ratio, motion);
   c.save();
@@ -211,12 +219,12 @@ export function drawMeleeGrip(c:Ink,w:number,h:number,kind:Tool,motion:GripMotio
     c.translate(x, y);
     c.scale(scale, scale);
     c.rotate(tilt);
-    drawGripLayers(c, layers, tilt, durability);
+    conditionPivot = drawGripLayers(c, layers, tilt, durability, motion.deferCondition);
   } else {
     arm(c,x,y,1,tilt,scale,kind,durability);
   }
   c.restore();
-  return {x:w/2+(x-Math.sin(tilt)*107*scale)*ratio,y:(y+Math.cos(tilt)*107*scale)*ratio,tilt};
+  return {x:w/2+(x-Math.sin(tilt)*107*scale)*ratio,y:(y+Math.cos(tilt)*107*scale)*ratio,tilt,conditionPivot};
 }
 
 export function drawFists(c: Ink, w: number, h: number, guarding: boolean, remaining: number) {

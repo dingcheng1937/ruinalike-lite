@@ -2,8 +2,14 @@ import type { TacticalCorridorTextures } from './tactical-corridor';
 
 export const SIZE = 1024;
 
+export interface SurfaceTheme {
+  fog: readonly [number, number, number];
+  paint: (ctx: CanvasRenderingContext2D, tile: 'left' | 'right' | 'floor' | 'ceiling' | 'end',
+    images: TacticalCorridorTextures) => void;
+}
+
 /** Bake static light and markings once. Each corridor surface spans one bay. */
-export function movementSurfaces(images: TacticalCorridorTextures & { enemy?: HTMLImageElement }) {
+export function movementSurfaces(images: TacticalCorridorTextures & { enemy?: HTMLImageElement }, theme?: SurfaceTheme) {
   const tile = document.createElement('canvas');
   tile.width = tile.height = SIZE;
   const c = tile.getContext('2d', { willReadFrequently: true })!;
@@ -57,7 +63,14 @@ export function movementSurfaces(images: TacticalCorridorTextures & { enemy?: HT
     }
     return levels;
   }
+  function painted(part: Parameters<SurfaceTheme['paint']>[1]) {
+    c.save();
+    theme!.paint(c, part, images);
+    c.restore();
+    return pixels();
+  }
   function wall(right: boolean, solid = false) {
+    if (theme) return painted(solid ? 'end' : right ? 'right' : 'left');
     base('#37505a', images.wall);
     rect('#10252c70', 0, 0, SIZE, SIZE);
     rect('#0a3439a8', 0, 602, SIZE, 422);
@@ -127,7 +140,7 @@ export function movementSurfaces(images: TacticalCorridorTextures & { enemy?: HT
   }
   glow('#c3ffff39', 512, 512, 477, 454);
   glow('#dfffff35', 512, 512, 139, 266);
-  const floor = pixels();
+  const floor = theme ? painted('floor') : pixels();
 
   base('#172427', images.ceiling);
   rect('#08161d9c', 0, 0, SIZE, SIZE);
@@ -141,7 +154,7 @@ export function movementSurfaces(images: TacticalCorridorTextures & { enemy?: HT
   glow('#96e5f063', 512, 512, 564, 430);
   rect('#142123', 249, 396, 526, 232);
   for (const y of [435, 504, 573]) light(284, y, 456, 22);
-  const ceiling = pixels();
+  const ceiling = theme ? painted('ceiling') : pixels();
 
   function crate(top: boolean) {
     base('#d06c24');

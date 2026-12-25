@@ -118,6 +118,13 @@ type SpriteAssetKey =
   | 'flyingAxe';
 
 export class SpriteAssetBank {
+  // Costumes share anatomy rules, but each atlas owns its alpha masks.
+  readonly variants = new Map<string, SpriteAssetBank>();
+
+  forEnemy(id: string): SpriteAssetBank {
+    return this.variants.get(id) ?? this;
+  }
+
   images: Partial<Record<SpriteAssetKey, HTMLImageElement>> = {};
   private loaded = new Set<string>();
   private actions = new Map<string, HTMLCanvasElement>();
@@ -455,6 +462,7 @@ export class SpriteAssetBank {
       isStandee?: boolean;
       armorBadge?: boolean;
       localFlash?: boolean;
+      footInset?: number;
       statusTint?: string;
       flashPoint?: SpriteDecal;
     },
@@ -470,7 +478,7 @@ export class SpriteAssetBank {
     const shadowAlpha = 0.48 * (1 - fogAlpha * 0.65);
     ctx.fillStyle = `rgba(0, 0, 0, ${shadowAlpha.toFixed(3)})`;
     ctx.beginPath();
-    ctx.ellipse(x, y + 3, width * 0.42, Math.max(4, height * 0.04), 0, 0, Math.PI * 2);
+    ctx.ellipse(x, y + (opts?.footInset === undefined ? 3 : -opts.footInset * height), width * 0.42, Math.max(4, height * 0.04), 0, 0, Math.PI * 2);
     ctx.fill();
     if (opts?.isStandee) {
       ctx.fillStyle = '#334155';

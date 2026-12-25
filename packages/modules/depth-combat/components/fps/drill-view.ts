@@ -1,6 +1,6 @@
 import { CORRIDOR_CAMERA_SPEC } from '../../../../combat-space/tactical-projection';
 import { MovementCorridor } from '../../../../combat-view/movement-corridor';
-import { movementSurfaces } from '../../../../combat-view/movement-surfaces';
+import { movementSurfaces, type SurfaceTheme } from '../../../../combat-view/movement-surfaces';
 import type { TacticalCorridorTextures } from '../../../../combat-view/tactical-corridor';
 import type { DrillCorridor } from '../../engine/drill-corridor';
 import type { FpsCamera, FpsViewport } from '../../engine/fps-ballistics';
@@ -33,18 +33,28 @@ export function sceneFor(p?: DrillCorridor) {
 export class DrillView {
   private readonly canvas = document.createElement('canvas');
   private readonly ctx: CanvasRenderingContext2D;
-  private readonly scene: MovementCorridor;
+  private scene: MovementCorridor;
+  private readonly theme?: SurfaceTheme;
   private rear?: MovementCorridor;
   private readonly surfaces: ReturnType<typeof movementSurfaces>;
   private cache = '';
   private cover: { bay: number; depth: number; path: Path2D; outside: Path2D }[] = [];
 
-  constructor(textures: TacticalCorridorTextures) {
-    this.canvas.width = 960;
-    this.canvas.height = 540;
+  constructor(textures: TacticalCorridorTextures, theme?: SurfaceTheme, height = 540) {
+    this.canvas.width = Math.round(height * 16 / 9);
+    this.canvas.height = height;
     this.ctx = this.canvas.getContext('2d', { alpha: false })!;
-    this.surfaces = movementSurfaces(textures);
-    this.scene = new MovementCorridor(this.ctx, this.surfaces);
+    this.theme = theme;
+    this.surfaces = movementSurfaces(textures, theme);
+    this.scene = new MovementCorridor(this.ctx, this.surfaces, theme);
+  }
+
+  resize(height: number) {
+    if (height === this.canvas.height) return;
+    this.canvas.width = Math.round(height * 16 / 9);
+    this.canvas.height = height;
+    this.scene = new MovementCorridor(this.ctx, this.surfaces, this.theme);
+    this.cache = '';
   }
 
   draw(

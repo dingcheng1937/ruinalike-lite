@@ -4,7 +4,7 @@ import type { FirearmMotion } from '../../engine/firearm-motion';
 import { drawTrainingTarget, drawWoodBarrel } from './yard-art';
 import { drawMeleeGrip, drawMeleeTool, drawFists, drawInteraction, drawStrike } from './close-combat';
 import { axePoint } from '../../engine/drill-corridor';
-import { drawWrist, drawMeleeSight, drawResource } from './combat-instruments';
+import { drawWrist, drawMeleeSight, drawResource, drawCondition } from './combat-instruments';
 import { drawFirearm } from '../hud/firearm-view';
 import { CUT_HANDOFF_MS, enemyMotion, FALL_SECONDS, liftedWeaponPoint } from './enemy-motion';
 import { rotateAnchor, sceneFor, type DrillView } from './drill-view';
@@ -97,6 +97,9 @@ export interface FpsEventFeedbackOptions {
 }
 
 export interface FpsRenderCanvasContext {
+  worldHeight?: number;
+  restX?: number;
+  paperFog?: string;
   drillView?: DrillView;
   reducedMotion?: boolean;
   canvas: HTMLCanvasElement;
@@ -395,7 +398,7 @@ export function hitTestWorldAll(
   for (const l of layouts) {
     if (scene?.covers(wx, wy, l.enemy.visualDistance)) continue;
     if (propHit && propHit.prop.distance < l.enemy.visualDistance) break;
-    const res = spriteBank.hitTestSprite(wx, wy, l.sheet, l.pose, l.parts, {
+    const res = spriteBank.forEnemy(l.enemy.spec.id).hitTestSprite(wx, wy, l.sheet, l.pose, l.parts, {
       x: l.x,
       y: l.y,
       width: l.width,
@@ -710,7 +713,8 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
 
   let spriteCtx: CanvasRenderingContext2D = overlayCtx;
   if ((engine.tactical || usePostFx) && ctx.worldSpriteCanvas) {
-    const target = engine.tactical ? { width: 1280, height: 720 } : { width: Math.max(160, Math.floor(width)), height: Math.max(120, Math.floor(height)) };
+    const worldHeight = ctx.worldHeight ?? 720;
+    const target = engine.tactical ? { width: Math.round(worldHeight * 16 / 9), height: worldHeight } : { width: Math.max(160, Math.floor(width)), height: Math.max(120, Math.floor(height)) };
     const targetW = target.width;
     const targetH = target.height;
     if (ctx.worldSpriteCanvas.width !== targetW || ctx.worldSpriteCanvas.height !== targetH) {
@@ -799,8 +803,10 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     const held = ctx.reactions?.get(e.uid);
     const pose = held ? (held.pose ??= {pose:l.pose,swayAngle:l.swayAngle,stride:l.stride}) : l;
     if (e.training) return drawTrainingTarget(spriteCtx,{...l,swayAngle:pose.swayAngle});
-    const enemyFog = computeSpriteFogFactor(e.visualDistance, atmSpec.fogDensity, fxCfg.spriteFogMax);
-    spriteBank.drawSpriteTarget(
+    const enemyFog = ctx.paperFog
+      ? computeSpriteFogFactor(e.visualDistance, atmSpec.baseFogDensity, .36)
+      : computeSpriteFogFactor(e.visualDistance, atmSpec.fogDensity, fxCfg.spriteFogMax);
+    spriteBank.forEnemy(e.spec.id).drawSpriteTarget(
       spriteCtx,
       l.sheet,
       pose.pose,
@@ -820,7 +826,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
         unknown: !e.revealed,
         legStagger: engine.tactical ? 0 : e.legStagger,
         fogAmount: enemyFog,
-        fogColor: atmSpec.fogColorCss,
+        fogColor: ctx.paperFog ?? atmSpec.fogColorCss,
         shieldActive: !engine.tactical && e.shieldHp > 0 && engine.blindMs <= 0,
         regenerating:
           !engine.tactical && !!e.spec.regenPerSec &&
@@ -832,6 +838,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       },
       engine.tactical ? [] : e.decals,
       {
+        footInset: ctx.paperFog ? 0.033 : undefined,
         // Keep tactical status feedback on the moving sprite, clear of the sight line.
         statusTint: !engine.corridor || e.hp <= 0 ? undefined :
           e.frozenTimer > 0 ? '#8fe8ff' :
@@ -1017,6 +1024,8 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       engine.tactical?.guardHeld || w.paradigm==='melee')) {
     wrist = drawMeleeGrip(spriteCtx, width, height, engine.meleeSpec.kind, {
       guarding: !!engine.tactical?.guardHeld, charge: ctx.knifeThrustProgress ?? 0,
+      restX: ctx.restX,
+      deferCondition: !!ctx.worldHeight && spriteCtx !== overlayCtx,
       halfAngle: engine.meleeSpec[ctx.meleePose.heavy ? 'heavy' : 'light'].coneHalfAngleDeg,
       remaining: ctx.meleePose.remaining, heavy: ctx.meleePose.heavy,
       returnProgress: engine.meleeReturnProgress, reduced: !!ctx.reducedMotion, impact,
@@ -1090,6 +1099,12 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       overlayCtx.save();
       overlayCtx.imageSmoothingEnabled = renderStyle !== 'ps1_retro';
       overlayCtx.drawImage(ctx.worldSpriteCanvas, 0, 0, width, height);
+      const pivot = wrist?.conditionPivot;
+      if (pivot && wrist) {
+        overlayCtx.scale(width / ctx.worldSpriteCanvas.width, height / ctx.worldSpriteCanvas.height);
+        overlayCtx.transform(pivot.a, pivot.b, pivot.c, pivot.d, pivot.e, pivot.f);
+        drawCondition(overlayCtx, engine.meleePercent, Math.atan2(pivot.b, pivot.a));
+      }
       overlayCtx.restore();
     }
 
@@ -1146,7 +1161,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       const l = layouts[i];
       const e = l.enemy;
       if (e.weakpointMarked && l.parts.includes('weak')) {
-        const weak = spriteBank.getPartLocalCenter(l.sheet,l.pose,l.parts,'weak');
+        const weak = spriteBank.forEnemy(l.enemy.spec.id).getPartLocalCenter(l.sheet,l.pose,l.parts,'weak');
         const rise = l.height * (1-legY(weak.lx/160,weak.ly/300,l.stride,false,l.crouchDrop));
         const dx = (weak.lx/160-.5)*l.width;
         const angle = l.swayAngle*.08;
@@ -1164,7 +1179,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       }
       const warn = alert > 0 && !e.downMs && !e.stunMs && !e.proneMs && !e.getupMs && !e.grabMissMs;
       if (warn || (corridor && l.hud.executable && !engine.outcome)) {
-        const head = spriteBank.getPartLocalCenter(l.sheet, l.pose, l.parts, 'head');
+        const head = spriteBank.forEnemy(l.enemy.spec.id).getPartLocalCenter(l.sheet, l.pose, l.parts, 'head');
         const rise = l.height * (1 - legY(head.lx / 160, head.ly / 300, l.stride, false, l.crouchDrop));
         const angle = l.swayAngle * .08;
         const x = l.x + (head.lx / 160 - .5) * l.width * Math.cos(angle) + rise * Math.sin(angle);

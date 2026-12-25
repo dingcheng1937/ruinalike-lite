@@ -18,9 +18,11 @@ import { BENCHMARK_SEEDS } from '../../packages/modules/depth-combat/engine/fps-
 import { SPECTRUM_ROUTE_ART } from '../../packages/modules/depth-combat/components/hud/combat-art/spectrum';
 
 const savedStyle = loadSpectrumStyle();
+const InkDrill = defineAsyncComponent(() => import('./ink/InkDrill.vue'));
 const MovementDrill = defineAsyncComponent(() => import('./MovementDrill.vue'));
 const urlParams = new URLSearchParams(location.search);
 const urlSeed = Number(urlParams.get('seed'));
+const ink = ref(urlParams.get('drill') === 'ink');
 const movement = ref(urlParams.get('drill') === 'movement');
 const drill = ref(urlParams.has('drill'));
 const mode = ref<'title' | 'run'>(drill.value || urlParams.has('kit') ? 'run' : 'title');
@@ -66,9 +68,11 @@ function startDrillRun(): void {
 
 function exitToTitle(): void {
   movement.value = false;
+  ink.value = false;
   if (drill.value || new URLSearchParams(location.search).has('kit')) {
     drill.value = false;
     const url = new URL(location.href);
+    if (url.searchParams.get('drill') === 'ink') url.searchParams.delete('res');
     url.searchParams.delete('drill');
     url.searchParams.delete('kit');
     history.replaceState(null, '', url);
@@ -272,6 +276,7 @@ function exitToTitle(): void {
       </div>
     </section>
 
+    <InkDrill v-else-if="ink" @exit="exitToTitle" />
     <MovementDrill v-else-if="movement" @exit="exitToTitle" />
     <SpectrumRunView
       v-else
