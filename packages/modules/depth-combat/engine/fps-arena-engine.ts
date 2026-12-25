@@ -627,7 +627,14 @@ export class FpsArenaEngine {
       if (kitBonus(this.board, item) === 'reload') {
         const spec = specs[item.id];
         specs[item.id] = { ...spec, reloadTime: spec.reloadTime * 0.85 };
+        this.activeModLinks.push(`快拔包 → ${this.board.getDef(item)?.name ?? item.id}`);
       }
+    }
+    const seenMeds = new Set<string>();
+    for (const item of this.board.placed) {
+      if (seenMeds.has(item.id) || kitBonus(this.board, item) !== 'heal') continue;
+      seenMeds.add(item.id);
+      this.activeModLinks.push(`急救包 → ${this.board.getDef(item)?.name ?? item.id}`);
     }
     if (!this.catalog || this.catalog.weapons.flare) {
       specs.flare = resolveSpectrumWeaponSpec('flare', null, this.catalog?.weapons.flare);
@@ -1040,6 +1047,10 @@ export class FpsArenaEngine {
     if (this.hasCore(this.activeWeapon.id, 'speed_loader')) {
       this.recordModTrigger('快速装弹器');
     }
+    const gunInst = this.board.placed.find((i) => i.id === this.activeWeapon.id);
+    if (gunInst && kitBonus(this.board, gunInst) === 'reload') {
+      this.recordModTrigger('快拔包');
+    }
     this.pushLog(`换弹 +${load}（余备弹 ${pool.reserve}）`);
     return load;
   }
@@ -1054,7 +1065,10 @@ export class FpsArenaEngine {
       });
       if (!med) return null;
       amount = this.board.getDef(med)?.healAmount ?? 35;
-      if (kitBonus(this.board, med) === 'heal') amount = Math.round(amount * 1.2);
+      if (kitBonus(this.board, med) === 'heal') {
+        amount = Math.round(amount * 1.2);
+        this.recordModTrigger('急救包');
+      }
       this.board.placed = this.board.placed.filter((i) => i.uid !== med.uid);
       this.board.rebuildOccupancy();
       this.healCount = this.board.placed.filter((i) => {
@@ -3104,6 +3118,9 @@ export class FpsArenaEngine {
     const laneSide = this.tactical && axe.sourceLane !== undefined
       ? relativeSide(axe.sourceLane - this.tactical.position) : this.getEnemyLaneSide(axe.enemyUid);
     if (def === 'perfect') {
+      if (!this.unarmed && this.meleeSpec.kind === 'knife' && this.hasCore('combat_knife', 'durable_grip')) {
+        this.recordModTrigger('耐用刀柄');
+      }
       const chip = this.unarmed ? this.takeGuardDamage(damage, `${axe.enemyUid} 飞斧`, laneSide, true) : 0;
       this.knife = Math.max(0, this.knife - perfectCost);
       this.stats.parries++;
@@ -3212,6 +3229,9 @@ export class FpsArenaEngine {
 
     const def = this.payDefense(guard);
     if (def === 'perfect') {
+      if (!this.unarmed && this.meleeSpec.kind === 'knife' && this.hasCore('combat_knife', 'durable_grip')) {
+        this.recordModTrigger('耐用刀柄');
+      }
       const chip = this.unarmed ? this.takeGuardDamage(damage, `${foe.uid} ${foe.spec.name}`, laneSide, true) : 0;
       this.knife = Math.max(0, this.knife - perfectCost);
       this.stats.parries++;

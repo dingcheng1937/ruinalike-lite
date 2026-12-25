@@ -2,7 +2,7 @@ import type { GridCaseCatalog } from '../../../schema/grid-case.ts';
 import { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
 import { startArena, makeSeededRng } from './corridor-adapter.ts';
 import { AXE, PIPE } from './melee.ts';
-import { equipKit, isFieldKit, organizeLoot } from './field-kit.ts';
+import { combineKit, equipKit, formulas, isFieldKit, kitRecipes, organizeLoot } from './field-kit.ts';
 import {
   CORRIDOR_MUTATORS,
   ENEMY_SPECS,
@@ -562,6 +562,14 @@ export class FpsRunController {
   /** Transactional craft: consumes ingredients only when the crafted item successfully enters tray/board. */
   craftRecipe(recipeId: string): { ok: boolean; reason?: string; resultId?: string } {
     if (this.phase !== 'prep') return { ok: false, reason: '只能在整备时合成' };
+    if (isFieldKit(this.board)) {
+      const recipe = kitRecipes(this.board).find((r) => r.id === recipeId);
+      if (!recipe) return { ok: false, reason: '未知配方' };
+      const match = formulas(this.board, this.lockedIngredients).find((f) => f.id === recipeId);
+      if (!match) return { ok: false, reason: '材料不足、已锁定或未同页贴边' };
+      const error = combineKit(this.board, match, this.lockedIngredients);
+      return error ? { ok: false, reason: error } : { ok: true, resultId: recipe.resultId };
+    }
     const recipe = this.catalog.recipes?.find((r) => r.id === recipeId);
     if (!recipe) return { ok: false, reason: '未知配方' };
 
@@ -607,6 +615,8 @@ export class FpsRunController {
       if (added.ok && added.uid) {
         const st = this.board.placed.find((i) => i.uid === added.uid);
         if (st) st.count = 4;
+      } else if (isFieldKit(this.board)) {
+        organizeLoot(this.board);
       }
       this.emergencyNote = '弹尽防死档：应急配发 9mm 弹药 ×4';
     } else {

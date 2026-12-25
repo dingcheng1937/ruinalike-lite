@@ -1,9 +1,20 @@
 import type { AttacheCaseBoard, CaseInstance } from '../../../shared/case/engine/case-board.ts';
+import { shapeGeometry } from '../../../shared/case/engine/shape.ts';
 import type { CaseItemDef } from '../../../schema/grid-case.ts';
 
 export type Zone = 'gear' | 'store';
 type Layout = ReturnType<AttacheCaseBoard['snapshotLayout']>;
 export type Formula = { id: string; input: CaseInstance[]; result: string; zone: Zone };
+export type CombinePlan =
+  | { ok: false; error: string; consumed: CaseInstance[]; alternatives: string[] }
+  | {
+      ok: true;
+      layout: Layout;
+      output: CaseInstance;
+      consumed: CaseInstance[];
+      alternatives: string[];
+      needsUid: boolean;
+    };
 const packs: Record<string, CaseItemDef> = {
   field_pack: {
     id: 'field_pack',
@@ -103,6 +114,12 @@ export function organizeLoot(b: AttacheCaseBoard) {
 
 export function equipKit(b: AttacheCaseBoard, starter: boolean) {
   Object.assign(b.itemsById, packs);
+  if (b.itemsById.precision_parts) {
+    b.itemsById.precision_parts = {
+      ...b.itemsById.precision_parts,
+      description: '共享稀缺原料：可合成「破势枪口」「耐用刀柄」，或贴着基础包改造成「快拔包」。',
+    };
+  }
   const put = (id: string, x: number, y: number, count = 1) => make(b, id, x, y, count);
   b.bags = [put('field_pack', 0, 0), put('field_pack', 0, 2)];
   if (starter) {
@@ -343,17 +360,126 @@ export function tradeKit(
   b.restoreLayout(l);
   return '';
 }
+function hasLayoutStarLink(b: AttacheCaseBoard, l: Layout, item: CaseInstance): boolean {
+  const def = b.getDef(item);
+  const mod = def?.adjacencyMod;
+  if (!def || !mod) return false;
+  const geom = shapeGeometry(def.shapePattern, item.rotation, item.x, item.y);
+  for (const bp of geom.buffPoints) {
+    const target = l.placed.find(
+      (p) => p !== item && b.cells(p).some((c) => c.x === bp.x && c.y === bp.y),
+    );
+    const tDef = target && b.getDef(target);
+    if (!tDef) continue;
+    const typeOk = !mod.targetTypes || mod.targetTypes.includes(tDef.type);
+    const idOk = !mod.targetIds || mod.targetIds.includes(tDef.id);
+    if (typeOk && idOk) return true;
+  }
+  return false;
+}
+
+export function planCombineKit(
+  b: AttacheCaseBoard,
+  f: Formula,
+  locked: ReadonlySet<string>,
+): CombinePlan {
+  const all = formulas(b, locked);
+  const fresh = all.find(
+    (r) => r.id === f.id && r.zone === f.zone && r.input.every((i, k) => i.uid === f.input[k]?.uid),
+  );
+  if (!fresh || fresh.result !== f.result) {
+    return { ok: false, error: '配方条件已改变', consumed: [], alternatives: [] };
+  }
+  const consumed = new Set(fresh.input.map((i) => i.uid));
+  const alternatives = [
+    ...new Set(
+      all
+        .filter((other) => other !== fresh && other.input.some((i) => consumed.has(i.uid)))
+        .map((other) => {
+          const base = b.getDef(other.result)?.name ?? other.result;
+          if (other.result === fresh.result) {
+            return `${base}（${(other.input[0].y % b.rows) + 1}行）`;
+          }
+          return base;
+        }),
+    ),
+  ];
+
+  const l = b.snapshotLayout();
+  for (const uid of consumed) {
+    const list = [l.bags, l.placed, l.tray].find((a) => a.some((i) => i.uid === uid));
+    const inst = list?.find((i) => i.uid === uid);
+    if (!list || !inst) {
+      return { ok: false, error: '配方条件已改变', consumed: fresh.input, alternatives };
+    }
+    if ((inst.count ?? 1) > 1) inst.count = (inst.count ?? 1) - 1;
+    else list.splice(list.indexOf(inst), 1);
+  }
+
+  const origin = fresh.input[0];
+  const needsUid = [l.bags, l.placed, l.tray].some((a) => a.some((i) => i.uid === origin.uid));
+  const dst = f.zone === 'store' ? l.tray : b.getDef(f.result)?.type === 'bag' ? l.bags : l.placed;
+  const startY = f.zone === 'gear' ? 0 : storagePage(b, origin) * b.rows;
+  const next: CaseInstance = {
+    id: f.result,
+    uid: needsUid ? 'pending' : origin.uid,
+    x: origin.x,
+    y: origin.y,
+    rotation: origin.rotation,
+    count: 1,
+  };
+  dst.push(next);
+
+  const aimStar = f.zone === 'gear' && !!b.getDef(f.result)?.adjacencyMod;
+  if (aimStar) {
+    let originFits = false;
+    for (let r = 0; r < 4; r++) {
+      const rot = (origin.rotation + r) % 4;
+      Object.assign(next, { x: origin.x, y: origin.y, rotation: rot });
+      if (checkKitLayout(b, l)) continue;
+      if (r === 0) originFits = true;
+      if (hasLayoutStarLink(b, l, next)) {
+        return { ok: true, layout: l, output: next, consumed: fresh.input, alternatives, needsUid };
+      }
+    }
+    if (originFits) {
+      Object.assign(next, { x: origin.x, y: origin.y, rotation: origin.rotation });
+      return { ok: true, layout: l, output: next, consumed: fresh.input, alternatives, needsUid };
+    }
+  } else if (!checkKitLayout(b, l)) {
+    return { ok: true, layout: l, output: next, consumed: fresh.input, alternatives, needsUid };
+  }
+
+  let fallback: [number, number, number] | undefined;
+  for (let r = 0; r < 4; r++)
+    for (let y = startY; y < startY + b.rows; y++)
+      for (let x = 0; x < b.cols; x++) {
+        Object.assign(next, { x, y, rotation: r });
+        if (checkKitLayout(b, l)) continue;
+        if (aimStar && !hasLayoutStarLink(b, l, next)) {
+          fallback ??= [x, y, r];
+          continue;
+        }
+        return { ok: true, layout: l, output: next, consumed: fresh.input, alternatives, needsUid };
+      }
+  if (fallback) {
+    Object.assign(next, { x: fallback[0], y: fallback[1], rotation: fallback[2] });
+    return { ok: true, layout: l, output: next, consumed: fresh.input, alternatives, needsUid };
+  }
+  return { ok: false, error: '成品放不下，请先腾出空间', consumed: fresh.input, alternatives };
+}
+
 export function combineKit(
   b: AttacheCaseBoard,
   f: Formula,
   locked: ReadonlySet<string>,
   batch?: { count: number; durability?: number; preview?: (layout: Layout) => void },
 ) {
-  const fresh = formulas(b, locked).find(
-    (r) => r.id === f.id && r.zone === f.zone && r.input.every((i, k) => i.uid === f.input[k]?.uid),
-  );
-  if (!fresh || fresh.result !== f.result) return '配方条件已改变';
-  if (batch)
+  if (batch) {
+    const fresh = formulas(b, locked).find(
+      (r) => r.id === f.id && r.zone === f.zone && r.input.every((i, k) => i.uid === f.input[k]?.uid),
+    );
+    if (!fresh || fresh.result !== f.result) return '配方条件已改变';
     return tradeKit(
       b,
       locked,
@@ -368,27 +494,11 @@ export function combineKit(
       undefined,
       batch.preview,
     );
-  const l = b.snapshotLayout();
-  const consumed = new Set(fresh.input.map((i) => i.uid));
-  l.bags = l.bags.filter((i) => !consumed.has(i.uid));
-  l.placed = l.placed.filter((i) => !consumed.has(i.uid));
-  l.tray = l.tray.filter((i) => !consumed.has(i.uid));
-  const origin = fresh.input[0];
-  const dst = f.zone === 'store' ? l.tray : b.getDef(f.result)?.type === 'bag' ? l.bags : l.placed;
-  const startY = f.zone === 'gear' ? 0 : storagePage(b, origin) * b.rows;
-  const next = { ...origin, id: f.result, count: 1 };
-  dst.push(next);
-  const commit = () => {
-    b.history.push(b.snapshotLayout());
-    b.restoreLayout(l);
-    return '';
-  };
-  if (!checkKitLayout(b, l)) return commit();
-  for (let r = 0; r < 4; r++)
-    for (let y = startY; y < startY + b.rows; y++)
-      for (let x = 0; x < b.cols; x++) {
-        Object.assign(next, { x, y, rotation: r });
-        if (!checkKitLayout(b, l)) return commit();
-      }
-  return '成品放不下，请先腾出空间';
+  }
+  const plan = planCombineKit(b, f, locked);
+  if (!plan.ok) return plan.error;
+  b.history.push(b.snapshotLayout());
+  if (plan.needsUid) plan.output.uid = b.nextUid('kit');
+  b.restoreLayout(plan.layout);
+  return '';
 }
