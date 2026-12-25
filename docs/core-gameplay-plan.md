@@ -1,6 +1,8 @@
-# 从四项基础玩法到 Roguelite
+# 封锁异域 · 从四项基础玩法到三战 Roguelite
 
 **已确认的目标**　战斗、控制、物品、背包各自都要值得反复玩。即使没有新关卡和随机奖励，玩家也愿意再打一场、练一个动作、试一套搭配或重新整理背包。
+
+**唯一开发主线**　先把《封锁异域》做成完整可玩的伪 3D FPS。日常从[启动游戏.bat](../启动游戏.bat)进入标题页。用现有三战验证近战、远程、物品、背包与合成。等系统打磨好，再为新项目复用已验证的能力，内容和素材独立配置。
 
 ## 阶段与放行
 
@@ -13,10 +15,29 @@ P1 按玩家指定的最后一轮硬阻塞修复放行，当前进入 P2。后�
 | P3 综合验证 | 同一种子的现有三战，对照两套配装 | 能说清第一战的消耗怎样影响整备、下一战为何改变打法，并愿意重玩。结合资源循环复核 P3 调优欠债表 |
 | P4 组装 Roguelite | 沿用已有种子、战报、选奖、选路、重开 | 依据前三阶段成立的玩法取舍确定局内流程与内容规模。具体设计留到放行后 |
 
+## 从整备到重开
+
+沿用 [FpsRunController](../packages/modules/depth-combat/engine/fps-run.ts)。标题页选种子和配装，整备与合成后开战。前两战结束看战报、选奖励和路线，再整理背包。第三战获胜或中途阵亡后结算并重开。暂不加关卡、商店、货币或局外养成。
+
+1. **P2 先比较同一批物品。** 从 [原版整备](http://127.0.0.1:5176/?kit)重排布局，区分装备、收纳、移动单件与整包。固定种子和初始物品，分别把一份精密零件做成破势枪口、耐用刀柄，或与基础包合成快拔包。检查预览、消耗、撤销、箱满回滚和进战效果。玩家能否解释放弃了什么、为什么值得换装，由试玩判断。
+2. **P3 再比较两套配装。** 同种子打三战，逐战记下生命、弹药、耐久、材料、合成和空格。看第一战的消耗是否改变第二战的选择，两种打法能否打完第三战。先找无效配方和必选项，再决定是否调数值。
+3. **P4 固定最短流程。** 只保留能改变后续选择的奖励和路线。等玩家能说清取舍、愿意再用另一套装备开局，再整理复用接口。
+
+## 冻结清单与依赖
+
+| 范围 | 处理 |
+| --- | --- |
+| [封锁异域](../apps/spectrum-breach/) | 只维护主线与共用练习。标题、整备、演武场和靶场使用同一个开发服，见[入口索引](../README.md) |
+| 余烬行动、最后防线 | 独立玩法冻结。保留 [Vite 多页构建](../apps/spectrum-breach/vite.config.ts) 的 `index.html`、`embers.html`、`survival.html` 和各自存档 |
+| [封锁线](../games/rpd-last-roll/sprint/)与[探索游戏](../games/) | 保留 `pnpm dev:sprint` 和 `pnpm dev`。保留 rpd-prologue、rpd-last-roll、amber-lighthouse、测试夹具和 CI。主线仍通过 `@combat-art` 读取 [rpd-last-roll 素材](../games/rpd-last-roll/combat-art/index.ts)，[弹道测试](../tests/fps-ballistics.test.ts)仍使用其装备数据 |
+| 战斗实验室与可视化工作台 | 按需运行 `pnpm combat:lab` 和 `pnpm workbench`，不随主线启动 |
+| [5 个原型](../demos/)与[4 个独立演示](../tools/standalone-demos/) | 原路径留作参考。冻结大厅、多应用合服和并行新项目，不从 Demo 派生第二套基础系统 |
+| 历史设计 | [五战设计](roguelite-content-audit-and-design.md)、[扩展计划](roguelite-improvement-plan.md)和[战斗改进提案](re4-addiction-improvement-plan.md)留作参考，不进入当前待办。[2.5D 工作流](2.5d-workflow-plan.md)保留门禁，P2、P3 不另开新美术管线 |
+
 ## 本轮边界
 
 - **P1 近战基线已确认。** 沿用[原基线](../artifacts/reports/p1-melee/gate.md)的后摇、防闪窗口、护腕与踢击。按玩家确认的[演武场方案](../artifacts/reports/melee-yard/gate.md)更新玩家攻击人数、距离与体力曲线、局部遮挡、出手动作、准星和耐久显示。保留宽厅对照。
-- **P1 已冻结。** 本轮只处理能复现的 A 级操作或认知阻塞。修复开枪后换匕首左键失效、闪避中准星错误提示后放行。保留[原验收场景](spectrum-combat-plan.md)和[收口记录](../artifacts/reports/p1-close/gate.md)。
+- **P1 已冻结。** 最后一轮已修复开枪后换匕首左键失效、闪避中准星错误提示两项 A 级阻塞。保留[原验收场景](spectrum-combat-plan.md)和[收口记录](../artifacts/reports/p1-close/gate.md)。
 - **B 级留到 P3。** 剩余手感、平衡、姿态和衔接等小问题由玩家记入调优欠债表，在三战中按装备和资源取舍复核。P1 不再追加轮次。
 - **C 级冻结至 P4 结束后。** 暂不增加招式、玩法机制，也不重做整套视觉或交互。
 - 按[基础框架与复用约定](framework-baseline.md)，走廊共用 `startArena`、`FpsArenaEngine`、`SpectrumRunView`，整备共用 `AttacheCaseBoard` 和 `FieldKit`。保留三战作为验证入口。《余烬行动》的十格、弓弩与改装不自动引入正式玩法。
