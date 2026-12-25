@@ -107,6 +107,11 @@ type SpriteAssetKey =
   | 'hands'
   | 'handsScifi'
   | 'handsArcane'
+  | 'meleeArm'
+  | 'meleeFingers'
+  | 'knife'
+  | 'axe'
+  | 'pipe'
   | 'corridor'
   | 'barrel'
   | 'electricBox'
@@ -162,6 +167,17 @@ export class SpriteAssetBank {
 
   get handsImage(): HTMLImageElement | null {
     return this.loaded.has('hands') ? (this.images.hands ?? null) : null;
+  }
+
+  meleeGrip(kind: 'knife' | 'axe' | 'pipe') {
+    if (!this.loaded.has('meleeArm') || !this.loaded.has('meleeFingers') || !this.loaded.has(kind)) {
+      return null;
+    }
+    return {
+      arm: this.images.meleeArm!,
+      weapon: this.images[kind]!,
+      fingers: this.images.meleeFingers!,
+    };
   }
 
   get handsScifiImage(): HTMLImageElement | null {

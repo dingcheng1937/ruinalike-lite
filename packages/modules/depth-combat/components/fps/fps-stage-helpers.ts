@@ -979,7 +979,8 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   } else if (ctx.meleePose && (ctx.meleePose.charging || ctx.meleePose.remaining > 0 ||
       engine.tactical?.guardHeld || w.paradigm==='melee')) {
     wrist = drawMeleeGrip(spriteCtx,width,height,engine.meleeSpec.kind,!!engine.tactical?.guardHeld,
-      ctx.knifeThrustProgress ?? 0,ctx.meleePose.remaining,ctx.meleePose.heavy,engine.knife);
+      ctx.knifeThrustProgress ?? 0,ctx.meleePose.remaining,ctx.meleePose.heavy,engine.knife,
+      spriteBank.meleeGrip(engine.meleeSpec.kind));
     wrist.y += dy;
     nextMuzzle = { x: width/2, y: height };
   } else if (w.drawSeconds || w.id==='crossbow') {

@@ -28,6 +28,7 @@ import { roomSurface } from '../../../../combat-space/tactical-projection';
 import {
   SPECTRUM_ENEMY_ART,
   SPECTRUM_HANDS_ART,
+  SPECTRUM_MELEE_ART,
   SPECTRUM_PROP_ART,
   SPECTRUM_ROUTE_ART,
   resolveSpectrumItemArt,
@@ -1677,6 +1678,7 @@ onMounted(() => {
     }
   }
   spriteBank.load({
+    ...SPECTRUM_MELEE_ART,
     default: art.default,
     brute: art.brute,
     latcher: SPECTRUM_ENEMY_ART.latcher,

@@ -2,6 +2,11 @@ import { ITEM_ART, resolveItemArt } from './items';
 
 import handsScifi from './spectrum/hands_scifi.webp?url';
 import handsArcane from './spectrum/hands_arcane.webp?url';
+import meleeArm from './spectrum/melee/arm.webp?url';
+import meleeFingers from './spectrum/melee/fingers.webp?url';
+import knife from './spectrum/melee/knife.webp?url';
+import axe from './spectrum/melee/axe.webp?url';
+import pipe from './spectrum/melee/pipe.webp?url';
 import latcherSheet from './spectrum/latcher_sheet_5poses.webp?url';
 
 import barrelExplosive from './spectrum/props/barrel_explosive.webp?url';
@@ -38,6 +43,8 @@ export const SPECTRUM_HANDS_ART = {
   scifi: handsScifi,
   arcane: handsArcane,
 } as const;
+
+export const SPECTRUM_MELEE_ART = { meleeArm, meleeFingers, knife, axe, pipe } as const;
 
 export const SPECTRUM_ENEMY_ART = {
   latcher: latcherSheet,

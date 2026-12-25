@@ -117,8 +117,23 @@ export function drawMeleeTool(c: Ink, kind: 'knife' | 'pipe' | 'axe') {
   }
 }
 
+type GripLayers = { arm: CanvasImageSource; weapon: CanvasImageSource; fingers: CanvasImageSource };
+
+// All five transparent images share the same pivot. Keep the old tool and readout transform.
+function drawGripLayers(c: Ink, layers: GripLayers, tilt: number, durability: number) {
+  c.drawImage(layers.arm, -160, -348, 320, 880);
+  c.save();
+  c.translate(-14, 0);
+  c.rotate(-.13);
+  c.drawImage(layers.weapon, -160, -348, 320, 880);
+  drawCondition(c, durability, tilt - .13);
+  c.restore();
+  c.drawImage(layers.fingers, -160, -348, 320, 880);
+}
+
 export function drawMeleeGrip(c:Ink,w:number,h:number,kind:'knife'|'axe'|'pipe',
-  guarding:boolean,charge:number,remaining:number,heavy:boolean,durability:number) {
+  guarding:boolean,charge:number,remaining:number,heavy:boolean,durability:number,
+  layers: GripLayers | null = null) {
   const thrust = kind==='knife';
   const hit = guarding ? 0 : Math.sin(Math.PI * unit(remaining) * .74);
   const cross = thrust ? 271 : heavy ? 205 : 319;
@@ -130,7 +145,14 @@ export function drawMeleeGrip(c:Ink,w:number,h:number,kind:'knife'|'axe'|'pipe',
   const y = guarding ? 468 : 550 - charge*90 - hit*(thrust ? 162 : heavy ? 138 : 72);
   const tilt = guarding ? -1.15 : -.23 + charge*.62 - hit*(thrust ? .12 : heavy ? .28 : .95);
   const scale = (thrust ? 1.03 : 1.18) - (thrust ? .25 : .08)*hit;
-  arm(c,x,y,1,tilt,scale,kind,durability);
+  if (layers) {
+    c.translate(x, y);
+    c.scale(scale, scale);
+    c.rotate(tilt);
+    drawGripLayers(c, layers, tilt, durability);
+  } else {
+    arm(c,x,y,1,tilt,scale,kind,durability);
+  }
   c.restore();
   return {x:w/2+(x-Math.sin(tilt)*107*scale)*ratio,y:(y+Math.cos(tilt)*107*scale)*ratio,tilt};
 }
