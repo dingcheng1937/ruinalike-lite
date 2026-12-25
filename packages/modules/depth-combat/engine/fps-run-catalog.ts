@@ -99,6 +99,9 @@ const ITEM_VALUES: Record<string, number> = {
   m79_launcher: 84,
   m14_dmr: 78,
   combat_knife: 34,
+  simple_knife: 18,
+  bow: 26,
+  crossbow: 40,
   hand_axe: 46,
   steel_pipe: 40,
   x09_railgun: 88,
@@ -112,6 +115,16 @@ const ITEM_VALUES: Record<string, number> = {
   pistol_round: 12,
   shell_round: 14,
   heavy_round: 18,
+  arrow: 8,
+  bolt: 10,
+  piercer: 18,
+  scrap: 10,
+  cloth: 8,
+  plank: 10,
+  string: 10,
+  sticks: 8,
+  trigger: 22,
+  ammo_parts: 16,
   laser_sight: 36,
   stagger_muzzle: 38,
   disrupt_core: 42,
@@ -144,6 +157,27 @@ const ITEM_VALUES: Record<string, number> = {
   encrypted_drive: 48,
 };
 
+export const SURVIVAL_REPAIR_SPEC: Record<
+  string,
+  { max: number; mat: 'scrap' | 'string'; gain: number; matName: string }
+> = {
+  simple_knife: { max: 36, mat: 'scrap', gain: 18, matName: '铁片' },
+  bow: { max: 8, mat: 'string', gain: 4, matName: '绳子' },
+  crossbow: { max: 8, mat: 'scrap', gain: 4, matName: '铁片' },
+  hand_axe: { max: 60, mat: 'scrap', gain: 20, matName: '铁片' },
+  steel_pipe: { max: 60, mat: 'scrap', gain: 20, matName: '铁片' },
+};
+
+export const SURVIVAL_CRAFT_OUTPUTS: Record<string, { count: number; durability?: number }> = {
+  craft_simple_knife: { count: 1, durability: 36 },
+  craft_bow: { count: 1, durability: 8 },
+  craft_arrow: { count: 4 },
+  craft_crossbow: { count: 1, durability: 8 },
+  craft_bolt: { count: 3 },
+  craft_piercer: { count: 2 },
+  craft_pistol_ammo: { count: 3 },
+};
+
 export function estimateCaseInstanceValue(board: AttacheCaseBoard, inst: CaseInstance): number {
   const def = board.getDef(inst);
   const base = def?.value ?? ITEM_VALUES[inst.id] ?? 20;
@@ -151,8 +185,9 @@ export function estimateCaseInstanceValue(board: AttacheCaseBoard, inst: CaseIns
   if (stackLimit > 1) {
     return Math.max(4, Math.round((base * (inst.count ?? 1)) / stackLimit));
   }
-  if (inst.id === 'hand_axe' || inst.id === 'steel_pipe') {
-    return Math.max(10, Math.round((base * (inst.durability ?? 60)) / 60));
+  const rep = SURVIVAL_REPAIR_SPEC[inst.id];
+  if (rep) {
+    return Math.max(6, Math.round((base * (inst.durability ?? rep.max)) / rep.max));
   }
   return base;
 }
@@ -527,6 +562,134 @@ export function createFpsRunCatalog(options?: { baselineOnly?: boolean }): GridC
     };
 
   const extendedItems: Record<string, Record<string, unknown>> = {
+    // ===== Survival Primitive Weapons, Ammo & Materials =====
+    simple_knife: {
+      id: 'simple_knife',
+      name: '简易小刀',
+      type: 'weapon',
+      description: '铁片+布条制成：轻便近战与格挡弹反（初始耐久 36，铁片可修 +18）。',
+      shapePattern: '▣\n▣',
+      glyph: '小刀',
+      color: '#cbd5e1',
+    },
+    bow: {
+      id: 'bow',
+      name: '简易木弓',
+      type: 'weapon',
+      description: '木板+绳子制成：举弓按住左键蓄力松开放箭，满蓄打腿可延后敌人起手（耐久 8，绳子修 +4）。',
+      shapePattern: '▣▣▣',
+      glyph: '木弓',
+      color: '#d99b52',
+    },
+    crossbow: {
+      id: 'crossbow',
+      name: '简易弩',
+      type: 'weapon',
+      description: '弩机+木板制成：R 键上弦，命中远程必打断，可装填破甲弩矢直击护盾（耐久 8，铁片修 +4）。',
+      shapePattern: '▣▣▣\n▣▣▣',
+      glyph: '简易弩',
+      color: '#b5844c',
+    },
+    arrow: {
+      id: 'arrow',
+      name: '木箭',
+      type: 'component',
+      stackLimit: 8,
+      description: '每格最多 8 支，木条束可制 4 支，供简易木弓拉弦射击。',
+      shapePattern: '▣',
+      glyph: '木箭',
+      color: '#e5b869',
+    },
+    bolt: {
+      id: 'bolt',
+      name: '短弩矢',
+      type: 'component',
+      stackLimit: 6,
+      description: '每格最多 6 支，木条束可制 3 支，供简易弩稳定点射与打断。',
+      shapePattern: '▣',
+      glyph: '弩矢',
+      color: '#d6a45c',
+    },
+    piercer: {
+      id: 'piercer',
+      name: '破甲弩矢',
+      type: 'component',
+      stackLimit: 4,
+      description: '每格最多 4 支，木条束+铁片可制 2 支，装备时优先装填，自带穿甲破盾。',
+      shapePattern: '▣',
+      glyph: '破甲矢',
+      color: '#7dd3fc',
+    },
+    scrap: {
+      id: 'scrap',
+      name: '铁片',
+      type: 'component',
+      stackLimit: 9,
+      description: '原始金属料：贴布条制简易小刀、贴木条束制破甲弩矢，或直接修理小刀/简易弩。',
+      shapePattern: '▣',
+      glyph: '铁片',
+      color: '#94a3b8',
+    },
+    cloth: {
+      id: 'cloth',
+      name: '布条',
+      type: 'component',
+      stackLimit: 9,
+      description: '包扎与缠柄用布条：贴铁片合成简易小刀。',
+      shapePattern: '▣',
+      glyph: '布条',
+      color: '#e2dad0',
+    },
+    plank: {
+      id: 'plank',
+      name: '木板',
+      type: 'component',
+      stackLimit: 9,
+      description: '结实木料：贴绳子合成简易木弓，贴弩机合成简易弩。',
+      shapePattern: '▣',
+      glyph: '木板',
+      color: '#c89558',
+    },
+    string: {
+      id: 'string',
+      name: '绳子',
+      type: 'component',
+      stackLimit: 9,
+      description: '高韧弦绳：贴木板合成简易木弓，或直接修理受损木弓（+4 耐久）。',
+      shapePattern: '▣',
+      glyph: '绳子',
+      color: '#e6c28b',
+    },
+    sticks: {
+      id: 'sticks',
+      name: '木条束',
+      type: 'component',
+      stackLimit: 9,
+      description: '可削制木箭 ×4 或短弩矢 ×3；贴铁片可制破甲弩矢 ×2。',
+      shapePattern: '▣',
+      glyph: '木条',
+      color: '#d4a36a',
+    },
+    trigger: {
+      id: 'trigger',
+      name: '弩机',
+      type: 'component',
+      stackLimit: 9,
+      description: '精密扳机组件：贴木板合成简易弩。',
+      shapePattern: '▣',
+      glyph: '弩机',
+      color: '#7fa8be',
+    },
+    ammo_parts: {
+      id: 'ammo_parts',
+      name: '弹药组件包',
+      type: 'component',
+      stackLimit: 9,
+      description: '底火与弹壳套件：压制 9mm 弹药 ×3。',
+      shapePattern: '▣',
+      glyph: '弹件',
+      color: '#fbbf24',
+    },
     m14_dmr: {
       id: 'm14_dmr',
       name: 'M14 精确射手步枪',
@@ -602,8 +765,8 @@ export function createFpsRunCatalog(options?: { baselineOnly?: boolean }): GridC
       glyph: '冰镜',
       color: '#0ea5e9',
       adjacencyMod: {
-        targetIds: ['sls_pistol', 'm870_shotgun', 'vector_smg', 'm24_sniper', 'm14_dmr'],
-        description: '实弹附寒 +34 · 碎冰倍率 +0.3×',
+        targetIds: ['sls_pistol', 'm870_shotgun', 'vector_smg', 'm24_sniper', 'm14_dmr', 'bow', 'crossbow'],
+        description: '实弹/弓弩附寒 +34 · 碎冰倍率 +0.3×',
       },
     },
     chain_capacitor: {
@@ -645,7 +808,7 @@ export function createFpsRunCatalog(options?: { baselineOnly?: boolean }): GridC
       glyph: '血契',
       color: '#ef4444',
       adjacencyMod: {
-        targetIds: ['combat_knife', 'hand_axe', 'steel_pipe'],
+        targetIds: ['combat_knife', 'simple_knife', 'hand_axe', 'steel_pipe'],
         description: '近战/处决 +25% & 处决回血+8 · 格挡耗耐+2',
       },
     },
@@ -723,20 +886,26 @@ export function createFpsRunCatalog(options?: { baselineOnly?: boolean }): GridC
       if (id === 'laser_sight' && item.adjacencyMod) {
         item.adjacencyMod = {
           ...(item.adjacencyMod as Record<string, unknown>),
-          targetIds: ['sls_pistol', 'm870_shotgun', 'vector_smg', 'm24_sniper', 'm14_dmr'],
+          targetIds: ['sls_pistol', 'm870_shotgun', 'vector_smg', 'm24_sniper', 'm14_dmr', 'bow', 'crossbow'],
           focusTimeMult: 0.25,
         };
       }
       if (id === 'speed_loader' && item.adjacencyMod) {
         item.adjacencyMod = {
           ...(item.adjacencyMod as Record<string, unknown>),
-          targetIds: ['sls_pistol', 'm870_shotgun', 'vector_smg', 'm24_sniper', 'm79_launcher', 'm14_dmr'],
+          targetIds: ['sls_pistol', 'm870_shotgun', 'vector_smg', 'm24_sniper', 'm79_launcher', 'm14_dmr', 'crossbow'],
         };
       }
       if (id === 'frost_mag' && item.adjacencyMod) {
         item.adjacencyMod = {
           ...(item.adjacencyMod as Record<string, unknown>),
-          targetIds: ['sls_pistol', 'm870_shotgun', 'vector_smg', 'm24_sniper', 'm14_dmr'],
+          targetIds: ['sls_pistol', 'm870_shotgun', 'vector_smg', 'm24_sniper', 'm14_dmr', 'bow', 'crossbow'],
+        };
+      }
+      if (id === 'durable_grip' && item.adjacencyMod) {
+        item.adjacencyMod = {
+          ...(item.adjacencyMod as Record<string, unknown>),
+          targetIds: ['combat_knife', 'simple_knife'],
         };
       }
     }
@@ -781,6 +950,55 @@ export function createFpsRunCatalog(options?: { baselineOnly?: boolean }): GridC
     ];
 
   const extendedRecipes = [
+    {
+      id: 'craft_simple_knife',
+      resultId: 'simple_knife',
+      ingredients: ['scrap', 'cloth'],
+      label: '铁片 + 布条 → 简易小刀',
+      description: '自制防身与精防近战武器（耐久 36）',
+    },
+    {
+      id: 'craft_bow',
+      resultId: 'bow',
+      ingredients: ['plank', 'string'],
+      label: '木板 + 绳子 → 简易木弓',
+      description: '按住左键蓄力射击（耐久 8）',
+    },
+    {
+      id: 'craft_arrow',
+      resultId: 'arrow',
+      ingredients: ['sticks'],
+      label: '木条束 → 木箭 ×4',
+      description: '削制 4 支木箭供简易木弓使用',
+    },
+    {
+      id: 'craft_crossbow',
+      resultId: 'crossbow',
+      ingredients: ['trigger', 'plank'],
+      label: '弩机 + 木板 → 简易弩',
+      description: 'R 上弦，高破势且可打断投掷手（耐久 8）',
+    },
+    {
+      id: 'craft_bolt',
+      resultId: 'bolt',
+      ingredients: ['sticks'],
+      label: '木条束 → 短弩矢 ×3',
+      description: '削制 3 支短弩矢供简易弩使用',
+    },
+    {
+      id: 'craft_piercer',
+      resultId: 'piercer',
+      ingredients: ['sticks', 'scrap'],
+      label: '木条束 + 铁片 → 破甲弩矢 ×2',
+      description: '穿甲破盾专用的重型弩矢',
+    },
+    {
+      id: 'craft_pistol_ammo',
+      resultId: 'pistol_round',
+      ingredients: ['ammo_parts'],
+      label: '弹药组件包 → 9mm 弹药 ×3',
+      description: '手压 3 发稀缺 9mm 手枪弹',
+    },
     {
       id: 'craft_frost_mag',
       resultId: 'frost_mag',

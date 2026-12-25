@@ -1,6 +1,7 @@
 import type { AttacheCaseBoard, CaseInstance } from '../../../shared/case/engine/case-board.ts';
 import { shapeGeometry } from '../../../shared/case/engine/shape.ts';
 import type { CaseItemDef } from '../../../schema/grid-case.ts';
+import { SURVIVAL_CRAFT_OUTPUTS } from './fps-run-catalog.ts';
 
 export type Zone = 'gear' | 'store';
 type Layout = ReturnType<AttacheCaseBoard['snapshotLayout']>;
@@ -116,6 +117,33 @@ export function organizeLoot(b: AttacheCaseBoard) {
     placed.push(i);
   }
   b.history.clear();
+}
+
+export function equipSurvivalStarterKit(b: AttacheCaseBoard, packTier = 0) {
+  Object.assign(b.itemsById, packs);
+  if (b.itemsById.precision_parts) {
+    b.itemsById.precision_parts = {
+      ...b.itemsById.precision_parts,
+      description: '共享稀缺原料：可合成「破势枪口」「耐用刀柄」，或贴着基础包改造成「快拔包」。',
+    };
+  }
+  const put = (id: string, x: number, y: number, count = 1) => make(b, id, x, y, count);
+  b.bags = [
+    put(packTier >= 1 ? 'wide_pack' : 'field_pack', 0, 0),
+    put(packTier >= 2 ? 'wide_pack' : 'field_pack', 0, 2),
+  ];
+  b.placed = [];
+  // Keep Room 1 clean: 6 raw items placed in natural recipe pairs (scrap+cloth, plank+string, sticks, green_herb).
+  b.tray = [
+    put('scrap', 0, 0, 1),
+    put('cloth', 1, 0, 1),
+    put('plank', 0, 1, 1),
+    put('string', 1, 1, 1),
+    put('sticks', 0, 2, 1),
+    put('green_herb', 2, 0, 1),
+  ];
+  b.rebuildOccupancy();
+  organizeLoot(b);
 }
 
 export function equipKit(b: AttacheCaseBoard, starter: boolean, packTier = 0, tightAmmo = false) {
@@ -436,13 +464,15 @@ export function planCombineKit(
   const needsUid = [l.bags, l.placed, l.tray].some((a) => a.some((i) => i.uid === origin.uid));
   const dst = f.zone === 'store' ? l.tray : b.getDef(f.result)?.type === 'bag' ? l.bags : l.placed;
   const startY = f.zone === 'gear' ? 0 : storagePage(b, origin) * b.rows;
+  const craftMeta = SURVIVAL_CRAFT_OUTPUTS[f.id];
   const next: CaseInstance = {
     id: f.result,
     uid: needsUid ? 'pending' : origin.uid,
     x: origin.x,
     y: origin.y,
     rotation: origin.rotation,
-    count: 1,
+    count: craftMeta?.count ?? 1,
+    ...(craftMeta?.durability !== undefined ? { durability: craftMeta.durability } : {}),
   };
   dst.push(next);
 
@@ -491,7 +521,8 @@ export function combineKit(
   locked: ReadonlySet<string>,
   batch?: { count: number; durability?: number; preview?: (layout: Layout) => void },
 ) {
-  if (batch) {
+  const effectiveBatch = batch ?? SURVIVAL_CRAFT_OUTPUTS[f.id];
+  if (effectiveBatch) {
     const fresh = formulas(b, locked).find(
       (r) => r.id === f.id && r.zone === f.zone && r.input.every((i, k) => i.uid === f.input[k]?.uid),
     );
@@ -502,13 +533,13 @@ export function combineKit(
       fresh.input.map((i) => i.uid),
       {
         id: f.result,
-        count: batch.count,
-        durability: batch.durability,
+        count: effectiveBatch.count,
+        durability: effectiveBatch.durability,
         zone: f.zone,
         page: storagePage(b, fresh.input[0]),
       },
       undefined,
-      batch.preview,
+      batch?.preview,
     );
   }
   const plan = planCombineKit(b, f, locked);

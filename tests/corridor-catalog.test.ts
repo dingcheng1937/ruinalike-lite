@@ -23,7 +23,9 @@ test('走廊 YAML 精确复现四种房型、现代装备、网格、敌人、�
     fps.weapons,
     Object.fromEntries(
       Object.entries(SPECTRUM_RUN_WEAPONS).filter(
-        ([k, v]) => k !== 'm14_dmr' && ['ammo', 'durability', 'consumable'].includes(v.resType),
+        ([k, v]) =>
+          !['m14_dmr', 'simple_knife', 'bow', 'crossbow'].includes(k) &&
+          ['ammo', 'durability', 'consumable'].includes(v.resType),
       ),
     ),
   );

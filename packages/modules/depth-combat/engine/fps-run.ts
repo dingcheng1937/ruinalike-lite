@@ -1,8 +1,18 @@
 import type { GridCaseCatalog } from '../../../schema/grid-case.ts';
 import { AttacheCaseBoard, type CaseInstance } from '../../../shared/case/engine/case-board.ts';
+import { CORRIDOR_ROOMS, type CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
 import { startArena, makeSeededRng } from './corridor-adapter.ts';
 import { AXE, PIPE } from './melee.ts';
-import { combineKit, equipKit, formulas, isFieldKit, kitRecipes, organizeLoot } from './field-kit.ts';
+import {
+  combineKit,
+  equipKit,
+  equipSurvivalStarterKit,
+  formulas,
+  isFieldKit,
+  kitRecipes,
+  organizeLoot,
+  transferKit,
+} from './field-kit.ts';
 import {
   CORRIDOR_MUTATORS,
   ENEMY_SPECS,
@@ -17,10 +27,10 @@ import {
   applyFpsRunPresetToBoard,
   createFpsRunCatalog,
   estimateCaseInstanceValue,
+  SURVIVAL_CRAFT_OUTPUTS,
+  SURVIVAL_REPAIR_SPEC,
   type FpsRunPresetId,
 } from './fps-run-catalog.ts';
-
-import type { CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
 
 export type FpsRunPhase =
   | 'prep'
@@ -392,6 +402,52 @@ const EXTENDED_EXTRACTION_DRAFT_POOL: readonly RunDraftOption[] = [
   },
 ];
 
+const EARLY_SURVIVAL_DRAFTS: readonly RunDraftOption[] = [
+  {
+    id: 'draft_survival_bundle',
+    itemId: 'sticks',
+    extraItemId: 'string',
+    extraCount: 1,
+    title: '制箭木条束 + 备用弦绳',
+    tag: '原始求生补给',
+    shapeLabel: '1格 + 1格 · ◆18',
+    desc: '补充削箭木条束与修弓弦绳，稳住前期弓/弩远程续航。',
+    rarity: 'supply',
+  },
+  {
+    id: 'draft_piercer_pack',
+    itemId: 'piercer',
+    extraItemId: 'scrap',
+    extraCount: 1,
+    title: '破甲弩矢 + 维修铁片',
+    tag: '破盾穿甲备品',
+    shapeLabel: '1格 + 1格 · ◆28',
+    desc: '携带破甲弩矢应对护盾与重甲，附带铁片供修理小刀或简易弩。',
+    rarity: 'supply',
+  },
+  {
+    id: 'draft_early_drive',
+    itemId: 'encrypted_drive',
+    extraItemId: 'scrap',
+    extraCount: 1,
+    title: '加密军用盘 + 铁片',
+    tag: '高价值战利品',
+    shapeLabel: '1×2 格 + 1 格 · ◆58',
+    desc: '2 格高价值战利品（◆48），留到第 5 房撤离变现或在黑市抵扣急需物资。',
+    rarity: 'contraband',
+  },
+];
+
+const LATE_TIER_WEAPON_IDS = new Set([
+  'x09_railgun',
+  'helios_laser',
+  'tesla_projector',
+  'astral_wand',
+  'void_lance',
+  'm24_sniper',
+  'm79_launcher',
+]);
+
 const MUTATOR_KEYS = Object.keys(CORRIDOR_MUTATORS) as CorridorMutatorId[];
 
 function scaleEnemyForDepth(spec: ArenaEnemySpec, depthTier: number): ArenaEnemySpec {
@@ -437,9 +493,11 @@ export class FpsRunController {
   currentRoutes: RunRouteChoice[] = [];
   selectedRouteTitle = '';
   emergencyNote = '';
+  milestoneNote = '';
   lastShopNote = '';
   nextWave: ArenaWaveDef;
   private draftPickedIds = new Set<string>();
+  private readonly allRecipes: NonNullable<GridCaseCatalog['recipes']>;
   readonly lockedIngredients = new Set<string>();
 
   constructor(
@@ -464,6 +522,7 @@ export class FpsRunController {
     this.knife = Math.min(this.maxKnife, 60 + this.meta.bladeTier * 20);
     this.encounterRng = makeSeededRng(seed);
     this.catalog = catalog ?? createFpsRunCatalog();
+    this.allRecipes = [...(this.catalog.recipes ?? [])];
     if (battle) {
       this.board = battle.arena.board;
       this.nextWave = battle.wave;
@@ -472,8 +531,33 @@ export class FpsRunController {
       return;
     }
     this.board = new AttacheCaseBoard(this.catalog);
-    applyFpsRunPresetToBoard(this.board, 'precision_exec');
+    if (this.isExtractionMode) {
+      this.activePreset = null;
+      equipSurvivalStarterKit(this.board, this.meta.packTier);
+      this.syncExtractionRecipes();
+    } else {
+      applyFpsRunPresetToBoard(this.board, 'precision_exec');
+    }
     this.nextWave = this.buildStageOneWave();
+  }
+
+  /** Progressively unlocks survival & mid-game recipes in extraction mode so Room 1 stays uncluttered. */
+  syncExtractionRecipes(): void {
+    if (!this.isExtractionMode) return;
+    const all = this.allRecipes;
+    const stage0 = new Set(['craft_simple_knife', 'craft_bow', 'craft_arrow', 'craft_mixed_herb']);
+    const stage1 = new Set([...stage0, 'craft_crossbow', 'craft_bolt', 'craft_piercer']);
+    const allowed =
+      this.stageIndex === 0
+        ? all.filter((r) => stage0.has(r.id))
+        : this.stageIndex === 1
+          ? all.filter((r) => stage1.has(r.id))
+          : [...all];
+    if (this.board.recipes === this.catalog.recipes) {
+      (this.board as unknown as { recipes: typeof allowed }).recipes = [...allowed];
+    } else {
+      this.board.recipes.splice(0, this.board.recipes.length, ...allowed);
+    }
   }
 
   get isExtractionMode(): boolean {
@@ -512,10 +596,24 @@ export class FpsRunController {
   }
 
   private buildStageOneWave(): ArenaWaveDef {
-    const spec = this.isExtractionMode ? ROGUELITE_ENEMY_SPECS.infected : ENEMY_SPECS.infected;
+    if (this.isExtractionMode) {
+      return {
+        key: 'extract_r1',
+        room: 'corridor',
+        corridorRoom: 'narrow_corridor',
+        label: '第 1 房 · 装卸窄廊（白手求生）',
+        desc: '有限后墙窄廊，无爆炸机关。用亲手制作的木弓拉满控腿或爆头，贴身切简易小刀格挡/精防接踢击。',
+        mutator: this.pickMutator(),
+        props: [],
+        enemies: [
+          { spec: ROGUELITE_ENEMY_SPECS.infected, distance: this.jitterDist(7.0) },
+          { spec: ROGUELITE_ENEMY_SPECS.infected, distance: this.jitterDist(9.4) },
+        ],
+      };
+    }
     return {
       mutator: this.pickMutator(),
-      ...loadingBayWave(this.jitterDist(8), this.jitterDist(10), spec),
+      ...loadingBayWave(this.jitterDist(8), this.jitterDist(10), ENEMY_SPECS.infected),
     };
   }
 
@@ -651,17 +749,14 @@ export class FpsRunController {
       const bossWave: ArenaWaveDef = {
         key: `extract_gate_r${roomNum}`,
         room: 'junction',
-        label: `第 ${roomNum} 房 · 升降梯撤离封锁线（守关战）`,
-        desc: '封锁执行者·铁幕镇守撤离升降梯！利用打腿破势、穿甲/元素过载或场地机关破盾，胜出即可开启撤离点！',
+        corridorRoom: 'sealed_room',
+        label: `第 ${roomNum} 房 · 升降梯封闭封锁线（守关战）`,
+        desc: '封闭守关战！封锁执行者·铁幕镇守撤离升降梯，利用破甲矢/打腿跪倒开盾或侧翼电箱局部麻痹破局。',
         mutator: mA,
-        props: [
-          { kind: 'barrel', distance: 5.5, lane: -1 },
-          { kind: 'electric_box', distance: 7.4, lane: 1 },
-        ],
+        props: [{ kind: 'electric_box', distance: 6.6, lane: 1 }],
         enemies: [
-          { spec: { ...S('crawler'), hidden: false }, distance: this.jitterDist(4.9) },
-          { spec: S('warden'), distance: this.jitterDist(8.8) },
-          { spec: S('arcanist'), distance: this.jitterDist(10.4) },
+          { spec: { ...S('crawler'), hidden: false }, distance: this.jitterDist(4.8) },
+          { spec: S('warden'), distance: this.jitterDist(8.4) },
         ],
       };
       return [
@@ -670,12 +765,13 @@ export class FpsRunController {
           sceneKey: 'armory',
           title: `强袭撤离井（第 ${roomNum} 房守关）`,
           tag: '高价值战利品 · 撤离门前',
-          desc: '直扑升降梯主井，回收一枚战术黑匣子（◆74）与 4 发重型穿甲弹，击溃铁幕开启撤离！',
+          desc: '直扑升降梯主井，回收战术黑匣子（◆74）与破甲弩矢 ×2 + 铁片，迎战守关铁幕！',
           tradeoffNote: '无战前生命恢复，携带黑匣子会占去 3 格空间。',
           mutator: mA,
           rewards: [
             { itemId: 'blackbox_recorder', count: 1, label: '战术黑匣子（◆74 · 3格战利品）' },
-            { itemId: 'heavy_round', count: 4, label: '重型穿甲弹 ×4' },
+            { itemId: 'piercer', count: 2, label: '破甲弩矢 ×2' },
+            { itemId: 'scrap', count: 1, label: '铁片 ×1' },
           ],
           nextWave: bossWave,
         },
@@ -684,12 +780,16 @@ export class FpsRunController {
           sceneKey: 'safehouse',
           title: `维修旁道切入（第 ${roomNum} 房守关）`,
           tag: '应急喘息 · 撤离门前',
-          desc: '绕行电梯检修井，小幅修刀 +18 并拾取一枚闪光弹，迎战守关执行者。',
-          tradeoffNote: '放弃额外高价值黑匣子与穿甲弹，优先保命撤离。',
+          desc: '绕行电梯检修井，拾取铁片/绳子各 1 与一枚闪光弹并包扎 +15 HP，稳妥迎战守关执行者。',
+          tradeoffNote: '放弃额外黑匣子，优先修理装备与保命撤离。',
           mutator: mA,
-          rewards: [{ itemId: 'flare', count: 1, label: '战术闪光弹 ×1' }],
+          rewards: [
+            { itemId: 'flare', count: 1, label: '战术闪光弹 ×1' },
+            { itemId: 'scrap', count: 1, label: '铁片 ×1' },
+            { itemId: 'string', count: 1, label: '绳子 ×1' },
+          ],
           repairKnife: 18,
-          healHp: 12,
+          healHp: 15,
           nextWave: bossWave,
         },
       ];
@@ -703,7 +803,7 @@ export class FpsRunController {
           sceneKey: 'armory',
           title: `深层军械封锁廊（第 ${roomNum} 房）`,
           tag: '深层区 · 估值×1.35',
-          desc: '深入二层封锁区：猎杀者与能量盾卫协同防守，固定缴获加密军用盘（◆48）与枪械保养组。',
+          desc: '深入二层封锁区：猎杀者与能量盾卫协同防守，缴获加密军用盘（◆48）与枪械保养组。',
           tradeoffNote: '深层敌人生命与伤害显著提升，阵亡将损失全部未投保物品。',
           mutator: mA,
           rewards: [
@@ -713,10 +813,11 @@ export class FpsRunController {
           nextWave: {
             key: `run_r${roomNum}_deep_armory`,
             room: 'loading',
+            corridorRoom: 'wide_hall',
             label: `第 ${roomNum} 房 · 深层军械外廊`,
             desc: '深层猎杀者切入接敌，盾卫稳步压线。',
             mutator: mA,
-            props: [{ kind: 'electric_box', distance: 5.8, lane: 1 }],
+            props: [{ kind: 'electric_box', distance: 6.4, lane: 1 }],
             enemies: [
               { spec: S('hunter'), distance: this.jitterDist(5.4) },
               { spec: S('shield_guard'), distance: this.jitterDist(7.6) },
@@ -738,10 +839,11 @@ export class FpsRunController {
           nextWave: {
             key: `run_r${roomNum}_deep_arcane`,
             room: 'corridor',
+            corridorRoom: 'narrow_corridor',
             label: `第 ${roomNum} 房 · 深层样本管廊`,
             desc: '前排潜伏爬行者骚扰，后排异常术士远程蓄力。',
             mutator: mB,
-            props: [{ kind: 'barrel', distance: 6.1, lane: -1 }],
+            props: [],
             enemies: [
               { spec: { ...S('crawler'), hidden: false }, distance: this.jitterDist(4.8) },
               { spec: S('infected'), distance: this.jitterDist(6.6) },
@@ -752,118 +854,124 @@ export class FpsRunController {
       ];
     }
 
-    // Step 1 in cycle (Room 2 or Room 7)
+    // Step 1 in cycle (Room 2 or Room 7) — introduces Crossbow materials & first ranged threat!
     if (stepInCycle === 1) {
       return [
         {
           id: 'armory',
           sceneKey: 'armory',
-          title: `军械外廊（第 ${roomNum} 房）`,
-          tag: '盾卫 / 军工原料',
-          desc: '能量盾卫与投掷手驻守。拾取枪械保养组与加密军用盘（◆48），不发免费成捆子弹。',
-          tradeoffNote: '需用破势跪倒、电箱或穿甲对付护盾；缺弹需在黑市折价置换。',
+          title: `机工整备间（第 ${roomNum} 房 · 解锁简易弩）`,
+          tag: '投掷威胁 / 造弩原料',
+          desc: '遭遇近敌与后排飞斧投掷手！回收弩机、木板、木条束、铁片与加密军用盘（◆48），可合成简易弩与破甲矢。',
+          tradeoffNote: '简易弩可一箭打断投掷手蓄力；击破本房即可缴获首把稀缺弹药手枪。',
           mutator: mA,
           rewards: [
-            { itemId: 'gunsmith_kit', count: 1, label: '枪械保养组（可合装弹器/收束器）' },
+            { itemId: 'trigger', count: 1, label: '弩机（贴木板合成简易弩）' },
+            { itemId: 'plank', count: 1, label: '木板 ×1' },
+            { itemId: 'sticks', count: 1, label: '木条束（削箭/弩矢）' },
+            { itemId: 'scrap', count: 1, label: '铁片（修刀/制破甲矢）' },
             { itemId: 'encrypted_drive', count: 1, label: '加密军用盘（◆48 · 2格战利品）' },
           ],
           nextWave: {
             key: `run_r${roomNum}_armory`,
             room: 'corridor',
-            label: `第 ${roomNum} 房 · 军械外廊伏击`,
-            desc: '打腿破势跪倒可打开护盾窗口，或射击右侧电箱破盾。',
+            corridorRoom: 'wide_hall',
+            label: `第 ${roomNum} 房 · 宽厅投掷威胁`,
+            desc: '利用掩体躲飞斧或用简易弩直接打断后排投掷手，近敌逼近时切小刀格挡反击。',
             mutator: mA,
-            props: [
-              { kind: 'electric_box', distance: 5.5, lane: 1 },
-              { kind: 'barrel', distance: 7.6, lane: -1 },
-            ],
+            props: [],
             enemies: [
-              { spec: S('shield_guard'), distance: this.jitterDist(5.6) },
-              { spec: S('thrower'), distance: this.jitterDist(8.8) },
+              { spec: S('infected'), distance: this.jitterDist(5.4) },
+              { spec: S('thrower'), distance: this.jitterDist(8.6) },
             ],
           },
         },
         {
           id: 'arcane',
           sceneKey: 'arcane',
-          title: `冷凝管廊（第 ${roomNum} 房）`,
-          tag: '猎杀者 / 异常战利品',
-          desc: '猎杀者与潜伏爬行者出没。拾取冷凝触媒与异域晶簇（◆68）。',
-          tradeoffNote: 'L 型晶簇占 3 格，留着撤离还是下一站换草药弹药由你决定。',
+          title: `冷凝暗廊（第 ${roomNum} 房 · 绳索修弓）`,
+          tag: '猎杀者 / 异形晶簇',
+          desc: '猎杀者与潜伏爬行者出没！回收木条束、绳子、铁片、红草与高价值异域晶簇（◆68）。',
+          tradeoffNote: 'L 型晶簇占 3 格但估值丰厚；绳子与铁片可立即修满弓刀耐久。',
           mutator: mB,
           rewards: [
-            { itemId: 'cryo_catalyst', count: 1, label: '冷凝触媒（可合寒霜匣/寒冰镜）' },
+            { itemId: 'sticks', count: 1, label: '木条束 ×1' },
+            { itemId: 'string', count: 1, label: '绳子（修弓）' },
+            { itemId: 'scrap', count: 1, label: '铁片（修刀）' },
+            { itemId: 'red_herb', count: 1, label: '红色草药（可合混药）' },
             { itemId: 'crystalline_sample', count: 1, label: '异域晶簇（◆68 · L型战利品）' },
           ],
           nextWave: {
             key: `run_r${roomNum}_cryo`,
             room: 'corridor',
+            corridorRoom: 'narrow_corridor',
             label: `第 ${roomNum} 房 · 冷凝暗廊`,
-            desc: '猎杀者中速突进，打腿减速或精防反击。',
+            desc: '猎杀者快速突进，满蓄木弓打腿延后起手，或用精防接踢击稳住阵脚。',
             mutator: mB,
-            props: [{ kind: 'barrel', distance: 5.9, lane: -1 }],
+            props: [],
             enemies: [
-              { spec: { ...S('crawler'), hidden: false }, distance: this.jitterDist(4.7) },
-              { spec: S('hunter'), distance: this.jitterDist(6.8) },
+              { spec: { ...S('crawler'), hidden: false }, distance: this.jitterDist(4.8) },
+              { spec: S('hunter'), distance: this.jitterDist(7.0) },
             ],
           },
         },
       ];
     }
 
-    // Step 2 in cycle (Room 3 or Room 8)
+    // Step 2 in cycle (Room 3 or Room 8) — first real firearm vs bow/crossbow/melee mix!
     if (stepInCycle === 2) {
       return [
         {
           id: 'arcane',
           sceneKey: 'arcane',
-          title: `审讯隔间（第 ${roomNum} 房）`,
-          tag: '再生精英 / 重型战利品',
-          desc: '再生体精英与异常术士把守，藏有密封同位素罐（◆96 · 4格巨额战利品）与电弧继电器！',
-          tradeoffNote: '同位素罐占满 2×2 四格且零战力，极大挤压备弹与配件空间。',
+          title: `审讯隔间（第 ${roomNum} 房 · 再生精英）`,
+          tag: '再生精英 / 巨额战利品',
+          desc: '再生体精英与异常术士把守，藏有密封同位素罐（◆96 · 4格战利品）与冷凝触媒！',
+          tradeoffNote: '同位素罐占 2×2 四格且零战力；侧翼有 1 枚油桶可供控火压制再生（贴身引爆会误伤自己）。',
           mutator: mA,
           rewards: [
             { itemId: 'sealed_isotope', count: 1, label: '密封同位素罐（◆96 · 2×2战利品）' },
-            { itemId: 'arc_relay', count: 1, label: '电弧继电器（可合转接环/电容）' },
+            { itemId: 'cryo_catalyst', count: 1, label: '冷凝触媒（二选一冰系遗物）' },
+            { itemId: 'ammo_parts', count: 1, label: '弹药组件包（可压 9mm ×3）' },
           ],
           nextWave: {
             key: `run_r${roomNum}_interrogation`,
             room: 'corridor',
+            corridorRoom: 'narrow_corridor',
             label: `第 ${roomNum} 房 · 审讯隔间`,
-            desc: '再生体持续回血，配合油桶燃烧或高爆发集火斩杀，注意打断后排术士。',
+            desc: '再生体持续回血，利用油桶轻燃抑再生并集火弱点，用弩或手枪打断后排术士。',
             mutator: mA,
-            props: [
-              { kind: 'barrel', distance: 5.6, lane: -1 },
-              { kind: 'electric_box', distance: 7.2, lane: 1 },
-            ],
+            props: [{ kind: 'barrel', distance: 6.4, lane: -1 }],
             enemies: [
               { spec: S('regenerator'), distance: this.jitterDist(6.0) },
-              { spec: S('arcanist'), distance: this.jitterDist(9.4) },
+              { spec: S('arcanist'), distance: this.jitterDist(9.2) },
             ],
           },
         },
         {
           id: 'blackmarket',
           sceneKey: 'safehouse',
-          title: `封锁中庭（第 ${roomNum} 房）`,
-          tag: '重盾督军 / 新式主武器',
-          desc: '重盾督军正面封锁中庭！入场前可缴获 M14 精确射手步枪（◆78）或用于黑市抵扣。',
-          tradeoffNote: 'M14 占 2×3 六格且消耗稀缺重弹，需权衡自用还是卖给黑市换满包弹药。',
+          title: `封锁中庭（第 ${roomNum} 房 · 盾卫防线）`,
+          tag: '能量盾卫 / 枪械改装',
+          desc: '能量盾卫与猎杀者封锁中庭！拾取枪械保养组、精密零件与加密军用盘（◆48）。',
+          tradeoffNote: '手枪弹稀缺：优先用破甲弩矢、打腿跪倒开盾或侧翼局部电箱打开护盾缺口。',
           mutator: mB,
           rewards: [
-            { itemId: 'm14_dmr', count: 1, label: 'M14 精确射手步枪（◆78 · 2×3）' },
-            { itemId: 'precision_parts', count: 1, label: '精密零件' },
+            { itemId: 'gunsmith_kit', count: 1, label: '枪械保养组（装弹器/收束器）' },
+            { itemId: 'precision_parts', count: 1, label: '精密零件（破势/刀柄/快拔包）' },
+            { itemId: 'encrypted_drive', count: 1, label: '加密军用盘（◆48）' },
           ],
           nextWave: {
             key: `run_r${roomNum}_courtyard`,
             room: 'loading',
+            corridorRoom: 'wide_hall',
             label: `第 ${roomNum} 房 · 封锁中庭`,
-            desc: '重盾督军护盾厚重但行动迟缓，打腿跪倒或引爆电箱打开破局窗口。',
+            desc: '猎杀者掩护盾卫推进，注意有限后墙距离，切忌无脑后退触发追击。',
             mutator: mB,
-            props: [{ kind: 'electric_box', distance: 5.7, lane: 1 }],
+            props: [{ kind: 'electric_box', distance: 6.5, lane: 1 }],
             enemies: [
               { spec: S('hunter'), distance: this.jitterDist(5.2) },
-              { spec: S('bulwark'), distance: this.jitterDist(7.8) },
+              { spec: S('shield_guard'), distance: this.jitterDist(7.8) },
             ],
           },
         },
@@ -878,22 +986,21 @@ export class FpsRunController {
         title: `高压突围廊（第 ${roomNum} 房 · 撤离前哨）`,
         tag: '重甲电锯 / 高价值黑匣',
         desc: '撤离点前的重兵防线：重甲电锯精英与投掷手驻守，缴获战术黑匣子（◆74）与超导核。',
-        tradeoffNote: '再撑过这一房与第 5 房守关即可撤离！非 AP 打电锯躯干会跳弹，务必瞄头/腿。',
+        tradeoffNote: '非 AP 打电锯躯干会跳弹，务必瞄头/打腿或备好破甲弩矢！',
         mutator: mA,
         rewards: [
           { itemId: 'blackbox_recorder', count: 1, label: '战术黑匣子（◆74 · 1×3战利品）' },
           { itemId: 'flux_core', count: 1, label: '超导核（可合超导线圈/一次性护盾）' },
+          { itemId: 'ammo_parts', count: 1, label: '弹药组件包（可压 9mm ×3）' },
         ],
         nextWave: {
           key: `run_r${roomNum}_gauntlet`,
           room: 'junction',
-          label: `第 ${roomNum} 房 · 撤离前哨交叉线`,
-          desc: '重甲电锯缓步压上，先清前排或利用机关削血，保留实力冲击撤离点。',
+          corridorRoom: 'junction',
+          label: `第 ${roomNum} 房 · 撤离前哨交叉口`,
+          desc: '重甲电锯稳步压上，先解决前排或用弩断投掷手，切忌贴身引爆油桶。',
           mutator: mA,
-          props: [
-            { kind: 'barrel', distance: 5.4, lane: -1 },
-            { kind: 'electric_box', distance: 7.5, lane: 1 },
-          ],
+          props: [{ kind: 'barrel', distance: 6.6, lane: -1 }],
           enemies: [
             { spec: S('infected'), distance: this.jitterDist(5.2) },
             { spec: { ...S('brute'), hidden: false }, distance: this.jitterDist(8.4) },
@@ -905,27 +1012,26 @@ export class FpsRunController {
         id: 'arcane',
         sceneKey: 'arcane',
         title: `反应堆旁道（第 ${roomNum} 房 · 撤离前哨）`,
-        tag: '双精英压制 / 无弹药法器',
-        desc: '再生体与盾卫双线堵截，可拾取虚空长矛（◆80 · 自带穿甲魔力法器）缓解弹荒。',
-        tradeoffNote: '双精英极度考验过载/碎冰联动，虚空长矛也可在黑市换取海量补给。',
+        tag: '双精英压制 / 进阶主武',
+        desc: '重盾督军与异常术士双线堵截，可拾取 M14 精确射手步枪（◆78）与电弧继电器。',
+        tradeoffNote: 'M14 占 6 格且消耗稀缺重弹，需权衡自用还是到黑市折价换取救命补给。',
         mutator: mB,
         rewards: [
-          { itemId: 'void_lance', count: 1, label: '虚空长矛（◆80 · 1×3穿甲法器）' },
+          { itemId: 'm14_dmr', count: 1, label: 'M14 精确射手步枪（◆78 · 2×3）' },
+          { itemId: 'arc_relay', count: 1, label: '电弧继电器（可合转接环/电容）' },
           { itemId: 'red_herb', count: 1, label: '红色草药' },
         ],
         nextWave: {
           key: `run_r${roomNum}_reactor`,
           room: 'corridor',
-          label: `第 ${roomNum} 房 · 反应堆封锁廊`,
-          desc: '盾卫掩护再生体推进，穿甲贯通或引爆油桶电箱连锁破局。',
+          corridorRoom: 'junction',
+          label: `第 ${roomNum} 房 · 反应堆交叉口`,
+          desc: '重盾督军正面压境，利用破甲弩矢、打腿跪倒或侧翼局部电箱打开窗口。',
           mutator: mB,
-          props: [
-            { kind: 'electric_box', distance: 5.6, lane: -1 },
-            { kind: 'barrel', distance: 7.0, lane: 1 },
-          ],
+          props: [{ kind: 'electric_box', distance: 6.8, lane: 1 }],
           enemies: [
-            { spec: S('shield_guard'), distance: this.jitterDist(5.6) },
-            { spec: S('regenerator'), distance: this.jitterDist(7.8) },
+            { spec: S('bulwark'), distance: this.jitterDist(6.0) },
+            { spec: S('arcanist'), distance: this.jitterDist(9.2) },
           ],
         },
       },
@@ -946,19 +1052,32 @@ export class FpsRunController {
     };
 
     if (this.isExtractionMode) {
+      // Early rooms (1-2) keep the draft focused on survival materials, primitive ammo, mods & contraband;
+      // high-tier sci-fi/magic/heavy firearms enter the draft pool from Room 3 onward.
+      const stagePool =
+        this.stageIndex < 2
+          ? [
+              ...EARLY_SURVIVAL_DRAFTS,
+              ...pool.filter(
+                (o) =>
+                  !LATE_TIER_WEAPON_IDS.has(o.itemId) &&
+                  o.rarity !== 'weapon',
+              ),
+            ]
+          : pool;
       const contrabands = shuffle(
-        pool.filter((o) => o.rarity === 'contraband' && !this.draftPickedIds.has(o.id)),
+        stagePool.filter((o) => o.rarity === 'contraband' && !this.draftPickedIds.has(o.id)),
       );
       const relicsOrWeapons = shuffle(
-        pool.filter(
+        stagePool.filter(
           (o) =>
-            (o.rarity === 'relic' || o.rarity === 'weapon') &&
+            (o.rarity === 'relic' || o.rarity === 'weapon' || o.rarity === 'mod') &&
             !this.draftPickedIds.has(o.id) &&
             !owned.has(o.itemId),
         ),
       );
       const others = shuffle(
-        pool.filter(
+        stagePool.filter(
           (o) =>
             o.rarity !== 'contraband' &&
             !this.draftPickedIds.has(o.id) &&
@@ -966,9 +1085,13 @@ export class FpsRunController {
         ),
       );
       const picks: RunDraftOption[] = [];
+      if (this.stageIndex === 0) {
+        picks.push(EARLY_SURVIVAL_DRAFTS[0], EARLY_SURVIVAL_DRAFTS[1], EARLY_SURVIVAL_DRAFTS[2]);
+        return picks;
+      }
       if (contrabands.length > 0) picks.push(contrabands[0]);
       if (relicsOrWeapons.length > 0) picks.push(relicsOrWeapons[0]);
-      for (const cand of [...others, ...shuffle([...pool])]) {
+      for (const cand of [...others, ...shuffle([...stagePool])]) {
         if (picks.length >= 3) break;
         if (!picks.some((p) => p.id === cand.id)) picks.push(cand);
       }
@@ -1064,19 +1187,50 @@ export class FpsRunController {
     ];
     const pickedComp = componentPool[Math.floor(shopRng() * componentPool.length)];
 
+    const primaryOffer: ShopOffer =
+      this.stageIndex < 1
+        ? {
+            id: 'shop_survival_kit',
+            title: '求生修补捆（铁片 + 绳子 + 木条束）',
+            tag: '原始补给 · 高溢价',
+            desc: '基础估值 ◆28，含修刀铁片、修弓弦绳与削箭木条束，稳住前期弓刀续航。',
+            baseValue: 28,
+            requiredValue: price(44),
+            markupRatio: Number((price(44) / 28).toFixed(1)),
+            rewards: [
+              { itemId: 'scrap', count: 1, label: '铁片 ×1' },
+              { itemId: 'string', count: 1, label: '绳子 ×1' },
+              { itemId: 'sticks', count: 1, label: '木条束 ×1' },
+            ],
+            purchased: false,
+          }
+        : {
+            id: 'shop_pistol_ammo',
+            title: '应急手枪弹匣（9mm ×6）',
+            tag: '稀缺枪弹 · 高溢价',
+            desc: '基础估值仅 ◆10，黑市趁火打劫高价兜售。溢出差额概不找零。',
+            baseValue: 10,
+            requiredValue: price(30),
+            markupRatio: Number((price(30) / 10).toFixed(1)),
+            rewards: [{ itemId: 'pistol_round', count: 6, label: '9mm 弹药 ×6' }],
+            purchased: false,
+          };
+
+    const earlyPiercerOffer: ShopOffer = {
+      id: 'shop_piercer_bolts',
+      title: '黑市破甲弩矢盒（破甲矢 ×4）',
+      tag: '破盾穿甲 · 高溢价',
+      desc: '基础估值 ◆18，专治能量盾卫与重甲精英，节省铁片与稀缺枪弹。',
+      baseValue: 18,
+      requiredValue: price(36),
+      markupRatio: Number((price(36) / 18).toFixed(1)),
+      rewards: [{ itemId: 'piercer', count: 4, label: '破甲弩矢 ×4' }],
+      purchased: false,
+    };
+
     return [
-      {
-        id: 'shop_pistol_ammo',
-        title: '应急手枪弹匣（9mm ×10）',
-        tag: '基础备弹 · 高溢价',
-        desc: '基础估值仅 ◆12，黑市高溢价出售。溢出价值概不找零，建议多买凑单减少折损。',
-        baseValue: 12,
-        requiredValue: price(32),
-        markupRatio: Number((price(32) / 12).toFixed(1)),
-        rewards: [{ itemId: 'pistol_round', count: 10, label: '9mm 弹药 ×10' }],
-        purchased: false,
-      },
-      secondaryAmmo,
+      primaryOffer,
+      this.stageIndex < 2 ? earlyPiercerOffer : secondaryAmmo,
       {
         id: 'shop_med_spray',
         title: '战地急救喷雾（+60 HP 医疗罐）',
@@ -1090,9 +1244,9 @@ export class FpsRunController {
       },
       {
         id: 'shop_blade_service',
-        title: '黑市砂轮整修（修刀 +35 / 副近战 +25 / 包扎 +15 HP）',
+        title: '黑市砂轮整修（修刀/修弓弩 + 包扎 +15 HP）',
         tag: '即刻整修 · 不占格',
-        desc: '当场打磨战术小刀与随身短斧/钢管并简单包扎，不占用任何背包格位。',
+        desc: '当场修复全部随身冷兵器与弓弩耐久并简单包扎，不占用背包格位。',
         baseValue: 18,
         requiredValue: price(40),
         markupRatio: Number((price(40) / 18).toFixed(1)),
@@ -1225,8 +1379,9 @@ export class FpsRunController {
       }
       if (offer.repairMelee) {
         for (const inst of [...this.board.placed, ...this.board.tray]) {
-          if (inst.id === 'hand_axe' || inst.id === 'steel_pipe') {
-            inst.durability = Math.min(60, (inst.durability ?? 60) + offer.repairMelee);
+          const spec = SURVIVAL_REPAIR_SPEC[inst.id];
+          if (spec) {
+            inst.durability = Math.min(spec.max, (inst.durability ?? spec.max) + offer.repairMelee);
           }
         }
       }
@@ -1382,7 +1537,63 @@ export class FpsRunController {
     if (this.phase !== 'prep' || this.stageIndex !== 0) return;
     if (starter) this.activePreset = null;
     this.lockedIngredients.clear();
+    if (this.isExtractionMode && !this.activePreset) {
+      equipSurvivalStarterKit(this.board, this.meta.packTier);
+      this.syncExtractionRecipes();
+      return;
+    }
     equipKit(this.board, starter, this.meta.packTier, this.isExtractionMode);
+  }
+
+  /** One-click Room 1 survival craft using real recipes (zero item minting). */
+  quickCraftStarterGear(): { ok: boolean; note: string } {
+    if (this.phase !== 'prep' || this.stageIndex !== 0 || !this.isExtractionMode) {
+      return { ok: false, note: '仅第 1 房起步整备可使用一键制成' };
+    }
+    const crafted: string[] = [];
+    for (const rid of ['craft_simple_knife', 'craft_bow', 'craft_arrow']) {
+      const res = this.craftRecipe(rid);
+      if (res.ok && res.resultId) crafted.push(this.board.getDef(res.resultId)?.name ?? res.resultId);
+    }
+    for (const id of ['simple_knife', 'bow', 'arrow', 'green_herb']) {
+      const inst = this.board.tray.find((t) => t.id === id);
+      if (inst) {
+        if (isFieldKit(this.board)) transferKit(this.board, inst.uid);
+        else this.placeFirstFit(inst.uid);
+      }
+    }
+    if (isFieldKit(this.board)) organizeLoot(this.board);
+    return crafted.length > 0
+      ? { ok: true, note: `已合成并装入装备栏：${crafted.join('、')}` }
+      : { ok: false, note: '原料不足或已制成起步装备' };
+  }
+
+  /** Repairs a damaged primitive/melee weapon using scrap or string in prep. */
+  repairWeaponWithMaterial(uid: string): { ok: boolean; note: string } {
+    if (this.phase !== 'prep') return { ok: false, note: '仅整备期可修理武器' };
+    const all = [...this.board.placed, ...this.board.tray];
+    const target = all.find((i) => i.uid === uid);
+    if (!target) return { ok: false, note: '找不到目标武器' };
+    const spec = SURVIVAL_REPAIR_SPEC[target.id];
+    if (!spec) return { ok: false, note: '该物品不支持素材修理' };
+    const cur = target.durability ?? spec.max;
+    if (cur >= spec.max) return { ok: false, note: '耐久已满，无需修理' };
+    const matInst = all.find((i) => i.id === spec.mat && !this.lockedIngredients.has(i.uid));
+    if (!matInst) return { ok: false, note: `缺少未锁定的${spec.matName}` };
+
+    this.board.history.push(this.board.snapshotLayout());
+    if ((matInst.count ?? 1) > 1) {
+      matInst.count = (matInst.count ?? 1) - 1;
+    } else {
+      this.board.placed = this.board.placed.filter((i) => i.uid !== matInst.uid);
+      this.board.tray = this.board.tray.filter((i) => i.uid !== matInst.uid);
+      this.board.rebuildOccupancy();
+    }
+    target.durability = Math.min(spec.max, cur + spec.gain);
+    return {
+      ok: true,
+      note: `消耗${spec.matName} ×1，${this.board.getDef(target)?.name ?? target.id}耐久恢复至 ${target.durability}/${spec.max}`,
+    };
   }
 
   private carriesKnife() {
@@ -1488,6 +1699,7 @@ export class FpsRunController {
   craftRecipe(recipeId: string): { ok: boolean; reason?: string; resultId?: string } {
     if (this.phase !== 'prep') return { ok: false, reason: '只能在整备时合成' };
     if (isFieldKit(this.board)) {
+      if (this.board.tray.some((t) => t.x < 0 || t.y < 0)) organizeLoot(this.board);
       const recipe = kitRecipes(this.board).find((r) => r.id === recipeId);
       if (!recipe) return { ok: false, reason: '未知配方' };
       const match = formulas(this.board, this.lockedIngredients).find((f) => f.id === recipeId);
@@ -1507,7 +1719,15 @@ export class FpsRunController {
       return { ok: false, reason: commit.reason ?? '合成失败已回滚' };
     }
 
-    if (commit.uid) this.placeFirstFit(commit.uid);
+    if (commit.uid) {
+      const meta = SURVIVAL_CRAFT_OUTPUTS[recipeId];
+      const inst = this.board.tray.find((t) => t.uid === commit.uid);
+      if (inst && meta) {
+        if (meta.count > 1) inst.count = meta.count;
+        if (meta.durability !== undefined) inst.durability = meta.durability;
+      }
+      this.placeFirstFit(commit.uid);
+    }
     return { ok: true, resultId: recipe.resultId };
   }
 
@@ -1533,22 +1753,34 @@ export class FpsRunController {
       (this.board.placed.some(
         (i) => i.id === 'm24_sniper' || i.id === 'm79_launcher' || i.id === 'm14_dmr',
       ) &&
-        this.board.placed.some((i) => i.id === 'heavy_round'));
+        this.board.placed.some((i) => i.id === 'heavy_round')) ||
+      (this.board.placed.some((i) => i.id === 'bow' && (i.durability ?? 8) > 0) &&
+        this.board.placed.some((i) => i.id === 'arrow')) ||
+      (this.board.placed.some((i) => i.id === 'crossbow' && (i.durability ?? 8) > 0) &&
+        this.board.placed.some((i) => i.id === 'bolt' || i.id === 'piercer'));
     const hasKnife = this.board.placed.some((i) => i.id === 'combat_knife') && this.knife >= 2;
-    const backup = this.board.placed.filter((i) => i.id === 'hand_axe' || i.id === 'steel_pipe');
+    const hasSimpleKnife = this.board.placed.some(
+      (i) => i.id === 'simple_knife' && (i.durability ?? 24) >= 2,
+    );
+    const backup = this.board.placed.filter(
+      (i) => i.id === 'hand_axe' || i.id === 'steel_pipe' || i.id === 'simple_knife',
+    );
     if (
       hasMagicOrHeat ||
       hasAmmo ||
       hasKnife ||
+      hasSimpleKnife ||
       backup.some((item) => {
+        if (item.id === 'simple_knife') return (item.durability ?? 24) >= 2;
         const profile = item.id === 'hand_axe' ? AXE : PIPE;
         return (item.durability ?? 60) >= profile.light.hitCost;
       })
     )
       return;
     if (backup.length) {
-      backup[0].durability = 12;
-      this.emergencyNote = '应急修复' + this.board.getDef(backup[0])?.name + '至 12 耐久';
+      backup[0].durability = backup[0].id === 'simple_knife' ? 8 : 12;
+      this.emergencyNote =
+        '应急修复' + this.board.getDef(backup[0])?.name + '至 ' + backup[0].durability + ' 耐久';
       return;
     }
 
@@ -1556,12 +1788,12 @@ export class FpsRunController {
       const added = this.board.autoPlaceInBoard('pistol_round');
       if (added.ok && added.uid) {
         const st = this.board.placed.find((i) => i.uid === added.uid);
-        if (st) st.count = 4;
+        if (st) st.count = 3;
       } else if (isFieldKit(this.board)) {
         organizeLoot(this.board);
       }
-      this.emergencyNote = '弹尽防死档：应急配发 9mm 弹药 ×4';
-    } else {
+      this.emergencyNote = '弹尽防死档：应急配发 9mm 弹药 ×3';
+    } else if (this.board.placed.some((i) => i.id === 'combat_knife')) {
       this.knife = Math.max(this.knife, 12);
       this.emergencyNote = '无可用弹药：应急修复小刀至 12 耐久';
     }
@@ -1573,6 +1805,10 @@ export class FpsRunController {
   ): FpsArenaEngine {
     if (this.phase !== 'prep') throw new Error('必须先整备才能开战');
     this.ensurePlayableReserve();
+    const extractionRoom =
+      mode === 'run' && this.isExtractionMode && this.nextWave.corridorRoom
+        ? { ...CORRIDOR_ROOMS[this.nextWave.corridorRoom], canEvacuate: false }
+        : undefined;
     const combat = startArena({
       grid: this.catalog,
       board: this.board,
@@ -1583,7 +1819,8 @@ export class FpsRunController {
       seed: this.seed ^ (0x473a + this.stageIndex),
       corridorSeed: mode === 'practice' ? 42 : this.seed + this.stageIndex * 10007,
       practice: mode === 'practice',
-      room: mode === 'practice' ? practiceRoom : undefined,
+      restrainedTorsoPush: mode === 'run' && this.isExtractionMode,
+      room: mode === 'practice' ? practiceRoom : extractionRoom,
     });
     this.activeCombat = combat;
     this.phase = 'combat';
@@ -1592,7 +1829,9 @@ export class FpsRunController {
 
   completeCombat(): StageRunReport | null {
     const combat = this.activeCombat;
-    if (!combat || this.phase !== 'combat' || !combat.outcome) return null;
+    if (!combat || this.phase !== 'combat') return null;
+    if (!combat.outcome && combat.corridor?.cleared) combat.outcome = 'victory';
+    if (!combat.outcome) return null;
     this.hp = Math.max(0, Math.round(combat.hp));
     if (this.carriesKnife()) this.knife = Math.max(0, Math.round(combat.knifeReserve));
 
@@ -1605,6 +1844,7 @@ export class FpsRunController {
     };
     this.reports.push(stageReport);
     this.activeCombat = null;
+    this.milestoneNote = '';
 
     if (combat.outcome !== 'victory' || this.hp <= 0) {
       this.outcome = 'defeated';
@@ -1618,6 +1858,17 @@ export class FpsRunController {
       this.extractionStatus = 'classic_win';
       this.phase = 'ended';
       return stageReport;
+    }
+
+    // Room 2 milestone in extraction mode: first firearm earned with strictly scarce ammo (only 4 rounds)!
+    if (this.isExtractionMode && this.stageIndex === 1) {
+      const ownsPistol = [...this.board.placed, ...this.board.tray].some((i) => i.id === 'sls_pistol');
+      if (!ownsPistol) {
+        this.board.addItemToTray('sls_pistol', 1);
+      }
+      this.grant('pistol_round', 4);
+      if (isFieldKit(this.board)) organizeLoot(this.board);
+      this.milestoneNote = '里程碑缴获：银鹰手枪 + 仅 4 发 9mm 弹药（子弹稀缺，建议留作打断或救命，日常仍用弓/弩/小刀）';
     }
 
     this.phase = 'report';
@@ -1682,6 +1933,7 @@ export class FpsRunController {
     }
 
     this.stageIndex += 1;
+    this.syncExtractionRecipes();
     this.selectedRouteTitle = choice.title;
     this.nextWave = choice.nextWave;
     if (isFieldKit(this.board)) organizeLoot(this.board);

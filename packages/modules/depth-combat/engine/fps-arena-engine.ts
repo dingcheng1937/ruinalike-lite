@@ -59,6 +59,9 @@ const KNOWN_SPECTRUM_WEAPON_IDS = new Set([
   'm24_sniper',
   'm79_launcher',
   'combat_knife',
+  'simple_knife',
+  'bow',
+  'crossbow',
   'hand_axe',
   'steel_pipe',
   'x09_railgun',
@@ -150,13 +153,13 @@ export class FpsArenaEngine {
   }
   readonly equipmentCaps = new Map<string,number>();
   get meleeDurabilityMax() {
-    if (this.alternateMelee) return 60;
+    if (this.alternateMelee) return this.alternateMelee.id === 'simple_knife' ? 36 : 60;
     const blade = this.fieldEquipment && this.blade;
     return blade ? this.equipmentCaps.get(blade.uid) ?? this.maxKnife : this.maxKnife;
   }
   get meleePercent() { return Math.max(0, Math.min(100, Math.round(100 * this.knife / Math.max(1,this.meleeDurabilityMax)))) }
   get attackCost() { return ATTACK_COST[this.meleeSpec.kind] }
-  get canFinish() { return this.meleeSpec.kind === 'knife' && this.knife >= 18 }
+  get canFinish() { return this.meleeSpec.kind === 'knife' && this.knife >= (this.blade?.id === 'simple_knife' ? 4 : 18) }
   get meleeName() { return this.activeSpecs[this.blade?.id ?? 'combat_knife']?.short ?? '小刀' }
 
   maxKnife = 100;
@@ -234,8 +237,10 @@ export class FpsArenaEngine {
   readonly counterWindowDurationMs = 1500;
 
   readonly fieldEquipment:boolean;
+  readonly restrainedTorsoPush: boolean;
   constructor(catalog: GridCaseCatalog, opts?: FpsArenaOptions) {
     this.fieldEquipment=!!opts?.fieldEquipment;
+    this.restrainedTorsoPush = Boolean(opts?.restrainedTorsoPush);
     this.catalog = opts?.catalog;
     this.weaponIds = this.catalog
       ? new Set(Object.keys(this.catalog.weapons).filter(id => id !== 'flare'))
@@ -646,6 +651,27 @@ export class FpsArenaEngine {
       if (!specs[w.id]) specs[w.id] = w;
     }
 
+    if (!this.fieldEquipment) {
+      for (const item of this.board.placed) {
+        if (item.id === 'bow' || item.id === 'crossbow') {
+          item.durability ??= 8;
+        } else if (item.id === 'simple_knife') {
+          item.durability ??= 36;
+        }
+      }
+      if (specs.crossbow && this.ammoMode === 'grid') {
+        const usePiercer = this.countGridAmmo('piercer') > 0;
+        if (usePiercer) {
+          specs.crossbow = {
+            ...specs.crossbow,
+            caseAmmoId: 'piercer',
+            ap: true,
+            damage: Math.round(specs.crossbow.damage * 1.22),
+          };
+        }
+      }
+    }
+
     if(this.fieldEquipment){
       for(const i of this.board.placed){
         if(this.board.getDef(i)?.type!=='weapon')continue;
@@ -816,7 +842,7 @@ export class FpsArenaEngine {
       const chosen = melee.find(s => s.caseUid === this.bladeUid) ?? melee[0];
       this.bladeUid = chosen?.caseUid;
       const item = this.alternateMelee;
-      if (item) item.durability ??= 60;
+      if (item) item.durability ??= item.id === 'simple_knife' ? 36 : 60;
     }
   }
 
@@ -847,7 +873,7 @@ export class FpsArenaEngine {
     if (!this.fieldEquipment && slot.caseUid && this.activeSpecs[slot.key]?.paradigm === 'melee') {
       this.bladeUid = slot.caseUid;
       const item = this.alternateMelee;
-      if (item) item.durability ??= 60;
+      if (item) item.durability ??= item.id === 'simple_knife' ? 36 : 60;
     }
     this.drawTime=0;
     this.activeSlotIndex = index;
@@ -1406,10 +1432,13 @@ export class FpsArenaEngine {
 
   private getGuardKnifeCost(perfect = false): number {
     if(this.fieldEquipment)return perfect?0:this.blade?.upgrade==='tactical'||(this.bladePart==='grip'&&!this.firstGuardSpent)?1:2;
-    const durable = this.meleeSpec.kind === 'knife' && this.hasCore('combat_knife', 'durable_grip');
-    const bloodPact = this.hasAnyBloodPact();
-    const cost = this.tactical && !perfect ? this.meleeSpec.guardCost : this.meleeSpec.parryCost;
     const blade = this.blade;
+    const isSimpleKnife = blade?.id === 'simple_knife';
+    const durable = this.meleeSpec.kind === 'knife' && this.hasCore(blade?.id ?? 'combat_knife', 'durable_grip');
+    const bloodPact = this.hasAnyBloodPact();
+    const cost = isSimpleKnife
+      ? (perfect ? 1 : 4)
+      : this.tactical && !perfect ? this.meleeSpec.guardCost : this.meleeSpec.parryCost;
     const mult = blade ? this.gear.get(blade.id)?.guard ?? 1 : 1;
     return Math.max(1, Math.round(cost * (durable ? .5 : 1) * mult) + (bloodPact ? 2 : 0));
   }
@@ -1577,10 +1606,11 @@ export class FpsArenaEngine {
   private applyExecution(foe: ArenaEnemy | null, prone: ArenaEnemy | null): ArenaEvent | null {
     if (!foe && this.tactical) {
       if (!prone) return null;
+      const finishCost = this.blade?.id === 'simple_knife' ? 4 : 18;
       if (!this.canFinish) {
-        return { kind: 'block', label: '处决需小刀和 18 耐久', color: '#f87171', sfx: 'dry_fire' };
+        return { kind: 'block', label: `处决需小刀和 ${finishCost} 耐久`, color: '#f87171', sfx: 'dry_fire' };
       }
-      this.knife = Math.max(0, this.knife - 18);
+      this.knife = Math.max(0, this.knife - finishCost);
       prone.proneMs = 0;
       prone.getupMs = 0;
       prone.aiState = 'approach';
@@ -1721,9 +1751,13 @@ export class FpsArenaEngine {
       if (this.ammoMode === "grid") this.syncGridAmmoPools();
       const pool = this.ammoPools[key];
       if (!pool || pool.mag <= 0) return false;
-      const item=weapon.instanceUid?this.board.placed.find(i=>i.uid===weapon.instanceUid):undefined;
-      if(item?.durability!==undefined){
-        if(item.durability<=0)return false;
+      const item = weapon.instanceUid
+        ? this.board.placed.find((i) => i.uid === weapon.instanceUid)
+        : weapon.id === 'bow' || weapon.id === 'crossbow'
+          ? this.board.placed.find((i) => i.id === weapon.id)
+          : undefined;
+      if (item?.durability !== undefined) {
+        if (item.durability <= 0) return false;
         item.durability--;
       }
       pool.mag--;
@@ -2230,6 +2264,18 @@ export class FpsArenaEngine {
       }
 
       // Single aggregated knockback (stagger_muzzle keeps shotgun targets in execution range!)
+      // In P2 extraction mode, plain torso firearm hits no longer push walking enemies backwards for free.
+      const isPlainTorsoFirearm =
+        this.restrainedTorsoPush &&
+        this.tactical &&
+        weapon.optic !== 'ghost_ring' &&
+        weapon.paradigm !== 'melee' &&
+        !weapon.drawSeconds &&
+        weapon.id !== 'crossbow' &&
+        !agg.isCrit &&
+        !hasStagger &&
+        agg.parts.size === 1 &&
+        agg.parts.has('body');
       if (foe.hp > 0 && !agg.isArmor) {
         const isShotgun = weapon.optic === 'ghost_ring';
         const launch = isShotgun && !hasStagger && !foe.spec.elite && foe.distance <= 2.6;
@@ -2241,16 +2287,24 @@ export class FpsArenaEngine {
                 ? 0.85
                 : weapon.paradigm === 'melee'
                   ? 0.25
-                  : 0.1
-            : isShotgun && hasStagger
-              ? 0.25
-              : launch
-                ? 3.2
-                : isShotgun
-                  ? 1.5
-                  : weapon.paradigm === 'melee'
-                    ? 0.65
-                    : 0.45;
+                  : this.restrainedTorsoPush
+                    ? 0.08
+                    : 0.1
+            : isPlainTorsoFirearm
+              ? 0.08
+              : isShotgun && hasStagger
+                ? 0.25
+                : launch
+                  ? 3.2
+                  : isShotgun
+                    ? 1.5
+                    : weapon.paradigm === 'melee'
+                      ? 0.65
+                      : weapon.drawSeconds || weapon.id === 'crossbow'
+                        ? 0.32
+                        : this.restrainedTorsoPush
+                          ? 0.3
+                          : 0.45;
         if (this.corridor) this.corridor.push(foe,foe.distance+push);
         else foe.distance = Math.min(12.5,foe.distance+push);
         if (launch) {
@@ -2284,20 +2338,24 @@ export class FpsArenaEngine {
         foe.aiState !== 'lunge' &&
         (foe.winceGuardMs ?? 0) <= 0
       ) {
-        // A torso flinch buys a beat before commitment. Never freeze the parry window.
+        // Walking torso gunshots do not freeze approaching enemies; head/leg/crit/bow/shotgun or mid-windup hits still buy a beat.
         const headInterrupt = foe.chargeMs > 0 && agg.parts.has('head') && agg.isCrit;
         const committed = foe.chargeMs > 0 && attackWindupMs(foe) - foe.chargeMs <= this.perfectWindowMs;
-        foe.winceMs = headInterrupt || !foe.chargeMs ? 360 : committed ? 0 : 150;
-        foe.winceGuardMs = 950;
+        if (isPlainTorsoFirearm && foe.chargeMs <= 0) {
+          foe.winceMs = 0;
+        } else {
+          foe.winceMs = headInterrupt || !foe.chargeMs ? 360 : committed ? 0 : 150;
+          foe.winceGuardMs = 950;
+        }
         if (headInterrupt) {
           foe.chargeMs = 0;
           foe.defended = null;
           foe.tacticalAttack = undefined;
           foe.aiState = 'wince';
-        } else if (foe.chargeMs <= 0) {
+        } else if (foe.chargeMs <= 0 && (foe.winceMs ?? 0) > 0) {
           foe.aiState = 'wince';
         }
-        triggeredWince = foe.winceMs > 0;
+        triggeredWince = (foe.winceMs ?? 0) > 0;
       }
       if (this.tactical && (foe.downMs > 0 || foe.hp <= 0)) {
         foe.chargeMs = 0;
@@ -2436,7 +2494,7 @@ export class FpsArenaEngine {
 
     const events: ArenaEvent[] = [];
     if (prop.kind === 'barrel') {
-      this.pushLog('引爆燃爆油桶！范围火焰爆发');
+      this.pushLog('引爆燃爆油桶！局部火焰爆发');
       events.push({
         kind: 'prop',
         wx,
@@ -2446,27 +2504,46 @@ export class FpsArenaEngine {
         big: true,
         isCrit: true,
       });
+      // Close-range barrel detonation risks splashing the player too.
+      if (prop.distance > 0 && prop.distance <= 2.2 && this.hp > 0) {
+        const selfDmg = Math.min(this.hp, 12);
+        this.hp = Math.max(0, this.hp - selfDmg);
+        this.stats.damageTaken += selfDmg;
+        this.recordInjury('燃爆油桶', selfDmg, '贴近引爆波及', prop.lane < 0 ? 'left' : 'right');
+        events.push({
+          kind: 'hurt',
+          dmg: selfDmg,
+          label: `油桶波及 −${selfDmg}`,
+          color: '#fb923c',
+          laneSide: prop.lane < 0 ? 'left' : 'right',
+          sfx: 'hurt',
+        });
+        if (this.hp <= 0) {
+          this.outcome = 'defeated';
+          return events;
+        }
+      }
       for (const foe of this.livingEnemies) {
         const radius = Math.hypot(
           (foe.lanePosition ?? 0) - prop.lane * TACTICAL_LANE_WIDTH,
           foe.distance - prop.distance,
         );
         if (radius > 2) continue;
-        const falloff = radius <= 1 ? 1 : 1 - 0.6 * (radius - 1);
-        const dmg = Math.round(88 * falloff);
-        const stanceLoss = Math.round(36 * falloff);
+        const falloff = radius <= 1 ? 1 : 1 - 0.55 * (radius - 1);
+        const dmg = Math.round(30 * falloff);
+        const stanceLoss = Math.round(24 * falloff);
         if (foe.shieldHp > 0 && this.blindMs <= 0 && foe.downMs <= 0 && (foe.proneMs ?? 0) <= 0) {
-          foe.shieldHp = Math.max(0, foe.shieldHp - Math.round(dmg * 1.4));
+          foe.shieldHp = Math.max(0, foe.shieldHp - Math.round(dmg * 1.2));
         } else {
           foe.hp = Math.max(0, foe.hp - dmg);
         }
         foe.stance = Math.max(0, foe.stance - stanceLoss);
-        foe.burnTimer = 4.0;
-        foe.burnTick = 0.4;
+        foe.burnTimer = 2.5;
+        foe.burnTick = 0.45;
         foe.hitFlash = 1;
         foe.recentHitMs = 260;
         if (foe.hp > 0 && foe.stance <= 0 && foe.downMs <= 0) {
-          foe.downMs = 3000;
+          foe.downMs = 2600;
           foe.stance = foe.spec.maxStance;
           foe.chargeMs = 0;
         }
@@ -2485,30 +2562,35 @@ export class FpsArenaEngine {
       }
     } else {
       const splashMult = this.mutator?.overloadSplashMult ?? 1;
-      this.pushLog('击爆高压电箱！全场电弧麻痹');
+      this.pushLog('击爆高压电箱！局部电弧麻痹');
       events.push({
         kind: 'prop',
         wx,
         wy,
-        label: '高压电弧!',
+        label: '局部电弧!',
         color: '#38bdf8',
         big: true,
         isCrit: true,
       });
       for (const foe of this.livingEnemies) {
-        let dmg = Math.round(45 * splashMult);
+        const radius = Math.hypot(
+          (foe.lanePosition ?? 0) - prop.lane * TACTICAL_LANE_WIDTH,
+          foe.distance - prop.distance,
+        );
+        if (radius > 3.0) continue;
+        let dmg = Math.round(18 * splashMult);
         const overloaded = foe.burnTimer > 0;
         if (overloaded) {
-          dmg += Math.round(42 * splashMult);
+          dmg += Math.round(22 * splashMult);
           foe.burnTimer = 0;
           this.stats.elementalCombos++;
         }
         if (foe.shieldHp > 0 && this.blindMs <= 0 && foe.downMs <= 0 && (foe.proneMs ?? 0) <= 0) {
-          foe.shieldHp = Math.max(0, foe.shieldHp - Math.round(dmg * 2.2));
+          foe.shieldHp = Math.max(0, foe.shieldHp - Math.round(dmg * 1.6));
         } else {
           foe.hp = Math.max(0, foe.hp - dmg);
         }
-        foe.stunMs = Math.max(foe.stunMs, 2200);
+        foe.stunMs = Math.max(foe.stunMs, 1400);
         foe.chargeMs = 0;
         foe.defended = null;
         foe.hitFlash = 1;
@@ -2517,7 +2599,7 @@ export class FpsArenaEngine {
           kind: overloaded ? 'overload' : 'chain',
           enemyUid: foe.uid,
           dmg,
-          label: overloaded ? `连锁过载 −${dmg}!` : `麻痹 −${dmg}`,
+          label: overloaded ? `过载 −${dmg}!` : `麻痹 −${dmg}`,
           color: overloaded ? '#c084fc' : '#38bdf8',
           big: true,
           isCrit: true,

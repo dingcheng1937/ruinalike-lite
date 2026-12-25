@@ -882,11 +882,24 @@ test('last two pipe points fund a sweep without a free repair or drawing a store
   assert.equal(c.unarmed,true);
 });
 
-test('extended Roguelite item library, L/T/U relics, slower thicker enemies, and stagger shield window work deterministically', () => {
+test('extended Roguelite item library, survival crafting, nerfed props, body-shot pacing, and stagger shield window work deterministically', () => {
   const run = new FpsRunController(42, undefined, undefined, { mode: 'extraction' });
   const items = Object.keys(run.catalog.items);
-  assert.equal(items.length, 50, 'extended Roguelite catalog must expose all 50 items');
+  assert.equal(items.length, 63, 'extended Roguelite catalog must expose all 63 items (50 + 13 survival craft items)');
   for (const id of [
+    'simple_knife',
+    'bow',
+    'crossbow',
+    'arrow',
+    'bolt',
+    'piercer',
+    'scrap',
+    'cloth',
+    'plank',
+    'string',
+    'sticks',
+    'trigger',
+    'ammo_parts',
     'm14_dmr',
     'tesla_projector',
     'void_lance',
@@ -903,12 +916,92 @@ test('extended Roguelite item library, L/T/U relics, slower thicker enemies, and
     assert.ok((run.catalog.items[id]?.value ?? 0) > 0, `${id} must carry positive barter/extraction value`);
   }
 
-  // Roguelite enemies move slower, wind up slower, and have thicker HP than drill baseline
-  assert.ok(ROGUELITE_ENEMY_SPECS.infected.speed < ENEMY_SPECS.infected.speed);
-  assert.ok(ROGUELITE_ENEMY_SPECS.infected.windupMs > ENEMY_SPECS.infected.windupMs);
-  assert.ok(ROGUELITE_ENEMY_SPECS.infected.maxHp >= ENEMY_SPECS.infected.maxHp * 1.7);
+  // Room 1 starts super clean: 2 basic packs (12 cells), 0 equipped items, 6 raw survival items, 0 barrel props
+  assert.equal(run.board.bags.length, 2);
+  assert.equal(run.board.getUnlockedCount(), 12);
+  assert.equal(run.board.placed.length, 0);
+  assert.equal(run.board.tray.length, 6);
+  assert.equal(run.nextWave.props?.length ?? 0, 0, 'Room 1 must have no explosive barrel/electric props');
+  assert.equal(run.nextWave.corridorRoom, 'narrow_corridor', 'extraction rooms use bounded corridor rooms');
 
-  // New competitive recipes enforce mutual exclusion
+  // One-click survival starter craft uses real recipes to build knife, bow, and 4 arrows
+  const quick = run.quickCraftStarterGear();
+  assert.equal(quick.ok, true);
+  const bowInst = run.board.placed.find((i) => i.id === 'bow')!;
+  const knifeInst = run.board.placed.find((i) => i.id === 'simple_knife')!;
+  assert.ok(bowInst && knifeInst);
+  assert.equal(bowInst.durability, 8);
+  assert.equal(knifeInst.durability, 36);
+  assert.equal(inventory(run, 'arrow'), 4);
+
+  // Material repair restores bow durability with string
+  bowInst.durability = 3;
+  run.board.addItemToTray('string', 1);
+  const repaired = run.repairWeaponWithMaterial(bowInst.uid);
+  assert.equal(repaired.ok, true);
+  assert.equal(bowInst.durability, 7);
+
+  // Roguelite enemies keep readable tells without sluggish bullet-sponge HP
+  assert.ok(ROGUELITE_ENEMY_SPECS.infected.speed >= 0.8 && ROGUELITE_ENEMY_SPECS.infected.speed < ENEMY_SPECS.infected.speed);
+  assert.ok(ROGUELITE_ENEMY_SPECS.infected.windupMs > ENEMY_SPECS.infected.windupMs);
+  assert.ok(ROGUELITE_ENEMY_SPECS.infected.maxHp >= ENEMY_SPECS.infected.maxHp);
+
+  // Plain torso pistol shot against a walking enemy no longer gives free 0.45m knockback or 360ms wince freeze
+  const walkArena = new FpsArenaEngine(createFpsRunCatalog(), {
+    ammoMode: 'pool',
+    tacticalMovement: true,
+    restrainedTorsoPush: true,
+    customWave: {
+      key: 'walk_torso',
+      label: '躯干压制测试',
+      desc: '',
+      enemies: [{ spec: ROGUELITE_ENEMY_SPECS.infected, distance: 5.0 }],
+    },
+    rng: () => 0.9,
+  });
+  const walker = walkArena.livingEnemies[0];
+  walker.chargeMs = 0;
+  const distBefore = walker.distance;
+  walkArena.fireWeapon(walkArena.activeSpecs.sls_pistol, [{ enemyUid: walker.uid, part: 'body' }], {
+    consumeResource: false,
+  });
+  assert.ok(walker.distance - distBefore <= 0.12, 'plain torso shot must not heavily push back walking enemy');
+  assert.equal(walker.winceMs ?? 0, 0, 'plain torso shot must not freeze walking enemy');
+
+  // Nerfed props: barrel deals ~30 base dmg and splashes player when triggered within 2.2m;
+  // electric_box only hits enemies within 3.0m radius.
+  const propArena = new FpsArenaEngine(createFpsRunCatalog(), {
+    ammoMode: 'pool',
+    tacticalMovement: true,
+    customWave: {
+      key: 'nerfed_props',
+      label: '机关重做测试',
+      desc: '',
+      props: [
+        { kind: 'barrel', distance: 1.8, lane: -1 },
+        { kind: 'electric_box', distance: 5.0, lane: 1 },
+      ],
+      enemies: [
+        { spec: ROGUELITE_ENEMY_SPECS.infected, distance: 1.8 },
+        { spec: ROGUELITE_ENEMY_SPECS.infected, distance: 10.5 },
+      ],
+    },
+  });
+  propArena.enemies[0].lanePosition = -1.45;
+  propArena.enemies[1].lanePosition = -1.45;
+  const nearHp0 = propArena.enemies[0].hp;
+  const farHp0 = propArena.enemies[1].hp;
+  const barrelEvs = propArena.triggerProp(propArena.props[0].id);
+  assert.ok(barrelEvs.some((e) => e.kind === 'hurt'), 'close barrel detonation must splash player');
+  assert.equal(propArena.hp, 88);
+  assert.equal(nearHp0 - propArena.enemies[0].hp, 30, 'nerfed barrel base damage must be 30');
+  const boxEvs = propArena.triggerProp(propArena.props[1].id);
+  assert.equal(propArena.enemies[1].hp, farHp0, 'distant enemy beyond 3.0m must not be hit by electric box');
+  assert.ok(boxEvs.some((e) => e.kind === 'prop'));
+
+  // New competitive recipes enforce mutual exclusion (unlock stage >= 2 recipes)
+  run.stageIndex = 2;
+  run.syncExtractionRecipes();
   run.board.addItemToTray('cryo_catalyst', 1);
   assert.equal(run.craftRecipe('craft_cryo_lens').ok, true);
   assert.equal(run.craftRecipe('craft_frost_mag').ok, false);
@@ -935,6 +1028,12 @@ test('extended Roguelite item library, L/T/U relics, slower thicker enemies, and
 
   // Verify L-shape cryo_lens and T-shape void_lens trigger in combat
   const relicRun = new FpsRunController(17, undefined, undefined, { mode: 'extraction' });
+  relicRun.board.bags = [
+    { id: 'field_pack', uid: 'b0', x: 0, y: 0, rotation: 0 },
+    { id: 'wide_pack', uid: 'b1', x: 3, y: 0, rotation: 0 },
+    { id: 'field_pack', uid: 'b2', x: 0, y: 2, rotation: 0 },
+    { id: 'wide_pack', uid: 'b3', x: 3, y: 2, rotation: 0 },
+  ];
   relicRun.board.placed = [];
   relicRun.board.tray = [];
   relicRun.board.rebuildOccupancy();
@@ -960,6 +1059,8 @@ test('high-markup post-room barter shop enforces no-change trade, weapon protect
     mode: 'extraction',
     meta: { barterTier: 2 },
   });
+  baseRun.quickCraftStarterGear();
+  discRun.quickCraftStarterGear();
 
   // Stage-0 meta stash import/export works only before first combat
   const imported = baseRun.importStashItemToTray({ id: 'sealed_isotope' });
@@ -985,30 +1086,30 @@ test('high-markup post-room barter shop enforces no-change trade, weapon protect
     'barterTier upgrade must discount black-market markup',
   );
 
-  // Under-paying with a low-value herb must be rejected without consuming items
-  const herbCand = baseRun.listBarterCandidates().find((c) => c.id === 'red_herb')!;
-  const ammoOffer = baseRun.currentShopOffers[0];
-  const underPay = baseRun.barterForShopOffers([ammoOffer.id], [herbCand.uid]);
+  // Under-paying with a low-value green_herb must be rejected without consuming items
+  const herbCand = baseRun.listBarterCandidates().find((c) => c.id === 'green_herb')!;
+  const firstOffer = baseRun.currentShopOffers[0];
+  const underPay = baseRun.barterForShopOffers([firstOffer.id], [herbCand.uid]);
   assert.equal(underPay.ok, false);
-  assert.ok(baseRun.board.tray.some((i) => i.uid === herbCand.uid));
+  assert.ok([...baseRun.board.placed, ...baseRun.board.tray].some((i) => i.uid === herbCand.uid));
 
-  // Trading high-value sealed_isotope (96) for high-markup ammo (32) forfeits surplus with zero change
+  // Trading high-value sealed_isotope (96) for high-markup Room-1 survival kit forfeits surplus with zero change
   const isotope = baseRun.listBarterCandidates().find((c) => c.id === 'sealed_isotope')!;
-  const ammoBefore = inventory(baseRun, 'pistol_round');
-  const deal = baseRun.barterForShopOffers([ammoOffer.id], [isotope.uid]);
+  const sticksBefore = inventory(baseRun, 'sticks');
+  const deal = baseRun.barterForShopOffers([firstOffer.id], [isotope.uid]);
   assert.equal(deal.ok, true);
   assert.ok((deal.forfeitedValue ?? 0) > 0, 'surplus value must be forfeited with no change');
   assert.ok(!baseRun.board.tray.some((i) => i.uid === isotope.uid));
-  assert.equal(inventory(baseRun, 'pistol_round'), ammoBefore + 10);
+  assert.equal(inventory(baseRun, 'sticks'), sticksBefore + 1);
 
   // Last remaining weapon cannot be traded away
-  baseRun.board.placed = baseRun.board.placed.filter((i) => i.id === 'sls_pistol');
+  baseRun.board.placed = baseRun.board.placed.filter((i) => i.id === 'simple_knife');
   baseRun.board.tray = [];
   baseRun.board.rebuildOccupancy();
-  const lastGun = baseRun.listBarterCandidates().find((c) => c.id === 'sls_pistol')!;
-  assert.ok(lastGun.protectedReason);
+  const lastWeapon = baseRun.listBarterCandidates().find((c) => c.id === 'simple_knife')!;
+  assert.ok(lastWeapon.protectedReason);
   assert.equal(
-    baseRun.barterForShopOffers([baseRun.currentShopOffers[2].id], [lastGun.uid]).ok,
+    baseRun.barterForShopOffers([baseRun.currentShopOffers[2].id], [lastWeapon.uid]).ok,
     false,
   );
 });
@@ -1026,11 +1127,16 @@ test('5-room extraction cycle supports safe Room-5 extraction, deep Room-10 1.35
     run.completeCombat();
   };
 
-  // 1. Safe extraction at Room 5
+  // 1. Safe extraction at Room 5 (also verifies Room 2 scarce pistol milestone!)
   const safeRun = new FpsRunController(42, undefined, undefined, { mode: 'extraction' });
+  safeRun.quickCraftStarterGear();
   for (let room = 0; room < 5; room++) {
     clearCurrentRoom(safeRun, true);
     assert.equal(safeRun.phase, 'report');
+    if (room === 1) {
+      assert.ok(safeRun.milestoneNote.includes('银鹰手枪'), 'clearing Room 2 must grant scarce pistol milestone');
+      assert.equal(inventory(safeRun, 'pistol_round'), 4);
+    }
     safeRun.advanceFromReport();
     assert.equal(safeRun.phase, 'draft');
     assert.ok(safeRun.chooseDraft(safeRun.currentDrafts[0].id));

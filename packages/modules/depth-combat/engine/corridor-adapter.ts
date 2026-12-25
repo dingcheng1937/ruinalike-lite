@@ -41,6 +41,7 @@ export interface ArenaStart {
   seed: number;
   corridorSeed?: number;
   practice?: boolean;
+  restrainedTorsoPush?: boolean;
   hp: number;
   maxHp: number;
   knife: number;
@@ -55,6 +56,7 @@ export function startArena(input: ArenaStart) {
     weaponPack: 'grid_loadout',
     usePlacedWeaponsOnly: true,
     tacticalMovement: true,
+    restrainedTorsoPush: input.restrainedTorsoPush,
     initialHp: input.hp,
     maxHp: input.maxHp,
     initialKnife: input.knife,
