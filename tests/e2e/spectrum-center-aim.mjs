@@ -121,6 +121,7 @@ export async function checkCenterAim(page, url) {
   await page.goto(base.replace('drill=parts', 'drill=firearms'));
   await page.waitForFunction(() => window.__fpsRunDebug?.().assetsReady);
   const fresh = await step(50);
+  assert.equal(await page.evaluate(() => window.__fpsRunDebug().seed), 42);
   await lockMouse(page);
   await waitMode('locked');
   await turnMouse(page, -width);
@@ -133,9 +134,64 @@ export async function checkCenterAim(page, url) {
   await page.waitForFunction(() => window.__fpsRunDebug().combat?.outcome === null, null, {timeout: 5000});
   const retry = await step(50);
   assert.equal(retry.hp, fresh.hp);
+  assert.equal(await page.evaluate(() => window.__fpsRunDebug().seed), 42);
+  assert.equal(retry.activeWeaponId, fresh.activeWeaponId);
+  assert.deepEqual(retry.ammo, fresh.ammo);
+  assert.equal(retry.stats.shotsFired, 0);
   assert.equal(retry.mouseMode, 'locked');
   assert.ok(await stage.evaluate((el) => el === window.__fpsVirtualLock.element));
   assert.equal(await page.evaluate(() => document.pointerLockElement), null);
+
+  // Releasing both buttons in the pause menu must end a burst without firing again.
+  const right = { button: 'right' };
+  await page.keyboard.press('2');
+  await page.mouse.down(right);
+  await step(450);
+  await page.mouse.down();
+  const burst = await step(150);
+  assert.equal(burst.activeWeaponId, 'vector_smg');
+  assert.ok(burst.adsProgress > 0 && burst.stats.shotsFired > 1);
+  await page.keyboard.press('Tab');
+  await page.mouse.up();
+  await page.mouse.up(right);
+  assert.deepEqual((await step(300)).ammo, burst.ammo);
+  await page.keyboard.press('Tab');
+  await waitMode('locked');
+  const stopped = await step(450);
+  assert.equal(stopped.adsProgress, 0);
+  assert.equal(stopped.stats.shotsFired, burst.stats.shotsFired);
+  assert.deepEqual(stopped.ammo, burst.ammo);
+
+  await page.goto(base.replace('drill=parts', 'drill=squad&kit=melee'));
+  await page.waitForFunction(() => window.__fpsRunDebug?.().assetsReady);
+  await step(16);
+  await lockMouse(page);
+  await page.mouse.down(right);
+  const charged = await step(300);
+  assert.ok(charged.meleeCharge?.ready);
+  await page.keyboard.press('Tab');
+  await page.mouse.up(right);
+  await page.keyboard.press('Tab');
+  await waitMode('locked');
+  const idle = await step(100);
+  assert.ok(!idle.meleeCharge && !idle.recoveringMelee);
+  assert.equal(idle.stamina, charged.stamina);
+  assert.equal(idle.knife, charged.knife);
+
+  // Key-up events can arrive while the view no longer owns the mouse.
+  await page.keyboard.down('w');
+  await page.keyboard.down('Space');
+  const held = await step(83);
+  assert.ok(held.tactical.moving && held.tactical.guardHeld);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await waitMode('lost');
+  await page.keyboard.up('w');
+  await page.keyboard.up('Space');
+  assert.deepEqual((await step(300)).enemies.map(e => e.distance), held.enemies.map(e => e.distance));
+  await lockMouse(page);
+  const released = await step(100);
+  assert.equal(released.movement.position.z, held.movement.position.z);
+  assert.ok(!released.tactical.moving && !released.tactical.guardHeld);
 
   // Old comparison URLs cannot switch the controls back.
   await page.goto(base + '&camera=42&wasd=fixed&aim=free');
