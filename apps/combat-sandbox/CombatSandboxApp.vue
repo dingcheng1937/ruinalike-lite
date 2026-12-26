@@ -464,16 +464,14 @@ function onYardAction(action: 'prev' | 'next' | 'reset-targets' | 'reset-all'): 
 }
 
 function toggleDrawer(): void {
+  if (appMode.value !== 'sandbox') return;
   drawerOpen.value = !drawerOpen.value;
-  if (drawerOpen.value) {
-    stageRef.value?.releasePointer();
-    if (drawerTab.value === 'json') jsonDraft.value = encodeScenarioJson(scenario.value);
-  }
+  if (drawerOpen.value && drawerTab.value === 'json') jsonDraft.value = encodeScenarioJson(scenario.value);
 }
 
 function onGlobalKeyDown(e: KeyboardEvent): void {
   if (e.repeat) return;
-  if (e.code === 'F2') {
+  if (e.code === 'F2' && appMode.value === 'sandbox') {
     e.preventDefault();
     toggleDrawer();
   } else if (e.code === 'F3') {
@@ -677,6 +675,7 @@ onUnmounted(() => {
       <CombatStageView
         ref="stageRef"
         :arena="activeArena"
+        :external-pause="drawerOpen"
         :wave-label="activeWaveLabel"
         :room-config="activeRoomConfig"
         :room-id="activeRoomId"
@@ -779,7 +778,7 @@ onUnmounted(() => {
           </aside>
         </template>
 
-        <template #pause-extra="{ resume }">
+        <template #pause-extra>
           <div class="cs-pause-tools">
             <button type="button" class="cs-btn" @click="restartCurrent(false)">
               同种子重开 (F4)
@@ -788,10 +787,7 @@ onUnmounted(() => {
               v-if="appMode === 'sandbox'"
               type="button"
               class="cs-btn"
-              @click="
-                resume();
-                drawerOpen = true;
-              "
+              @click="toggleDrawer"
             >
               打开参数配置抽屉 (F2)
             </button>
@@ -1192,7 +1188,7 @@ onUnmounted(() => {
 
       <!-- Post-Combat Comparison Report Overlay (Sandbox Mode) -->
       <div
-        v-if="appMode === 'sandbox' && latestReport"
+        v-if="appMode === 'sandbox' && latestReport && !drawerOpen"
         class="cs-report-backdrop"
         data-testid="sandbox-report"
         @mousedown.stop
@@ -1223,10 +1219,7 @@ onUnmounted(() => {
               <button
                 type="button"
                 class="cs-btn"
-                @click="
-                  latestReport = null;
-                  drawerOpen = true;
-                "
+                @click="toggleDrawer"
               >
                 调参重打 (F2)
               </button>

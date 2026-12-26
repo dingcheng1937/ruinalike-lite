@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { virtualMouse, fireMouse } from './corridor-controls.mjs';
+import { exerciseInputPauses } from './sandbox-controls.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const production = process.argv.includes('--production');
@@ -376,6 +377,11 @@ async function run() {
     assert.equal(result.stats.damageDealt - prone.stats.damageDealt, prone.enemies[0].hp);
     assert.equal(result.enemies.length, 0);
     assert.equal(result.knife, 0);
+    await page.keyboard.press('F2');
+    assert.ok(await page.getByTestId('sandbox-drawer').isVisible());
+    assert.equal(await page.getByTestId('sandbox-report').isVisible(), false);
+    await page.keyboard.press('F2');
+    assert.ok(await page.getByTestId('sandbox-report').isVisible());
     await page.keyboard.press('F4'); // Dismiss the cleared-room report before changing gear.
 
     await equip(page, ['combat_knife'], {}, 1.8, 2);
@@ -393,6 +399,7 @@ async function run() {
 
     await page.setViewportSize({ width: 960, height: 540 });
     await exerciseWeapons(page);
+    await exerciseInputPauses(page, srv.url);
     assert.deepEqual(errors, [], `Console/page errors detected: ${errors.join('; ')}`);
     console.log('combat-sandbox e2e passed:', {
       production,

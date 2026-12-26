@@ -125,6 +125,7 @@ const ROOM_NAMES: Record<CorridorRoomId, string> = {
 const props = withDefaults(
   defineProps<{
     arena: FpsArenaEngine;
+    externalPause?: boolean;
     waveLabel: string;
     notices?: string[];
     roomConfig?: CorridorRoomConfig;
@@ -151,6 +152,7 @@ const props = withDefaults(
   }>(),
   {
     notices: () => [],
+    externalPause: false,
     roomConfig: undefined,
     roomId: undefined,
     showRoomPlan: false,
@@ -1636,7 +1638,7 @@ function isEditableElement(target: EventTarget | null): boolean {
 }
 
 function onKeyDown(e: KeyboardEvent): void {
-  if (isEditableElement(e.target)) return;
+  if (props.externalPause || isEditableElement(e.target)) return;
   const c = currentCombat();
   if (c.outcome && !props.drill) return;
   if (e.repeat) return;
@@ -1782,7 +1784,19 @@ function releaseCombatInputs(): void {
   c.releaseGuard();
 }
 
+function setPauseMenu(open: boolean): void {
+  pauseCaseOpen.value = open;
+  currentCombat().paused = open || props.externalPause;
+  emit('pause-change', open);
+  if (open || props.externalPause) {
+    pointer.release();
+    releaseCombatInputs();
+  }
+  uiTick.value++;
+}
+
 function toggleTacticalPause(): void {
+  if (props.externalPause) return;
   const c = currentCombat();
   if (c.outcome && !props.drill) return;
   if (c.outcome && pendingCompleteTimer) {
@@ -1793,16 +1807,8 @@ function toggleTacticalPause(): void {
     emit('restart-requested');
     return;
   }
-  pauseCaseOpen.value = !pauseCaseOpen.value;
-  c.paused = pauseCaseOpen.value;
-  emit('pause-change', pauseCaseOpen.value);
-  if (c.paused) {
-    pointer.release();
-    releaseCombatInputs();
-  } else if (!c.outcome) {
-    void pointer.capture();
-  }
-  uiTick.value++;
+  setPauseMenu(!pauseCaseOpen.value);
+  if (!c.paused && !c.outcome) void pointer.capture();
 }
 
 function resetCombatVisuals(): void {
@@ -1836,6 +1842,7 @@ function resetCombatVisuals(): void {
   travelX = travelY = 0;
   if (!presentation) drillView = undefined;
   const c = currentCombat();
+  if (props.externalPause) c.paused = true;
   if (c.corridor) drillHud.value = drillSnapshot(c);
   uiTick.value++;
   window.setTimeout(() => updateSizes(), 20);
@@ -2047,6 +2054,9 @@ watch(
   },
 );
 watch(mouseMode, (mode) => emit('mouse-mode-change', mode), { immediate: true });
+// Opening another panel takes over the pause. Closing it leaves the pointer free
+// until the player explicitly enters combat or applies the configuration.
+watch(() => props.externalPause, () => setPauseMenu(false));
 watch(
   () => props.arena,
   () => {
@@ -2106,6 +2116,7 @@ defineExpose({
 <template>
   <section
     ref="stageEl"
+    :inert="externalPause"
     class="fr-stage"
     :class="{ 'is-paused': pauseCaseOpen || mouseMode !== 'locked' }"
     data-testid="run-combat"
@@ -2142,7 +2153,7 @@ defineExpose({
     />
 
     <CorridorLookHud
-      v-if="drillHud && !pauseCaseOpen && !arena.outcome && (!presentation || !waitingForMouse)"
+      v-if="drillHud && !externalPause && !pauseCaseOpen && !arena.outcome && (!presentation || !waitingForMouse)"
       :yard="!!drillHud.yard"
       :mode="mouseMode"
       :yaw="drillHud.position.yaw"
@@ -2384,7 +2395,7 @@ defineExpose({
     </footer>
 
     <button
-      v-if="!pauseCaseOpen && (!arena.outcome || drill) && (!presentation || !waitingForMouse)"
+      v-if="!externalPause && !pauseCaseOpen && (!arena.outcome || drill) && (!presentation || !waitingForMouse)"
       class="fr-pause"
       @mousedown.stop
       @click="toggleTacticalPause"
