@@ -523,7 +523,7 @@ function fireLockedMissiles(c: FpsArenaEngine): void {
   const vp = getViewport();
   const cam = getCam();
   const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
-  aim.mana = Math.max(0, aim.mana - 16);
+  // firePrimary has paid the wand's cost once for the whole salvo.
   const targets = [...lockedEnemyUids];
   lockedEnemyUids = [];
   for (const tid of targets) {
@@ -606,6 +606,7 @@ function cancelTrigger(): void {
   mouseDown = alternateDown = false;
   aim.railCharge = aim.fireCharge = 0;
   aim.beamActive = false;
+  aim.beamTickTimer = 0;
   lockedEnemyUids.length = 0;
   lockScanCooldown = 0;
 }
@@ -792,7 +793,17 @@ function firePrimary(draw?: number): void {
     if (tid) {
       const endC = getWorldEnemyCenter(c, tid, noSway) ?? worldAim;
       vfx.spawnSparks(endC.x, endC.y, 9, '#c4b5fd');
-      emitFeedback(c, c.resolveChainLightning(tid, w.damage, 3), endC.x, endC.y);
+      const chain = c.resolveChainLightning(tid, w.damage, 3);
+      if (!reducedMotion.matches) {
+        let from = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
+        for (const id of new Set(chain.map(event => event.enemyUid))) {
+          if (!id) continue;
+          const to = getWorldEnemyCenter(c, id, noSway) ?? endC;
+          vfx.spawnLightning(from.x, from.y, to.x, to.y, '#b8adff');
+          from = to;
+        }
+      }
+      emitFeedback(c, chain, endC.x, endC.y);
       checkCombatEnd(c);
     }
     uiTick.value++;
@@ -877,6 +888,7 @@ function fireRailgun(c: FpsArenaEngine, charge: number): void {
   const w = c.activeWeapon;
   const heatCost = Math.round((w.heatPerShot ?? 50) * (0.65 + charge * 0.45));
   if (aim.overheated) return;
+  aim.fireCooldown = 60 / w.rpm;
   aim.heat = Math.min(100, aim.heat + heatCost);
   if (aim.heat >= 100) aim.overheated = true;
 
@@ -886,7 +898,12 @@ function fireRailgun(c: FpsArenaEngine, charge: number): void {
   const wp = screenToWorld(sa.x, sa.y, vp, cam);
   applyRecoilImpulse(aim, w, juice);
 
-  const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, true, !juice.sway);
+  const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, !!w.pierce, !juice.sway);
+  if (!reducedMotion.matches) {
+    const from = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
+    if (w.pierce) vfx.spawnRailBeam(from.x, from.y, wp.x, wp.y, .18);
+    else vfx.spawnLightning(from.x, from.y, wp.x, wp.y, '#91deff', 3);
+  }
   for (const material of impactMaterials(c, wp, q)) vfx.impact(wp.x, wp.y, material);
   if (q.prop) {
     emitFeedback(
@@ -906,8 +923,9 @@ function fireRailgun(c: FpsArenaEngine, charge: number): void {
       wx: wp.x,
       wy: wp.y,
     })),
-    { consumeResource: true, damageMult: 0.75 + charge * 0.85, apOverride: true },
+    { consumeResource: true, damageMult: 0.75 + charge * 0.85, hitObject: !!q.prop || q.bay !== undefined },
   );
+  if (q.bay !== undefined) events.push(c.strikeBox(q.bay, Math.round(w.damage * (.75 + charge * .85))));
   emitFeedback(c, events, wp.x, wp.y);
   uiTick.value++;
   checkCombatEnd(c);
@@ -1155,13 +1173,15 @@ function tickFrame(now: number): void {
     uiTick.value++;
   }
   if (weaponRaised(c) && aimStep.firedRailCharge >= 0.25) fireRailgun(c, aimStep.firedRailCharge);
-  if (weaponRaised(c) && aimStep.firedMeteorCharge > 0.15) {
+  if (weaponRaised(c) && aimStep.firedMeteorCharge > 0.15 && aim.mana >= 28 && aim.fireCooldown <= 0) {
     const vp = getViewport();
     const cam = getCam();
     const sa = gun.sight;
     const wp = screenToWorld(sa.x, sa.y, vp, cam);
     const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
-    aim.mana = Math.max(0, aim.mana - 28);
+    aim.mana -= 28;
+    aim.fireCooldown = 60 / w.rpm;
+    applyRecoilImpulse(aim, w, juice);
     vfx.projectiles.push({
       type: 'fireball',
       x: startW.x,
@@ -1554,6 +1574,11 @@ function onMouseDown(e: MouseEvent): void {
     return;
   }
   if (e.shiftKey && c.activeWeapon.id === 'frost_prism') {
+    const cost = c.activeWeapon.manaCost ?? 14;
+    if (aim.mana < cost || aim.fireCooldown > 0) return;
+    aim.mana -= cost;
+    aim.fireCooldown = 60 / c.activeWeapon.rpm;
+    applyRecoilImpulse(aim, c.activeWeapon, juice);
     const vp = getViewport();
     const cam = getCam();
     const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);

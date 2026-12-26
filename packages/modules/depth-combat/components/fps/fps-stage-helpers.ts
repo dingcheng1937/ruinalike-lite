@@ -982,7 +982,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     spriteCtx.restore();
   }
 
-  const beamDraw = !engine.tactical && aim.beamActive
+  const beamDraw = aim.beamActive
     ? {
         x1: screenToWorld(ctx.lastMuzzle.x, ctx.lastMuzzle.y, vp, cam).x,
         y1: screenToWorld(ctx.lastMuzzle.x, ctx.lastMuzzle.y, vp, cam).y,
@@ -1213,7 +1213,16 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     }
     if (engine.corridor && w.paradigm === 'melee' && engine.activeSlot.kind === 'weapon')
       drawMeleeSight(overlayCtx, engine, width, height);
-    else if (!ctx.firearm && ctx.showReticle) drawSpectrumReticle(overlayCtx, screenAim, w, aim, juice);
+    else if (!ctx.firearm && ctx.showReticle) {
+      drawSpectrumReticle(overlayCtx, screenAim, w, aim, juice);
+      if (ctx.lockedEnemyUids.length) {
+        const points = [...new Set(ctx.lockedEnemyUids)]
+          .map(id => getWorldEnemyCenter(engine, id, noSway, worldW, worldH))
+          .filter((p): p is { x: number; y: number } => !!p)
+          .map(p => worldToScreen(p.x, p.y, vp, cam));
+        drawLockOnReticles(overlayCtx, points);
+      }
+    }
     return nextMuzzle;
   }
 

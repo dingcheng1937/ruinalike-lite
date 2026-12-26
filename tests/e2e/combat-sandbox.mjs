@@ -156,6 +156,49 @@ async function exerciseWeapons(page) {
   await page.keyboard.press('r');
   await step(1900);
   assert.equal((await state()).ammo.mag, 1);
+
+  const energy = ['x09_railgun', 'tesla_projector', 'helios_laser', 'frost_prism'];
+  await equip(page, energy, {}, 8);
+  for (const i of energy.keys()) {
+    await choose(energy, i);
+    await aim();
+    const before = await state();
+    await page.mouse.down();
+    await step(350);
+    const held = await state();
+    if (i < 2) {
+      assert.ok(held.railCharge >= .25 && held.heat === 0, energy[i]);
+      await page.mouse.up();
+      await step(34);
+      const fired = await state();
+      assert.ok(fired.heat > 0 && fired.railCharge === 0);
+      assert.equal(fired.stats.shotsFired, before.stats.shotsFired + 1);
+      await page.keyboard.press('r');
+    } else {
+      assert.ok(held.beamActive, energy[i]);
+      assert.ok(i === 2 ? held.heat > 0 : held.mana < before.mana);
+      await page.mouse.up();
+      await step(34);
+      assert.equal((await state()).beamActive, false);
+    }
+    await lower();
+    await step(1200);
+  }
+
+  const magic = ['astral_wand', 'fire_tome', 'storm_staff', 'void_lance'];
+  await equip(page, magic, {}, 8);
+  for (const i of magic.keys()) {
+    await choose(magic, i);
+    await aim();
+    const before = await state();
+    await fireMouse(page);
+    const after = await state();
+    assert.equal(before.mana - after.mana, [14, 20, 22, 30][i], magic[i]);
+    if (i < 2) assert.ok(after.projectiles > 0, magic[i]);
+    else assert.equal(after.stats.shotsFired, before.stats.shotsFired + 1, magic[i]);
+    await lower();
+    await step(1100);
+  }
 }
 
 async function run() {
@@ -285,6 +328,7 @@ async function run() {
     assert.deepEqual(errors, [], `Console/page errors detected: ${errors.join('; ')}`);
     console.log('combat-sandbox e2e passed:', {
       production,
+      weaponsChecked: 20,
       scenariosChecked: ['p2r_opening', 'firearms_parts', 'drill:yard', 'unarmed'],
       activeModLinks: firearmsState.activeModLinks,
     });
