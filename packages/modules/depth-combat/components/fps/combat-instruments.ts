@@ -1,5 +1,6 @@
 import type { FpsArenaEngine } from '../../engine/fps-arena-engine.ts';
 import { MELEE } from '../../engine/melee.ts';
+import { litGear } from './industrial-gear.ts';
 
 type Ink = CanvasRenderingContext2D;
 type Anchor = { x: number; y: number; tilt: number };
@@ -56,7 +57,7 @@ export function drawWrist(
   anchor: Anchor,
   width: number,
   height: number,
-  sleeve = false,
+  sleeve: boolean | { arm: CanvasImageSource; fingers: CanvasImageSource } = false,
 ) {
   const scale = clamp(height / 720, 0.78, 1.35);
   const x = clamp(anchor.x, 74 * scale, width - 74 * scale);
@@ -65,7 +66,16 @@ export function drawWrist(
   c.translate(x, y);
   c.scale(scale, scale);
   c.rotate(clamp(anchor.tilt, -0.17, 0.17));
-  if (sleeve) {
+  if (typeof sleeve === 'object') {
+    // Join the receiver to the same knuckles used by the melee grip.
+    c.save();
+    c.translate(-84, -25);
+    c.rotate(-.89);
+    for (const layer of ['arm', 'fingers'] as const) {
+      c.drawImage(litGear(sleeve[layer], layer), -128, -278, 256, 704);
+    }
+    c.restore();
+  } else if (sleeve) {
     // A gloved hand and sleeve join the moving receiver to the cuff.
     c.fillStyle = '#373638';
     c.strokeStyle = '#17191b';

@@ -1,5 +1,5 @@
 import { CORRIDOR_CAMERA_SPEC } from '../../../../combat-space/tactical-projection.ts';
-import type { ArenaEvent } from '../../engine/fps-arena-types.ts';
+import type { ArenaEnemy, ArenaEvent } from '../../engine/fps-arena-types.ts';
 
 type Attack = 'light' | 'thrust';
 type Pose = { pose: number; swayAngle: number; stride?: number };
@@ -8,16 +8,24 @@ type Pose = { pose: number; swayAngle: number; stride?: number };
 export class MeleeFeedback {
   weaponMs = 0;
   queued?: Attack;
-  readonly reactions = new Map<string, { ms: number; pose?: Pose }>();
+  readonly reactions = new Map<string, { ms: number; strikeMs?: number; headStrike?: boolean; pose?: Pose }>();
 
-  contact(events: readonly ArenaEvent[], reduced: boolean) {
+  contact(events: readonly ArenaEvent[], reduced: boolean,
+    enemies: readonly Pick<ArenaEnemy, 'uid' | 'recentHitPart'>[] = []) {
     if (reduced) return;
     for (const ev of events) {
       const parry = ev.kind === 'parry' && ev.hitSource !== 'axe';
       const ms = parry ? 110 : ev.meleeStopMs;
       if (!ms) continue;
       if (!parry) this.weaponMs = Math.max(this.weaponMs, ms);
-      if (ev.enemyUid) this.reactions.set(ev.enemyUid, { ms });
+      if (ev.enemyUid) {
+        const strikeMs = ev.kind === 'hit' && ev.isQuickKnife ? ms : undefined;
+        // Only the primary strike updates recentHitPart. Secondary targets can
+        // still carry an old headshot from a previous attack.
+        const headStrike = !!strikeMs && ev === events[0] &&
+          enemies.find(e => e.uid === ev.enemyUid)?.recentHitPart === 'head';
+        this.reactions.set(ev.enemyUid, { ms, strikeMs, headStrike });
+      }
     }
   }
 

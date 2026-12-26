@@ -53,6 +53,12 @@
 - 自动化验证不得锁定用户的系统鼠标。在隔离的无头浏览器中使用[虚拟鼠标锁定](../tests/e2e/corridor-controls.mjs)，未注入模拟器时走拖动输入。原生锁定手感仅由玩家手动验证。
 - 回归覆盖[统一瞄准与失锁恢复](../tests/e2e/spectrum-center-aim.mjs)、[分区移动与闪避](../tests/corridor-movement.test.ts)和[正式三战](../tests/e2e/spectrum-victory.mjs)。
 
+### 《封锁异域》走廊画风
+
+- 正式行动与演练共用工业写实手绘风格。写实档在墙地、人物和第一人称装备上统一冷色顶光，仅用局部美漫笔触强化轮廓与接触。美漫描边档继续独立选择，保留已存偏好。其他入口和自定义演练主题沿用各自外观。
+- 由[正式入口](../apps/spectrum-breach/App.vue)启用。[走廊表面](../packages/combat-view/movement-surfaces.ts)在生成缩小层之前烘焙磨损与反光。敌人光照只改显示帧的颜色，沿用原图透明度、部位遮罩、远近顺序和掩体裁切。
+- 刃光服从引擎的精防窗口。接触笔触跟随真实命中、局部停顿和反踢或处决接触时刻，减弱动态时关闭新增笔触，保留方向弧与操作提示。见[光照和接触测试](../tests/industrial-combat.test.ts)与[正式入口回归](../tests/e2e/spectrum-breach.mjs)。
+
 ### 三条最容易被重复实现的规则
 
 1. **同一场战斗只算一次。** 模式提供遭遇和玩家状态，交给 `startArena` 创建战斗，再交给 `SpectrumRunView` 操作。模式接收结束结果，不在自己的输入事件或绘图循环里再做一次攻击、防御或敌人决策。

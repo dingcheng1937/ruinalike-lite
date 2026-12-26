@@ -3,6 +3,7 @@ import { SPECTRUM_RUN_WEAPONS } from '../../engine/fps-weapons';
 import { ImpactCamera, MeleeFeedback } from './melee-feedback';
 import MeleeHud from './MeleeHud.vue';
 import { strikeMotion } from './close-combat';
+import { preloadIndustrialGear } from './industrial-gear';
 import { FirearmMotion, firearmModel, manualCycleDelay } from '../../engine/firearm-motion';
 import { MOVE_LIMIT } from '../../../../combat-core/tactical';
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
@@ -416,7 +417,7 @@ function getCam(): FpsCamera {
 }
 
 function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: number, fy: number): void {
-  meleeFeedback.contact(events, reducedMotion.matches);
+  meleeFeedback.contact(events, reducedMotion.matches, c.enemies);
   if (!reducedMotion.matches) impactCamera.contact(events);
   for (const ev of events) {
     if (ev.enemyUid && (ev.kind === 'parry' || ev.kind === 'block')) {
@@ -2025,6 +2026,7 @@ function preloadDefaultArt() {
     electricBox: SPECTRUM_PROP_ART.electricBox,
     flyingAxe: SPECTRUM_PROP_ART.flyingAxe,
   });
+  if (props.industrial && renderStyle.value === 'realistic') preloadIndustrialGear(spriteBank.images);
 }
 
 onMounted(() => {
@@ -2079,6 +2081,7 @@ onMounted(() => {
         ps1Tier: props.worldHeight ? props.worldHeight + 'p' : ps1Tier.value,
         resolution: [worldSpriteCanvas?.width, worldSpriteCanvas?.height],
         postFxActive: Boolean(fpsCanvasEl.value && renderStyle.value !== 'realistic'),
+        industrial: drillView?.industrial ?? false,
         placedWeapons: kit.placed.filter((i) => {
           const d = kit.getDef(i);
           return d?.type === 'weapon' || i.id === 'combat_knife';

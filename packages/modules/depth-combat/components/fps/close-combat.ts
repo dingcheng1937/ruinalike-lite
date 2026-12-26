@@ -2,6 +2,8 @@ import type { FpsArenaEngine } from '../../engine/fps-arena-engine.ts';
 import { EXECUTION_CONTACT_MS } from '../../engine/melee.ts';
 
 import { drawCondition, drawWrist } from './combat-instruments.ts';
+import { drawIndustrialBoot, litGear } from './industrial-gear.ts';
+import { drawContactInk } from './contact-ink.ts';
 
 type Ink = CanvasRenderingContext2D;
 const unit = (v: number) => Math.min(1, Math.max(0, v));
@@ -42,6 +44,7 @@ function arm(
   side: number,
   tilt: number,
   scale: number,
+  bank?: GearBank,
   knife: boolean | 'axe' | 'pipe' | 'knife' = false,
   durability?: number,
   gripTilt = -.13,
@@ -50,6 +53,14 @@ function arm(
   c.translate(x, y);
   c.scale(side * scale, scale);
   c.rotate(tilt);
+  const layers = bank?.meleeGrip(typeof knife === 'string' ? knife : 'knife');
+  if (layers) {
+    // Fists and finishers use the same hand as the equipped weapon, with a free tool pivot.
+    drawGripLayers(c, layers, tilt, durability, false, true,
+      knife === true ? 'reverse' : knife ? gripTilt : 'empty');
+    c.restore();
+    return;
+  }
   const fill = leather(c);
   const shade = '#201e20';
   const light = '#8c8070';
@@ -120,19 +131,36 @@ export function drawMeleeTool(c: Ink, kind: 'knife' | 'pipe' | 'axe') {
 }
 
 type GripLayers = { arm: CanvasImageSource; weapon: CanvasImageSource; fingers: CanvasImageSource };
+type GearBank = { meleeGrip(kind: Tool): GripLayers | null };
 
 // All five transparent images share the same pivot. Keep the old tool and readout transform.
-function drawGripLayers(c: Ink, layers: GripLayers, tilt: number, durability: number, defer = false) {
-  c.drawImage(layers.arm, -160, -348, 320, 880);
-  c.save();
-  c.translate(-14, 0);
-  c.rotate(-.13);
-  c.drawImage(layers.weapon, -160, -348, 320, 880);
-  // Capture the actual tool pivot, including camera movement, for a crisp HUD pass.
-  const pivot = defer ? c.getTransform() : undefined;
-  if (!defer) drawCondition(c, durability, tilt - .13);
-  c.restore();
-  c.drawImage(layers.fingers, -160, -348, 320, 880);
+function drawGripLayers(c: Ink, layers: GripLayers, tilt: number, durability?: number,
+  defer = false, industrial = false, grip: number | 'empty' | 'reverse' = -.13) {
+  const image = (part: keyof GripLayers) => industrial ? litGear(layers[part], part) : layers[part];
+  const sleeve = image('arm');
+  if (grip === 'reverse') {
+    // Raising the knife can expose the end of the sleeve. Continue its fabric below the elbow.
+    c.save();
+    c.translate(0, 1063);
+    c.scale(1, -1);
+    c.drawImage(sleeve, 0, 960, 480, 360, -160, 292, 320, 240);
+    c.restore();
+  }
+  c.drawImage(sleeve, -160, -348, 320, 880);
+  let pivot: DOMMatrix | undefined;
+  if (grip !== 'empty') {
+    c.save();
+    const reverse = grip === 'reverse';
+    const angle = reverse ? -2.35 : grip;
+    c.translate(reverse ? -41 : -14, reverse ? 26 : 0);
+    c.rotate(angle);
+    c.drawImage(image('weapon'), -160, -348, 320, 880);
+    // Capture the actual tool pivot, including camera movement, for a crisp HUD pass.
+    if (defer) pivot = c.getTransform();
+    else if (durability !== undefined) drawCondition(c, durability, tilt + angle);
+    c.restore();
+  }
+  c.drawImage(image('fingers'), -160, -348, 320, 880);
   return pivot;
 }
 
@@ -217,7 +245,7 @@ export function meleeGripPose(kind: Tool, halfWidth: number, motion: GripMotion)
 }
 
 export function drawMeleeGrip(c:Ink,w:number,h:number,kind:Tool,motion:GripMotion,
-  durability:number,layers: GripLayers | null = null): {
+  durability:number,layers: GripLayers | null = null, industrial = false): {
     x: number; y: number; tilt: number; conditionPivot?: DOMMatrix;
   } {
   let conditionPivot: DOMMatrix | undefined;
@@ -230,9 +258,9 @@ export function drawMeleeGrip(c:Ink,w:number,h:number,kind:Tool,motion:GripMotio
     c.translate(x, y);
     c.scale(scale, scale);
     c.rotate(tilt);
-    conditionPivot = drawGripLayers(c, layers, tilt, durability, motion.deferCondition);
+    conditionPivot = drawGripLayers(c, layers, tilt, durability, motion.deferCondition, industrial);
   } else {
-    arm(c,x,y,1,tilt,scale,kind,durability);
+    arm(c,x,y,1,tilt,scale,undefined,kind,durability);
   }
   c.restore();
   return {x:w/2+(x-Math.sin(tilt)*107*scale)*ratio,y:(y+Math.cos(tilt)*107*scale)*ratio,tilt,conditionPivot};
@@ -278,7 +306,7 @@ export function fistPose(side: -1 | 1, motion: FistMotion): GripPose {
   return pose;
 }
 
-export function drawFists(c: Ink, w: number, h: number, motion: FistMotion) {
+export function drawFists(c: Ink, w: number, h: number, motion: FistMotion, industrial = false, bank?: GearBank) {
   const ratio = h / 720;
   c.save();
   c.translate(w / 2, 0);
@@ -286,7 +314,7 @@ export function drawFists(c: Ink, w: number, h: number, motion: FistMotion) {
   const right = fistPose(1, motion);
   for (const side of [-1, 1] as const) {
     const p = side === 1 ? right : fistPose(side, motion);
-    arm(c, p.x, p.y, side, p.tilt, p.scale);
+    arm(c, p.x, p.y, side, p.tilt, p.scale, industrial ? bank : undefined);
   }
   c.restore();
   const offset = 108 * right.scale;
@@ -297,11 +325,16 @@ export function drawFists(c: Ink, w: number, h: number, motion: FistMotion) {
   };
 }
 
-function boot(c: Ink, x: number, y: number, k: number) {
+function boot(c: Ink, x: number, y: number, k: number, industrial: boolean) {
   c.save();
   c.translate(x, y);
   c.rotate(-0.32 + 0.18 * k);
   c.scale(0.85 + 0.28 * k, 0.85 + 0.28 * k);
+  if (industrial) {
+    drawIndustrialBoot(c);
+    c.restore();
+    return;
+  }
   shape(c, 'M-57 96 L51 78 Q77 128 69 166 L112 436 L-151 438 L-91 179Z', leather(c, 112));
   shape(c, 'M-75 142 L20 200 L-22 167 L62 147 L-7 151Z', '#14161a');
   shape(c, 'M-57 104 L-65 -38 Q-60 -86 -10 -88 Q49 -87 61 -48 L54 112 L4 138Z', '#101116');
@@ -342,7 +375,10 @@ export function drawInteraction(
   h: number,
   anchor?: { x: number; y: number },
   reduced = false,
+  industrial = false,
+  sprites?: GearBank,
 ) {
+  const bank = industrial ? sprites : undefined;
   const a = engine.interaction!;
   const t = a.ms / a.duration;
   const edge = c.createRadialGradient(w * 0.5, h * 0.47, h * 0.1, w * 0.5, h * 0.47, w * 0.6);
@@ -376,8 +412,8 @@ export function drawInteraction(
   c.scale(h / 720, h / 720);
   if (a.kind === 'kick') {
     const k = ease(t / 0.4) * (1 - ease((t - 0.43) / 0.57));
-    boot(c, 180 - 108 * k, 850 - 458 * k + Math.sin(Math.PI * k) * -48, k);
-    arm(c, -290 - 82 * k, 755 - 200 * k, -1, 0.54, 1);
+    boot(c, 180 - 108 * k, 850 - 458 * k + Math.sin(Math.PI * k) * -48, k, industrial);
+    arm(c, -290 - 82 * k, 755 - 200 * k, -1, 0.54, 1, bank);
   } else if (a.kind === 'finish') {
     const kind = (a.finish ?? engine.proneFinish).kind;
     const contact = EXECUTION_CONTACT_MS.finish;
@@ -388,19 +424,19 @@ export function drawInteraction(
       // Raise the knee first, then drive the boot down onto the prone sprite.
       const raisedY = targetY - (reduced ? 90 : 185);
       const y = 860 + (raisedY - 860) * lift + (targetY + 44 - raisedY) * drive;
-      boot(c, 204 - 135 * lift - 62 * drive, y, lift - .38 * drive);
-      arm(c, -285 - 74 * drive, 825 - 270 * lift, -1, .38, 1);
+      boot(c, 204 - 135 * lift - 62 * drive, y, lift - .38 * drive, industrial);
+      arm(c, -285 - 74 * drive, 825 - 270 * lift, -1, .38, 1, bank);
     } else {
       const knife = kind === 'knife';
       const down = knife ? ease(t / 0.3) * (1 - ease((t - 0.72) / 0.28)) : lift;
-      arm(c, -280 + (knife ? 184 : 42) * down, 820 - 318 * down, -1, -0.61, 1);
+      arm(c, -280 + (knife ? 184 : 42) * down, 820 - 318 * down, -1, -0.61, 1, bank);
       let x: number, y: number, tilt: number;
       if (knife) {
         const thrust = ease((t - 0.29) / 0.19) * (1 - ease((t - 0.57) / 0.21));
         x = 448 - 161 * down - 83 * thrust;
         y = 896 - 780 * down + (targetY - 360) * thrust;
         tilt = -.75 + .61 * thrust;
-        arm(c, x, y, 1, tilt, 1.09, true);
+        arm(c, x, y, 1, tilt, 1.09, bank, true);
       } else {
         // Rotate the tool in the grip. The axe edge and pipe end have different offsets.
         const axe = kind === 'axe';
@@ -408,7 +444,7 @@ export function drawInteraction(
         x = 410 - 102 * lift - (axe ? 104 : 16) * drive;
         y = 1100 - 867 * lift + (targetY - (axe ? 385 : 415)) * drive;
         tilt = -.45 - .33 * lift + .23 * drive;
-        arm(c, x, y, 1, tilt, 1.09, kind, undefined, swing - tilt);
+        arm(c, x, y, 1, tilt, 1.09, bank, kind, undefined, swing - tilt);
       }
       cuff = { x: x - Math.sin(tilt)*117, y: y + Math.cos(tilt)*117, tilt };
     }
@@ -419,7 +455,7 @@ export function drawInteraction(
     const chest = Math.max(340, Math.min(510, (anchor?.y ?? h * .62) * 720 / h + 65));
     const handX = 300 - 224 * pull + fight;
     const handY = 876 + (chest - 876) * pull;
-    for (const side of [-1, 1]) arm(c, side * handX, handY, side, -0.58, 1.1);
+    for (const side of [-1, 1]) arm(c, side * handX, handY, side, -0.58, 1.1, bank);
     cuff = { x: handX + Math.sin(.58)*118, y: handY + Math.cos(.58)*118, tilt: -.58 };
   }
   c.restore();
@@ -439,6 +475,9 @@ export function drawStrike(
   side: string,
   life: number,
   axe?: CanvasImageSource | null,
+  industrial = false,
+  bank?: GearBank,
+  reduced = false,
 ) {
   const t = 1 - life,
     hurt = kind === 'hurt',
@@ -466,7 +505,7 @@ export function drawStrike(
   c.scale((sign * h) / 720, h / 720);
   if (hurt) {
     const recoil = Math.sin(Math.PI * t) ** 0.65;
-    arm(c, -305 - 100 * t, 534 - 318 * recoil, -1, -0.35 - 0.6 * recoil, 0.92);
+    arm(c, -305 - 100 * t, 534 - 318 * recoil, -1, -0.35 - 0.6 * recoil, 0.92, industrial ? bank : undefined);
   }
   if (source === 'axe') {
     // A normal hit ends the world projectile. Only a real deflection changes its path.
@@ -483,6 +522,7 @@ export function drawStrike(
   } else if (guard) {
     // A brief glint at the crossing blades leaves the stagger and kick cue visible.
     const pulse = unit(t / .45);
+    if (industrial && !reduced) drawContactInk(c, kind, 1 - pulse, 0, -12, kind === 'parry' ? 102 : 58);
     c.globalAlpha = (1 - pulse) ** 2;
     c.translate(0, -12);
     c.fillStyle = kind === 'parry' ? '#c6fbff' : '#ffdb92';

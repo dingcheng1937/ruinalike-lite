@@ -1,4 +1,5 @@
 import { BEND, LAST_POSE, paintAction } from './action-frames.ts';
+import { bakeIndustrialFrame, drawContactShadow } from './industrial-sprite.ts';
 import type { Part } from '../../engine/track.ts';
 import { enemyPartBoxes } from './hudProjection.ts';
 
@@ -128,6 +129,7 @@ export class SpriteAssetBank {
   images: Partial<Record<SpriteAssetKey, HTMLImageElement>> = {};
   private loaded = new Set<string>();
   private actions = new Map<string, HTMLCanvasElement>();
+  private litFrames = new Map<string, HTMLCanvasElement>();
   private frame(sheet: SpriteSheetKey, pose: number, image: HTMLImageElement) {
     if (pose < BEND) {
       const width = image.naturalWidth / POSE_COUNT;
@@ -157,6 +159,7 @@ export class SpriteAssetBank {
         this.loaded.add(key);
         if (key === 'default' || key === 'brute' || key === 'latcher') {
           this.actions.clear();
+          this.litFrames.clear();
           this.maskCache.clear();
           this.whiteCanvasCache.clear();
           this.iceCanvasCache.clear();
@@ -462,6 +465,7 @@ export class SpriteAssetBank {
       isStandee?: boolean;
       armorBadge?: boolean;
       localFlash?: boolean;
+      industrial?: boolean;
       footInset?: number;
       statusTint?: string;
       flashPoint?: SpriteDecal;
@@ -475,11 +479,15 @@ export class SpriteAssetBank {
 
     // 1. Ground contact shadow or range standee base (attenuated by distance fog)
     const fogAlpha = Math.max(0, Math.min(0.9, transform.fogAmount ?? 0));
-    const shadowAlpha = 0.48 * (1 - fogAlpha * 0.65);
-    ctx.fillStyle = `rgba(0, 0, 0, ${shadowAlpha.toFixed(3)})`;
-    ctx.beginPath();
-    ctx.ellipse(x, y + (opts?.footInset === undefined ? 3 : -opts.footInset * height), width * 0.42, Math.max(4, height * 0.04), 0, 0, Math.PI * 2);
-    ctx.fill();
+    if (opts?.industrial) {
+      drawContactShadow(ctx, x, y, width, height, fogAlpha);
+    } else {
+      const shadowAlpha = 0.48 * (1 - fogAlpha * 0.65);
+      ctx.fillStyle = `rgba(0, 0, 0, ${shadowAlpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(x, y + (opts?.footInset === undefined ? 3 : -opts.footInset * height), width * 0.42, Math.max(4, height * 0.04), 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     if (opts?.isStandee) {
       ctx.fillStyle = '#334155';
       ctx.fillRect(x - width * 0.28, y - 4, width * 0.56, 7);
@@ -518,7 +526,17 @@ export class SpriteAssetBank {
         strip(0, 1, drop ? HIP : 0, stride ? KNEE : 1);
         if (stride) for (const side of [0, .5]) strip(side, .5, KNEE, 1);
       };
-      drawFrame(frame.image, frame.start, frame.width, frame.height);
+      if (opts?.industrial && !unknown) {
+        const key = sheet + ':' + safePose;
+        let lit = this.litFrames.get(key);
+        if (!lit) {
+          lit = bakeIndustrialFrame(frame);
+          this.litFrames.set(key, lit);
+        }
+        drawFrame(lit, 0, lit.width, lit.height);
+      } else {
+        drawFrame(frame.image, frame.start, frame.width, frame.height);
+      }
       ctx.restore();
 
       if (opts?.statusTint) {
