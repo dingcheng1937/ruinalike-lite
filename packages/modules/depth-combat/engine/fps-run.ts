@@ -1914,6 +1914,7 @@ export class FpsRunController {
   startCombat(
     mode: 'run' | 'practice' = 'run',
     practiceRoom?: CorridorRoomConfig,
+    magazines?: Record<string, number>,
   ): FpsArenaEngine {
     if (this.phase !== 'prep') throw new Error('必须先整备才能开战');
     this.ensurePlayableReserve();
@@ -1923,6 +1924,7 @@ export class FpsRunController {
         : undefined;
     const combat = startArena({
       grid: this.catalog,
+      magazines,
       weaponBases: this.weaponBases,
       board: this.board,
       wave: this.nextWave,
@@ -1981,7 +1983,9 @@ export class FpsRunController {
       }
       this.grant('pistol_round', 4);
       if (isFieldKit(this.board)) organizeLoot(this.board);
-      this.milestoneNote = '里程碑缴获：银鹰手枪 + 仅 4 发 9mm 弹药（子弹稀缺，建议留作打断或救命，日常仍用弓/弩/小刀）';
+      this.milestoneNote = ownsPistol
+        ? '里程碑补给：已有银鹰手枪，补充 4 发 9mm 弹药。'
+        : '里程碑缴获：银鹰手枪 + 仅 4 发 9mm 弹药（子弹稀缺，建议留作打断或救命，日常仍用弓/弩/小刀）';
     }
 
     this.phase = 'report';
