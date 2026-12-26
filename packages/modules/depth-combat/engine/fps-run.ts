@@ -21,6 +21,7 @@ import {
   ROGUELITE_ENEMY_SPECS,
   type ArenaEnemySpec,
   type FpsArenaEngine,
+  type FpsArenaOptions,
   type ArenaBattleReport,
   type ArenaWaveDef,
   type CorridorMutatorId,
@@ -55,6 +56,7 @@ export interface FpsRunMetaBonuses {
 
 export interface FpsRunOptions {
   mode?: FpsRunMode;
+  weaponBases?: FpsArenaOptions['weaponBases'];
   maxRooms?: number;
   extractionInterval?: number;
   meta?: FpsRunMetaBonuses;
@@ -506,6 +508,7 @@ export class FpsRunController {
   nextWave: ArenaWaveDef;
   private draftPickedIds = new Set<string>();
   private readonly allRecipes: NonNullable<GridCaseCatalog['recipes']>;
+  private readonly weaponBases?: FpsArenaOptions['weaponBases'];
   readonly lockedIngredients = new Set<string>();
   // Keep the full withdrawal reserved through crafting/undo. Only an explicit return releases it.
   readonly pendingWithdrawals = new Map<string, { id: string; count: number; value: number }>();
@@ -517,6 +520,7 @@ export class FpsRunController {
     options?: FpsRunOptions,
   ) {
     this.seed = seed;
+    this.weaponBases = options?.weaponBases;
     this.mode = options?.mode ?? 'classic';
     this.extractionInterval = Math.max(2, options?.extractionInterval ?? 5);
     this.meta = {
@@ -1915,6 +1919,7 @@ export class FpsRunController {
         : undefined;
     const combat = startArena({
       grid: this.catalog,
+      weaponBases: this.weaponBases,
       board: this.board,
       wave: this.nextWave,
       hp: this.hp,

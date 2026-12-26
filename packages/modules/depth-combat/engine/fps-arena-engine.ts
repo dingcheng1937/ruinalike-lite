@@ -10,6 +10,8 @@ import { TacticalPlayer, approachPosition, createEnemyAttack, type TacticalAttac
 import {
   SPECTRUM_RUN_WEAPONS,fieldWeapon,
   V2_SPECTRUM_WEAPONS,
+  directShieldDamage,
+  piercerDamage,
   resolveRe4WeaponSpec,
   resolveSpectrumModSummary,
   resolveSpectrumWeaponSpec,
@@ -106,6 +108,7 @@ export function shotgunFalloff(distance: number): number {
 export class FpsArenaEngine {
   shotRandom(): number { return this.rng(); }
   private readonly catalog?: FpsArenaOptions['catalog'];
+  private readonly weaponBases?: FpsArenaOptions['weaponBases'];
   private readonly weaponIds: Set<string>;
   readonly board: AttacheCaseBoard;
   readonly ammoMode: ArenaAmmoMode;
@@ -242,6 +245,7 @@ export class FpsArenaEngine {
     this.fieldEquipment=!!opts?.fieldEquipment;
     this.restrainedTorsoPush = Boolean(opts?.restrainedTorsoPush);
     this.catalog = opts?.catalog;
+    this.weaponBases = opts?.weaponBases;
     this.weaponIds = this.catalog
       ? new Set(Object.keys(this.catalog.weapons).filter(id => id !== 'flare'))
       : KNOWN_SPECTRUM_WEAPON_IDS;
@@ -623,7 +627,7 @@ export class FpsArenaEngine {
       activeMods[id] = summary;
       specs[id] =
         this.usePlacedWeaponsOnly || id in SPECTRUM_RUN_WEAPONS
-          ? resolveSpectrumWeaponSpec(id, summary, this.catalog?.weapons[id])
+          ? resolveSpectrumWeaponSpec(id, summary, this.weaponBases?.[id] ?? this.catalog?.weapons[id])
           : resolveRe4WeaponSpec(id, summary);
     }
 
@@ -666,7 +670,7 @@ export class FpsArenaEngine {
             ...specs.crossbow,
             caseAmmoId: 'piercer',
             ap: true,
-            damage: Math.round(specs.crossbow.damage * 1.22),
+            damage: piercerDamage(specs.crossbow.damage),
           };
         }
       }
@@ -2097,7 +2101,7 @@ export class FpsArenaEngine {
       let shieldBreakRefund: ArenaEvent['secondaryRefund'];
       // Shield Guard front energy barrier (bypassed when blinded or staggered down; AP/overload shreds 2.5x)
       if (foe.shieldHp > 0 && this.blindMs <= 0 && foe.downMs <= 0 && (foe.proneMs ?? 0) <= 0) {
-        const shieldDmg = isAp || agg.overloaded || agg.shattered ? Math.round(finalDmg * 2.5) : Math.max(1, Math.round(finalDmg * 0.3));
+        const shieldDmg = directShieldDamage(finalDmg, isAp || agg.overloaded || agg.shattered);
         const absorbed = Math.min(foe.shieldHp, shieldDmg);
         foe.shieldHp = Math.max(0, foe.shieldHp - shieldDmg);
         foe.shieldRegenTimerMs = foe.spec.shieldRegenDelayMs ?? 4200;

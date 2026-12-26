@@ -29,6 +29,12 @@
 | 探索、剧情与存档 | [无头内核](../packages/core/engine/)、[Ink](../packages/core/engine/ink-runtime.ts)、[存档](../packages/core/engine/save.ts)、[走廊接入](../packages/modules/corridor-fps/hooks.ts) | 探索在纯 TS 内核运行，地图与数据用 YAML，剧情用 Ink。通过模块挂载战斗，统一回写胜利、撤离、死亡和残敌 |
 | 内容与工具 | [共享 Schema](../packages/schema/)、[架构规格](architecture-spec.md)、[模块规格](module-spec.md)、[开发约定](../AGENTS.md) | Zod 为配置契约来源，JSON Schema 同步导出。游戏内容隔离，模块按需打包，校验、路径分析和通关脚本沿用现有工具链 |
 
+### 单局数值试算
+
+`FpsRunOptions.weaponBases` 只为本局已有武器提供基础参数，经 `startCombat`、`startArena` 传给 `FpsArenaEngine`。装备同步时从基础参数重新结算配件与弹种，重开恢复原值。未传入时沿用各入口原来的武器目录和操作。破甲矢伤害与直接命中削盾分别沿用 [fps-weapons.ts](../packages/modules/depth-combat/engine/fps-weapons.ts) 中的两次取整。
+
+[数值目录与初值估算](../tools/balance/catalog.ts)只读正式定义。外部开发工具可以为独立试验生成候选，禁止自动写回游戏、改动共享表或存档。覆盖范围与隔离验证见[目录和单局回归](../tests/balance-catalog.test.ts)。
+
 ### 局外仓与整备
 
 《封锁异域》搜打撤沿用 `FpsRunController`、`FieldKit` 与 `AttacheCaseBoard`。首次安全或深层撤离后解锁局外仓与养成。旧档已有撤离、升级、配给或库存变动时保留权限。仅阵亡且资产仍为初始状态的档案继续等待首次撤离。

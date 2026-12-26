@@ -1343,6 +1343,15 @@ export const SPECTRUM_RUN_WEAPONS: Record<string, FpsWeaponSpec> = {
   },
 };
 
+/** Resolve both rounding steps separately. The contact may still modify damage between them. */
+export function piercerDamage(crossbowDamage: number): number {
+  return Math.round(crossbowDamage * 1.22);
+}
+
+export function directShieldDamage(damage: number, amplified: boolean): number {
+  return amplified ? Math.round(damage * 2.5) : Math.max(1, Math.round(damage * 0.3));
+}
+
 /**
  * Resolves any weapon across Modern / Sci-Fi / Magic spectrum with live grid-case mods.
  */

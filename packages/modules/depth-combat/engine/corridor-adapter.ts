@@ -1,7 +1,7 @@
 import type { CorridorFpsCatalog, CorridorEncounter } from '../../../schema/corridor-fps.ts';
 import type { CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
 import type { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
-import { FpsArenaEngine, type ArenaWaveDef } from './fps-arena-engine.ts';
+import { FpsArenaEngine, type ArenaWaveDef, type FpsArenaOptions } from './fps-arena-engine.ts';
 
 export function makeSeededRng(seed: number): () => number {
   let s = (Math.floor(seed) || 1) >>> 0;
@@ -37,6 +37,7 @@ export interface ArenaStart {
   board: AttacheCaseBoard;
   wave: ArenaWaveDef;
   catalog?: CorridorFpsCatalog;
+  weaponBases?: FpsArenaOptions['weaponBases'];
   room?: CorridorRoomConfig;
   seed: number;
   corridorSeed?: number;
@@ -62,6 +63,7 @@ export function startArena(input: ArenaStart) {
     initialKnife: input.knife,
     rng: makeSeededRng(input.seed),
     catalog: input.catalog,
+    weaponBases: input.weaponBases,
   });
   if (input.practice) combat.room = 'corridor';
   if (input.magazines) {

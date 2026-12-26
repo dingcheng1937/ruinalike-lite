@@ -697,6 +697,8 @@ export interface PelletHitInput {
 
 export interface FpsArenaOptions {
   fieldEquipment?:boolean;
+  /** Per-run base specs for existing weapons. Keep the loadout, mods and ammo rules intact. */
+  weaponBases?: Readonly<Partial<Record<string, import('./fps-weapons.ts').FpsWeaponSpec>>>;
   catalog?: Pick<import('../../../schema/corridor-fps.ts').CorridorFpsCatalog,'weapons'|'mutators'>;
   waveKey?: ArenaWaveKey;
   weaponPack?: ArenaWeaponPack;

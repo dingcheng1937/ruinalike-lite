@@ -11,6 +11,7 @@
   },
   "include": [
     "../tools/validator/**/*.ts",
+    "../tools/balance/**/*.ts",
     "../tools/asset-ingest/**/*.ts",
     "../tools/comfy-gen/**/*.ts",
     "../tools/workbench/server/**/*.ts",
