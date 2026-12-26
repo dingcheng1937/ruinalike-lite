@@ -22,6 +22,12 @@ Windows 也可直接双击 [启动游戏.bat](启动游戏.bat)。
 
 启动服务后用 `corepack pnpm test:classic-fps` 做虚拟锁鼠回归。生产验证依次运行 `corepack pnpm exec vite build demos` 和 `corepack pnpm test:classic-fps -- --production`，只在 `artifacts/classic-fps-check` 生成对照场的验证产物。
 
+### 经典 FPS 攻防对照场
+
+沿用上面的 `corepack pnpm dev:classic-fps` 服务，可直接进入[近身练习](http://127.0.0.1:5194/classic-combat.html)、[远程靶道](http://127.0.0.1:5194/classic-combat.html?zone=2)或[混合对抗](http://127.0.0.1:5194/classic-combat.html?zone=3)。[案例与对照方法](docs/classic-combat-comparison.md)逐项列出公开资料、演示规则和试玩动作。
+
+按 1–5 切换武器，左键攻击，动力锯可按住。Z / X 切场，R 保留手中武器重开，Tab 暂停，H 隐藏界面。锁鼠不可用时按住右键拖动转向。演示使用无限弹药，便于重复比较。
+
 ### 工作台快捷键
 
 - `F2` 仅在自由打磨中展开或收起配置抽屉，可调整武器、星标配件、弹药、敌群与倍率、房型、词条、机关、`restrainedTorsoPush` 和 JSON 快照。直接打开或从暂停页打开都会停表、释放鼠标并清空按住的输入。收起后点击画面继续，选择「应用配置并立即进入战斗」会直接开新局。

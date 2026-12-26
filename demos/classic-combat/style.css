@@ -1,0 +1,46 @@
+#weapons, #readout, #result { background: var(--hud); border-radius: 7px }
+#weapons { width: fit-content; max-width: 100%; margin: 0 auto 14px; padding: 5px; display: flex; gap: 4px; pointer-events: auto }
+#weapons button { padding: 10px 17px; gap: 8px; color: #edf2f3; font-size: 14px; transition: none }
+#weapons button:hover { background: #ffffff1c }
+#weapons button[aria-pressed=true] { color: #171716; background: var(--signal) }
+#weapons button[aria-pressed=true] kbd { color: white; background: #1f2b30; border-color: transparent }
+#weapons button:nth-child(3) { margin-left: 9px }
+#weapons small { color: #a0adb5; font-size: 11px }
+#weapons button[aria-pressed=true] small { color: #462312 }
+body.active #weapons, body:not(.active) #readout, body.active.clean #readout { display: none }
+#readout, #result, #feedback, #hitmark, #wound { position: fixed; z-index: 1; pointer-events: none }
+#readout { bottom: calc(var(--edge) + 48px); left: var(--edge); min-width: 290px; padding: 12px 16px 13px }
+.equipment, .numbers { display: flex; align-items: center; gap: 10px }
+#slot { font: bold 13px Consolas, monospace; color: #142029; background: var(--signal); padding: 3px 6px; border-radius: 3px }
+#weapon { font-size: 19px; letter-spacing: .03em }
+#action { color: #dee4e6; font-size: 12px }
+.cycle { height: 3px; margin: 9px 0; background: #ffffff30; overflow: hidden }
+.cycle i { display: block; height: 100%; background: #ff7e42; transform-origin: left }
+.numbers { font-size: 12px; color: #c1ccd1; justify-content: space-between }
+.numbers b { margin-left: 4px; font: bold 16px Consolas, monospace; color: white }
+#health { color: #96efcd }
+#feedback, #result, #hitmark { top: 50%; left: 50%; transform: translate(-50%, -50%) }
+#feedback { top: 55%; font-size: 15px; font-weight: bold; white-space: nowrap; text-shadow: 0 1px 2px #111, 0 0 6px #111, 0 0 10px #111 }
+#result { text-align: center; padding: 22px 38px; line-height: 1.8 }
+#result strong { font-size: 32px; letter-spacing: .09em; display: block }
+#result p { color: #ff9061; font-weight: bold; margin: 12px 0 0 }
+#hitmark { width: 23px; height: 23px; transform: translate(-50%, -50%) rotate(45deg); filter: drop-shadow(0 1px 1px black) }
+#hitmark::before, #hitmark::after { content: ''; display: block; position: absolute; inset: 11px 0 auto; height: 2px; background: linear-gradient(90deg, white 30%, transparent 30% 70%, white 70%) }
+#hitmark::after { transform: rotate(90deg) }
+#wound { inset: 0; box-shadow: inset 0 0 12vh 4vh #ff3526a8 }
+#wound, #hitmark { opacity: 0 }
+.sight { box-shadow: 0 0 0 1.5px #0a131ad6, 0 0 0 6px #10101045 }
+@media (max-width: 1000px) {
+  #weapons button { padding: 8px }
+  #weapons small { display: none }
+  #hint { max-width: 48vw }
+}
+@media (max-width: 720px), (max-height: 560px) {
+  #weapons { margin-bottom: 5px; width: 100% }
+  #weapons button { padding: 4px 0; flex: 1; font-size: 12px; flex-direction: column; gap: 0; white-space: nowrap }
+  #weapons button:nth-child(3) { margin-left: 0 }
+  #readout { min-width: 0; max-width: 94vw; bottom: 72px; padding: 7px 10px }
+  .numbers b { font-size: 12px }
+  #action { display: none }
+  #result { width: 75%; padding: 12px }
+}

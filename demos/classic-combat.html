@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>攻防对照场 · 经典 FPS</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="./classic-fps/style.css" />
+  <link rel="stylesheet" href="./classic-combat/style.css" />
+</head>
+<body data-mode="idle">
+  <canvas id="stage" aria-label="第一人称攻防测试场"></canvas>
+  <header>
+    <div class="brand"><i></i>经典 FPS <span>/</span> 攻防对照场</div>
+    <h1><span id="number"></span><span id="name"></span></h1>
+    <p id="hint"></p>
+  </header>
+  <aside>
+    <canvas id="map" width="352" height="352" aria-label="测试区俯视图，橙线为移动轨迹"></canvas>
+    <div class="stats">
+      <div>速度 <b id="speed">0.00</b> m/s</div>
+      <div>朝向 <b id="yaw">0</b>°</div>
+    </div>
+    <div id="range" hidden><span>瞄准靶距</span><b id="distance"></b> m</div>
+  </aside>
+  <div id="wound"></div>
+  <div class="sight"></div>
+  <div id="hitmark"></div>
+  <div id="feedback" role="status"></div>
+  <div id="result" hidden>
+    <strong id="ending"></strong>
+    <span id="summary"></span>
+    <p>R 再来一局　·　Z / X 换场</p>
+  </div>
+  <section id="readout">
+    <div class="equipment"><small id="slot"></small><strong id="weapon"></strong><span id="action"></span></div>
+    <div class="cycle"><i id="progress"></i></div>
+    <div class="numbers">
+      <span id="vital">生命 <b id="health"></b></span>
+      <span>击破 <b id="kills"></b></span>
+      <span>命中 <b id="hits"></b></span>
+      <span>伤害 <b id="damage"></b></span>
+    </div>
+  </section>
+  <div id="notice" role="status"></div>
+  <footer>
+    <div id="weapons" aria-label="选择武器"></div>
+    <div class="guide">
+      <span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</span>
+      <span id="look">鼠标转向</span><span>左键攻击</span><span><kbd>1–5</kbd> 换武器</span><span><kbd>R</kbd> 复位</span>
+      <span><kbd>Z / X</kbd> 切区</span><span><kbd>Tab</kbd> 暂停</span><span><kbd>H</kbd> 隐藏界面</span>
+    </div>
+    <div class="dock">
+      <nav aria-label="选择测试区"></nav>
+      <button id="start" data-testid="capture-mouse"><span>进入训练</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M2 12h19m-8-8 8 8-8 8"/></svg></button>
+    </div>
+  </footer>
+  <section id="graphics" hidden>
+    <h2>当前窗口无法启用 WebGL</h2>
+    <p>在启用图形加速的 Chrome 或 Edge 中打开这个本地地址即可试玩。</p>
+    <input aria-label="本地试玩地址" readonly />
+    <button>复制试玩地址</button>
+  </section>
+  <noscript>请启用 JavaScript 后进入攻防测试场。</noscript>
+  <script type="module" src="./classic-combat/main.ts"></script>
+</body>
+</html>

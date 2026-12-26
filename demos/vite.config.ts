@@ -7,6 +7,8 @@ export default defineConfig({
   server: { host: '127.0.0.1', port: 5194, strictPort: true },
   build: {
     outDir: '../artifacts/classic-fps-check',
-    rollupOptions: { input: fileURLToPath(new URL('./classic-fps.html', import.meta.url)) },
+    rollupOptions: {
+      input: ['classic-fps', 'classic-combat'].map(name => fileURLToPath(new URL('./' + name + '.html', import.meta.url))),
+    },
   },
 });

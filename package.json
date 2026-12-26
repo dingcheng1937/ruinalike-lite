@@ -13,6 +13,7 @@
     "dev:combat": "vite --config apps/combat-sandbox/vite.config.ts --host 127.0.0.1",
     "dev:classic-fps": "vite demos",
     "test:classic-fps": "node tests/e2e/classic-fps.mjs",
+    "test:classic-combat": "node tests/e2e/classic-combat.mjs",
     "build": "vite build --config apps/combat-sandbox/vite.config.ts",
     "build:combat": "vite build --config apps/combat-sandbox/vite.config.ts",
     "preview": "vite preview --config apps/combat-sandbox/vite.config.ts --host 127.0.0.1",

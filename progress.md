@@ -2,6 +2,9 @@
 
 ## GOAL · 独立 2.5D 走廊战斗打磨（`D:\projects\COMBAT_FOCUS`）
 
+- **已定**　经典 FPS 近战、射击仅作独立对照。复用灰盒场的移动和场景，武器与对手限 Demo 内，未改正式战斗和整备。
+- **DONE · 独立攻防场**　[近身练习](http://127.0.0.1:5194/classic-combat.html)、[远程靶道](http://127.0.0.1:5194/classic-combat.html?zone=2)和[混合对抗](http://127.0.0.1:5194/classic-combat.html?zone=3)共用 5 种武器。类型检查、lint、172 项单测、双入口构建与开发和生产回归通过。见[案例与验收](docs/classic-combat-comparison.md)和[浏览器回归](tests/e2e/classic-combat.mjs)。
+- **TODO · 真人试玩**　比较短棍与动力锯的贴身距离、手枪与霰弹的瞄准要求、爆破弹提前量。试玩后由 Codex 中档整理手感反馈，是否接入正式战斗另定。
 - **DONE · 灰盒场地复用**　[场地与输入](demos/classic-fps/lab.ts)统一处理锁鼠、暂停、复位和移动。场景可单独控制人形靶，原五区动作不变。移动场开发及生产浏览器回归通过。
 - **已定**　经典 FPS 只作独立移动对照。360° 转身、斜向等速和局部靶位碰撞仅在 Demo 生效，正式战斗继续使用原分区和前线。
 - **DONE · 移动对照场**　[五区灰盒](http://127.0.0.1:5194/classic-fps.html)由 `corepack pnpm dev:classic-fps` 启动。类型检查、lint、156 项单测、Demo 开发与生产回归、原工作台构建与生产回归通过。见[入口与验证](README.md#经典-fps-移动对照场)、[移动单测](tests/classic-fps-motion.test.ts)和[浏览器回归](tests/e2e/classic-fps.mjs)。
