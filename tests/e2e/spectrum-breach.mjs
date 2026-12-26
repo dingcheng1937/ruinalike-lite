@@ -145,6 +145,7 @@ try {
   await page.waitForTimeout(240);
   const st0 = await page.evaluate(() => window.__fpsRunDebug());
   assert.equal(st0.renderStyle, 'realistic');
+  assert.equal(st0.industrial, true);
   assert.deepEqual(st0.resolution, [1280, 720]);
   assert.equal(st0.combat?.view, 'first_person');
   assert.equal(st0.combat.room, 'loading');
@@ -172,6 +173,14 @@ try {
   await page.keyboard.press('Tab');
   assert.match(await page.getByTestId('run-combat').innerText(), /停手后进度会回落/);
   const pausedZ = await page.evaluate(() => window.__fpsRunDebug().combat.movement.position.z);
+  // Both styles draw the same paused scene. Switching back must restore the baked surfaces.
+  for (const preset of ['comic_ink', 'realistic']) {
+    await page.getByTestId('run-hud-style-' + preset).click();
+    await page.waitForFunction((style) => {
+      const view = window.__fpsRunDebug();
+      return view.renderStyle === style && view.assetsReady && view.industrial === (style === 'realistic');
+    }, preset);
+  }
   await page.waitForTimeout(120);
   assert.equal(await page.evaluate(() => window.__fpsRunDebug().combat.movement.position.z), pausedZ);
   await page.keyboard.press('Tab');
@@ -655,10 +664,12 @@ try {
   const lift = await advance(120);
   assert.equal(lift.interaction?.kind,'kick');
   assert.equal(lift.enemies[0].proneMs,0,'no knockback before contact');
+  assert.equal(lift.enemies[0].hp, pAfter.enemies[0].hp);
   await page.keyboard.press('KeyF');
   const afterKick = await advance(130);
   await page.screenshot({path:path.join(runDir,'kick-contact.png')});
   assert.equal(afterKick.knife, pStart - 2, 'kick is free');
+  assert.ok(afterKick.enemies[0].hp < lift.enemies[0].hp, 'kick hits only on contact');
   assert.ok(afterKick.enemies[0].proneMs > 0, 'kick sends enemy prone');
   await advance(350);
   await page.screenshot({ path: path.join(runDir, 'prone.png') });
