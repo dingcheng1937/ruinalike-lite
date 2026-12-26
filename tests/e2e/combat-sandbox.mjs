@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { virtualMouse, fireMouse } from './corridor-controls.mjs';
-import { exerciseInputPauses } from './sandbox-controls.mjs';
+import { exerciseDrillRestarts, exerciseInputPauses } from './sandbox-controls.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const production = process.argv.includes('--production');
@@ -355,10 +355,20 @@ async function run() {
       }
       assert.fail('Unarmed practice never reached ' + description);
     };
+    await advanceUntil(c => c.enemies[0]?.chargeMs > 0 && !c.enemies[0].parryWindow, 'the first windup');
+    await page.keyboard.down('Space');
+    const blocked = await advanceUntil(c => c.stats.blocks === 1, 'an early unarmed block');
+    await page.keyboard.up('Space');
+    assert.equal(blocked.stats.parries, 0);
+    assert.equal(reset.hp - blocked.hp, 6);
+
+    await page.keyboard.press('F4');
     await advanceUntil(c => c.enemies[0]?.parryWindow, 'the first parry window');
     await page.keyboard.down('Space');
-    await advanceUntil(c => c.stats.parries === 1 && c.enemies[0]?.executable, 'a counter kick');
+    const parried = await advanceUntil(c => c.stats.parries === 1 && c.enemies[0]?.executable, 'a counter kick');
     await page.keyboard.up('Space');
+    assert.equal(parried.stats.blocks, 0);
+    assert.equal(reset.hp - parried.hp, 2);
     await page.keyboard.press('f');
     assert.equal((await combat()).interaction?.kind, 'kick');
     await advanceUntil(c => !c.interaction, 'the end of the kick');
@@ -400,6 +410,7 @@ async function run() {
     await page.setViewportSize({ width: 960, height: 540 });
     await exerciseWeapons(page);
     await exerciseInputPauses(page, srv.url);
+    await exerciseDrillRestarts(page, srv.url);
     assert.deepEqual(errors, [], `Console/page errors detected: ${errors.join('; ')}`);
     console.log('combat-sandbox e2e passed:', {
       production,

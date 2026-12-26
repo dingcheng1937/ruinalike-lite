@@ -253,6 +253,7 @@ test('all 10 drill modes including 5-station MeleeYard build cleanly', () => {
   assert.equal(DRILL_MODES.length, 10);
   for (let mode = 0; mode < DRILL_MODES.length; mode++) {
     const built = buildDrillArena(mode);
+    assert.equal(built.arena.corridor?.seed, 42);
     assert.ok(built.arena.slots.length > 0);
     assert.ok(built.arena.livingEnemies.length > 0);
     if (mode === YARD_DRILL_INDEX) {
@@ -260,6 +261,13 @@ test('all 10 drill modes including 5-station MeleeYard build cleanly', () => {
       assert.ok(built.arena.corridor?.yard);
     }
     built.arena.step(0.05);
+  }
+});
+
+test('a link seed overrides the default for both regular and yard drills', () => {
+  for (const mode of [0, YARD_DRILL_INDEX]) {
+    const { arena } = buildDrillArena(mode, { seed: 73 });
+    assert.equal(arena.corridor?.seed, 73);
   }
 });
 

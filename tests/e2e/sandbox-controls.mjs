@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { lockMouse, virtualMouse } from './corridor-controls.mjs';
+import { fireMouse, lockMouse, virtualMouse } from './corridor-controls.mjs';
 
 async function enter(page, url) {
   await page.goto(url, { waitUntil: 'domcontentloaded' });
@@ -119,4 +119,50 @@ export async function exerciseInputPauses(page, baseUrl) {
   assert.equal(await page.evaluate(() => window.__combatSandboxDebug().drawerOpen), false);
   assert.equal((await combat()).mouseMode, 'locked');
   assert.ok((await combat()).elapsedMs > drill.elapsedMs);
+}
+
+function openingState({ seed, drillMode, combat }) {
+  return {
+    seed, drillMode, elapsedMs: combat.elapsedMs, weapon: combat.activeWeaponId, ammo: combat.ammo,
+    shots: combat.stats.shotsFired,
+    enemies: combat.enemies.map(({ uid, specId, distance, hp, lanePosition, aiState }) =>
+      ({ uid, specId, distance, hp, lanePosition, aiState })),
+  };
+}
+
+export async function exerciseDrillRestarts(page, baseUrl) {
+  const snapshot = () => page.evaluate(() => JSON.parse(window.render_game_to_text()));
+  const step = ms => page.evaluate(n => window.advanceTime(n), ms);
+  for (const [query, seed, preset, presetSeed] of [
+    ['?drill=1v1', 42, 'elemental_scifi', 9],
+    ['?drill=1v1&seed=73', 73, 'unarmed', 17],
+  ]) {
+    await enter(page, baseUrl + '/' + query);
+    const initial = openingState(await snapshot());
+    assert.equal(initial.seed, seed, query);
+    assert.equal(initial.drillMode, 0);
+    assert.equal(initial.elapsedMs, 0);
+    await page.mouse.down({ button: 'right' });
+    await step(450);
+    await fireMouse(page);
+    await page.mouse.up({ button: 'right' });
+    await page.keyboard.press('Space');
+    await step(100);
+    const played = await snapshot();
+    assert.equal(played.combat.ammo.mag, initial.ammo.mag - 1);
+    assert.ok(played.telemetry.recentEvents.length > 0);
+    await page.keyboard.press('F4');
+    const restart = await snapshot();
+    assert.deepEqual(openingState(restart), initial);
+    assert.equal(restart.telemetry, null);
+    await step(100);
+    assert.deepEqual((await snapshot()).telemetry.recentEvents, []);
+
+    await page.evaluate(() => window.__fpsVirtualLock.exit());
+    await page.getByTestId('mode-sandbox').click();
+    await page.getByTestId('scenario-select').selectOption(preset);
+    assert.equal((await snapshot()).seed, presetSeed);
+    await page.getByTestId('mode-drill').click();
+    assert.deepEqual(openingState(await snapshot()), initial, 'the last preset must not seed the drill');
+  }
 }

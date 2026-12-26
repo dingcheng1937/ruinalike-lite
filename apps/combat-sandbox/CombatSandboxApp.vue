@@ -523,7 +523,7 @@ onMounted(() => {
         appMode: appMode.value,
         scenarioId: scenario.value.id,
         scenarioName: scenario.value.name,
-        seed: scenario.value.seed,
+        seed: activeArena.value.corridor?.seed,
         roomId: appMode.value === 'sandbox' ? scenario.value.roomId : activeRoomId.value ?? 'open_corridor',
         restrainedTorsoPush: scenario.value.restrainedTorsoPush,
         drillMode: appMode.value === 'drill' ? drillMode.value : null,
