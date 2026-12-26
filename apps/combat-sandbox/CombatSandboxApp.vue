@@ -260,7 +260,7 @@ function refillResourcesInPlace(): void {
   if (!c || c.outcome) return;
   c.hp = c.maxHp;
   c.stamina = c.maxStamina;
-  c.knife = c.maxKnife;
+  if (!c.slots.some(slot => slot.key === 'unarmed')) c.knife = c.maxKnife;
   for (const pool of Object.values(c.ammoPools)) {
     pool.mag = pool.magMax;
   }
@@ -303,6 +303,7 @@ function applyRunPresetLoadout(presetId: FpsRunPresetId): void {
     ...scenario.value.loadout,
     presetId,
     weapons,
+    knife: scenario.value.loadout.weapons.length ? scenario.value.loadout.knife : 60,
     attachments: attachments.filter((a) => a.targetWeaponId),
     ammo,
     consumables,
@@ -316,12 +317,14 @@ function toggleWeapon(weaponId: string): void {
   const list = scenario.value.loadout.weapons;
   const idx = list.findIndex((w) => w.id === weaponId);
   if (idx >= 0) {
-    if (list.length <= 1) return;
     list.splice(idx, 1);
     scenario.value.loadout.attachments = scenario.value.loadout.attachments.filter(
       (a) => a.targetWeaponId !== weaponId,
     );
   } else {
+    if (weaponId === 'combat_knife' && scenario.value.loadout.knife === 0) {
+      scenario.value.loadout.knife = 60;
+    }
     list.push({ id: weaponId });
     if (weaponId === 'bow' || weaponId === 'crossbow' || weaponId === 'simple_knife') {
       scenario.value.loadout.fieldEquipment = true;
@@ -963,7 +966,7 @@ onUnmounted(() => {
                   @change="launchSandbox(true)"
                 />
               </label>
-              <label>
+              <label v-if="scenario.loadout.weapons.length">
                 <span>刀耐久</span>
                 <input
                   v-model.number="scenario.loadout.knife"

@@ -149,10 +149,35 @@ async function run() {
     assert.equal(yardState.drillMode, 9);
     assert.ok(yardState.combat.movement.yard, 'MeleeYard HUD state should be active');
 
+    // Empty board, real input bindings and the same virtual lock as gun practice.
+    await page.goto(srv.url + '/?scenario=unarmed', { waitUntil: 'networkidle' });
+    await virtualMouse(page);
+    await page.waitForFunction(() => window.__combatSandboxDebug?.().assetsReady);
+    await page.getByTestId('capture-mouse').click({ force: true });
+    await page.waitForFunction(() => !!window.__fpsVirtualLock.element);
+    const combat = () => page.evaluate(() => window.__combatSandboxDebug().combat);
+    assert.equal((await combat()).activeWeaponId, 'unarmed');
+    assert.equal((await combat()).fists, true);
+    await fireMouse(page);
+    const punch = await combat();
+    assert.equal(punch.fistHand, 1);
+    assert.ok(punch.stamina < 100 && punch.recoveringMelee);
+    await page.evaluate(() => window.advanceTime(560));
+    await page.keyboard.press('v');
+    assert.equal((await combat()).fistHand, -1);
+    await page.keyboard.down('Space');
+    assert.ok((await combat()).tactical.guardHeld);
+    await page.keyboard.up('Space');
+    await page.keyboard.press('F4');
+    const reset = await combat();
+    assert.equal(reset.knife, 0);
+    assert.equal(reset.fistHand, undefined);
+    assert.equal(reset.stamina, 100);
+
     assert.deepEqual(errors, [], `Console/page errors detected: ${errors.join('; ')}`);
     console.log('combat-sandbox e2e passed:', {
       production,
-      scenariosChecked: ['p2r_opening', 'firearms_parts', 'drill:yard'],
+      scenariosChecked: ['p2r_opening', 'firearms_parts', 'drill:yard', 'unarmed'],
       activeModLinks: firearmsState.activeModLinks,
     });
   } finally {

@@ -27,6 +27,29 @@ test('all built-in sandbox scenarios build cleanly through startArena and step w
   }
 });
 
+test('unarmed practice uses real punches, recovery and no phantom blade', () => {
+  const scenario = cloneScenario(SANDBOX_SCENARIOS.find((s) => s.id === 'unarmed')!);
+  scenario.loadout.knife = 60; // leftover slider value after deselecting the last weapon
+  const { arena, board } = buildSandboxArena(parseScenarioJson(encodeScenarioJson(scenario)));
+  assert.equal(board.placed.length, 0);
+  assert.equal(arena.activeWeapon.id, 'unarmed');
+  assert.equal(arena.unarmed, true);
+  assert.equal(arena.canFinish, false);
+  assert.equal(arena.triggerQuickKnife()[0].kind, 'safe');
+  assert.equal(arena.stamina, 88);
+  assert.deepEqual(arena.triggerQuickKnife(), []);
+  for (let i = 0; i < 11; i++) arena.step(.05);
+  const foe = arena.livingEnemies[0];
+  foe.distance = 1.7;
+  foe.lanePosition = arena.tactical!.position;
+  const hp = foe.hp;
+  const hit = arena.triggerQuickKnife()[0];
+  assert.equal(hit.kind, 'hit');
+  assert.equal(hp - foe.hp, hit.dmg);
+  assert.equal(arena.knife, 0);
+  assert.equal(foe.downMs, 0);
+});
+
 test('star attachments auto-align to target weapons and activate real beltLinks', () => {
   const scenario = cloneScenario(SANDBOX_SCENARIOS.find((s) => s.id === 'firearms_parts')!);
   scenario.loadout.presetId = undefined;

@@ -243,6 +243,8 @@ let kickTimer = 0;
 let knifeSlashTimer = 0;
 let meleeDuration = 0.2;
 let heavySwing = false;
+let fistHand: -1 | 1 = -1;
+let fistMissed = false;
 let meleeResult: { until: number; text: string } | undefined;
 let cycleRemaining = 0;
 let recentEvents: CombatTelemetryEvent[] = [];
@@ -549,6 +551,7 @@ function performKnifeAttack(c: FpsArenaEngine, mode: 'light' | 'thrust'): void {
     return;
   }
   const action = c.meleeAction(mode);
+  const punching = c.unarmed;
   const charge = c.meleeCharge;
   const events = mode === 'thrust' ? c.releaseMeleeCharge() : c.triggerQuickKnife();
   if (!events.length) return;
@@ -559,7 +562,11 @@ function performKnifeAttack(c: FpsArenaEngine, mode: 'light' | 'thrust'): void {
         text: events[0].kind === 'safe' ? '重击挥空' : charge?.power === 1 ? '满蓄重击' : '重击命中',
       }
     : undefined;
-  knifeSlashTimer = meleeDuration = c.unarmed ? 0.2 : action.recoveryMs / 1000;
+  if (punching) {
+    fistHand = fistHand === 1 ? -1 : 1;
+    fistMissed = events[0].kind === 'safe';
+  }
+  knifeSlashTimer = meleeDuration = punching ? 0.2 : action.recoveryMs / 1000;
   aim.vmKick = Math.max(aim.vmKick, mode === 'thrust' ? 24 : 15);
   emitFeedback(c, events, FPS_WORLD_W / 2, FPS_WORLD_H / 2);
   uiTick.value++;
@@ -1429,7 +1436,7 @@ function tickFrame(now: number): void {
         heavy: heavySwing,
         charging: !!c.meleeCharge,
       },
-      fists: showFists(c),
+      fists: showFists(c) ? { hand: fistHand, missed: fistMissed } : undefined,
       knifeThrustProgress: c.meleeCharge?.progress ?? 0,
     });
   }
@@ -1773,6 +1780,8 @@ function resetCombatVisuals(): void {
   impact = undefined;
   fallAge.clear();
   meleeFeedback.reset();
+  fistHand = -1;
+  fistMissed = false;
   impactCamera.trauma = 0;
   kickTimer = 0;
   knifeSlashTimer = 0;
@@ -1852,6 +1861,7 @@ function getCombatDebugState() {
           ? c.meleePreview().targets.map(({ foe }) => foe.uid)
           : undefined,
       fists: showFists(c),
+      fistHand: showFists(c) && knifeSlashTimer > 0 ? fistHand : undefined,
       kickTimer,
       knifeSlashTimer,
       meleeStopMs: meleeFeedback.weaponMs,
@@ -2305,13 +2315,13 @@ defineExpose({
       <span>
         <template v-if="!drillHud">生命 {{ arena.hp }}</template>
         <span v-if="arena.unarmed" class="fr-unarmed">
-          {{ arena.fieldEquipment && !arena.blade ? '未装备刀' : '武器已损坏' }} · 徒手防御会扣血
+          {{ arena.blade ? '武器已损坏' : '赤手空拳' }} · 徒手防御会扣血
         </span>
         <template v-else-if="!drillHud && arena.activeWeapon.paradigm !== 'melee'">
           {{ arena.meleeName }} {{ arena.knife }}
         </template>
       </span>
-      <span v-if="arena.unarmed && arena.activeWeapon.paradigm === 'melee'">双拳 · 耐久 0%</span>
+      <span v-if="arena.unarmed && arena.activeWeapon.paradigm === 'melee'">左键 / V 出拳 · 空格防御</span>
       <span
         v-else-if="!isFirearm(arena) && (!drillHud || arena.activeSlot.kind === 'heal')"
         class="fr-ammo-num"
@@ -2340,13 +2350,16 @@ defineExpose({
         <p v-else class="fr-desc">
           移动鼠标转头，准星固定在中央。举枪降低灵敏度，松开右键保持朝向。Q 回正，Esc 释放鼠标。超过 45° 时 WASD 随视角转向，已起步的闪避保持原方向。
         </p>
-        <p v-if="arena.fieldEquipment" class="fr-desc">
+        <p v-if="arena.activeSlot.key === 'unarmed'" class="fr-desc">
+          左键或 V 交替出拳，每拳消耗 12 体力。空格格挡消耗 20，精防消耗 5。徒手防御仍会受伤，精防后可近身按 F 反踢。
+        </p>
+        <p v-else-if="arena.fieldEquipment" class="fr-desc">
           弓按住左键蓄力，松开发射。弩按 R 上弦。匕首精防后左键反刺。数字键按本页顺序换装备。
         </p>
-        <p v-if="!presentation" class="fr-desc">
+        <p v-if="!presentation && arena.activeSlot.key !== 'unarmed'" class="fr-desc">
           按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。
         </p>
-        <p class="fr-desc">
+        <p v-if="arena.activeSlot.key !== 'unarmed'" class="fr-desc">
           左键或 V 轻击，右键蓄力松开重击。匕首、钢管、短斧分别可打 1、2、3 人，轻击耗 14、18、24，重击耗 24–36、30–45、36–54。空格取消蓄力并举防，接招消耗 20，精防只需 5。
         </p>
         <p class="fr-desc">
@@ -2404,7 +2417,7 @@ defineExpose({
             @click="selectCombatSlot(idx)"
           >
             <svg
-              v-if="s.caseUid === arena.blade?.uid && arena.unarmed"
+              v-if="arena.unarmed && (s.key === 'unarmed' || (s.caseUid && s.caseUid === arena.blade?.uid))"
               class="fr-slot-art"
               viewBox="0 0 40 32"
               fill="#f9bc84"
@@ -2422,7 +2435,7 @@ defineExpose({
             />
             <kbd>{{ idx + 1 }}</kbd>
             <span class="fr-slot-label">
-              {{ s.caseUid === arena.blade?.uid && arena.unarmed ? '双拳' : s.label.slice(0, 4) }}
+              {{ s.caseUid && s.caseUid === arena.blade?.uid && arena.unarmed ? '双拳' : s.label.slice(0, 4) }}
             </span>
             <em v-if="s.count !== undefined">{{ s.count }}</em>
           </button>

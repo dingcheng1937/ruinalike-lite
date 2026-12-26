@@ -799,7 +799,8 @@ export class FpsArenaEngine {
       if (this.healCount > 0) {
         next.push({ key: 'heal', label: '草药/治疗', kind: 'heal', count: this.healCount });
       }
-      if ((this.catalog||this.fieldEquipment) && !next.some(slot => slot.kind === 'weapon')) {
+      if ((this.catalog || this.fieldEquipment || (this.usePlacedWeaponsOnly && !this.knife)) &&
+          !next.some(slot => slot.kind === 'weapon')) {
         next.unshift({key:'unarmed',label:'徒手',kind:'weapon',weaponId:'unarmed'});
         this.activeSpecs.unarmed = {...SPECTRUM_RUN_WEAPONS.combat_knife, id:'unarmed',short:'徒手',name:'徒手'};
       }
@@ -1158,7 +1159,7 @@ export class FpsArenaEngine {
         !this.tactical || this.tactical.guardHeld || this.activeSlot.kind !== 'weapon' ||
         this.activeWeapon.paradigm !== 'melee') return;
     if (this.knife < this.meleeAction('thrust').hitCost) {
-      this.warnMelee('耐久不足 · 仅可轻击');
+      this.warnMelee(this.unarmed ? '徒手 · 左键出拳' : '耐久不足 · 仅可轻击');
       return;
     }
     this.meleeNotice = undefined;

@@ -370,6 +370,21 @@ export const SANDBOX_SCENARIOS: readonly SandboxScenarioConfig[] = [
       fieldEquipment: false,
     },
   },
+  {
+    id: 'unarmed',
+    name: '赤手空拳',
+    tag: '徒手 1v1',
+    desc: '单人对练。左键或 V 出拳，空格格挡，精防后靠近按 F 反踢。徒手防御仍会损失生命。',
+    seed: 17,
+    roomId: 'narrow_corridor',
+    restrainedTorsoPush: false,
+    props: [],
+    enemies: [{ specId: 'infected', source: 'classic', distance: 3.2 }],
+    loadout: {
+      weapons: [], attachments: [], ammo: {}, consumables: {},
+      hp: 100, maxHp: 100, knife: 0, fieldEquipment: false,
+    },
+  },
 ];
 
 export function createSandboxCatalog(cols = 16, rows = 10): GridCaseCatalog {
@@ -646,7 +661,7 @@ export function buildSandboxArena(
     fieldEquipment: scenario.loadout.fieldEquipment,
     hp: Math.max(1, Math.round(scenario.loadout.hp)),
     maxHp: Math.max(1, Math.round(scenario.loadout.maxHp)),
-    knife: Math.max(0, Math.round(scenario.loadout.knife)),
+    knife: built.placedWeapons.length ? Math.max(0, Math.round(scenario.loadout.knife)) : 0,
   });
 
   return {

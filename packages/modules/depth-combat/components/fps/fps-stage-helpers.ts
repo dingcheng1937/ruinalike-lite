@@ -135,7 +135,7 @@ export interface FpsRenderCanvasContext {
   knifeSlashTimer?: number;
   reactions?: import('./melee-feedback').MeleeFeedback['reactions'];
   meleePose?: { remaining:number; heavy:boolean; charging:boolean };
-  fists?: boolean;
+  fists?: { hand: -1 | 1; missed: boolean };
   firearm?: FirearmMotion;
   knifeThrustProgress?: number;
   worldW?: number;
@@ -1019,7 +1019,11 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     // Both hands are pinned. Do not fall back to a different weapon sheet.
     nextMuzzle = { x: width / 2, y: height };
   } else if (ctx.fists) {
-    drawFists(spriteCtx, width, height, !!engine.tactical?.guardHeld, ctx.knifeSlashTimer ?? 0);
+    wrist = drawFists(spriteCtx, width, height, {
+      ...ctx.fists, guarding: !!engine.tactical?.guardHeld,
+      remaining: ctx.meleePose?.remaining ?? 0, reduced: !!ctx.reducedMotion, impact,
+    });
+    wrist.y += dy;
     nextMuzzle = { x: width / 2, y: height };
   } else if (ctx.meleePose && (ctx.meleePose.charging || ctx.meleePose.remaining > 0 ||
       engine.tactical?.guardHeld || w.paradigm==='melee')) {
@@ -1135,10 +1139,6 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       });
       overlayCtx.restore();
     } else if (engine.corridor) {
-      if (!wrist && ctx.fists) {
-        const held = !!engine.tactical.guardHeld;
-        wrist = {x: width/2 + height*(held ? .24 : .45), y: height*(held ? .79 : .94),tilt:-.15};
-      }
       const fallback = {
         x: ctx.resource ? grip.x + 145 : width * .78,
         y: height * .92,

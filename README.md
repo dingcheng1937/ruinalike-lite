@@ -22,7 +22,8 @@ Windows 也可直接双击 [启动游戏.bat](启动游戏.bat)。
 
 ### URL 直达参数
 
-- `http://127.0.0.1:5178/?scenario=p2r_opening&seed=17`（6 套预设：`p2r_opening`、`p2r_crossbow_pistol`、`p1_melee_squad`、`firearms_parts`、`elite_pressure`、`elemental_scifi`）
+- [赤手空拳对练](http://127.0.0.1:5178/?scenario=unarmed)　左键或 V 交替出拳，空格格挡或精防，精防后近身按 F 反踢。徒手防御仍会掉血。F2 可卸下最后一把武器，或选取武器继续对比。
+- `http://127.0.0.1:5178/?scenario=p2r_opening&seed=17`（其余 6 套预设：`p2r_opening`、`p2r_crossbow_pistol`、`p1_melee_squad`、`firearms_parts`、`elite_pressure`、`elemental_scifi`）
 - `http://127.0.0.1:5178/?drill=yard`（5 区近战演武场）
 - `http://127.0.0.1:5178/?drill=parts` / `?drill=firearms` / `?drill=squad&kit=melee&room=wide_hall`
 
