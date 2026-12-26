@@ -1014,7 +1014,7 @@ export function drawEnemyTacticalHud(
   if (opts.chargeMs > 0 && opts.downMs <= 0 && opts.windupMs > 0) {
     const gy = top - 11;
     const gw = bw;
-    const yellowRatio = Math.max(0.12, Math.min(0.6, opts.perfectMs / opts.windupMs));
+    const yellowRatio = Math.max(0.12, Math.min(0.75, opts.perfectMs / opts.windupMs));
     const fill = Math.max(0, Math.min(1, opts.chargeMs / opts.windupMs));
     ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
     ctx.fillRect(left, gy, gw, 7);

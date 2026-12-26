@@ -586,7 +586,9 @@ try {
   const pStart = (await advance(0)).knife;
   const pReady = await waitWindupStart();
   const windupMs = pReady.enemies[0].attack?.windupMs ?? 560;
-  await advance(Math.max(0, windupMs - pReady.enemies[0].chargeMs - 140));
+  const yellow = await advance(Math.max(0, windupMs - pReady.enemies[0].chargeMs - 220));
+  assert.ok(yellow.enemies[0].parryWindow, 'the tactical window already opens before 185 ms');
+  await advance(80);
   await page.screenshot({ path: path.join(runDir, 'near.png') });
   await page.keyboard.press('Space');
   const pAfter = await advance(200);

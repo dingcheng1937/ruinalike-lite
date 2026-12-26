@@ -179,6 +179,7 @@ const stageSize = ref({ width: 960, height: 640 });
 const baseScale = ref(1);
 const record = ref<SavedRunRecord>(loadRecord());
 let impact: {source?: string; kind: string; side: string; height: string; timer: number} | undefined;
+let damageArc: { side: 'left' | 'center' | 'right'; timer: number } | undefined;
 let kickTimer = 0;
 let knifeSlashTimer = 0;
 let meleeDuration = .2;
@@ -425,6 +426,7 @@ function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: numb
     juice,
     applyResourceRefunds: true,
     respectJuiceToggles: true,
+    onDamageArc: side => { damageArc = { side, timer: .32 }; },
   });
 }
 
@@ -541,6 +543,7 @@ function startDrill(mode: number, station = 0, keep = false) {
 
 function startRunCombat(): void {
   impact = undefined;
+  damageArc = undefined;
   fallAge.clear();
   meleeFeedback.reset();
   impactCamera.trauma = 0;
@@ -1149,6 +1152,7 @@ function tickFrame(now: number): void {
   // Result screens release the mouse while the last hit and fall finish playing.
   const rawDt = (!pointer.ready() && !currentCombat()?.outcome) || locked ? 0 : frameDt;
   if (impact && !pauseCaseOpen.value) impact.timer = Math.max(0, impact.timer - rawDt);
+  if (damageArc && !pauseCaseOpen.value && (damageArc.timer -= rawDt) <= 0) damageArc = undefined;
   if (kickTimer > 0 && !pauseCaseOpen.value) kickTimer = Math.max(0, kickTimer - rawDt);
   if (!pauseCaseOpen.value) {
     const freeMs = meleeFeedback.advance(rawDt*1000);
@@ -1464,6 +1468,7 @@ function tickFrame(now: number): void {
         lastMuzzle,
         lockedEnemyUids,
         impact,
+        damageArc,
         fallAge,
         kickTimer,
         knifeSlashTimer,
@@ -1984,7 +1989,7 @@ onMounted(() => {
               outcome: c.outcome,
               interaction: c.interaction ? {kind:c.interaction.kind,ms:c.interaction.ms} : null,
               cover: c.corridor?.boxes.map(b=>[b.bay,c.corridor!.integrity(b.bay)]),
-              impact, drill: props.drill, room: c.room,
+              impact, damageArc, drill: props.drill, room: c.room,
               mouseMode: mouseMode.value,
               lookSensitivity: lookSensitivity(c.activeWeapon),
               remainingEnemies: c.outcome === 'evacuated' ? c.buildBattleReport().remainingEnemies : undefined,

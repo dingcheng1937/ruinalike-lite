@@ -1,5 +1,6 @@
 import { actionGeometry, BEND, FOLLOW, LIFT, REACH } from '../hud/action-frames.ts';
 import type { ArenaEnemy } from '../../engine/fps-arena-types.ts';
+import { attackWindupMs } from '../../engine/fps-arena-engine.ts';
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 export const FALL_SECONDS = .58;
@@ -30,7 +31,7 @@ export function enemyMotion(e: ArenaEnemy, fallAge?: number, corridor = false) {
   const hand = e.recentHitPart === 'hand';
   const charge = e.chargeMs > 0;
   const attack = e.tacticalAttack;
-  const duration = attack?.windupMs ?? e.spec.windupMs;
+  const duration = attackWindupMs(e);
   const kind = attack?.windupKind;
   const grab = kind === 'grab' || attack?.isGrab;
   const heavy = kind === 'heavy';
@@ -114,7 +115,7 @@ export function enemyMotion(e: ArenaEnemy, fallAge?: number, corridor = false) {
     angle += 1.4 * impact + .55 * recovery + sweep * .57;
   } else if (e.winceMs && (head || hand)) {
     pose = 2;
-  } else if (e.aiState === 'approach' && !e.waiting && e.restMs <= 0) {
+  } else if (e.aiState === 'approach' && !e.waiting && !e.frozenTimer && e.restMs <= 0) {
     // Transfer weight to the planted foot, then drag the trailing foot through.
     const phase = e.walkPhase ?? 0;
     const weight = e.walkWeight ?? 0;
