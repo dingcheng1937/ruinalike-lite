@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { TacticalPlayer, createEnemyAttack } from '../packages/combat-core/tactical.ts';
 import { strikeMotion } from '../packages/modules/depth-combat/components/fps/close-combat.ts';
@@ -11,6 +12,8 @@ import {
   ENEMY_SPECS,
   PART_DRILL_THROWER,
   FpsArenaEngine,
+  Re4ArenaEngine,
+  attackWindupMs,
 } from '../packages/modules/depth-combat/engine/fps-arena-engine.ts';
 import { createFpsRunCatalog } from '../packages/modules/depth-combat/engine/fps-run-catalog.ts';
 import {
@@ -1500,4 +1503,31 @@ test('yaw, tip distance and depleted guard respect contact geometry', () => {
   c.knife = 0;
   e.distance = 1.55;
   assert.equal(c.triggerQuickKnife()[0].dmg,5);
+});
+
+test('parry HUD window and engine contact window share one source of truth', () => {
+  const combat = createEncounter(0);
+  const foe = combat.enemies[0];
+  const windup = attackWindupMs(foe);
+  const perfect = combat.enemyPerfectWindowMs(foe);
+  assert.ok(perfect > 185, 'tactical parry window must be the equipped melee parry window');
+
+  foe.chargeMs = windup - perfect - 1;
+  assert.equal(combat.isEnemyInYellowWindow(foe), false);
+  assert.equal(combat.meleeGlint(foe), 0);
+
+  foe.chargeMs = windup - perfect + 1;
+  assert.equal(combat.isEnemyInYellowWindow(foe), true);
+  assert.ok(combat.meleeGlint(foe) > 0, 'glint must open with the actual parry window');
+
+  const legacy = new Re4ArenaEngine(createFpsRunCatalog(), 'near', 'rpd_case');
+  const attackFoe = legacy.enemies[0];
+  assert.equal(legacy.enemyPerfectWindowMs(attackFoe), 185);
+  assert.equal(legacy.enemyPerfectWindowMs({ ...attackFoe, spec: PART_DRILL_THROWER }), 350);
+
+  const view = readFileSync(new URL(
+    '../packages/modules/depth-combat/components/fps/fps-stage-helpers.ts', import.meta.url), 'utf8');
+  assert.equal(view.split('perfectMs: engine.enemyPerfectWindowMs(e)').length - 1, 2);
+  assert.ok(view.includes('windupMs: attackWindupMs(e)'));
+  assert.ok(!view.includes('e.spec.ranged ? 350 : 185'));
 });

@@ -90,7 +90,7 @@ function relativeSide(offset: number): 'left' | 'center' | 'right' {
   return offset < -.16 ? 'left' : offset > .16 ? 'right' : 'center';
 }
 
-function attackWindupMs(e: ArenaEnemy) {
+export function attackWindupMs(e: ArenaEnemy): number {
   return e.tacticalAttack?.windupMs ?? e.spec.windupMs * (e.enraged ? 0.72 : 1);
 }
 
@@ -1388,23 +1388,27 @@ export class FpsArenaEngine {
     return { kind: 'safe', enemyUid: foe.uid, label: '挣脱', color: '#b5e7eb', strikeHeight: 'mid' };
   }
 
+  enemyPerfectWindowMs(e: ArenaEnemy): number {
+    return this.tactical
+      ? this.perfectWindowMs
+      : e.spec.ranged
+        ? this.perfectProjectileMs
+        : this.perfectMeleeMs;
+  }
+
   isEnemyInYellowWindow(e: ArenaEnemy): boolean {
     if (this.guardBrokenMs || this.guardNeedsRelease) return false;
     if (e.smashBay !== undefined || (this.corridor && e.tacticalAttack?.isGrab)) return false;
     if (e.hp <= 0 || e.downMs > 0 || (e.proneMs ?? 0) > 0 || e.chargeMs <= 0 || e.defended) return false;
     if (this.tactical && (e.spec.ranged || !this.canAffordParry)) return false;
     const windup = attackWindupMs(e);
-    const perfectMs = this.tactical
-      ? this.perfectWindowMs
-      : e.spec.ranged
-        ? this.perfectProjectileMs
-        : this.perfectMeleeMs;
+    const perfectMs = this.enemyPerfectWindowMs(e);
     return windup - e.chargeMs <= perfectMs;
   }
 
   meleeGlint(e: ArenaEnemy): number {
     if (e.spec.ranged || !this.isEnemyInYellowWindow(e)) return 0;
-    const elapsed = this.perfectWindowMs - (attackWindupMs(e) - e.chargeMs);
+    const elapsed = this.enemyPerfectWindowMs(e) - (attackWindupMs(e) - e.chargeMs);
     return elapsed >= 0 && elapsed < 120 ? Math.sin(Math.PI * elapsed / 120) : 0;
   }
 

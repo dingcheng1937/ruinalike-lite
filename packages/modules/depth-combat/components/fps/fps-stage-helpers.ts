@@ -9,6 +9,7 @@ import { drawFirearm } from '../hud/firearm-view';
 import { CUT_HANDOFF_MS, enemyMotion, FALL_SECONDS, liftedWeaponPoint } from './enemy-motion';
 import { rotateAnchor, sceneFor, type DrillView } from './drill-view';
 import type { ArenaEnemy, ArenaEnvProp, ArenaEvent, ArenaIncomingAxe, FpsArenaEngine } from '../../engine/fps-arena-engine';
+import { attackWindupMs } from '../../engine/fps-arena-engine';
 import {
   computeEffectiveSpread,
   screenToWorld,
@@ -184,9 +185,9 @@ export function enemyToHudShape(e: ArenaEnemy, engine: FpsArenaEngine): HudEnemy
     pursuing: false,
     defended: !!e.defended,
     charge: e.chargeMs,
-    perfectMs: e.spec.ranged ? 350 : 185,
+    perfectMs: engine.enemyPerfectWindowMs(e),
     yellow: engine.isEnemyInYellowWindow(e),
-    windup: e.spec.windupMs,
+    windup: attackWindupMs(e),
     executable: engine.getExecutionTarget()?.uid === e.uid,
     parts: parts.map((part) => ({ part, x: 0.5, y: 0.45 })),
   };
@@ -1244,8 +1245,8 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       shieldHp: e.shieldHp,
       maxShield: e.spec.maxShield,
       chargeMs: e.chargeMs,
-      windupMs: e.spec.windupMs * (e.enraged ? 0.72 : 1),
-      perfectMs: e.spec.ranged ? 350 : 185,
+      windupMs: attackWindupMs(e),
+      perfectMs: engine.enemyPerfectWindowMs(e),
       inYellow: engine.isEnemyInYellowWindow(e),
       downMs: e.downMs,
       frozen: e.frozenTimer > 0,
