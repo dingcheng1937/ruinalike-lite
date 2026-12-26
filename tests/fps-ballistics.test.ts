@@ -104,6 +104,38 @@ test('Spectrum railgun needs an explicit trigger and never charges just by aimin
   step('primary');
   assert.ok(step('released').firedRailCharge > 0.25);
   assert.equal(step('released').firedRailCharge, 0);
+  state.heat = 100;
+  state.overheated = true;
+  step('primary');
+  assert.equal(state.railCharge, 0);
+  state.overheated = false;
+  state.fireCooldown = 1;
+  step('primary');
+  assert.equal(state.railCharge, 0);
+});
+
+test('sustained frost stops mana regeneration and a meteor requires a full cast', () => {
+  const state = createFpsAimState();
+  const step = (id: string, trigger: 'primary' | 'alternate' | 'released') =>
+    stepFpsAim(state, V2_SPECTRUM_WEAPONS.find(w => w.id === id)!, FPS_JUICE_PRESETS.tactical,
+      { mouseX: 320, mouseY: 220, mouseDown: trigger === 'primary', rmbActive: true,
+        shiftDown: false, trigger }, .05,
+      { width: 1280, height: 720, worldW: 1280, worldH: 720, baseScale: 1 }, { allowAds: true });
+  state.mana = 50;
+  step('frost_prism', 'primary');
+  assert.equal(state.mana, 50);
+  step('frost_prism', 'released');
+  assert.ok(state.mana > 50);
+  state.mana = 26;
+  step('fire_tome', 'alternate');
+  assert.equal(state.fireCharge, 0);
+  state.mana = 28;
+  state.fireCooldown = .5;
+  step('fire_tome', 'alternate');
+  assert.equal(state.fireCharge, 0);
+  state.fireCooldown = 0;
+  step('fire_tome', 'alternate');
+  assert.ok(state.fireCharge > 0);
 });
 
 test('RE4R dynamic crosshair focus and attachment mapping (laser/speed_loader/choke)', () => {

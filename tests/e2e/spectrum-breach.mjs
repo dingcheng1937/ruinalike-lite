@@ -296,6 +296,11 @@ try {
   await page.mouse.up();
   await stepCombat(30);
   assert.equal((await readCombat()).stats.shotsFired, 1);
+  assert.ok((await readCombat()).heat > 0);
+  await page.mouse.down();
+  await stepCombat(100);
+  assert.equal((await readCombat()).railCharge, 0, 'cannot restart a charge during cooldown');
+  await page.mouse.up();
   await page.keyboard.press('Digit2');
   assert.equal((await readCombat()).reticle, null);
   await stepCombat(500);
@@ -312,6 +317,52 @@ try {
   await stepCombat(450);
   assert.equal((await readCombat()).beamActive, false);
   await page.mouse.up();
+  await page.mouse.up({ button: 'right' });
+
+  // The elemental preset uses the same combat view and resource clock.
+  await page.goto(url, { waitUntil: 'networkidle' });
+  await page.getByTestId('title-mode-classic').click();
+  await page.getByTestId('title-preset-elemental_combo').click();
+  await page.getByTestId('spectrum-start-run').click();
+  await page.getByTestId('run-start-combat').click();
+  await page.getByTestId('run-combat').waitFor();
+  await stepCombat(16);
+  await lockMouse(page);
+  assert.equal((await readCombat()).activeWeaponId, 'frost_prism');
+  await page.mouse.down({ button: 'right' });
+  await stepCombat(650);
+  await page.mouse.down();
+  await stepCombat(350);
+  const ice = await readCombat();
+  assert.ok(ice.beamActive && ice.mana < 97);
+  await page.screenshot({ path: path.join(runDir, 'frost-beam.png') });
+  await page.mouse.up();
+  await stepCombat(400);
+  const restored = await readCombat();
+  assert.ok(!restored.beamActive && restored.mana > ice.mana);
+  await page.keyboard.down('Shift');
+  await fireMouse(page);
+  const lance = await readCombat();
+  assert.equal(restored.mana - lance.mana, 12, 'the preset coil reduces the 16 mana lance by 22%');
+  assert.ok(lance.fireCooldown > 0 && lance.projectiles > 0);
+  await fireMouse(page);
+  assert.equal((await readCombat()).mana, lance.mana, 'no second cast during cooldown');
+  await page.keyboard.up('Shift');
+  await page.mouse.up({ button: 'right' });
+  await page.keyboard.press('Digit2');
+  await page.mouse.down({ button: 'right' });
+  await stepCombat(900);
+  assert.equal((await readCombat()).activeWeaponId, 'fire_tome');
+  await page.keyboard.down('Shift');
+  await page.mouse.down();
+  await stepCombat(400);
+  const casting = await readCombat();
+  await page.mouse.up();
+  await stepCombat(17);
+  const meteor = await readCombat();
+  assert.equal(casting.mana - meteor.mana, 28);
+  assert.ok(meteor.fireCooldown > 0 && meteor.projectiles > 0);
+  await page.keyboard.up('Shift');
   await page.mouse.up({ button: 'right' });
 
   // 7. Run the nine corridor drills with a deterministic clock.
