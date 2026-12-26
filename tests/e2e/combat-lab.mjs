@@ -72,7 +72,8 @@ try {
   });
   await waitForServer(url);
 
-  browser = await chromium.launch();
+  // The Windows headless shell may fail to create a WebGL context for the post-fx checks.
+  browser = await chromium.launch(process.platform === 'win32' ? { channel: 'chromium' } : {});
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
   page.on('console', (message) => {
@@ -431,6 +432,15 @@ try {
   await page.goto(url + 'fps-run', { waitUntil: 'networkidle' });
   await page.getByTestId('run-prep').waitFor({ state: 'visible', timeout: 5000 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.equal(await page.evaluate(() => window.__fpsRunDebug().mode), 'extraction');
+  assert.ok(await page.getByTestId('run-quick-starter').isVisible());
+  assert.equal(await page.getByTestId('run-preset-precision_exec').count(), 0);
+
+  // Blueprints, the laser preset and the Stage 1 barrel belong to the classic run.
+  await page.goto(url + 'fps-run?classic', { waitUntil: 'networkidle' });
+  await page.getByTestId('run-prep').waitFor({ state: 'visible', timeout: 5000 });
+  assert.equal(await page.evaluate(() => window.__fpsRunDebug().mode), 'classic');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.getByTestId('run-preset-precision_exec').click();
   await page.getByTestId('kit-recipes').click();
   await page.getByTestId('run-craft-craft_shield').click();
@@ -576,7 +586,7 @@ try {
 
   const summary = {
     runId,
-    routes: ['hud-sandbox', 'hud-sandbox?live=mixed', 'hud-sandbox?live', '?track', 'melee-range', 'gun-range', 'range', 're4-arena', 'fps-run'],
+    routes: ['hud-sandbox', 'hud-sandbox?live=mixed', 'hud-sandbox?live', '?track', 'melee-range', 'gun-range', 'range', 're4-arena', 'fps-run', 'fps-run?classic'],
     errors,
     serverLog: serverLog.trim(),
   };
