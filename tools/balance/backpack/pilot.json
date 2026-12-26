@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "route": ["armory", "blackmarket", "armory", "safehouse"],
+  "search": [17, 8, 9, 31, 57, 73],
+  "verify": [42, 91, 106, 123, 223, 301],
+  "strategies": ["crossbow", "melee"],
+  "layout": {
+    "crossbow": [0, 0, 0],
+    "simple_knife": [0, 2, 0],
+    "piercer": [1, 3, 0],
+    "bolt": [2, 3, 0],
+    "durable_grip": [1, 2, 2],
+    "speed_loader": [2, 2, 3],
+    "offRotation": 0
+  },
+  "cases": [
+    {
+      "id": "iron",
+      "label": "木条束与铁片用来制矢还是修理",
+      "mode": "material",
+      "choice": "direct",
+      "references": ["whetstone", "hero-sword", "stone", "wooden-buckler"],
+      "options": ["knife", "piercer", "crossbow"],
+      "goal": { "metric": "damage", "range": [0, 100] },
+      "guards": [
+        { "metric": "damage", "direction": "increase", "tolerance": 0 },
+        { "metric": "emergency", "direction": "increase", "tolerance": 0 }
+      ]
+    },
+    {
+      "id": "aim",
+      "label": "只旋转快速装弹器能否提前第二箭",
+      "mode": "orientation",
+      "choice": "trade",
+      "references": ["fanny-pack", "pan", "spear"],
+      "options": ["miss", "courtyard", "aligned"],
+      "replicate": { "option": "aligned", "seeds": [401, 503, 607, 709, 811, 919] },
+      "goal": { "metric": "followupMs", "range": [0, 2000] },
+      "guards": [
+        { "metric": "damage", "direction": "increase", "tolerance": 0 }
+      ]
+    },
+    {
+      "id": "space",
+      "label": "保留刀柄时是否值得用绿草的格子换装弹器",
+      "mode": "capacity",
+      "choice": "trade",
+      "references": ["leather-bag", "fanny-pack", "health-potion", "piggybank"],
+      "options": ["herb", "loader"],
+      "goal": { "metric": "followupMs", "range": [0, 2000] },
+      "guards": [
+        { "metric": "damage", "direction": "increase", "tolerance": 0 },
+        { "metric": "points", "direction": "decrease", "tolerance": 0 }
+      ]
+    },
+    {
+      "id": "reserve",
+      "label": "中庭射两箭后切刀，能否留足下一房的破甲矢",
+      "mode": "orientation",
+      "choice": "trade",
+      "stopAfterTwo": true,
+      "references": ["fanny-pack", "spear", "leather-bag"],
+      "options": ["miss", "courtyard"],
+      "goal": { "metric": "followupMs", "range": [0, 2000] },
+      "guards": [
+        { "metric": "damage", "direction": "increase", "tolerance": 0 },
+        { "metric": "points", "direction": "decrease", "tolerance": 0 }
+      ]
+    }
+  ]
+}

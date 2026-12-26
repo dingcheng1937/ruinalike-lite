@@ -4,17 +4,17 @@ import { keyOf, metrics, type Report } from './search.ts';
 import { CHOICES, quantity, type Trial, type Setup, type Choice } from './trial.ts';
 
 type Cell = string | number | null | undefined;
-const choices = { direct: '直接拿矢', trade: '军用盘换盒', keep: '留盘撤离' };
-const styles = { crossbow: '弓弩优先', melee: '近战为主' };
+export const choices = { direct: '直接拿矢', trade: '军用盘换盒', keep: '留盘撤离' };
+export const styles = { crossbow: '弓弩优先', melee: '近战为主' };
 const supply = { fixed: '固定', refill: '补给' };
-const outcome = {
+export const outcome = {
   extracted: '安全撤离',
   kia: '阵亡',
   timeout: '超时',
   classic_win: '通关',
   deep_extracted: '深层撤离',
 };
-function fmt(v: Cell) {
+export function fmt(v: Cell) {
   if (v == null) return '—';
   if (typeof v === 'number') return String(Number(v.toFixed(2)));
   return v
@@ -23,18 +23,18 @@ function fmt(v: Cell) {
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;');
 }
-function table(header: string[], rows: Cell[][]) {
+export function table(header: string[], rows: Cell[][]) {
   const line = (cells: Cell[]) => '| ' + cells.map(fmt).join(' | ') + ' |';
   return [line(header), line(header.map(() => '---')), ...rows.map(line)].join('\n');
 }
-const mean = (values: (number | null)[]) => {
+export const mean = (values: (number | null)[]) => {
   const data = values.filter((x): x is number => x !== null);
   return data.length ? data.reduce((s, x) => s + x, 0) / data.length : null;
 };
 function average(trials: Trial[], metric: Metric) {
   return mean(trials.map((t) => metrics(t)[metric]));
 }
-const ratio = (group: Trial[]) => group.filter((t) => t.won).length + '/' + group.length;
+export const ratio = (group: Trial[]) => group.filter((t) => t.won).length + '/' + group.length;
 const seconds = (ms: number | null) => (ms === null ? null : ms / 1000);
 const setupTitle = (s: Setup) =>
   '#' + s.seed + ' · ' + styles[s.strategy] + ' · ' + choices[s.choice] + ' · ' + supply[s.supply];
@@ -147,7 +147,7 @@ export function formatCatalog(c: ReturnType<typeof readCatalog>) {
   );
 }
 
-function goalText(study: Study) {
+export function goalText(study: Pick<Study, 'goal' | 'guards'>) {
   const { goal } = study;
   if (!goal) return '未设置目标，只展示对照结果。';
   const [lo, hi] = goal.range;

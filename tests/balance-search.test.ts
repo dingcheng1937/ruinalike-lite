@@ -41,6 +41,7 @@ const measurements: Metrics = {
   emergency: 0,
   attacks: 10,
   courtyardThreatMs: 2000,
+  followupMs: 2150,
 };
 function obs(
   seed: number,

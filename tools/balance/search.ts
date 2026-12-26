@@ -12,6 +12,7 @@ export const keyOf = (s: Setup) => [s.seed, s.strategy, s.choice, s.supply].join
 
 export function metrics(t: Trial): Metrics {
   const mid = t.rooms[2];
+  const bolts = mid?.shots.filter((s) => s.weapon === 'crossbow');
   const sum = (f: (r: Trial['rooms'][number]) => number) => t.rooms.reduce((n, r) => n + f(r), 0);
   return {
     unused: t.won ? quantity(t.end, 'piercer') : null,
@@ -28,6 +29,7 @@ export function metrics(t: Trial): Metrics {
     emergency: sum((r) => Number(!!r.emergency)),
     attacks: sum((r) => r.attacks.filter((a) => a.target === 'player').length),
     courtyardThreatMs: mid?.attacks.find((a) => a.target === 'player')?.ms ?? null,
+    followupMs: bolts && bolts.length > 1 ? bolts[1].ms - bolts[0].ms : null,
   };
 }
 
@@ -55,7 +57,11 @@ export interface Finding {
 const distance = (n: number, [lo, hi]: [number, number]) => Math.max(lo - n, 0, n - hi);
 
 /** Compare the same seeds, route and inputs before aggregating. No discarded losses or imputed zero times. */
-export function compare(study: Study, control: Observation[], samples: Observation[]) {
+export function compare(
+  study: Pick<Study, 'goal' | 'guards'>,
+  control: Observation[],
+  samples: Observation[],
+) {
   const reference = new Map(control.map((t) => [keyOf(t.setup), t]));
   const seen = new Set<string>();
   const seeds = new Set<number>();
@@ -159,19 +165,34 @@ export function select(original: number, candidates: Candidate[]) {
     )[0]?.value;
 }
 
-function verdict(
-  original: number,
-  selected: number | undefined,
+export function verdict(
+  original: number | string,
+  selected: number | string | undefined,
   check: Evaluation | undefined,
   hasGoal: boolean,
 ) {
   if (!hasGoal) return { state: 'diagnostic', note: '未设目标，仅供比较' } as const;
+  const layout = typeof original === 'string';
   if (selected === undefined)
-    return { state: 'abstain', note: '没有通过全部条件的候选，暂不改值' } as const;
-  if (!check?.eligible) return { state: 'abstain', note: '复核未通过，暂不改值' } as const;
-  if (selected === original) return { state: 'keep', note: '现值已满足目标，保留原值' } as const;
+    return {
+      state: 'abstain',
+      note: layout ? '没有方案通过全部条件，暂不推荐' : '没有通过全部条件的候选，暂不改值',
+    } as const;
+  if (!check?.eligible)
+    return {
+      state: 'abstain',
+      note: layout ? '复核未通过，暂不推荐' : '复核未通过，暂不改值',
+    } as const;
+  if (selected === original)
+    return {
+      state: 'keep',
+      note: layout ? '对照已满足目标，保留对照' : '现值已满足目标，保留原值',
+    } as const;
   if (!check.referenceGap)
-    return { state: 'abstain', note: '复核未显示相对现值的优势，暂不改值' } as const;
+    return {
+      state: 'abstain',
+      note: layout ? '复核未显示相对对照的优势，暂不推荐' : '复核未显示相对现值的优势，暂不改值',
+    } as const;
   return { state: 'review', note: '候选 ' + selected + ' 通过复核，待人工确认' } as const;
 }
 

@@ -7,6 +7,10 @@ import { experimentSchema } from './config.ts';
 import { formatCatalog, formatReplay, formatReport } from './report.ts';
 import { runExperiment } from './search.ts';
 import { runTrial, type Setup } from './trial.ts';
+import { parseBackpack } from './backpack/config.ts';
+import { readReference } from './backpack/reference.ts';
+import { formatBackpack } from './backpack/report.ts';
+import { runBackpack } from './backpack/study.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const destination = resolve(here, '../../artifacts/reports/roguelite-balance');
@@ -20,6 +24,9 @@ const HELP = [
   'pnpm balance -- --replay 17/crossbow/trade/fixed  复跑一次现值',
   'pnpm balance -- --case box --replay 17/crossbow/trade/fixed --value 2',
   '默认案例为 box、crossbow、shield。复跑格式为 种子/打法/首房选择/补给策略。',
+  'pnpm balance -- --backpack                        试算材料、朝向与占格',
+  'pnpm balance -- --backpack --case aim --replay 17/crossbow/trade/fixed',
+  '背包案例为 iron、aim、space、reserve，可用 --config 指定背包试验 JSON。',
 ].join('\n');
 
 function replaySetup(input: string): Setup {
@@ -39,12 +46,45 @@ function replaySetup(input: string): Setup {
   return { seed, strategy, choice, supply };
 }
 
+function backpack(config?: string, id?: string, replay?: string) {
+  if (replay && !id) throw new Error('背包复跑需用 --case 选择一个案例');
+  const ref = readReference();
+  const path = config ? resolve(config) : join(here, 'backpack', 'pilot.json');
+  const cfg = parseBackpack(JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, '')), ref);
+  if (id) {
+    cfg.cases = cfg.cases.filter((c) => c.id === id);
+    if (!cfg.cases.length) throw new Error('未找到背包案例 ' + id);
+  }
+  const result = runBackpack(cfg, replay ? replaySetup(replay) : undefined);
+  const folder = resolve(
+    here,
+    '../../artifacts/reports/backpack-design',
+    config ? 'custom' : '',
+    id ? 'case-' + id : '',
+    replay ? 'replay' : '',
+  );
+  const snapshot = join(folder, 'experiment.json');
+  const arg = config ? '--config ' + relative(process.cwd(), snapshot).replaceAll('\\', '/') : '';
+  const report = formatBackpack(result, ref, arg);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(snapshot, JSON.stringify(cfg, null, 2) + '\n');
+  writeFileSync(
+    join(folder, 'details.json'),
+    JSON.stringify({ format: 1, reference: ref.version, ...result }) + '\n',
+  );
+  writeFileSync(join(folder, 'report.md'), report);
+  console.log('已完成背包试算 ' + result.total + ' 局。正式数值未变。');
+  for (const s of result.studies) console.log(s.study.id + ' · ' + s.decision.note);
+  console.log('报告 ' + relative(process.cwd(), join(folder, 'report.md')));
+}
+
 function main(args: string[]) {
   const { values: v } = parseArgs({
     args: args[0] === '--' ? args.slice(1) : args,
     options: {
       help: { type: 'boolean', short: 'h' },
       catalog: { type: 'boolean' },
+      backpack: { type: 'boolean' },
       config: { type: 'string' },
       case: { type: 'string' },
       replay: { type: 'string' },
@@ -58,6 +98,11 @@ function main(args: string[]) {
     return;
   }
   if (Object.values(v).some((val) => val === '')) throw new Error('参数不能为空');
+  if (v.backpack) {
+    if (v.catalog || v.target || v.hits || v.value)
+      throw new Error('背包方案不能叠加目录查询或数值候选');
+    return backpack(v.config, v.case, v.replay);
+  }
   const catalog = readCatalog();
   if (v.catalog || v.target || v.hits) {
     if (v.config || v.case || v.replay || v.value) throw new Error('请分开使用目录查询与试算参数');

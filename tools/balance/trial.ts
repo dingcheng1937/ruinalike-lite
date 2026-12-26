@@ -14,7 +14,9 @@ import {
 import { SURVIVAL_REPAIR_SPEC } from '../../packages/modules/depth-combat/engine/fps-run-catalog.ts';
 import type { CaseInstance } from '../../packages/shared/case/engine/case-board.ts';
 import type { Variant } from './config.ts';
-import { playBattle, type Strategy } from './combat.ts';
+import { playBattle, type ActionLog, type Strategy } from './combat.ts';
+import type { Plan } from './backpack/config.ts';
+import { inspectLayout, stageLayout, usesLoader } from './backpack/layout.ts';
 
 export const CHOICES = ['direct', 'trade', 'keep'] as const;
 export type Choice = (typeof CHOICES)[number];
@@ -83,13 +85,16 @@ function craft(run: FpsRunController, recipe: string) {
   if (!result.ok) throw new Error(recipe + ' 合成失败 ' + result.reason);
 }
 
-function prepare(run: FpsRunController, setup: Setup, room: number) {
+type Repair = { id: string; material: string; gain: number; capacity: number };
+function prepare(run: FpsRunController, setup: Setup, room: number, plan?: Plan) {
   const b = run.board;
   const actions: string[] = [];
+  const repairs: Repair[] = [];
+  let space: ReturnType<typeof stageLayout> | undefined;
   if (room === 1) {
     const starter = run.quickCraftStarterGear();
     if (!starter.ok) throw new Error(starter.note);
-    return [starter.note];
+    return { actions: [starter.note], repairs, space };
   }
 
   if (room === 2) {
@@ -101,34 +106,48 @@ function prepare(run: FpsRunController, setup: Setup, room: number) {
     actions.push('craft_crossbow');
     equip(run, 'sticks');
     // One bolt left: craft a pair. None: preserve the scrap and barter the second drive after combat.
-    const extra = setup.supply === 'refill' && quantity(inventory(run), 'piercer') === 1;
+    const extra = plan
+      ? plan.option === 'piercer'
+      : setup.supply === 'refill' && quantity(inventory(run), 'piercer') === 1;
     if (extra) equip(run, 'scrap');
     const recipe = extra ? 'craft_piercer' : 'craft_bolt';
     craft(run, recipe);
     actions.push(recipe);
     for (const id of ['simple_knife', 'green_herb']) equip(run, id);
   }
-  // Keep weapon and ammunition priorities identical for both combat policies.
-  for (const i of b.placed) {
-    if (!['crossbow', 'simple_knife', 'green_herb', 'piercer', 'bolt'].includes(i.id)) move(run, i);
+  if (plan && room >= 3 && usesLoader(plan)) {
+    space = stageLayout(run, plan, room, actions);
+  } else {
+    // Keep weapon and ammunition priorities identical for both combat policies.
+    for (const i of b.placed) {
+      if (!['crossbow', 'simple_knife', 'green_herb', 'piercer', 'bolt'].includes(i.id))
+        move(run, i);
+    }
+    for (const id of ['piercer', 'bolt']) {
+      for (const item of b.tray.filter((i) => i.id === id)) move(run, item);
+    }
   }
-  for (const id of ['piercer', 'bolt']) {
-    for (const item of b.tray.filter((i) => i.id === id)) move(run, item);
-  }
-  const blade = b.placed.find((i) => i.id === 'simple_knife');
-  const repair = SURVIVAL_REPAIR_SPEC.simple_knife;
-  if (
-    blade &&
-    (blade.durability ?? 0) <= repair.max - repair.gain &&
-    quantity(inventory(run), repair.mat)
-  ) {
-    const repaired = run.repairWeaponWithMaterial(blade.uid);
+  const priorities = plan?.option === 'crossbow' ? ['crossbow', 'simple_knife'] : ['simple_knife'];
+  for (const id of priorities) {
+    const item = b.placed.find((i) => i.id === id);
+    const repair = SURVIVAL_REPAIR_SPEC[id];
+    const prior = item?.durability ?? 0;
+    const threshold = id === 'crossbow' ? 1 : repair.gain;
+    if (!item || prior > repair.max - threshold || !quantity(inventory(run), repair.mat)) continue;
+    const repaired = run.repairWeaponWithMaterial(item.uid);
     if (!repaired.ok) throw new Error(repaired.note);
     actions.push(repaired.note);
+    repairs.push({
+      id,
+      material: repair.mat,
+      gain: item.durability! - prior,
+      capacity: repair.gain,
+    });
+    break;
   }
   const error = checkKitLayout(b, b.snapshotLayout());
   if (error) throw new Error(error);
-  return actions;
+  return { actions, repairs, space };
 }
 
 function box(offers: ShopOffer[]) {
@@ -224,8 +243,8 @@ function advance(
   return { ...balance, drives: held, beforeRoute, after: inventory(run) };
 }
 
-function fight(run: FpsRunController, setup: Setup, room: number, variant?: Variant) {
-  const actions = prepare(run, setup, room);
+function fight(run: FpsRunController, setup: Setup, room: number, variant?: Variant, plan?: Plan) {
+  const { actions, repairs, space } = prepare(run, setup, room, plan);
   const p = variant?.parameter;
   if (p?.kind === 'enemy' && variant) {
     // Early room specs can be shared references. Replace only the local wave's matching entries.
@@ -249,7 +268,15 @@ function fight(run: FpsRunController, setup: Setup, room: number, variant?: Vari
   const ammo = arena.slots.some((s) => s.key === 'crossbow')
     ? arena.activeSpecs.crossbow.caseAmmoId
     : undefined;
-  const combat = playBattle(arena, setup.strategy, room);
+  const layout = plan && space ? inspectLayout(arena, plan, space) : undefined;
+  const trace: ActionLog | undefined = plan ? { reloaded: [], canceled: [], healed: 0 } : undefined;
+  const combat = playBattle(
+    arena,
+    setup.strategy,
+    room,
+    undefined,
+    trace ? { log: trace, stopAfterTwo: plan?.stopAfterTwo } : undefined,
+  );
   // Capture before completeCombat adds milestone rewards such as the four 9mm rounds.
   const after = inventory(run);
   const { net, wear } = inventoryDelta(before, after);
@@ -264,6 +291,7 @@ function fight(run: FpsRunController, setup: Setup, room: number, variant?: Vari
     mutator: run.nextWave.mutator,
     enemies,
     actions,
+    ...(trace ? { pack: { layout, repairs, trace } } : {}),
     startHp,
     hp: arena.hp,
     emergency: run.emergencyNote,
@@ -282,7 +310,9 @@ function fight(run: FpsRunController, setup: Setup, room: number, variant?: Vari
   };
 }
 
-export function runTrial(setup: Setup, variant?: Variant) {
+export function runTrial(setup: Setup, variant?: Variant, plan?: Plan) {
+  if (plan && (variant || setup.supply !== 'fixed'))
+    throw new Error('背包试验不叠加数值候选或额外补给');
   const p = variant?.parameter;
   const weaponBases =
     p?.kind === 'weapon' && variant
@@ -297,7 +327,7 @@ export function runTrial(setup: Setup, variant?: Variant) {
   const rooms: ReturnType<typeof fight>[] = [];
   const origins = new Map<string, string>();
   for (let room = 1; room <= 5; room++) {
-    const trace = fight(run, setup, room, variant);
+    const trace = fight(run, setup, room, variant, plan);
     rooms.push(trace);
     if (trace.status !== 'victory') break;
     trace.rewards = advance(run, setup, room, variant, origins);

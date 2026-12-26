@@ -38,6 +38,7 @@ export const METRICS = {
   emergency: '应急补给次数',
   attacks: '敌人对玩家起手次数',
   courtyardThreatMs: '中庭首次对玩家起手（毫秒）',
+  followupMs: '中庭简易弩首两箭间隔（毫秒）',
 } as const;
 export type Metric = keyof typeof METRICS;
 const metric = z.enum(Object.keys(METRICS) as [Metric, ...Metric[]]);
@@ -54,7 +55,23 @@ const grid = z
     }
     return Array.from({ length: n }, (_, i) => Number((g.from + i * g.step).toFixed(6)));
   });
-const seeds = z.array(z.int().min(1).max(0x7fffffff)).min(1).max(64).refine(unique, '种子重复');
+export const seeds = z
+  .array(z.int().min(1).max(0x7fffffff))
+  .min(1)
+  .max(64)
+  .refine(unique, '种子重复');
+export const criteria = {
+  goal: z.strictObject({ metric, range: z.tuple([z.number(), z.number()]) }).optional(),
+  guards: z
+    .array(
+      z.strictObject({
+        metric,
+        direction: z.enum(['increase', 'decrease']),
+        tolerance: z.number().nonnegative(),
+      }),
+    )
+    .default([]),
+};
 const study = z
   .strictObject({
     id: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
@@ -71,16 +88,7 @@ const study = z
       .min(1)
       .refine(unique)
       .default(['trade']),
-    goal: z.strictObject({ metric, range: z.tuple([z.number(), z.number()]) }).optional(),
-    guards: z
-      .array(
-        z.strictObject({
-          metric,
-          direction: z.enum(['increase', 'decrease']),
-          tolerance: z.number().nonnegative(),
-        }),
-      )
-      .default([]),
+    ...criteria,
   })
   .transform((s, ctx) => {
     if (s.values !== 'breakpoint') return { ...s, values: s.values };

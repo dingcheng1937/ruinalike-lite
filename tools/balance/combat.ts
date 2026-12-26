@@ -44,12 +44,26 @@ interface AttackStart {
   target: 'player' | 'box';
 }
 
+export interface ActionLog {
+  reloaded: number[];
+  canceled: number[];
+  healed: number;
+  switchReason?: string;
+}
+
 /**
  * Fixed inputs at 20 Hz, engine at 60 Hz. Like the arena mechanics tests we supply an
  * ideal body contact, conditional on facing and unobstructed corridor cover. No synthetic
  * damage, hit chance, refill or victory. This is not the browser's sprite / mouse test.
  */
-export function playBattle(a: FpsArenaEngine, strategy: Strategy, room: number, seconds = 150) {
+export function playBattle(
+  a: FpsArenaEngine,
+  strategy: Strategy,
+  room: number,
+  seconds = 150,
+  probe?: { log: ActionLog; stopAfterTwo?: boolean },
+) {
+  const log = probe?.log;
   const p = a.corridor;
   if (!p?.room) throw new Error('试算需要正式搜打撤走廊');
   const aim = createFpsAimState();
@@ -69,10 +83,15 @@ export function playBattle(a: FpsArenaEngine, strategy: Strategy, room: number, 
   if (near < 0) throw new Error('简易小刀未装入装备盘');
   a.selectSlot(ranged ? long : near);
 
+  function interruptReload() {
+    if (aim.reloading) log?.canceled.push(ms(a));
+    cancelReload(aim);
+  }
+
   function closeIn(foe: ArenaEnemy) {
     if (ranged) {
       ranged = false;
-      cancelReload(aim);
+      interruptReload();
       a.selectSlot(near);
     }
     face(a, foe);
@@ -104,7 +123,7 @@ export function playBattle(a: FpsArenaEngine, strategy: Strategy, room: number, 
     const first = living[0];
     if (!first) return;
     if (a.grabbedByUid) {
-      cancelReload(aim);
+      interruptReload();
       a.struggle();
       return;
     }
@@ -115,7 +134,9 @@ export function playBattle(a: FpsArenaEngine, strategy: Strategy, room: number, 
       guardUntil = 0;
     }
     if (a.hp <= 55 && a.healCount > 0) {
+      const before = a.hp;
       a.useHeal();
+      if (log) log.healed += a.hp - before;
       return;
     }
     if (
@@ -124,12 +145,18 @@ export function playBattle(a: FpsArenaEngine, strategy: Strategy, room: number, 
       (living.some((e) => a.isEnemyInYellowWindow(e)) ||
         a.incomingAxes.some((axe) => a.isAxeInYellowWindow(axe)))
     ) {
-      cancelReload(aim);
+      interruptReload();
       a.triggerGuard();
       guardUntil = ms(a) + 300;
       return;
     }
     const ammo = a.activeAmmo;
+    // Same input rule in both arms. Leave the remaining ammo in the real kit.
+    if (probe?.stopAfterTwo && room === 3 && ranged && shots.length >= 2) {
+      probe.log.switchReason = '中庭射两箭后主动切刀';
+      closeIn(first);
+      return;
+    }
     if (
       !ranged ||
       first.distance <= 2.2 ||
@@ -137,6 +164,14 @@ export function playBattle(a: FpsArenaEngine, strategy: Strategy, room: number, 
       (!ammo.mag && !ammo.reserve) ||
       !a.activeItem?.durability
     ) {
+      if (log && ranged) {
+        log.switchReason =
+          !ammo || (!ammo.mag && !ammo.reserve)
+            ? '当前弹种耗尽'
+            : !a.activeItem?.durability
+              ? '武器耐久耗尽'
+              : '敌人贴近，切刀';
+      }
       closeIn(first);
       return;
     }
@@ -182,7 +217,7 @@ export function playBattle(a: FpsArenaEngine, strategy: Strategy, room: number, 
     if (ranged && !a.interaction && !a.grabbedByUid) {
       const w = a.activeWeapon;
       const step = stepFpsAim(aim, w, FPS_JUICE_PRESETS.raw, INPUT, DT, VIEW, { allowAds: true });
-      if (step.reloadCompleted) a.completeReload();
+      if (step.reloadCompleted && a.completeReload() > 0) log?.reloaded.push(ms(a));
       if (
         w.drawSeconds &&
         aim.adsProgress >= WEAPON_RAISED &&

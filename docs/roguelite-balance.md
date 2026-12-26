@@ -10,7 +10,8 @@
 | --- | --- |
 | 看物品、配方、武器和敌人 | `pnpm balance -- --catalog` |
 | 估算两击击杀与两箭破盾的不同条件 | `pnpm balance -- --target shield_guard --hits 2` |
-| 运行全部试点 | `pnpm balance` |
+| 运行原有数值试点 | `pnpm balance` |
+| [比较制矢、修理、配件朝向和补给占格](backpack-trial.md) | `pnpm balance -- --backpack` |
 | 单独比较首房破甲盒 | `pnpm balance -- --case box` |
 | 单独观察简易弩或盾卫 | `pnpm balance -- --case crossbow` 或 `pnpm balance -- --case shield` |
 | 复跑一局现值 | `pnpm balance -- --replay 17/crossbow/trade/fixed` |
@@ -59,7 +60,7 @@
 | `goal` | 一个主指标和闭区间。省略时只展示差异 |
 | `guards` | `increase` 限制增加量，`decrease` 限制减少量。相对同一条件下的现值逐局检查，单位与指标一致 |
 
-指标包括剩余破甲矢 `unused`、破甲矢净耗 `spent`、累计受伤 `damage`、第三房首次破盾时间 `breakMs` 与命中数 `breakHits`、第三房清场时间 `courtyardMs`、累计战斗时间 `elapsedMs`、带出估值 `value`、配给增量 `points`、撤离生命 `hp`、简易小刀战斗耐久消耗 `wear` 和应急补给次数 `emergency`。时间指标单位为毫秒。
+指标包括剩余破甲矢 `unused`、破甲矢净耗 `spent`、累计受伤 `damage`、第三房首次破盾时间 `breakMs` 与命中数 `breakHits`、中庭简易弩前两箭间隔 `followupMs`、第三房清场时间 `courtyardMs`、累计战斗时间 `elapsedMs`、带出估值 `value`、配给增量 `points`、撤离生命 `hp`、简易小刀战斗耐久消耗 `wear` 和应急补给次数 `emergency`。时间指标单位为毫秒。未射出第二箭时间隔留空。
 
 敌人压力可看全程对玩家起手次数 `attacks` 和第 3 房首次对玩家起手时间 `courtyardThreatMs`。复跑按每个敌人记录首次起手时间、动作前摇和次数。起手前的等待、接近和受控时间都计算在内，打箱另记。走廊动作的实际前摇使用 `windupScale`。例如种子 17 的固定补给弓弩换盒组，感染者首次攻击的倍率从 1.08 试到 1.2，前摇由 605 毫秒变为 672 毫秒。
 
