@@ -75,7 +75,7 @@ const RECORD_KEY = 'ruinalike_fps_run_record_v1';
 const META_KEY = 'ruinalike_spectrum_meta_v2';
 const GRADE_RANK: Record<SavedRunRecord['bestGrade'], number> = { C: 1, B: 2, A: 3, S: 4 };
 
-function defaultMetaProfile(): SpectrumMetaProfile {
+export function defaultMetaProfile(): SpectrumMetaProfile {
   return {
     unlocked: false,
     supplyPoints: 60,

@@ -10,6 +10,10 @@
 - [原版整备](http://127.0.0.1:5176/?kit)和[近战整备](http://127.0.0.1:5176/?kit=melee)用于快速测试。完整流程从标题页开始。
 - 同一服务可直达[演武场](http://127.0.0.1:5176/?drill=yard)、[四枪](http://127.0.0.1:5176/?drill=firearms)、[宽厅三敌](http://127.0.0.1:5176/?drill=squad&kit=melee&room=wide_hall)、[移动](http://127.0.0.1:5176/?drill=movement)和[部位练习](http://127.0.0.1:5176/?drill=parts)。无需启动实验室、工作台或历史游戏。
 
+## 数值设计与自动平衡
+
+运行 `pnpm balance` 对照五房资源、武器和敌人，生成本地报告。用 `pnpm balance -- --target shield_guard --hits 2` 快速估算初值。候选只在独立试验中生效，正式数值需另行确认。见[试算方法、配置与复跑](docs/roguelite-balance.md)。
+
 ## 模块化隔离架构
 
 - `packages/schema/`：共享 Zod v4 数据契约（YAML 配置、通关脚本与存档快照的唯一事实源），支持 `pnpm export:schemas` 同步导出 `schemas/*.schema.json`。

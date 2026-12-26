@@ -1,0 +1,39 @@
+{
+  "search": [17, 8, 9],
+  "verify": [42, 91, 106],
+  "strategies": ["crossbow", "melee"],
+  "supplies": ["fixed", "refill"],
+  "studies": [
+    {
+      "id": "box",
+      "label": "首房破甲盒减量能否减少囤箭且不增加受伤",
+      "parameter": { "kind": "box" },
+      "values": [3, 2],
+      "goal": { "metric": "unused", "range": [0, 2] },
+      "guards": [
+        { "metric": "damage", "direction": "increase", "tolerance": 0 },
+        { "metric": "breakMs", "direction": "increase", "tolerance": 0 }
+      ]
+    },
+    {
+      "id": "crossbow",
+      "label": "简易弩能否保持一箭破盾",
+      "parameter": { "kind": "weapon", "id": "crossbow", "field": "damage" },
+      "values": "breakpoint",
+      "goal": { "metric": "breakHits", "range": [1, 1] },
+      "guards": [
+        { "metric": "damage", "direction": "increase", "tolerance": 0 }
+      ]
+    },
+    {
+      "id": "shield",
+      "label": "假设盾卫应扛住第一箭，第二箭破盾",
+      "parameter": { "kind": "enemy", "id": "shield_guard", "field": "maxShield" },
+      "values": "breakpoint",
+      "goal": { "metric": "breakHits", "range": [2, 2] },
+      "guards": [
+        { "metric": "emergency", "direction": "increase", "tolerance": 0 }
+      ]
+    }
+  ]
+}
