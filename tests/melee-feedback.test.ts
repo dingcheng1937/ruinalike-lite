@@ -1,10 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { meleeGripPose } from '../packages/modules/depth-combat/components/fps/close-combat.ts';
+import { fistPose, meleeGripPose, type FistMotion } from '../packages/modules/depth-combat/components/fps/close-combat.ts';
 import {
   ImpactCamera,
   MeleeFeedback,
 } from '../packages/modules/depth-combat/components/fps/melee-feedback.ts';
+
+test('either hand contacts on frame zero, follows through on a miss and returns to stance', () => {
+  for (const hand of [-1, 1] as const) {
+    const motion: FistMotion = { hand, remaining: 1, missed: false, guarding: false, reduced: false };
+    const contact = fistPose(hand, motion);
+    const rest = fistPose(hand, { ...motion, remaining: 0 });
+    assert.ok(Math.abs(contact.x) < 70 && contact.y < 380);
+    assert.ok(Math.abs(rest.x) > 200 && rest.y > 500);
+    const follow = { ...motion, remaining: .72 };
+    assert.ok(Math.abs(fistPose(hand, { ...follow, missed: true }).x) < Math.abs(fistPose(hand, follow).x));
+    assert.deepEqual(fistPose(hand, { ...motion, remaining: 0, missed: true }), rest);
+  }
+});
+
+test('fists deflect on parry, yield on block and suppress recoil with reduced motion', () => {
+  const held: FistMotion = { hand: 1, remaining: 0, missed: false, guarding: true, reduced: false };
+  const guard = fistPose(1, held);
+  const impact = { kind: 'parry', timer: .24, side: 'right' };
+  assert.ok(fistPose(1, { ...held, impact }).y < guard.y);
+  assert.ok(fistPose(1, { ...held, impact: { ...impact, kind: 'block' } }).y > guard.y);
+  assert.deepEqual(fistPose(1, { ...held, impact, reduced: true }), guard);
+});
 
 test('contact leads into a thrust, low chop or cross-body sweep and returns on arena time', () => {
   const motion = { guarding: false, charge: 0, heavy: true, reduced: false, remaining: 1, returnProgress: 0 };
@@ -20,6 +42,17 @@ test('contact leads into a thrust, low chop or cross-body sweep and returns on a
     assert.ok(returning.x > follow.x);
     const ready = meleeGripPose(kind, 640, { ...motion, remaining: 0 });
     assert.deepEqual(meleeGripPose(kind, 640, { ...motion, remaining: .1, returnProgress: 1 }), ready);
+  }
+});
+
+test('contact, solid recoil and a miss take distinct paths and recover together', () => {
+  const motion = { guarding: false, charge: 0, heavy: false, reduced: false, remaining: .8, returnProgress: 0 };
+  for (const kind of ['knife', 'axe', 'pipe'] as const) {
+    const hit = meleeGripPose(kind, 640, { ...motion, contact: 'enemy' });
+    assert.ok(meleeGripPose(kind, 640, { ...motion, contact: 'solid' }).x > hit.x);
+    assert.ok(meleeGripPose(kind, 640, { ...motion, contact: 'miss' }).x < hit.x);
+    assert.deepEqual(meleeGripPose(kind, 640, { ...motion, contact: 'solid', returnProgress: 1 }),
+      meleeGripPose(kind, 640, { ...motion, contact: 'miss', returnProgress: 1 }));
   }
 });
 

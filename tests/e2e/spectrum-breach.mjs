@@ -731,6 +731,8 @@ try {
   await page.keyboard.up('Space');
   await page.keyboard.press('KeyV');
   const weakHit = await advance(40);
+  assert.equal(weakHit.swingContact, 'enemy');
+  assert.equal(weakHit.fistHand, 1);
   assert.equal(weakHit.enemies[0].hp, spent.enemies[0].hp - 5);
   await page.keyboard.press('KeyV');
   assert.equal((await advance(40)).enemies[0].hp, weakHit.enemies[0].hp);
@@ -742,6 +744,7 @@ try {
   await advance(450);
   await fireMouse(page);
   const weakAgain = await advance(40);
+  assert.equal(weakAgain.fistHand, -weakHit.fistHand, 'a rejected attack does not alternate hands');
   assert.equal(weakAgain.enemies[0].hp, weakHit.enemies[0].hp - 5);
   assert.equal(weakAgain.knife, 0);
   await page.screenshot({ path: path.join(runDir, 'last-guard.png') });

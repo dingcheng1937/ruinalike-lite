@@ -814,7 +814,8 @@ export class FpsArenaEngine {
       if (this.healCount > 0) {
         next.push({ key: 'heal', label: '草药/治疗', kind: 'heal', count: this.healCount });
       }
-      if ((this.catalog||this.fieldEquipment) && !next.some(slot => slot.kind === 'weapon')) {
+      if ((this.catalog || this.fieldEquipment || (this.usePlacedWeaponsOnly && !this.knife)) &&
+          !next.some(slot => slot.kind === 'weapon')) {
         next.unshift({key:'unarmed',label:'徒手',kind:'weapon',weaponId:'unarmed'});
         this.activeSpecs.unarmed = {...SPECTRUM_RUN_WEAPONS.combat_knife, id:'unarmed',short:'徒手',name:'徒手'};
       }
@@ -852,6 +853,15 @@ export class FpsArenaEngine {
 
     const foundIdx = prevKey ? this.slots.findIndex((s) => s.key === prevKey) : 0;
     this.activeSlotIndex = foundIdx >= 0 ? foundIdx : 0;
+    if (this.fieldEquipment && !this.bladeUid) {
+      const first = this.blade;
+      if (first) {
+        this.bladeUid = first.uid;
+        this.knife = first.durability ?? this.knife;
+      } else {
+        this.knife = 0;
+      }
+    }
     if (!this.fieldEquipment && this.usePlacedWeaponsOnly) {
       const melee = this.slots.filter(s => s.weaponId !== 'unarmed' && this.activeSpecs[s.key]?.paradigm === 'melee');
       const chosen = melee.find(s => s.caseUid === this.bladeUid) ?? melee[0];
@@ -878,13 +888,13 @@ export class FpsArenaEngine {
   selectSlot(index: number): ArenaSlotEntry | null {
     if (index < 0 || index >= this.slots.length) return null;
     if (index !== this.activeSlotIndex) this.cancelMeleeCharge();
-    if(this.fieldEquipment&&this.slots[index].weaponId==='combat_knife'){
+    const slot = this.slots[index];
+    if (this.fieldEquipment && slot.caseUid && this.activeSpecs[slot.caseUid]?.paradigm === 'melee') {
       const old=this.blade;
       if(old)old.durability=this.knife;
-      this.bladeUid=this.slots[index].caseUid;
-      this.knife=this.blade?.durability??0;
+      this.bladeUid=slot.caseUid;
+      this.knife=this.blade?.durability ?? (slot.weaponId === 'simple_knife' ? 36 : 60);
     }
-    const slot = this.slots[index];
     if (!this.fieldEquipment && slot.caseUid && this.activeSpecs[slot.key]?.paradigm === 'melee') {
       this.bladeUid = slot.caseUid;
       const item = this.alternateMelee;
@@ -1173,7 +1183,9 @@ export class FpsArenaEngine {
         !this.tactical || this.tactical.guardHeld || this.activeSlot.kind !== 'weapon' ||
         this.activeWeapon.paradigm !== 'melee') return;
     if (this.knife < this.meleeAction('thrust').hitCost) {
-      this.warnMelee('耐久不足 · 仅可轻击');
+      this.warnMelee(this.unarmed
+        ? (this.blade ? '耐久耗尽 · 左键出拳' : '徒手 · 左键出拳')
+        : '耐久不足 · 仅可轻击');
       return;
     }
     this.meleeNotice = undefined;

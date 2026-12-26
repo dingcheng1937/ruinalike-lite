@@ -184,6 +184,9 @@ let kickTimer = 0;
 let knifeSlashTimer = 0;
 let meleeDuration = .2;
 let heavySwing = false;
+let fistHand: -1 | 1 = -1;
+let swingUnarmed = false;
+let swingContact: 'miss' | 'enemy' | 'solid' = 'miss';
 const meleeFeedback = new MeleeFeedback();
 const impactCamera = new ImpactCamera();
 let meleeResult: { until: number; text: string } | undefined;
@@ -546,6 +549,9 @@ function startRunCombat(): void {
   damageArc = undefined;
   fallAge.clear();
   meleeFeedback.reset();
+  fistHand = -1;
+  swingUnarmed = heavySwing = false;
+  swingContact = 'miss';
   impactCamera.trauma = 0;
   kickTimer = 0;
   knifeSlashTimer = 0;
@@ -774,13 +780,18 @@ function performKnifeAttack(c: FpsArenaEngine, mode: 'light' | 'thrust'): void {
     return;
   }
   const action = c.meleeAction(mode);
+  const punching = c.unarmed;
   const charge = c.meleeCharge;
   const events = mode === 'thrust' ? c.releaseMeleeCharge() : c.triggerQuickKnife();
   if (!events.length) return;
   heavySwing = mode === 'thrust';
   meleeResult = heavySwing ? { until: c.elapsedMs + 500,
     text: events[0].kind === 'safe' ? '重击挥空' : charge?.power === 1 ? '满蓄重击' : '重击命中' } : undefined;
-  knifeSlashTimer = meleeDuration = c.unarmed ? .2 : action.recoveryMs / 1000;
+  // The last hit can consume the remaining durability before its animation starts.
+  swingUnarmed = punching;
+  swingContact = events.some(e => e.enemyUid) ? 'enemy' : events[0].kind === 'safe' ? 'miss' : 'solid';
+  if (punching) fistHand = fistHand === 1 ? -1 : 1;
+  knifeSlashTimer = meleeDuration = punching ? .2 : action.recoveryMs / 1000;
   aim.vmKick = Math.max(aim.vmKick, mode === 'thrust' ? 24 : 15);
   emitFeedback(c, events, FPS_WORLD_W / 2, FPS_WORLD_H / 2);
   uiTick.value++;
@@ -795,8 +806,8 @@ function canRaise(c: FpsArenaEngine): boolean {
 }
 
 function showFists(c: FpsArenaEngine): boolean {
-  return c.unarmed && !!(c.activeWeapon.paradigm === 'melee' || c.tactical?.guardHeld ||
-    knifeSlashTimer > 0);
+  if (knifeSlashTimer > 0) return swingUnarmed;
+  return c.unarmed && (c.activeWeapon.paradigm === 'melee' || !!c.tactical?.guardHeld);
 }
 
 function weaponRaised(c: FpsArenaEngine): boolean {
@@ -1473,8 +1484,11 @@ function tickFrame(now: number): void {
         kickTimer,
         knifeSlashTimer,
         reactions: meleeFeedback.reactions,
-        meleePose: {remaining:knifeSlashTimer/meleeDuration,heavy:heavySwing,charging:!!c.meleeCharge},
-        fists: showFists(c),
+        meleePose: {
+          remaining: knifeSlashTimer / meleeDuration, contact: swingContact,
+          heavy: heavySwing, charging: !!c.meleeCharge,
+        },
+        fists: showFists(c) ? { hand: fistHand, missed: swingContact === 'miss' } : undefined,
         knifeThrustProgress: c.meleeCharge?.progress ?? 0,
       });
     }
@@ -1811,7 +1825,9 @@ function onKeyDown(e: KeyboardEvent): void {
       cancelTrigger();
       interruptReload();
       if (ev.isProneFinish) {
-        knifeSlashTimer = 0.22;
+        swingUnarmed = false;
+        swingContact = 'enemy';
+        knifeSlashTimer = meleeDuration = 0.22;
       } else {
         kickTimer = 0.28;
       }
@@ -2010,6 +2026,8 @@ onMounted(() => {
               meleeTargets: c.activeWeapon.paradigm === 'melee'
                 ? c.meleePreview().targets.map(({foe}) => foe.uid) : undefined,
               fists: showFists(c),
+              fistHand: showFists(c) && knifeSlashTimer > 0 ? fistHand : undefined,
+              swingContact: knifeSlashTimer > 0 ? swingContact : undefined,
               kickTimer,
               knifeSlashTimer,
               meleeStopMs:meleeFeedback.weaponMs,
@@ -2296,10 +2314,10 @@ onUnmounted(() => {
         :state="drillHud.melee" />
       <footer v-if="!pauseCaseOpen && !runActiveCombat.outcome" class="fr-bottom">
         <span><template v-if="!drillHud">生命 {{ runActiveCombat.hp }}</template>
-          <span v-if="runActiveCombat.unarmed" class="fr-unarmed">{{runActiveCombat.fieldEquipment&&!runActiveCombat.blade?'未装备刀':'武器已损坏'}} · 徒手防御会扣血</span>
+          <span v-if="runActiveCombat.unarmed" class="fr-unarmed">{{ runActiveCombat.blade ? '武器已损坏' : '赤手空拳' }} · 徒手防御会扣血</span>
           <template v-else-if="!drillHud && runActiveCombat.activeWeapon.paradigm !== 'melee'">{{ runActiveCombat.meleeName }} {{ runActiveCombat.knife }}</template>
         </span>
-        <span v-if="runActiveCombat.unarmed && runActiveCombat.activeWeapon.paradigm === 'melee'">双拳 · 耐久 0%</span>
+        <span v-if="runActiveCombat.unarmed && runActiveCombat.activeWeapon.paradigm === 'melee'">左键 / V 出拳 · 空格防御</span>
         <span v-else-if="!isFirearm(runActiveCombat) && (!drillHud || runActiveCombat.activeSlot.kind === 'heal')" class="fr-ammo-num" :class="{ 'is-empty': activeAmmoReadout.empty }">
           {{ runActiveCombat.activeSlot.label }}
           <strong>{{ activeAmmoReadout.main }}</strong><span>{{ activeAmmoReadout.sub }}</span>
@@ -2313,9 +2331,10 @@ onUnmounted(() => {
           <h3>战术暂停 · {{ presentation?.wave.label ?? (drill ? drillModes[drillMode] : runNextWave.label) }}</h3>
           <p v-if="presentation" class="fr-desc">鼠标转头，Q 回正，G 切换精度，T 重开。数字键换武器。清场后越过前方或后方的线并停留 {{ LEAVE_MS / 1000 }} 秒。</p>
           <p v-else class="fr-desc">移动鼠标转头，准星固定在中央。举枪降低灵敏度，松开右键保持朝向。Q 回正，Esc 释放鼠标。超过 45° 时 WASD 随视角转向，已起步的闪避保持原方向。</p>
+          <p v-if="runActiveCombat.unarmed" class="fr-desc">左键或 V 交替出拳，每拳消耗 12 体力。空格格挡消耗 20，精防消耗 5。徒手防御仍会受伤，精防后可靠近按 F 反踢。</p>
           <p v-if="runActiveCombat.fieldEquipment" class="fr-desc">弓按住左键蓄力，松开发射。弩按 R 上弦。匕首精防后左键反刺。数字键按本页顺序换装备。</p>
           <p v-if="!presentation" class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
-          <p class="fr-desc">左键或 V 轻击，右键蓄力松开重击。匕首、钢管、短斧分别可打 1、2、3 人，轻击耗 14、18、24，重击耗 24–36、30–45、36–54。金色刻度表示目标，橙色挡线表示障碍，断线表示暂不能出手。收招前段不能防闪，后段可举防或闪避。空格取消蓄力并举防，接招消耗 20，精防只需 5。体力每秒恢复 10。</p>
+          <p v-if="!runActiveCombat.unarmed" class="fr-desc">左键或 V 轻击，右键蓄力松开重击。匕首、钢管、短斧分别可打 1、2、3 人，轻击耗 14、18、24，重击耗 24–36、30–45、36–54。金色刻度表示目标，橙色挡线表示障碍，断线表示暂不能出手。收招前段不能防闪，后段可举防或闪避。空格取消蓄力并举防，接招消耗 20，精防只需 5。体力每秒恢复 10。</p>
           <p class="fr-desc">WASD 行走，Shift + WASD 闪避，撞箱后按住方向绕行。E 蹲伏，F 踢击或持刀处决。武器损坏后改用双拳，防御仍会扣血。红线标记最前排活敌，击退后可追击。</p>
           <p v-if="practiceRoom" class="fr-desc">普通格挡后踉跄 0.8 秒，松开空格再按才能恢复防御。蹲躲抓抱可让敌人原地硬直 1 秒，不能踢飞。被抓后撤退计时暂停，挣脱后继续。</p>
           <p class="fr-desc">精防后按敌人头顶的 F 踢开前方人群。扑抓只能按 E 蹲避，不能格挡或精防。被抓时快速连按 F 挣脱，停手后进度会回落，生命会持续减少。</p>
@@ -2361,12 +2380,12 @@ onUnmounted(() => {
               :class="{ 'is-active': idx === runActiveCombat.activeSlotIndex }"
               @click="selectCombatSlot(idx)"
             >
-              <svg v-if="s.caseUid === runActiveCombat.blade?.uid && runActiveCombat.unarmed" class="fr-slot-art" viewBox="0 0 40 32" fill="#f9bc84" aria-hidden="true">
+              <svg v-if="runActiveCombat.unarmed && (s.key === 'unarmed' || (s.caseUid && s.caseUid === runActiveCombat.blade?.uid))" class="fr-slot-art" viewBox="0 0 40 32" fill="#f9bc84" aria-hidden="true">
                 <path d="M9 13V6q3-4 5 0v6H9m6 0V4q3-4 5 0v8zm6 0V5q3-4 5 0v7zm6 0V7q3-4 5 0v7h-5zM8 14h14q1 5-7 5v2q10 0 9-7h2v2h6l-3 9H13l-6-6zM13 26h16v4H13z" />
               </svg>
               <img v-else class="fr-slot-art" :src="(s.caseUid && runActiveCombat.board.getDef(s.weaponId??s.key)?.icon) || slotArt(s.weaponId ?? s.key, s.label)" alt="" />
               <kbd>{{ idx + 1 }}</kbd>
-              <span class="fr-slot-label">{{ s.caseUid === runActiveCombat.blade?.uid && runActiveCombat.unarmed ? '双拳' : s.label.slice(0, 4) }}</span>
+              <span class="fr-slot-label">{{ s.caseUid && s.caseUid === runActiveCombat.blade?.uid && runActiveCombat.unarmed ? '双拳' : s.label.slice(0, 4) }}</span>
               <em v-if="s.count !== undefined">{{ s.count }}</em>
             </button>
           </div>

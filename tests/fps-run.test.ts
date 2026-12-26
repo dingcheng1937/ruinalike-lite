@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { createEnemyAttack } from '../packages/combat-core/tactical.ts';
+import { startArena } from '../packages/modules/depth-combat/engine/corridor-adapter.ts';
 import { GridCaseCatalogSchema } from '../packages/schema/grid-case.ts';
 import {
   FpsArenaEngine,
@@ -757,6 +758,44 @@ test('guard, weapon changes and broken weapons cancel heavy attacks without char
   assert.equal(c.stamina, 100);
   c.triggerQuickKnife();
   assert.equal(c.stamina, 88);
+});
+
+test('empty corridor loadout punches without supplying a phantom blade', () => {
+  const run = new FpsRunController(17);
+  run.board.placed = [];
+  run.board.rebuildOccupancy();
+  const a = startArena({
+    grid: run.catalog, board: run.board, wave: run.nextWave, seed: 17, hp: 100, maxHp: 100, knife: 0,
+  });
+  assert.equal(a.activeWeapon.id, 'unarmed');
+  assert.ok(a.unarmed);
+  a.beginMeleeCharge();
+  assert.equal(a.meleeWarning, '徒手 · 左键出拳');
+  assert.equal(a.triggerQuickKnife()[0].kind, 'safe');
+  assert.equal(a.stamina, 88);
+  assert.deepEqual(a.triggerQuickKnife(), []);
+  assert.equal(a.knife, 0);
+  assert.equal(run.board.placed.length, 0);
+});
+
+test('field melee switches retain the condition of each equipped instance', () => {
+  const run = new FpsRunController(17);
+  run.applyPreset('melee');
+  run.prepareKit(false);
+  const [axe, pipe] = ['hand_axe', 'steel_pipe'].map(id => run.board.placed.find(i => i.id === id)!);
+  axe.durability = 23;
+  pipe.durability = 31;
+  const a = startArena({
+    grid: run.catalog, board: run.board, wave: run.nextWave, fieldEquipment: true,
+    seed: 17, hp: 100, maxHp: 100, knife: 0,
+  });
+  for (const [item, kind, remaining] of [[axe, 'axe', 23], [pipe, 'pipe', 31], [axe, 'axe', 22]] as const) {
+    a.selectSlot(a.slots.findIndex(s => s.caseUid === item.uid));
+    assert.equal(a.meleeSpec.kind, kind);
+    assert.equal(a.knife, remaining);
+    a.knife--;
+  }
+  assert.equal(pipe.durability, 30);
 });
 
 test('melee loadout retains per-item condition through switches, repairs and fallback', () => {

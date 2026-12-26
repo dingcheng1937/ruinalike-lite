@@ -137,6 +137,7 @@ function drawGripLayers(c: Ink, layers: GripLayers, tilt: number, durability: nu
 type Tool = 'knife' | 'axe' | 'pipe';
 type GripPose = { x: number; y: number; tilt: number; scale: number };
 type GripMotion = {
+  contact?: 'miss' | 'enemy' | 'solid';
   restX?: number;
   deferCondition?: boolean;
   halfAngle?: number;
@@ -194,6 +195,14 @@ export function meleeGripPose(kind: Tool, halfWidth: number, motion: GripMotion)
   }
   // Pause the contact pose with the hit. Keep the return independent of that hold.
   const travel = 1 - (1 - unit((1 - remaining) * (knife ? 7 : 5.5))) ** 3;
+  // A wall stops the sweep and kicks the grip back. Empty swings overtravel.
+  if (motion.contact === 'solid') {
+    follow = { ...contact, x: contact.x + 39, y: contact.y + 26, tilt: contact.tilt + .21 };
+  } else if (motion.contact === 'miss') {
+    follow.x -= knife ? 16 : 58;
+    follow.y += knife ? -18 : kind === 'axe' ? 45 : 12;
+    follow.tilt -= knife ? .04 : .18;
+  }
   const swing = blendGrip(contact, follow, reduced ? travel * .38 : travel);
   const t = unit(returnProgress);
   const pose = blendGrip(swing, ready, knife ? 1 - (1 - t) ** 4 : t * (2 - t));
@@ -227,18 +236,63 @@ export function drawMeleeGrip(c:Ink,w:number,h:number,kind:Tool,motion:GripMotio
   return {x:w/2+(x-Math.sin(tilt)*107*scale)*ratio,y:(y+Math.cos(tilt)*107*scale)*ratio,tilt,conditionPivot};
 }
 
-export function drawFists(c: Ink, w: number, h: number, guarding: boolean, remaining: number) {
-  const jab = guarding ? 0 : Math.sin(Math.PI * unit(remaining / .2));
+export type FistMotion = {
+  hand: -1 | 1;
+  remaining: number;
+  missed: boolean;
+  guarding: boolean;
+  reduced: boolean;
+  impact?: { kind: string; timer: number; side: string };
+};
+
+// The hit is resolved on input. Only a miss extends past the contact plane.
+export function fistPose(side: -1 | 1, motion: FistMotion): GripPose {
+  const { guarding, impact, hand, missed, reduced } = motion;
+  const rest = { x: side * 248, y: 559 + side * 12, tilt: -.52, scale: 1.5 };
+  const brace = { x: side * 114, y: 414 + side * 6, tilt: -.22, scale: 1.58 };
+  const t = 1 - unit(motion.remaining);
+  if (!guarding && t < 1) {
+    const reach = 1 - ease((t - .12) / .88);
+    if (side !== hand) return blendGrip(rest, brace, reduced ? 0 : reach * .38);
+    const follow = missed && !reduced ? Math.sin(Math.PI * t) * (1 - t) : 0;
+    const punch = { x: side * (54 - 42 * follow), y: 363 - 24 * follow, tilt: -.75, scale: 1.09 };
+    const pose = blendGrip(rest, punch, reach);
+    if (!reduced) pose.y += 25 * Math.sin(Math.PI * t);
+    return pose;
+  }
+  const parry = impact?.kind === 'parry';
+  const block = impact?.kind === 'block';
+  const age = 1 - unit((impact?.timer ?? 0) / .32);
+  const raised = guarding ? 1 : (block || parry) && !reduced ? 1 - ease(age) : 0;
+  const pose = blendGrip(rest, brace, raised);
+  if (!impact || reduced || age >= 1) return pose;
+  const struck = impact.side === 'center' || impact.side === (side === 1 ? 'right' : 'left');
+  const force = (struck ? 1 : .5) * Math.sin(Math.PI * Math.sqrt(age));
+  if (parry || block || impact.kind === 'hurt') {
+    pose.x += side * (parry ? 48 : block ? -22 : 35) * force;
+    pose.y += (parry ? -45 : block ? 45 : 78) * force;
+    pose.tilt += (parry ? -.24 : .14) * force;
+  }
+  return pose;
+}
+
+export function drawFists(c: Ink, w: number, h: number, motion: FistMotion) {
+  const ratio = h / 720;
   c.save();
   c.translate(w / 2, 0);
-  c.scale(h / 720, h / 720);
-  for (const side of [-1, 1]) {
-    const reach = side === 1 ? jab : 0;
-    const x = guarding ? 128 : 258 - 190 * reach;
-    const y = guarding ? 420 : 582 + side * 19 - 237 * reach;
-    arm(c, side * x, y, side, guarding ? -.3 : -.57 + .2 * reach, 1.55 - .38 * reach);
+  c.scale(ratio, ratio);
+  const right = fistPose(1, motion);
+  for (const side of [-1, 1] as const) {
+    const p = side === 1 ? right : fistPose(side, motion);
+    arm(c, p.x, p.y, side, p.tilt, p.scale);
   }
   c.restore();
+  const offset = 108 * right.scale;
+  return {
+    x: w / 2 + (right.x - Math.sin(right.tilt) * offset) * ratio,
+    y: (right.y + Math.cos(right.tilt) * offset) * ratio,
+    tilt: right.tilt,
+  };
 }
 
 function boot(c: Ink, x: number, y: number, k: number) {
