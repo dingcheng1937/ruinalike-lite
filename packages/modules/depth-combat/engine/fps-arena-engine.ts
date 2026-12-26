@@ -94,6 +94,17 @@ export function attackWindupMs(e: ArenaEnemy): number {
   return e.tacticalAttack?.windupMs ?? e.spec.windupMs * (e.enraged ? 0.72 : 1);
 }
 
+// A cancelled tell cannot retain its target, parry mark or obstacle. Projectiles
+// already in flight own a separate attack and keep their original trajectory.
+function cancelEnemyWindup(foe: ArenaEnemy) {
+  foe.chargeMs = 0;
+  foe.tacticalAttack = undefined;
+  foe.smashBay = undefined;
+  foe.defended = null;
+  foe.glintFired = false;
+  if (foe.aiState === 'windup' || foe.aiState === 'lunge') foe.aiState = 'approach';
+}
+
 // Tactical depth is measured along the corridor, not in range metres.
 export function shotgunFalloff(distance: number): number {
   const smooth = (t: number) => t * t * (3 - 2 * t);
@@ -307,7 +318,7 @@ export class FpsArenaEngine {
       this.lead = this.corridor.coordinate(living, dt, this.lead);
       return;
     }
-    const ready = living.filter(e => e.downMs <= 0 && e.stunMs <= 0 && e.restMs <= 0 &&
+    const ready = living.filter(e => e.downMs <= 0 && e.stunMs <= 0 && !e.frozenTimer && e.restMs <= 0 &&
       !e.proneMs && !e.getupMs && !e.recoveryMs);
     if (!this.lead || !ready.includes(this.lead)) {
       this.lead = ready.sort((a,b) => (a.attackIndex ?? 0) - (b.attackIndex ?? 0) ||
@@ -320,7 +331,7 @@ export class FpsArenaEngine {
     for (const e of living) {
       e.waiting = e !== this.lead;
       if (!this.lead) continue;
-      if (e.downMs > 0 || e.stunMs > 0 || e.chargeMs > 0) continue;
+      if (e.downMs > 0 || e.stunMs > 0 || e.frozenTimer > 0 || e.chargeMs > 0) continue;
       // Stay on the entry side while distant. Close toward the player before locking a strike.
       const wide = this.room !== 'corridor';
       const side = e.lane || (this.room === 'loading' ? -1 : 1);
@@ -1293,6 +1304,9 @@ export class FpsArenaEngine {
       const dealt = Math.min(this.healthDamage(action.damage,target), target.hp);
       target.hp -= dealt;
       target.hitFlash = 1;
+      target.recentHitMs = 170;
+      target.recentHitPart = 'body';
+      target.hitPower = .5;
       this.stats.damageDealt += dealt;
       const label = `${this.unarmed ? '拳击' : '柄击'} −${dealt}`;
       this.pushLog(`${label} (${target.uid})`);
@@ -2217,6 +2231,7 @@ export class FpsArenaEngine {
         foe.chill = Math.min(100, foe.chill + chillGain * (this.mutator?.chillAddMult ?? 1));
         if (foe.chill >= 100 && foe.frozenTimer <= 0) {
           foe.frozenTimer = 4.0;
+          cancelEnemyWindup(foe);
           events.push({
             kind: 'hit',
             enemyUid: foe.uid,
@@ -2381,10 +2396,7 @@ export class FpsArenaEngine {
         triggeredWince = (foe.winceMs ?? 0) > 0;
       }
       if (this.tactical && (foe.downMs > 0 || foe.hp <= 0)) {
-        foe.chargeMs = 0;
-        foe.tacticalAttack = undefined;
-        foe.defended = null;
-        foe.glintFired = false;
+        cancelEnemyWindup(foe);
         foe.winceMs = 0;
         foe.recoveryMs = 0;
         if (foe.hp > 0) foe.aiState = 'stagger';
@@ -2460,8 +2472,7 @@ export class FpsArenaEngine {
   triggerFlashbang(): ArenaEvent {
     this.blindMs = 3500;
     for (const foe of this.livingEnemies) {
-      foe.chargeMs = 0;
-      foe.defended = null;
+      cancelEnemyWindup(foe);
       foe.restMs = Math.max(foe.restMs, 3500);
       foe.hp = Math.max(1, foe.hp - 10);
       foe.hitFlash = 1;
@@ -2491,7 +2502,7 @@ export class FpsArenaEngine {
       if (foe.hp > 0 && foe.stance <= 0 && foe.downMs <= 0) {
         foe.downMs = 2800;
         foe.stance = foe.spec.maxStance;
-        foe.chargeMs = 0;
+        cancelEnemyWindup(foe);
       }
       this.stats.damageDealt += dealt;
       out.push({
@@ -2568,7 +2579,7 @@ export class FpsArenaEngine {
         if (foe.hp > 0 && foe.stance <= 0 && foe.downMs <= 0) {
           foe.downMs = 2600;
           foe.stance = foe.spec.maxStance;
-          foe.chargeMs = 0;
+          cancelEnemyWindup(foe);
         }
         this.stats.damageDealt += dmg;
         events.push({
@@ -2614,8 +2625,7 @@ export class FpsArenaEngine {
           foe.hp = Math.max(0, foe.hp - dmg);
         }
         foe.stunMs = Math.max(foe.stunMs, 1400);
-        foe.chargeMs = 0;
-        foe.defended = null;
+        cancelEnemyWindup(foe);
         foe.hitFlash = 1;
         this.stats.damageDealt += dmg;
         events.push({
@@ -2909,7 +2919,7 @@ export class FpsArenaEngine {
         foe.stunMs = Math.max(0, foe.stunMs - dtMs);
         continue;
       }
-      if (foe.training || this.blindMs > 0) continue;
+      if (foe.training || this.blindMs > 0 || foe.frozenTimer > 0) continue;
 
       // Regenerator elite heals steadily unless suppressed by burn or freeze
       if (
@@ -3562,6 +3572,9 @@ export class FpsArenaEngine {
   }
 
   private checkVictory(): void {
+    for (const foe of this.enemies) {
+      if (foe.hp <= 0 && (foe.chargeMs || foe.tacticalAttack)) cancelEnemyWindup(foe);
+    }
     if (this.corridor?.yard || this.interaction) return;
     if (this.grabbedByUid && !this.enemies.some(e => e.uid === this.grabbedByUid && e.hp > 0)) this.clearGrab();
     if (!this.outcome && this.enemies.length > 0 && this.enemies.every((e) => e.hp <= 0)) {

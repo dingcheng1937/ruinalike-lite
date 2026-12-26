@@ -1157,6 +1157,10 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     }
 
     // Keep cues attached to the attacker's silhouette.
+    if (ctx.damageArc) {
+      drawDamageEdgeArc(overlayCtx, { width, height }, ctx.damageArc.side,
+        ctx.damageArc.timer * (ctx.reducedMotion ? .75 : 1.8));
+    }
     overlayCtx.save();
     overlayCtx.translate(width / 2 + cam.shakeX, height / 2 + cam.shakeY);
     overlayCtx.scale(scale, scale);

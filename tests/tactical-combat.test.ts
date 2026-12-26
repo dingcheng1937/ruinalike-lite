@@ -680,6 +680,31 @@ test('loading bay holds flanks at range then keeps both attackers viable at eith
   }
 });
 
+test('freeze, blindness, explosive stagger and lethal area damage retire a pending axe swing', () => {
+  for (const reason of ['freeze', 'flash', 'stagger', 'death']) {
+    const c = createEncounter();
+    const e = c.enemies[0];
+    assert.ok(e.tacticalAttack);
+    e.glintFired = true;
+    e.defended = 'perfect';
+    if (reason === 'freeze') {
+      c.fireWeapon(c.activeSpecs.sls_pistol, [{enemyUid:e.uid,part:'body'}], {consumeResource:false, chillAdd:100});
+      assert.ok(e.frozenTimer > 0);
+    } else if (reason === 'flash') c.triggerFlashbang();
+    else {
+      e.stance = 1;
+      c.triggerAoeDamage(reason === 'death' ? 500 : 10);
+    }
+    assert.equal(e.tacticalAttack, undefined, reason);
+    assert.equal(e.chargeMs, 0);
+    assert.equal(e.defended, null);
+    assert.equal(e.glintFired, false);
+    for (let i = 0; i < 35; i++) c.step(.05);
+    assert.equal(c.hp, 100);
+    assert.equal(e.chargeMs, 0);
+  }
+});
+
 test('early torso hit leaves the axe raised, commitment keeps time and recovery is visible', () => {
   const c = createEncounter();
   const e = c.enemies[0];

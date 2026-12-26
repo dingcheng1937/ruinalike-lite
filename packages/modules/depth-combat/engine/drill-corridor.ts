@@ -298,7 +298,7 @@ export class DrillCorridor extends CorridorMovement {
     this.counterDelayMs = Math.max(0, this.counterDelayMs - dt * 1000);
     this.formRanks(living);
     const ready = living.filter(
-      (e) => (e.spec.ranged || this.front.has(e)) && !(e.downMs || e.stunMs || e.proneMs || e.getupMs || e.grabMissMs || e.recoveryMs || e.restMs > 0),
+      (e) => (e.spec.ranged || this.front.has(e)) && !(e.downMs || e.stunMs || e.frozenTimer || e.proneMs || e.getupMs || e.grabMissMs || e.recoveryMs || e.restMs > 0),
     );
     const locked = living.find((e) => e.chargeMs > 0);
     // A distant thrower must not reserve the only attack while a runner is in contact.
@@ -317,7 +317,7 @@ export class DrillCorridor extends CorridorMovement {
         continue;
       }
       e.smashBay = undefined;
-      if (e.downMs || e.proneMs || e.getupMs || e.stunMs || e.grabMissMs) {
+      if (e.downMs || e.proneMs || e.getupMs || e.stunMs || e.frozenTimer || e.grabMissMs) {
         e.duck = 0;
         e.coverBay = undefined;
         continue;
