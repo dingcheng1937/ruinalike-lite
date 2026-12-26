@@ -7,10 +7,25 @@ import path from 'node:path';
 // bow draw & melee combat, Room-2 scarce pistol milestone, high-markup barter shop,
 // Room-5 sealed Warden Boss gate, safe extraction, and meta stash persistence.
 export async function playThreeBattles(page, runDir) {
+  // Repeat the same opening in isolation. Firing the crossbow consumes materials
+  // needed for the original bow/pistol run, so do not reuse that inventory.
+  const branch = await page.context().browser().newPage({ viewport: page.viewportSize() });
+  try {
+    await branch.goto(page.url(), { waitUntil: 'networkidle' });
+    await branch.getByTestId('title-mode-extraction').click();
+    await playExtraction(branch, runDir, true);
+  } finally {
+    await branch.close();
+  }
+  return playExtraction(page, runDir, false);
+}
+
+async function playExtraction(page, runDir, testCrossbow) {
   const debug = () => page.evaluate(() => window.__fpsRunDebug());
   const click = (id) => page.getByTestId(id).click();
   const step = (ms) => page.evaluate((t) => window.advanceTime(t), ms);
   const shot = async (name) => {
+    if (testCrossbow && !name.startsWith('crossbow')) return;
     if (name.startsWith('draft') || name.startsWith('route')) {
       const images = page.locator('.fr-draft-art, .fr-route-img');
       assert.equal(await images.count(), name.startsWith('draft') ? 3 : 2);
@@ -33,39 +48,97 @@ export async function playThreeBattles(page, runDir) {
 
   // Room 1 starts with empty gear and clean 6-item survival tray; craft knife + bow + arrows!
   await shot('prep-survival-room1');
+  await click('kit-recipes');
+  await page.getByTestId('run-craft-craft_arrow').focus();
+  assert.match(await page.locator('.recipe-preview').innerText(), /木箭 ×4.*木条束.*余0/);
+  assert.equal(await page.getByTestId('run-craft-craft_bolt').count(), 0);
+  await page.locator('.panel .close').click();
+  assert.deepEqual((await debug()).barterCandidates, initial.barterCandidates);
   await click('run-quick-starter');
 
-  // Helper to locate and equip an item across storage pages
+  const equipped = (id) => page.getByTestId('grid-case-canvas').locator(`[data-item="${id}"]`);
+  async function stowIfEquipped(id) {
+    const gear = equipped(id);
+    const count = await gear.count();
+    for (let n = count; n > 0; n--) {
+      await gear.first().click();
+      await click('run-stow');
+      assert.equal(await gear.count(), n - 1, `failed to stow ${id}`);
+    }
+  }
+
   async function equipFromStorage(itemId) {
+    if (!(await debug()).tray.some((item) => item.id === itemId)) return false;
     const nextBtn = page.locator('.store .label button', { hasText: '›' });
     const prevBtn = page.locator('.store .label button', { hasText: '‹' });
-    for (let p = 0; p < 4; p++) {
-      const item = page.locator(`[data-testid="storage-grid"] [data-item="${itemId}"]`).first();
-      if ((await item.count()) > 0) {
-        await item.click();
-        const eq = page.getByTestId('run-equip');
-        if ((await eq.count()) > 0) await eq.click();
-        return true;
-      }
-      if ((await nextBtn.count()) > 0 && (await nextBtn.isEnabled())) {
-        await nextBtn.click();
-      } else break;
-    }
     while ((await prevBtn.count()) > 0 && (await prevBtn.isEnabled())) {
       await prevBtn.click();
     }
-    return false;
+    const item = page.getByTestId('storage-grid').locator(`[data-item="${itemId}"]`).first();
+    while (!(await item.count()) && (await nextBtn.count()) && (await nextBtn.isEnabled())) {
+      await nextBtn.click();
+    }
+    assert.ok(await item.count(), `missing stored ${itemId}`);
+    const uid = await item.getAttribute('data-uid');
+    await item.click();
+    await click('run-equip');
+    return (await page.getByTestId('grid-case-canvas').locator(`[data-uid="${uid}"]`).count()) === 1;
   }
 
+  let estimate;
   for (let room = 0; room < 5; room++) {
     // Between rooms: repair damaged weapons, craft arrows/ammo, and equip milestone pistol & supplies
     if (room >= 1) {
+      if (room === 1) {
+        await click('kit-recipes');
+        await page.getByTestId('run-craft-craft_bolt').hover();
+        assert.match(await page.locator('.recipe-preview').innerText(), /短弩矢 ×3.*木条束/);
+        await shot('room2-recipes');
+        await page.locator('.panel .close').click();
+        if (testCrossbow) {
+          for (const id of ['bow', 'arrow', 'sticks']) await stowIfEquipped(id);
+          for (const recipe of ['craft_crossbow', 'craft_bolt']) {
+            await click('kit-recipes');
+            const craft = page.getByTestId('run-craft-' + recipe);
+            assert.match(await craft.innerText(), recipe === 'craft_crossbow' ? /装备栏/ : /主背包/);
+            await craft.click();
+          }
+          assert.equal(await equipped('crossbow').count(), 1);
+          assert.ok(await equipFromStorage('bolt'), 'three bolts must enter the equipped bags');
+          await shot('crossbow-kit');
+          await click('run-start-combat');
+          await page.waitForFunction(() => window.__fpsRunDebug().assetsReady);
+          await lockMouse(page);
+          const slot = (await debug()).combat.slots.indexOf('crossbow');
+          assert.ok(slot >= 0, 'crafted crossbow must be usable in room 2');
+          await page.keyboard.press('Digit' + (slot + 1));
+          await page.mouse.down({ button: 'right' });
+          await step(520);
+          const before = (await debug()).combat;
+          assert.equal(before.activeWeaponId, 'crossbow');
+          assert.deepEqual([before.ammo.mag, before.ammo.reserve, before.durability], [1, 2, 8]);
+          await fireMouse(page);
+          await step(100);
+          const fired = (await debug()).combat;
+          await page.mouse.up({ button: 'right' });
+          assert.equal(fired.stats.shotsFired, 1);
+          assert.deepEqual([fired.ammo.mag, fired.ammo.reserve, fired.durability], [0, 2, 7]);
+          await shot('crossbow-fired');
+          await step(700);
+          await page.keyboard.press('KeyR');
+          await step(1900);
+          const loaded = (await debug()).combat;
+          assert.deepEqual([loaded.ammo.mag, loaded.ammo.reserve, loaded.durability], [1, 1, 7]);
+          return;
+        }
+      }
       const repairable = page.locator('[data-testid="grid-case-canvas"] [data-item="simple_knife"], [data-testid="grid-case-canvas"] [data-item="bow"]');
       const n = await repairable.count();
       for (let k = 0; k < n; k++) {
         await repairable.nth(k).click();
         const repBtn = page.getByTestId('kit-repair-weapon');
         if ((await repBtn.count()) > 0 && (await repBtn.isEnabled())) {
+          if (room === 1) assert.match(await page.getByTestId('kit-item-hint').innerText(), /修理后耐久.*余/);
           await repBtn.click();
         }
       }
@@ -78,22 +151,22 @@ export async function playThreeBattles(page, runDir) {
         }
       }
       if (room >= 2) {
-        const hasPistolEquipped = (await page.locator('[data-testid="grid-case-canvas"] [data-item="sls_pistol"]').count()) > 0;
-        if (!hasPistolEquipped) {
-          // Stow bow & loose 1x1 items briefly so 2x2 sls_pistol always finds a clean 2x2 slot in gear
-          for (const id of ['bow', 'arrow', 'pistol_round', 'green_herb', 'spray']) {
-            const gItem = page.locator(`[data-testid="grid-case-canvas"] [data-item="${id}"]`).first();
-            if ((await gItem.count()) > 0) {
-              await gItem.click();
-              const stow = page.getByTestId('run-stow');
-              if ((await stow.count()) > 0) await stow.click();
-            }
+        if (!(await equipped('sls_pistol').count())) {
+          // The trigger and plank can split apparently free space into isolated cells.
+          for (const id of ['bow', 'arrow', 'pistol_round', 'green_herb', 'spray', 'trigger', 'plank']) {
+            await stowIfEquipped(id);
           }
-          await equipFromStorage('sls_pistol');
+          assert.ok(await equipFromStorage('sls_pistol'), 'silver eagle needs a free 2×2 space');
         }
       }
       for (const id of ['pistol_round', 'arrow', 'spray', 'green_herb', 'flare']) {
         await equipFromStorage(id);
+      }
+      if (room >= 2) {
+        assert.equal(await equipped('sls_pistol').count(), 1);
+        assert.ok(await equipped('pistol_round').count(), '9mm must be in the equipped bags');
+        if (room === 2) assert.equal((await debug()).ammoInCase.pistol, 4);
+        if (room === 2) await shot('room3-pistol-equipped');
       }
     }
 
@@ -109,6 +182,7 @@ export async function playThreeBattles(page, runDir) {
 
     // Phase A (Opening ranged salvo): fire bow/pistol/flashbang while holding ADS continuously (fast & realistic)
     const openingSlots = state.combat.slots;
+    if (room >= 2) assert.ok(openingSlots.includes('sls_pistol'), 'missing pistol combat slot');
     const rangedSlotIdx =
       openingSlots.indexOf('sls_pistol') >= 0
         ? openingSlots.indexOf('sls_pistol')
@@ -118,6 +192,12 @@ export async function playThreeBattles(page, runDir) {
       await page.keyboard.press('Digit' + (rangedSlotIdx + 1));
       await page.mouse.down({ button: 'right' });
       await step(520);
+      if (room >= 2) {
+        const armed = (await debug()).combat;
+        assert.equal(armed.activeWeaponId, 'sls_pistol');
+        assert.equal(armed.ammo.mag + armed.ammo.reserve, state.ammoInCase.pistol);
+        assert.ok(state.ammoInCase.pistol >= [4, 12, 6][room - 2], 'missing purchased ammunition');
+      }
       for (let shotIdx = 0; shotIdx < 10; shotIdx++) {
         const info = await page.evaluate(() => {
           const c = window.__fpsRunDebug().combat;
@@ -272,19 +352,37 @@ export async function playThreeBattles(page, runDir) {
     }
 
     await page.getByTestId('run-report').waitFor({ state: 'visible', timeout: 8000 });
+    if (room >= 2) {
+      const report = (await debug()).latestReport;
+      assert.equal(report.stageIndex, room);
+      assert.ok(report.report.reactionSide.shotsFired > 0, 'pistol must fire');
+    }
     if (room === 1) {
       // Room 2 milestone: scarce pistol + 4 rounds earned!
       await page.getByTestId('run-milestone-note').waitFor({ state: 'visible', timeout: 3000 });
     }
 
     await click('run-to-draft');
-    if (room === 0) await shot('draft-0');
+    if (room === 0) {
+      assert.match(await page.getByTestId('draft-stock-0').innerText(), /破甲弩矢 ×2（缺铁片）/);
+      assert.match(await page.getByTestId('draft-stock-2').innerText(), /加密军用盘\s*\+1/);
+      for (const [idx, value] of [8, 9, 52].entries()) {
+        const stock = await page.getByTestId('draft-stock-' + idx).innerText();
+        assert.equal(Number(stock.match(/黑市整堆可抵 ◆(\d+)/)?.[1]), value);
+      }
+      await shot('draft-0');
+    }
+    if (room >= 2) assert.equal(await page.getByTestId('draft-stock-0').count(), 0);
     // Pick Room 1 contraband draft ('draft_early_drive' is index 2) so black-market barter has high-value collateral
     await click(room === 0 ? 'run-draft-2' : 'run-draft-skip');
 
     if (room === 4) {
       // Room 5 cleared -> Extraction lift choice!
       await page.getByTestId('run-extract').waitFor({ state: 'visible', timeout: 5000 });
+      const preview = await page.getByTestId('extraction-estimate').innerText();
+      const prices = preview.match(/总值 ◆(\d+) · 配给 \+◆(\d+) · 入仓 (\d+) 件/);
+      assert.ok(prices, preview);
+      estimate = prices.slice(1).map(Number);
       await shot('room5-extraction-lift');
       await click('run-extract-now');
       break;
@@ -295,25 +393,40 @@ export async function playThreeBattles(page, runDir) {
     if (room === 0) {
       // Exercise a real high-markup barter trade using encrypted_drive contraband (value 48) for Room-1 survival kit
       const payDrive = page.getByTestId('barter-pay-encrypted_drive').first();
-      if ((await payDrive.count()) > 0) {
-        await payDrive.click();
-        await click('shop-offer-shop_survival_kit');
-        await shot('room1-barter-shop');
-        await click('run-shop-confirm');
+      await payDrive.click();
+      await click('shop-offer-shop_survival_kit');
+      const net = page.getByTestId('shop-net');
+      assert.match(await net.innerText(), /加密军用盘\s*-1\s*（余0）/);
+      assert.match(await net.innerText(), /铁片\s*\+1\s*（余2）/);
+      await shot('room1-barter-shop');
+      await click('run-shop-confirm');
+      assert.equal(await net.count(), 0);
+      assert.equal(await payDrive.count(), 0);
+    } else {
+      const [payment, extra, ammo, rounds] = [
+        ['encrypted_drive', null, null, 0],
+        ['sealed_isotope', 'cryo_catalyst', 'shop_extra_9mm', 12],
+        ['blackbox_recorder', 'flux_core', 'shop_pistol_ammo', 6],
+      ][room - 1];
+      const total9mm = (s) => s.ammoInCase.pistol + s.tray.reduce(
+        (sum, item) => sum + (item.id === 'pistol_round' ? item.count : 0), 0,
+      );
+      const start = await debug();
+      const offers = ['shop_blade_service'];
+      if (ammo) offers.push(ammo);
+      for (const id of offers) await click('shop-offer-' + id);
+      await click('barter-pay-' + payment);
+      const confirm = page.getByTestId('run-shop-confirm');
+      if (extra) {
+        assert.equal(await confirm.isEnabled(), false, 'a single payment cannot cover ammo and repair');
+        await click('barter-pay-' + extra);
       }
-    } else if (room >= 1) {
-      // Trade contraband for blade/HP maintenance + emergency ammo in Rooms 2-4
-      const contraband = page.locator('.fr-barter-item.is-contraband:not(:disabled)').first();
-      if ((await contraband.count()) > 0) {
-        await contraband.click();
-        const offerId = 'shop-offer-shop_blade_service';
-        const offer = page.getByTestId(offerId);
-        if ((await offer.count()) > 0 && (await offer.isEnabled())) {
-          await offer.click();
-          const confirm = page.getByTestId('run-shop-confirm');
-          if (await confirm.isEnabled()) await confirm.click();
-        }
-      }
+      assert.ok(await confirm.isEnabled(), 'the two selected items must cover the quote');
+      await confirm.click();
+      const paid = await debug();
+      for (const id of offers) assert.ok(paid.shopOffers.find((o) => o.id === id)?.purchased, id);
+      assert.equal(total9mm(paid) - total9mm(start), rounds);
+      assert.ok(!paid.barterCandidates.some((i) => i.id === payment || i.id === extra));
     }
     await click('run-shop-leave');
 
@@ -329,7 +442,14 @@ export async function playThreeBattles(page, runDir) {
   const won = await debug();
   assert.equal(won.outcome, 'victory');
   assert.equal(won.stagesCleared, 5);
-  assert.ok(won.meta.extractions >= initial.meta.extractions + 1);
+  assert.equal(won.meta.unlocked, true);
+  assert.equal(won.meta.extractions, initial.meta.extractions + 1);
+  assert.equal(won.meta.deepExtractions, initial.meta.deepExtractions);
+  const [value, pointsGained, stashedCount] = estimate;
+  assert.match(await page.getByTestId('run-ended').innerText(), new RegExp('总估值 ◆' + value + '）'));
+  assert.deepEqual(won.extractionSettlement, { pointsGained, stashedCount });
+  assert.equal(won.meta.supplyPoints, initial.meta.supplyPoints + pointsGained);
+  assert.equal(won.meta.stash.length, initial.meta.stash.length + stashedCount);
   assert.ok(won.meta.supplyPoints > initial.meta.supplyPoints, 'extracted loot must increase meta supply points');
 
   await click('run-random-restart');
