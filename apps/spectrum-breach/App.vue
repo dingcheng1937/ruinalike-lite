@@ -428,6 +428,7 @@ function exitToTitle(): void {
     <SpectrumRunView
       v-else
       :key="runInstanceKey"
+      industrial
       :standalone="true"
       :drill="drill"
       :initial-preset="selectedPreset"

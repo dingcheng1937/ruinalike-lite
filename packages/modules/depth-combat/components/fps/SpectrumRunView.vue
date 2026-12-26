@@ -110,6 +110,7 @@ const props = withDefaults(
     initialPreset?: FpsRunPresetId;
     initialSeed?: number;
     standalone?: boolean;
+    industrial?: boolean;
     drill?: boolean;
     presentation?: import('./drill-presentation').DrillPresentation;
     worldHeight?: number;
@@ -1473,8 +1474,9 @@ function tickFrame(now: number): void {
         : '';
       if (c.corridor) {
         drillHud.value = drillSnapshot(c);
-        if (!drillView && Object.values(corridorTextures).every(img => img.complete)) {
-          drillView = new DrillView(corridorTextures, presentation?.surfaces, props.worldHeight);
+        const industrial = props.industrial === true && !presentation && renderStyle.value === 'realistic';
+        if (drillView?.industrial !== industrial && Object.values(corridorTextures).every(img => img.complete)) {
+          drillView = new DrillView(corridorTextures, presentation?.surfaces, props.worldHeight, industrial);
         }
         if (rearCanvas.value) drillView?.drawRear(c.corridor, rearCanvas.value);
       }

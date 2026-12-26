@@ -40,12 +40,12 @@ export class DrillView {
   private cache = '';
   private cover: { bay: number; depth: number; path: Path2D; outside: Path2D }[] = [];
 
-  constructor(textures: TacticalCorridorTextures, theme?: SurfaceTheme, height = 540) {
+  constructor(textures: TacticalCorridorTextures, theme?: SurfaceTheme, height = 540, readonly industrial = false) {
     this.canvas.width = Math.round(height * 16 / 9);
     this.canvas.height = height;
     this.ctx = this.canvas.getContext('2d', { alpha: false })!;
     this.theme = theme;
-    this.surfaces = movementSurfaces(textures, theme);
+    this.surfaces = movementSurfaces(textures, theme, industrial);
     this.scene = new MovementCorridor(this.ctx, this.surfaces, theme);
   }
 

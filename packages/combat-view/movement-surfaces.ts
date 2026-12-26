@@ -1,4 +1,5 @@
 import type { TacticalCorridorTextures } from './tactical-corridor';
+import { industrialFinish } from './industrial-surfaces.ts';
 
 export const SIZE = 1024;
 
@@ -9,7 +10,11 @@ export interface SurfaceTheme {
 }
 
 /** Bake static light and markings once. Each corridor surface spans one bay. */
-export function movementSurfaces(images: TacticalCorridorTextures & { enemy?: HTMLImageElement }, theme?: SurfaceTheme) {
+export function movementSurfaces(
+  images: TacticalCorridorTextures & { enemy?: HTMLImageElement },
+  theme?: SurfaceTheme,
+  industrial = false,
+) {
   const tile = document.createElement('canvas');
   tile.width = tile.height = SIZE;
   const c = tile.getContext('2d', { willReadFrequently: true })!;
@@ -69,6 +74,8 @@ export function movementSurfaces(images: TacticalCorridorTextures & { enemy?: HT
     c.restore();
     return pixels();
   }
+  // Custom themes own their entire surface, including the original crate palette.
+  const finish = industrial && !theme ? industrialFinish(c, rect, glow) : undefined;
   function wall(right: boolean, solid = false) {
     if (theme) return painted(solid ? 'end' : right ? 'right' : 'left');
     base('#37505a', images.wall);
@@ -98,14 +105,21 @@ export function movementSurfaces(images: TacticalCorridorTextures & { enemy?: HT
       rect('#e0a04c', x + 13, 693, 35, 110);
       glow('#68edff58', x + 30, 355, 190, 320);
     }
-    if (solid) return pixels();
+    if (solid) {
+      finish?.wall();
+      return pixels();
+    }
     c.save();
     if (right) {
       c.translate(SIZE, 0);
       c.scale(-1, 1);
     }
-    label('S E C T O R', 166, 322, 25, '#b1cbc8');
-    label('04', 146, 517, 209, '#deede4b8');
+    if (finish && !right) {
+      finish.vent();
+    } else {
+      label('S E C T O R', 166, 322, 25, finish ? '#90b4b1' : '#b1cbc8');
+      label('04', 146, 517, 209, finish ? '#d6e4d58a' : '#deede4b8');
+    }
     rect('#08171e', 539, 155, 331, 869);
     if (images.door?.naturalWidth) c.drawImage(images.door, 553, 179, 303, 841);
     rect('#10263288', 553, 179, 303, 841);
@@ -113,9 +127,11 @@ export function movementSurfaces(images: TacticalCorridorTextures & { enemy?: HT
     light(615, 158, 174, 12);
     rect('#0a1015', 889, 461, 38, 90);
     rect('#ff9c40', 896, 476, 24, 14);
+    finish?.hatch();
     c.restore();
     glow('#93f5ff2b', 490, 88, 569, 757);
     glow('#040c12e0', 501, 1070, 1300, 258);
+    finish?.wall();
     return pixels();
   }
 
@@ -138,8 +154,11 @@ export function movementSurfaces(images: TacticalCorridorTextures & { enemy?: HT
     glow('#7cfaff3b', x, 0, 210, 280);
     glow('#7cfaff3b', x, SIZE, 210, 280);
   }
-  glow('#c3ffff39', 512, 512, 477, 454);
-  glow('#dfffff35', 512, 512, 139, 266);
+  if (finish) finish.floor();
+  else {
+    glow('#c3ffff39', 512, 512, 477, 454);
+    glow('#dfffff35', 512, 512, 139, 266);
+  }
   const floor = theme ? painted('floor') : pixels();
 
   base('#172427', images.ceiling);
@@ -153,7 +172,8 @@ export function movementSurfaces(images: TacticalCorridorTextures & { enemy?: HT
   rect('#486168', 0, 84, SIZE, 5);
   glow('#96e5f063', 512, 512, 564, 430);
   rect('#142123', 249, 396, 526, 232);
-  for (const y of [435, 504, 573]) light(284, y, 456, 22);
+  for (const y of finish ? [468, 535] : [435, 504, 573]) light(284, y, 456, 22);
+  finish?.ceiling();
   const ceiling = theme ? painted('ceiling') : pixels();
 
   function crate(top: boolean) {
@@ -186,6 +206,7 @@ export function movementSurfaces(images: TacticalCorridorTextures & { enemy?: HT
     label(top ? '  ↑ ↑' : ' C–04', 326, 482, 128, '#ffe6b7');
     for (let i = 0; i < 26; i++) rect('#342921', 336 + i * 9, 609, (i % 4) + 3, 61);
     label('LIFT', 591, 669, 49, '#37271a');
+    finish?.crate();
     if (!top) {
       const shade = c.createLinearGradient(0, 0, 0, SIZE);
       shade.addColorStop(0, '#150d0600');
