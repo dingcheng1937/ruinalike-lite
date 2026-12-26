@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
-import { crossbowTension, manualCycleDelay } from '../packages/modules/depth-combat/engine/firearm-motion.ts';
+import { bowOffset, crossbowTension, manualCycleDelay } from '../packages/modules/depth-combat/engine/firearm-motion.ts';
 
 test('manual cycles follow weapon action and crossbow tension follows interrupted reload', () => {
   assert.equal(manualCycleDelay('m14_dmr'), 0);
@@ -15,6 +15,11 @@ test('manual cycles follow weapon action and crossbow tension follows interrupte
   assert.ok(mid > 0 && mid < 1);
   assert.equal(crossbowTension(false, { ...aim, reloading: false }), 0);
   assert.equal(crossbowTension(true, { ...aim, reloading: false }), 1);
+  for (const reloadTimer of [1.8, 1.35, .9, .45, .2, 0]) {
+    const frame = { ...aim, reloadTimer, adsProgress: 0 };
+    const catchY = 70 + 102 * crossbowTension(false, frame);
+    assert.ok(.5 + bowOffset(false, frame).y + catchY / 710 < 1, 'winding catch is on screen');
+  }
 });
 import { GridCaseCatalogSchema } from '../packages/schema/grid-case.ts';
 import {
