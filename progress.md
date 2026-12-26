@@ -2,6 +2,7 @@
 
 ## GOAL · 独立 2.5D 走廊战斗打磨（`D:\projects\COMBAT_FOCUS`）
 
+- **DONE · 灰盒场地复用**　[场地与输入](demos/classic-fps/lab.ts)统一处理锁鼠、暂停、复位和移动。场景可单独控制人形靶，原五区动作不变。移动场开发及生产浏览器回归通过。
 - **已定**　经典 FPS 只作独立移动对照。360° 转身、斜向等速和局部靶位碰撞仅在 Demo 生效，正式战斗继续使用原分区和前线。
 - **DONE · 移动对照场**　[五区灰盒](http://127.0.0.1:5194/classic-fps.html)由 `corepack pnpm dev:classic-fps` 启动。类型检查、lint、156 项单测、Demo 开发与生产回归、原工作台构建与生产回归通过。见[入口与验证](README.md#经典-fps-移动对照场)、[移动单测](tests/classic-fps-motion.test.ts)和[浏览器回归](tests/e2e/classic-fps.mjs)。
 - **TODO · 真人试玩**　[单靶环绕](http://127.0.0.1:5194/classic-fps.html?zone=4)按 D 并向左转头，观察轨迹能否贴近 2 米圈，判断锁鼠、起停与贴墙手感。试玩后由 Codex 中档整理差异，是否接入正式战斗另定。

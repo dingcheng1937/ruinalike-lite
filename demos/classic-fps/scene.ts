@@ -6,7 +6,9 @@ import type { Point } from './motion.ts';
 const steel = 0x36424d;
 const signal = 0xff692b;
 
-function buildField(scene: THREE.Scene, field: Field, zone: number) {
+function buildField(scene: THREE.Scene, field: Field, zone: number, dynamic: boolean) {
+  const rigs: THREE.Group[] = [];
+  let parent: THREE.Object3D = scene;
   const { width, depth } = field;
   const height = 5;
   const unit = new THREE.BoxGeometry();
@@ -22,7 +24,7 @@ function buildField(scene: THREE.Scene, field: Field, zone: number) {
     const obj = new THREE.Mesh(geometry, mat);
     obj.position.set(x, y, z);
     obj.castShadow = obj.receiveShadow = true;
-    scene.add(obj);
+    parent.add(obj);
     return obj;
   }
   function block(x: number, y: number, z: number, w: number, h: number, d: number, mat: number | THREE.Material) {
@@ -30,7 +32,9 @@ function buildField(scene: THREE.Scene, field: Field, zone: number) {
     obj.scale.set(w, h, d);
     return obj;
   }
-  const floor = add(new THREE.PlaneGeometry(width, depth), surface(ground(field, zone)), 0, 0, 0);
+  const floor = add(new THREE.PlaneGeometry(width, depth), surface(ground(
+    dynamic ? { ...field, targets: [] } : field, zone,
+  )), 0, 0, 0);
   floor.rotation.x = -Math.PI / 2;
   floor.castShadow = false;
   const end = surface(cladding(width, height, zone, field.title));
@@ -64,14 +68,19 @@ function buildField(scene: THREE.Scene, field: Field, zone: number) {
     const crate = surface(crateFace());
     for (const { x, z, w, d } of field.crates) block(x, 1, -z, w, 2, d, crate);
   }
-  // Static, double-sided training silhouettes. The base shows the collision footprint.
+  // Double-sided training silhouettes. The base shows the collision footprint.
   if (field.targets.length) {
     const head = new THREE.SphereGeometry(.14, 16, 12);
     const bull = new THREE.CylinderGeometry(1, 1, .01, 32);
     const base = new THREE.CylinderGeometry(.3, .31, .06, 32);
     const torso = new THREE.CylinderGeometry(.24, .16, .67, 8);
     for (const t of field.targets) {
-      const x = t.x, z = -t.z;
+      const rig = new THREE.Group();
+      rig.position.set(t.x, 0, -t.z);
+      scene.add(rig);
+      rigs.push(rig);
+      parent = rig;
+      const x = 0, z = 0;
       add(base, solid(steel), x, .03, z);
       add(head, solid(0x3a4852), x, 1.675, z).scale.y = 1.12;
       block(x, 1.5, z, .15, .16, .14, steel);
@@ -89,6 +98,7 @@ function buildField(scene: THREE.Scene, field: Field, zone: number) {
       }
     }
   }
+  return rigs;
 }
 
 export function createView(canvas: HTMLCanvasElement) {
@@ -111,7 +121,8 @@ export function createView(canvas: HTMLCanvasElement) {
   sun.shadow.normalBias = .014;
   sun.shadow.bias = -.00018;
   const sky = new THREE.HemisphereLight(0xe1edff, 0xf2eddf, .7);
-  function load(field: Field, zone: number) {
+  const rigs: THREE.Group[] = [];
+  function load(field: Field, zone: number, dynamic = false) {
     const resources = new Set<THREE.Texture | THREE.Material | THREE.BufferGeometry>();
     scene.traverse(obj => {
       if (obj instanceof THREE.Mesh) {
@@ -123,7 +134,9 @@ export function createView(canvas: HTMLCanvasElement) {
     resources.forEach(res => res.dispose());
     scene.clear();
     scene.add(sky, sun);
-    buildField(scene, field, zone);
+    rigs.length = 0;
+    rigs.push(...buildField(scene, field, zone, dynamic));
+    renderer.shadowMap.autoUpdate = dynamic;
     renderer.shadowMap.needsUpdate = true;
   }
   function resize() {
@@ -138,5 +151,5 @@ export function createView(canvas: HTMLCanvasElement) {
     renderer.render(scene, camera);
   }
   resize();
-  return { load, resize, draw };
+  return { load, resize, draw, rigs, renderer, camera, scene };
 }

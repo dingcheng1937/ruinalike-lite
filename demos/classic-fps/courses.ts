@@ -12,7 +12,7 @@ export interface Field extends Course {
 }
 
 // Metres. Both the 3D scene and the overhead instrument use the collision layout.
-function field(
+export function field(
   name: string, title: string, hint: string, width: number, depth: number, startZ: number,
   crates: Box[] = [], positions: [number, number][] = [],
 ): Field {
