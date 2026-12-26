@@ -2,6 +2,9 @@
 
 ## GOAL · 独立 2.5D 走廊战斗打磨（`D:\projects\COMBAT_FOCUS`）
 
+- **已定**　经典 FPS 只作独立移动对照。360° 转身、斜向等速和局部靶位碰撞仅在 Demo 生效，正式战斗继续使用原分区和前线。
+- **DONE · 移动对照场**　[五区灰盒](http://127.0.0.1:5194/classic-fps.html)由 `corepack pnpm dev:classic-fps` 启动。类型检查、lint、156 项单测、Demo 开发与生产回归、原工作台构建与生产回归通过。见[入口与验证](README.md#经典-fps-移动对照场)、[移动单测](tests/classic-fps-motion.test.ts)和[浏览器回归](tests/e2e/classic-fps.mjs)。
+- **TODO · 真人试玩**　[单靶环绕](http://127.0.0.1:5194/classic-fps.html?zone=4)按 D 并向左转头，观察轨迹能否贴近 2 米圈，判断锁鼠、起停与贴墙手感。试玩后由 Codex 中档整理差异，是否接入正式战斗另定。
 - **已定**　所有近战都能对倒地目标按 F 处决。小刀刺击、短斧下劈、钢管下砸，空手踩踏。
 - **DONE · 近战处决**　复用原反踢、目标筛选和处决时钟。类型检查、lint、146 项单测、构建和生产 E2E 通过。实战补测已核对四种动作及耐久结算，见本机 `artifacts/reports/melee-finish/gate.md`。
 - **已定**　仅完成独立战斗项目，徒手先行，再打磨持械、敌人与空间。核心乐趣留在基础手感试玩后讨论。

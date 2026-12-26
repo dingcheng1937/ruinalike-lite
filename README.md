@@ -12,6 +12,16 @@ corepack pnpm dev        # 启动战斗打磨工作台 http://127.0.0.1:5178/
 
 Windows 也可直接双击 [启动游戏.bat](启动游戏.bat)。
 
+### 经典 FPS 移动对照场
+
+运行 `corepack pnpm dev:classic-fps`，打开[独立灰盒 Demo](http://127.0.0.1:5194/classic-fps.html)。它独立于战斗工作台，只测试地面移动。步速 2.25 米/秒、垂直视野 58°、视点高度 1.56 米、灵敏度 0.12°/像素与工作台未举枪时一致。对照场用 100 毫秒从静止加速至满速，松键后从满速到停止用 80 毫秒。
+
+- 点击画面开始，WASD 移动，鼠标转头。无法锁定鼠标时按住左键拖动。Tab 暂停，R 复位，H 隐藏或显示界面。
+- 数字 1–5 分别进入开阔场、长走廊、方箱区、单靶环绕和多靶穿行。俯视图显示最近的移动轨迹，靶位平距按地面上的中心点计算。
+- [单靶环绕](http://127.0.0.1:5194/classic-fps.html?zone=4)从 2 米处开始。按住 D 并向左转头，观察让目标保持居中时能否沿地面圆圈移动。场内没有自动瞄准和自动绕障。
+
+启动服务后用 `corepack pnpm test:classic-fps` 做虚拟锁鼠回归。生产验证依次运行 `corepack pnpm exec vite build demos` 和 `corepack pnpm test:classic-fps -- --production`，只在 `artifacts/classic-fps-check` 生成对照场的验证产物。
+
 ### 工作台快捷键
 
 - `F2` 仅在自由打磨中展开或收起配置抽屉，可调整武器、星标配件、弹药、敌群与倍率、房型、词条、机关、`restrainedTorsoPush` 和 JSON 快照。直接打开或从暂停页打开都会停表、释放鼠标并清空按住的输入。收起后点击画面继续，选择「应用配置并立即进入战斗」会直接开新局。

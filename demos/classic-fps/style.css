@@ -1,0 +1,80 @@
+* { box-sizing: border-box }
+:root { --signal: #ff692b; --edge: clamp(18px, 3vw, 52px); --hud: #11191eeb; color: #fff; font: 15px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif }
+body { margin: 0; overflow: hidden; background: #1c262d; user-select: none }
+#stage { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: pointer }
+body::after { content: ""; position: fixed; inset: 0; pointer-events: none; background: linear-gradient(#0a161e66, transparent 27%, transparent 64%, #09131b91); z-index: 0 }
+header, aside, footer, .sight, #notice { position: fixed; z-index: 1; pointer-events: none }
+header { top: var(--edge); left: var(--edge); text-shadow: 0 1px 8px #121a2390 }
+.brand, .guide, .stats, .dock, nav, button, h1, .guide span { display: flex; align-items: center }
+.brand { font-size: 13px; letter-spacing: .12em; font-weight: 750; gap: 10px }
+.brand span { color: #ffffff9c }
+.brand i { width: 19px; height: 16px; transform: skew(-24deg); background: repeating-linear-gradient(90deg, var(--signal) 0 5px, transparent 5px 7px); margin: 0 3px }
+h1 { font-size: clamp(28px, 3.2vw, 54px); letter-spacing: .015em; line-height: 1.1; margin: 17px 0 10px; gap: 15px }
+#number { font: 700 .54em/1.1 Consolas, monospace; padding: .19em .33em; border: 2px solid; border-radius: 4px }
+#hint { margin: 0; font-weight: 500; text-shadow: 0 1px 4px #101920, 0 0 12px #101920b0 }
+aside { top: var(--edge); right: var(--edge); width: clamp(166px, 13.8vw, 202px); background: var(--hud); border-radius: 7px; padding: 0 11px 9px; box-shadow: 0 3px 16px #0a121826 }
+#map { display: block; width: 100%; margin: 0 auto }
+.stats { justify-content: space-between; border-top: 1px solid #fff3; padding-top: 6px }
+.stats, #range { color: #d0d7db; font-size: 12px; white-space: nowrap }
+aside b { font: 600 16px Consolas, monospace; color: white }
+#range { border-top: 1px solid #ffffff29; padding-top: 6px; margin-top: 6px; text-align: right }
+#range span { float: left }
+#distance { color: #ff9568 }
+.sight, #notice { top: 50%; left: 50%; transform: translate(-50%, -50%) }
+.sight { width: 5px; height: 5px; border-radius: 50%; background: white; box-shadow: 0 0 0 1px #0009, 0 0 4px #0008 }
+#notice { top: 60%; font-size: 14px; padding: 8px 18px; border-radius: 4px; background: var(--hud) }
+#notice:empty { display: none }
+#graphics { position: fixed; z-index: 2; inset: 0; padding: 14vh 8vw; background: #172129; user-select: text }
+#graphics input { width: min(480px, 100%); font-size: 16px; padding: 12px; border: 0; border-radius: 4px }
+#graphics button { margin-top: 16px; background: var(--signal); padding: 10px 20px; color: #131719 }
+footer { bottom: var(--edge); width: min(1060px, 100% - 2 * var(--edge)); left: 50%; transform: translateX(-50%) }
+.guide { justify-content: center; gap: clamp(12px, 2vw, 27px); font-size: 13px; text-shadow: 0 1px 5px #09131b; font-weight: 500 }
+.guide span { gap: 6px; white-space: nowrap }
+.guide .keys { gap: 3px }
+.keys kbd:last-child { margin-right: 3px }
+kbd { font: bold 12px/20px Consolas, monospace; min-width: 21px; padding: 0 4px; border: 1px solid #ffffff90; border-radius: 4px; background: #07101952; text-align: center }
+kbd.down { color: black; background: var(--signal); border-color: var(--signal); text-shadow: none }
+.dock { margin-top: 16px; gap: 12px; pointer-events: auto; align-items: stretch }
+nav { background: var(--hud); flex: 1; border-radius: 7px; padding: 6px; gap: 4px }
+button { font: inherit; font-weight: 600; color: #dbe1e4; cursor: pointer; border: 0; background: none; border-radius: 4px; justify-content: center; transition: background .15s ease }
+button:focus-visible { outline: 3px solid #fff; outline-offset: 2px }
+nav button { flex: 1; gap: 11px; height: 56px; white-space: nowrap; transition: none }
+nav small { font: bold 14px Consolas, monospace; color: #94a2ab }
+nav button:hover { background: #ffffff16 }
+nav button[aria-pressed=true] { color: #10181e; background: #f5f6f3 }
+nav button[aria-pressed=true] small { color: #c63e08 }
+#start { font-size: 17px; font-weight: 700; letter-spacing: .045em; gap: 22px; background: var(--signal); border-radius: 7px; width: 19%; color: #171716 }
+#start:hover { background: #ff844e }
+#start svg { width: 24px }
+#start:disabled { opacity: .8; cursor: progress }
+body[data-mode=drag] #stage { cursor: grab }
+body[data-mode=drag] #stage:active { cursor: grabbing }
+body.active .dock, body.active.clean :is(header, aside, footer), body.active.clean::after { display: none }
+body.active::after { background: linear-gradient(#0b162046, transparent 22%, transparent 80%, #08131b59) }
+body.active header h1 { font-size: 24px; margin: 8px 0 }
+body.active .brand { display: none }
+body.active .guide { font-size: 12px }
+@media (max-width: 910px) {
+  nav button { font-size: 13px; gap: 4px }
+  #start { gap: 8px; font-size: 15px }
+  header { max-width: calc(100% - 226px) }
+  .guide { flex-wrap: wrap; gap: 5px 14px }
+}
+@media (max-width: 700px) {
+  .dock { flex-direction: column; gap: 6px; margin-top: 8px }
+  nav button { flex-direction: column; font-size: 12px; height: 50px; padding: 0; gap: 0 }
+  #start { width: 100%; height: 45px }
+  #hint { font-size: 12px }
+  .guide { font-size: 11px }
+  header { max-width: calc(100% - 195px) }
+  aside { width: 146px; padding-inline: 6px }
+  .stats, aside b { font-size: 11px }
+  .brand { font-size: 11px; gap: 4px }
+  h1 { font-size: 22px; gap: 6px }
+}
+@media (max-height: 580px) {
+  #map { width: 88px }
+  #hint { display: none }
+  .dock { margin-top: 6px }
+  nav button { height: 42px }
+}

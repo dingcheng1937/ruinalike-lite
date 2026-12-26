@@ -24,6 +24,7 @@
     "packages/**/*.d.ts",
     "packages/**/*.vue",
     "apps/**/*.ts",
+    "demos/**/*.ts",
     "apps/**/*.vue"
   ]
 }
