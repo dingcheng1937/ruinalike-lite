@@ -25,24 +25,26 @@ import {
   SURVIVAL_REPAIR_SPEC,
   type FpsRunPresetId,
 } from '../../engine/fps-run-catalog';
-import { BENCHMARK_SEEDS, type ExtractedItemRecord, type FpsRunController } from '../../engine/fps-run';
+import { BENCHMARK_SEEDS, type FpsRunController } from '../../engine/fps-run';
 import { CORRIDOR_MUTATORS } from '../../engine/fps-arena-engine';
 import {
   buyMetaUpgrade,
-  depositSingleItemToStash,
+  availableStash,
+  commitStashWithdrawals,
   loadMetaProfile,
   META_UPGRADE_DEFS,
   sellStashItem,
   STASH_CAPACITY,
-  withdrawStashItem,
   type MetaUpgradeKey,
+  type SpectrumMetaProfile,
 } from './spectrum-profile';
 
 type KitSession = Pick<FpsRunController, 'board'|'catalog'|'lockedIngredients'|'nextWave'|'hp'|'knife'|'stageIndex'|'seed'> &
-  Partial<Pick<FpsRunController,'activePreset'|'salvageTrayItem'|'maxKnife'|'isExtractionMode'|'roomsUntilExtraction'|'importStashItemToTray'|'exportItemToStash'|'quickCraftStarterGear'|'repairWeaponWithMaterial'|'milestoneNote'>> & {totalStages:number};
+  Partial<Pick<FpsRunController,'activePreset'|'salvageTrayItem'|'maxKnife'|'isExtractionMode'|'roomsUntilExtraction'|'pendingWithdrawals'|'importStashItemToTray'|'previewStashReturn'|'exportItemToStash'|'quickCraftStarterGear'|'repairWeaponWithMaterial'|'milestoneNote'>> & {totalStages:number};
 const props = defineProps<{ run: KitSession; standalone: boolean; custom?:boolean; revision?:number; onRecipe?:(f:Formula)=>string; blocked?:boolean }>();
 const emit = defineEmits<{
   change: [];
+  metaChange: [profile: SpectrumMetaProfile];
   exit: [];
   start: [];
   preset: [id: FpsRunPresetId | null];
@@ -59,60 +61,68 @@ const locked = ref(run.lockedIngredients);
 const message = ref('');
 const panel = ref<'recipes' | 'options' | 'intel' | 'stash' | ''>('');
 const metaProfile = ref(loadMetaProfile());
-function reloadMeta() {
-  metaProfile.value = loadMetaProfile();
+function reloadMeta(profile = loadMetaProfile()) {
+  metaProfile.value = { ...profile, stash: availableStash(profile, run.pendingWithdrawals) };
+  emit('metaChange', metaProfile.value);
 }
 function itemVal(i: CaseInstance): number {
   return estimateCaseInstanceValue(board.value, i);
 }
 function takeStashToBag(stashUid: string) {
-  if (!run.importStashItemToTray) return;
-  const pulled = withdrawStashItem(stashUid);
-  if (!pulled.ok || !pulled.entry) return;
-  const res = run.importStashItemToTray(pulled.entry);
+  if (!showMetaDrawerBtn.value || !run.importStashItemToTray) return;
+  reloadMeta();
+  const entry = metaProfile.value.stash.find((item) => item.stashUid === stashUid);
+  if (!entry) return;
+  const res = run.importStashItemToTray(entry);
   if (!res.ok) {
-    depositSingleItemToStash(pulled.entry);
-    reloadMeta();
     message.value = res.reason ?? '提取失败';
     return;
   }
   reloadMeta();
-  refresh(`已从局外仓库取出「${pulled.entry.name}」放入主背包`);
+  const stack = board.value.tray.find((i) => i.uid === res.uid);
+  if (stack) page.value = storagePage(board.value, stack);
+  refresh(`已从局外仓库取出「${entry.name}」×${entry.count}，出发时扣除`);
 }
 function stowSelectedToStash() {
-  if (!current.value || !run.exportItemToStash) return;
+  if (!showMetaDrawerBtn.value || !current.value || !run.exportItemToStash) return;
   const res = run.exportItemToStash(current.value.uid);
   if (!res.ok || !res.item) {
     message.value = res.reason ?? '无法存入局外仓库';
     return;
   }
-  const dep = depositSingleItemToStash(res.item as ExtractedItemRecord);
   reloadMeta();
   selected.value = '';
-  refresh(
-    dep.liquidatedValue > 0
-      ? `仓库已满，「${res.item.name}」已直接折算配给 +◆${dep.liquidatedValue}`
-      : `已将「${res.item.name}」存入局外仓库`,
-  );
+  refresh(`已将「${res.item.name}」×${res.item.count} 存入局外仓库`);
+}
+function depart() {
+  if (run.pendingWithdrawals?.size) {
+    const res = commitStashWithdrawals(run.pendingWithdrawals);
+    reloadMeta(res.profile);
+    if (!res.ok) {
+      message.value = res.reason ?? '未能保存出发物资';
+      return;
+    }
+  }
+  emit('start');
 }
 function cashOutStash(stashUid: string) {
-  const res = sellStashItem(stashUid);
-  metaProfile.value = res.profile;
-  if (res.ok) message.value = `已变现局外物资 +◆${res.gained}`;
+  const res = sellStashItem(stashUid, run.pendingWithdrawals);
+  reloadMeta(res.profile);
+  message.value = res.ok ? `已变现局外物资 +◆${res.gained}` : (res.reason ?? '变现失败');
 }
 function upgradeMetaInPrep(key: MetaUpgradeKey) {
   const res = buyMetaUpgrade(key);
-  metaProfile.value = res.profile;
+  reloadMeta(res.profile);
   message.value = res.ok ? '特勤养成升级成功（下局/新整备全面生效）' : (res.reason ?? '升级失败');
 }
 const showMetaDrawerBtn = computed(
   () =>
     !props.custom &&
+    !!run.isExtractionMode &&
+    !run.activePreset &&
     run.stageIndex === 0 &&
     !!run.importStashItemToTray &&
-    (metaProfile.value.extractions > 0 ||
-      metaProfile.value.stash.length > 0 ||
-      metaProfile.value.supplyPoints > 0),
+    metaProfile.value.unlocked,
 );
 const canQuickCraftStarter = computed(
   () =>
@@ -157,6 +167,11 @@ const entries = computed(() => ({
 const current = computed(() =>
   [...entries.value.gear, ...entries.value.store].find((i) => i.uid === selected.value),
 );
+const stashReturn = computed(() => {
+  if (!showMetaDrawerBtn.value || !current.value) return;
+  if (locked.value.has(current.value.uid)) return { ok: false as const, reason: '已锁定保护' };
+  return run.previewStashReturn?.(current.value.uid);
+});
 const inventory = computed(() => board.value.tray.some((i) => i.uid === selected.value));
 const ready = computed(() =>
   board.value.placed.some((i) => def(i).type === 'weapon' || i.id === 'combat_knife'),
@@ -905,11 +920,13 @@ defineExpose({
             用{{ currentRepairInfo.matName }}修理 (+{{ currentRepairInfo.gain }})
           </button>
           <button
-            v-if="showMetaDrawerBtn && !isBag(current) && run.exportItemToStash"
+            v-if="stashReturn && !isBag(current)"
+            :disabled="!stashReturn.ok"
+            :title="stashReturn.ok ? '按取出时的原值存回' : stashReturn.reason"
             data-testid="kit-stow-stash"
             @click="stowSelectedToStash"
           >
-            存回局外仓
+            {{ stashReturn.ok ? '存回局外仓 ×' + stashReturn.item.count + ' · ◆' + stashReturn.item.value : stashReturn.reason }}
           </button>
           <template
             v-if="
@@ -952,7 +969,7 @@ defineExpose({
           class="start push"
           data-testid="run-start-combat"
           :disabled="(!custom && !ready) || !!drag || blocked"
-          @click="emit('start')"
+          @click="depart"
         >
           {{ blocked?'先选补给':ready ? '出发迎战　→' : custom?'徒手出战　→':'请装备武器' }}
         </button>
@@ -1026,7 +1043,7 @@ defineExpose({
           <p>
             配给点 <b>◆{{ metaProfile.supplyPoints }}</b>　·　仓库容量
             <b>{{ metaProfile.stash.length }} / {{ STASH_CAPACITY }}</b>　·　累计安全撤离
-            <b>{{ metaProfile.extractions }}</b> 次（出发开战后局内物品若阵亡将遗失）
+            <b>{{ metaProfile.extractions }}</b> 次（取出物资在出发时扣除，阵亡可能遗失）
           </p>
           <div v-if="metaProfile.stash.length === 0" class="recipe">
             <div>

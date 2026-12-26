@@ -29,6 +29,14 @@
 | 探索、剧情与存档 | [无头内核](../packages/core/engine/)、[Ink](../packages/core/engine/ink-runtime.ts)、[存档](../packages/core/engine/save.ts)、[走廊接入](../packages/modules/corridor-fps/hooks.ts) | 探索在纯 TS 内核运行，地图与数据用 YAML，剧情用 Ink。通过模块挂载战斗，统一回写胜利、撤离、死亡和残敌 |
 | 内容与工具 | [共享 Schema](../packages/schema/)、[架构规格](architecture-spec.md)、[模块规格](module-spec.md)、[开发约定](../AGENTS.md) | Zod 为配置契约来源，JSON Schema 同步导出。游戏内容隔离，模块按需打包，校验、路径分析和通关脚本沿用现有工具链 |
 
+### 局外仓与整备
+
+《封锁异域》搜打撤沿用 `FpsRunController`、`FieldKit` 与 `AttacheCaseBoard`。首次安全或深层撤离后解锁局外仓与养成。旧档已有撤离、升级、配给或库存变动时保留权限。仅阵亡且资产仍为初始状态的档案继续等待首次撤离。
+
+首房取出物资时，整备界面先从可用库存扣除，正式出发时再写入档案。返回标题、换种子或刷新会取消未出发的取用，已完成的变现和升级仍然保留。回存仅限本轮取出的原物，修理过的装备需撤离带出。经典预设与免费物资不参与回存。
+
+共用背包仅在物品有来源记录时，随拆堆、合并、消耗和撤销保留每份原值。混堆优先消耗无来源的普通份额，整备回存只取走仓库份额。回存后清除布局历史，避免撤销复制。回归见 [取存与拆并堆](../tests/stash-return.test.ts)、[档案与结算](../tests/spectrum-profile.test.ts)和[浏览器取存](../tests/e2e/spectrum-profile.mjs)。
+
 ### 走廊 FPS 唯一操作方案
 
 - 正式三战、战斗练习、生存模式、《余烬行动》、探索遭遇和战斗实验室的走廊模式共用 [SpectrumRunView](../packages/modules/depth-combat/components/fps/SpectrumRunView.vue)。移动训练共用 [鼠标锁定](../packages/modules/depth-combat/components/fps/use-relative-mouse.ts)、[方向与锁定提示](../packages/modules/depth-combat/components/fps/CorridorLookHud.vue) 和 CorridorMovement。旧链接中的 camera、wasd、aim 参数不再切换方案。

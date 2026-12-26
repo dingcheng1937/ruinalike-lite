@@ -11,6 +11,7 @@ import { checkInk } from './spectrum-ink.mjs';
 import { checkCenterAim } from './spectrum-center-aim.mjs';
 import { checkCaseDrag } from './spectrum-case.mjs';
 import { playThreeBattles } from './spectrum-victory.mjs';
+import { checkMetaProfile } from './spectrum-profile.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const isProduction = process.argv.includes('--production');
@@ -101,6 +102,7 @@ try {
     headless: true,
     args: ['--disable-webgl'],
   });
+  await checkMetaProfile(browser, url);
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
   page.on('console', (msg) => {

@@ -7,14 +7,14 @@ import type {
 import { CraftTransaction, listAvailableRecipes, type AvailableCaseRecipe } from './craft.ts';
 import { computeAdjacencyTargets, LayoutHistory, Occupancy } from './grid.ts';
 import { parseShape, rotateShape, shapeGeometry, type AbsShape } from './shape.ts';
+import { removeUnits, type StackUnits } from './stack.ts';
 
-export interface CaseInstance {
+export interface CaseInstance extends StackUnits {
   uid: string;
   id: string;
   x: number;
   y: number;
   rotation: number;
-  count?: number;
   durability?: number;
   upgrade?: string;
   loaded?: number;
@@ -343,8 +343,10 @@ export class AttacheCaseBoard {
     const i = [...this.placed, ...this.tray].find((t) => t.uid === uid);
     if (!i?.count || i.count < 2) return false;
     this.history.push(this.snapshotLayout());
-    i.count--;
-    this.tray.push({ ...i, count: 1, x: 0, y: 0, uid: this.nextUid() });
+    const single = { ...i, count: 0, x: 0, y: 0, uid: this.nextUid() };
+    delete single.origins;
+    removeUnits(i, 1, single);
+    this.tray.push(single);
     return true;
   }
 
@@ -388,8 +390,7 @@ export class AttacheCaseBoard {
         const amount = Math.min(this.limit(item.id) - (other.count ?? 1), item.count ?? 1);
         if (amount <= 0) return { ok: false, reason: '该堆已满' };
         this.history.push(this.snapshotLayout());
-        other.count = (other.count ?? 1) + amount;
-        item.count = (item.count ?? 1) - amount;
+        removeUnits(item, amount, other);
         const list = fromTray ? this.tray : this.placed;
         if (!item.count) list.splice(list.indexOf(item), 1);
         this.rebuildOccupancy();
@@ -659,7 +660,7 @@ export class AttacheCaseBoard {
       const i = list.findIndex((t) => t.uid === uid);
       if (i < 0) continue;
       const item = list[i];
-      if ((item.count ?? 1) > 1) item.count = (item.count ?? 1) - 1;
+      if ((item.count ?? 1) > 1) removeUnits(item, 1);
       else list.splice(i, 1);
       this.history.clear();
       this.rebuildOccupancy();

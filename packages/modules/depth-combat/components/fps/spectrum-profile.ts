@@ -1,5 +1,5 @@
-import type { ExtractedItemRecord, FpsRunMetaBonuses, RunSummary } from '../../engine/fps-run';
-import { loadSavedCorridorStyle, type CorridorStylePresetId } from '../hud/corridor-postfx';
+import type { ExtractedItemRecord, FpsRunController, FpsRunMetaBonuses, RunSummary } from '../../engine/fps-run.ts';
+import { loadSavedCorridorStyle, type CorridorStylePresetId } from '../hud/corridor-postfx.ts';
 
 export const STYLE_OPTIONS: readonly CorridorStylePresetId[] = ['realistic', 'comic_ink'];
 
@@ -27,6 +27,7 @@ export interface StashItemEntry {
 export type MetaUpgradeKey = keyof Required<FpsRunMetaBonuses>;
 
 export interface SpectrumMetaProfile {
+  unlocked: boolean;
   supplyPoints: number;
   extractions: number;
   deepExtractions: number;
@@ -76,6 +77,7 @@ const GRADE_RANK: Record<SavedRunRecord['bestGrade'], number> = { C: 1, B: 2, A:
 
 function defaultMetaProfile(): SpectrumMetaProfile {
   return {
+    unlocked: false,
     supplyPoints: 60,
     extractions: 0,
     deepExtractions: 0,
@@ -104,13 +106,33 @@ function defaultMetaProfile(): SpectrumMetaProfile {
   };
 }
 
+// The old game also saved the untouched starter inventory on defeat. A v2 key
+// alone is not evidence of warehouse use. A return creates a new stashUid.
+function hasLegacyProgress(profile: SpectrumMetaProfile, saved: Partial<SpectrumMetaProfile>) {
+  const initial = defaultMetaProfile();
+  if (
+    profile.extractions > 0 ||
+    profile.deepExtractions > 0 ||
+    Object.values(profile.upgrades).some((tier) => tier > 0) ||
+    (typeof saved.supplyPoints === 'number' && profile.supplyPoints !== initial.supplyPoints)
+  ) return true;
+  if (!Array.isArray(saved.stash)) return false;
+  if (profile.stash.length !== initial.stash.length) return true;
+  return initial.stash.some((starter) => {
+    const item = profile.stash.find((entry) => entry.stashUid === starter.stashUid);
+    return !item || item.id !== starter.id || item.count !== starter.count ||
+      item.value !== starter.value || item.durability !== starter.durability;
+  });
+}
+
 export function loadMetaProfile(): SpectrumMetaProfile {
   try {
     const raw = localStorage.getItem(META_KEY);
     if (!raw) return defaultMetaProfile();
     const parsed = JSON.parse(raw) as Partial<SpectrumMetaProfile>;
     const up = (parsed.upgrades ?? {}) as Partial<Required<FpsRunMetaBonuses>>;
-    return {
+    const profile: SpectrumMetaProfile = {
+      unlocked: parsed.unlocked === true,
       supplyPoints: Math.max(0, Math.floor(Number(parsed.supplyPoints) || 0)),
       extractions: Math.max(0, Math.floor(Number(parsed.extractions) || 0)),
       deepExtractions: Math.max(0, Math.floor(Number(parsed.deepExtractions) || 0)),
@@ -122,26 +144,40 @@ export function loadMetaProfile(): SpectrumMetaProfile {
         bladeTier: Math.max(0, Math.min(2, Math.floor(Number(up.bladeTier) || 0))),
       },
     };
+    if (typeof parsed.unlocked !== 'boolean') {
+      profile.unlocked = hasLegacyProgress(profile, parsed);
+      saveMetaProfile(profile);
+    }
+    return profile;
   } catch {
     return defaultMetaProfile();
   }
 }
 
-export function saveMetaProfile(profile: SpectrumMetaProfile): SpectrumMetaProfile {
+export function saveMetaProfile(profile: SpectrumMetaProfile): SpectrumMetaProfile | null {
   try {
     localStorage.setItem(META_KEY, JSON.stringify(profile));
   } catch {
-    /* ignore storage errors */
+    return null;
   }
   return profile;
 }
 
-export function buyMetaUpgrade(key: MetaUpgradeKey): {
+interface MetaChange {
   ok: boolean;
   reason?: string;
   profile: SpectrumMetaProfile;
-} {
+}
+
+const LOCKED = '首次从搜打撤主线成功撤离后解锁局外仓库与养成';
+
+function saveFailed(): MetaChange {
+  return { ok: false, reason: '局外档案保存失败，请检查浏览器存储空间', profile: loadMetaProfile() };
+}
+
+export function buyMetaUpgrade(key: MetaUpgradeKey): MetaChange {
   const profile = loadMetaProfile();
+  if (!profile.unlocked) return { ok: false, reason: LOCKED, profile };
   const def = META_UPGRADE_DEFS.find((d) => d.key === key);
   if (!def) return { ok: false, reason: '未知升级项', profile };
   const tier = profile.upgrades[key];
@@ -152,114 +188,113 @@ export function buyMetaUpgrade(key: MetaUpgradeKey): {
   }
   profile.supplyPoints -= cost;
   profile.upgrades[key] = tier + 1;
-  saveMetaProfile(profile);
+  if (!saveMetaProfile(profile)) return saveFailed();
   return { ok: true, profile };
 }
 
-export function sellStashItem(stashUid: string): {
-  ok: boolean;
-  gained: number;
-  profile: SpectrumMetaProfile;
-} {
-  const profile = loadMetaProfile();
-  const idx = profile.stash.findIndex((s) => s.stashUid === stashUid);
-  if (idx < 0) return { ok: false, gained: 0, profile };
-  const [removed] = profile.stash.splice(idx, 1);
-  profile.supplyPoints += removed.value;
-  saveMetaProfile(profile);
-  return { ok: true, gained: removed.value, profile };
-}
+type Pending = FpsRunController['pendingWithdrawals'];
 
-export function withdrawStashItem(stashUid: string): {
-  ok: boolean;
-  entry?: StashItemEntry;
-  profile: SpectrumMetaProfile;
-} {
-  const profile = loadMetaProfile();
-  const idx = profile.stash.findIndex((s) => s.stashUid === stashUid);
-  if (idx < 0) return { ok: false, profile };
-  const [entry] = profile.stash.splice(idx, 1);
-  saveMetaProfile(profile);
-  return { ok: true, entry, profile };
-}
-
-export function depositSingleItemToStash(item: ExtractedItemRecord): {
-  ok: boolean;
-  liquidatedValue: number;
-  profile: SpectrumMetaProfile;
-} {
-  const profile = loadMetaProfile();
-  if (profile.stash.length >= STASH_CAPACITY) {
-    profile.supplyPoints += item.value;
-    saveMetaProfile(profile);
-    return { ok: true, liquidatedValue: item.value, profile };
-  }
-  profile.stash.push({
-    stashUid: `stash_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    ...item,
+/** Prep is provisional. Until departure, the saved stash still owns every reserved unit. */
+export function availableStash(profile: SpectrumMetaProfile, pending?: Pending): StashItemEntry[] {
+  if (!profile.unlocked) return [];
+  if (!pending?.size) return profile.stash;
+  return profile.stash.flatMap((entry) => {
+    const held = pending.get(entry.stashUid);
+    if (!held) return [entry];
+    if (held.count >= entry.count || held.value > entry.value) return [];
+    return [{ ...entry, count: entry.count - held.count, value: entry.value - held.value }];
   });
-  saveMetaProfile(profile);
-  return { ok: true, liquidatedValue: 0, profile };
 }
 
-export function settleRunExtractionToMeta(summary: RunSummary): {
-  profile: SpectrumMetaProfile;
+export function sellStashItem(stashUid: string, pending?: Pending): MetaChange & { gained: number } {
+  const profile = loadMetaProfile();
+  if (!profile.unlocked) return { ok: false, reason: LOCKED, gained: 0, profile };
+  const sale = availableStash(profile, pending).find((s) => s.stashUid === stashUid);
+  if (!sale) return { ok: false, gained: 0, profile };
+  const held = pending?.get(stashUid);
+  const idx = profile.stash.findIndex((s) => s.stashUid === stashUid);
+  if (held) profile.stash[idx] = { ...sale, ...held };
+  else profile.stash.splice(idx, 1);
+  profile.supplyPoints += sale.value;
+  if (!saveMetaProfile(profile)) return { ...saveFailed(), gained: 0 };
+  return { ok: true, gained: sale.value, profile };
+}
+
+/** Check the latest save again, so two open tabs cannot both depart with the same item. */
+export function commitStashWithdrawals(pending: Pending): MetaChange {
+  const profile = loadMetaProfile();
+  if (!pending.size) return { ok: true, profile };
+  if (!profile.unlocked) return { ok: false, reason: LOCKED, profile };
+  for (const [uid, held] of pending) {
+    const entry = profile.stash.find((item) => item.stashUid === uid);
+    if (!entry || entry.id !== held.id || entry.count < held.count || entry.value < held.value ||
+        (entry.count === held.count && entry.value !== held.value)) {
+      return { ok: false, reason: '局外仓库已变动，请返回标题重新整备', profile };
+    }
+  }
+  profile.stash = availableStash(profile, pending);
+  if (!saveMetaProfile(profile)) return saveFailed();
+  pending.clear();
+  return { ok: true, profile };
+}
+
+interface SettlementPlan {
   pointsGained: number;
   stashedItems: ExtractedItemRecord[];
-} {
-  const profile = loadMetaProfile();
+}
+
+/** Values already include the run multiplier. Preserve the order when the stash is nearly full. */
+export function planExtractionSettlement(
+  items: readonly ExtractedItemRecord[],
+  stashCount: number,
+  source: 'extraction' | 'insurance' = 'extraction',
+): SettlementPlan {
   let pointsGained = 0;
   const stashedItems: ExtractedItemRecord[] = [];
-
-  if (summary.outcome === 'victory') {
-    profile.extractions += 1;
-    if (summary.extractionStatus === 'deep_extracted') profile.deepExtractions += 1;
-
-    // Contraband automatically cashes out at extraction; high-tier relics, extra weapons, and meds enter stash (or liquidate if stash is full).
-    const starterFreeSet = new Set(['sls_pistol', 'combat_knife']);
-    let keptPistol = false;
-    let keptKnife = false;
-
-    for (const item of summary.extractedItems) {
-      if (item.id === 'sls_pistol' && !keptPistol) {
-        keptPistol = true;
-        pointsGained += Math.round(item.value * 0.35);
-        continue;
-      }
-      if (item.id === 'combat_knife' && !keptKnife) {
-        keptKnife = true;
-        pointsGained += Math.round(item.value * 0.35);
-        continue;
-      }
-      if (item.lootTier === 'contraband' || starterFreeSet.has(item.id)) {
-        pointsGained += item.value;
-      } else if (profile.stash.length < STASH_CAPACITY) {
-        profile.stash.push({
-          stashUid: `ext_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-          ...item,
-        });
-        stashedItems.push(item);
-      } else {
-        pointsGained += item.value;
-      }
-    }
-  } else if (summary.rescuedItems.length > 0) {
-    for (const item of summary.rescuedItems) {
-      if (item.lootTier === 'contraband' || profile.stash.length >= STASH_CAPACITY) {
-        pointsGained += item.value;
-      } else {
-        profile.stash.push({
-          stashUid: `safe_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-          ...item,
-        });
-        stashedItems.push(item);
-      }
+  const discounted = new Set<string>();
+  for (const item of items) {
+    if (source === 'extraction' && (item.id === 'sls_pistol' || item.id === 'combat_knife')) {
+      pointsGained += discounted.has(item.id) ? item.value : Math.round(item.value * 0.35);
+      discounted.add(item.id);
+    } else if (item.lootTier === 'contraband' || stashCount + stashedItems.length >= STASH_CAPACITY) {
+      pointsGained += item.value;
+    } else {
+      stashedItems.push(item);
     }
   }
+  return { pointsGained, stashedItems };
+}
 
+export function settleRunExtractionToMeta(summary: RunSummary): MetaChange & SettlementPlan {
+  const profile = loadMetaProfile();
+  const extracted = summary.outcome === 'victory' &&
+    (summary.extractionStatus === 'extracted' || summary.extractionStatus === 'deep_extracted');
+  if (extracted) {
+    profile.unlocked = true;
+    profile.extractions += 1;
+    if (summary.extractionStatus === 'deep_extracted') profile.deepExtractions += 1;
+  } else if (summary.outcome === 'defeated' && summary.extractionStatus === 'kia') {
+    if (!profile.unlocked || !summary.rescuedItems.length) {
+      return { ok: true, profile, pointsGained: 0, stashedItems: [] };
+    }
+  } else {
+    return { ok: false, reason: '只有搜打撤主线可以结算局外物资', profile, pointsGained: 0, stashedItems: [] };
+  }
+
+  const { pointsGained, stashedItems } = planExtractionSettlement(
+    extracted ? summary.extractedItems : summary.rescuedItems,
+    profile.stash.length,
+    extracted ? 'extraction' : 'insurance',
+  );
+  for (const item of stashedItems) {
+    profile.stash.push({
+      stashUid: `${extracted ? 'ext' : 'safe'}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      ...item,
+    });
+  }
   profile.supplyPoints += pointsGained;
-  saveMetaProfile(profile);
-  return { profile, pointsGained, stashedItems };
+  if (!saveMetaProfile(profile)) return { ...saveFailed(), pointsGained: 0, stashedItems: [] };
+  return { ok: true, profile, pointsGained, stashedItems };
 }
 
 export function loadRecord(): SavedRunRecord {

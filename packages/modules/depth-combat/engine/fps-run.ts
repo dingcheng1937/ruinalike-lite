@@ -1,5 +1,6 @@
 import type { GridCaseCatalog } from '../../../schema/grid-case.ts';
 import { AttacheCaseBoard, type CaseInstance } from '../../../shared/case/engine/case-board.ts';
+import { removeUnits } from '../../../shared/case/engine/stack.ts';
 import { CORRIDOR_ROOMS, type CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
 import { startArena, makeSeededRng } from './corridor-adapter.ts';
 import { AXE, PIPE } from './melee.ts';
@@ -499,6 +500,8 @@ export class FpsRunController {
   private draftPickedIds = new Set<string>();
   private readonly allRecipes: NonNullable<GridCaseCatalog['recipes']>;
   readonly lockedIngredients = new Set<string>();
+  // Keep the full withdrawal reserved through crafting/undo. Only an explicit return releases it.
+  readonly pendingWithdrawals = new Map<string, { id: string; count: number; value: number }>();
 
   constructor(
     seed = 42,
@@ -1425,48 +1428,107 @@ export class FpsRunController {
     return true;
   }
 
-  /** Allows taking an item from meta stash into stage-0 prep tray before combat starts. */
-  importStashItemToTray(entry: { id: string; count?: number; durability?: number }): {
+  private get stashAvailable() {
+    return this.isExtractionMode && !this.activePreset && this.phase === 'prep' &&
+      this.stageIndex === 0 && !this.board.craftTx.pending;
+  }
+
+  /** The board returns one reference per added unit, including merges into existing stacks. */
+  importStashItemToTray(entry: { id: string; count?: number; durability?: number; value?: number; stashUid?: string }): {
     ok: boolean;
     uid?: string;
     reason?: string;
   } {
-    if (this.phase !== 'prep' || this.stageIndex !== 0) {
+    if (!this.stashAvailable) {
       return { ok: false, reason: '仅出发前（第 1 房整备）可从局外仓库提取物资' };
     }
-    if (!this.board.getDef(entry.id)) {
+    const def = this.board.getDef(entry.id);
+    if (!def || def.type === 'bag') {
       return { ok: false, reason: '未知物资型号' };
     }
-    const added = this.board.addItemToTray(entry.id, entry.count ?? 1);
-    const inst = added[0];
-    if (inst && entry.durability !== undefined) inst.durability = entry.durability;
+    const count = entry.count ?? 1;
+    if (!Number.isSafeInteger(count) || count < 1 || count > (def.stackLimit ?? 1) ||
+        (entry.value !== undefined && (!Number.isSafeInteger(entry.value) || entry.value < 0))) {
+      return { ok: false, reason: '仓库物资数量或估值异常' };
+    }
+    const added = this.board.addItemToTray(entry.id, count);
+    if (!added.length) return { ok: false, reason: '无法取出物资' };
+    const value = entry.value ?? estimateCaseInstanceValue(this.board, {
+      ...added[0], count, durability: entry.durability,
+    });
+    const source = entry.stashUid;
+    if (source) {
+      const previous = this.pendingWithdrawals.get(source);
+      this.pendingWithdrawals.set(source, {
+        id: entry.id,
+        count: count + (previous?.count ?? 0),
+        value: value + (previous?.value ?? 0),
+      });
+    }
+    // Apportion the original price once. Repricing split stacks would apply the minimum repeatedly.
+    added.forEach((inst, index) => {
+      const share = Math.floor(value / count) + Number(index < value % count);
+      if (entry.durability !== undefined) inst.durability = entry.durability;
+      const origin = {
+        value: share,
+        ...(source && { source }),
+        ...(inst.durability !== undefined && { durability: inst.durability }),
+      };
+      inst.origins = [...(inst.origins ?? []), origin];
+    });
     if (isFieldKit(this.board)) organizeLoot(this.board);
-    return { ok: true, uid: inst?.uid };
+    return { ok: true, uid: added[0].uid };
   }
 
-  /** Allows returning an item from stage-0 prep back to meta stash before combat starts. */
-  exportItemToStash(uid: string): { ok: boolean; item?: ExtractedItemRecord; reason?: string } {
-    if (this.phase !== 'prep' || this.stageIndex !== 0) {
-      return { ok: false, reason: '出发开战后无法再存回局外仓库，必须撑到撤离点！' };
+  previewStashReturn(uid: string): { ok: false; reason: string } | { ok: true; item: ExtractedItemRecord } {
+    if (!this.stashAvailable) {
+      return { ok: false, reason: '仅限搜打撤第 1 房出发前存回' };
     }
-    const cand = this.listBarterCandidates().find((c) => c.uid === uid);
-    if (!cand) return { ok: false, reason: '找不到该物品' };
-    if (cand.protectedReason) return { ok: false, reason: cand.protectedReason };
-    const inst = [...this.board.placed, ...this.board.tray].find((i) => i.uid === uid)!;
+    const inst = [...this.board.placed, ...this.board.tray].find((i) => i.uid === uid);
+    if (!inst) return { ok: false, reason: '找不到该物品' };
+    if (this.lockedIngredients.has(uid)) return { ok: false, reason: '已锁定保护' };
+    const units = inst.origins;
+    if (!units?.length || units.length > (inst.count ?? 1)) {
+      return { ok: false, reason: '仅可存回从局外仓取出的物资' };
+    }
+    if (units.some((unit) => unit.durability !== inst.durability)) {
+      return { ok: false, reason: '修理过的装备须撤离后带出' };
+    }
     const def = this.board.getDef(inst);
     const record: ExtractedItemRecord = {
       id: inst.id,
       name: def?.name ?? inst.id,
-      count: inst.count ?? 1,
+      count: units.length,
       durability: inst.durability,
-      value: estimateCaseInstanceValue(this.board, inst),
+      value: units.reduce((sum, unit) => sum + unit.value, 0),
       lootTier: def?.lootTier,
     };
-    this.board.placed = this.board.placed.filter((i) => i.uid !== uid);
-    this.board.tray = this.board.tray.filter((i) => i.uid !== uid);
-    this.board.rebuildOccupancy();
-    if (isFieldKit(this.board)) organizeLoot(this.board);
     return { ok: true, item: record };
+  }
+
+  /** Only the withdrawn portion of a mixed stack crosses the permanent inventory boundary. */
+  exportItemToStash(uid: string): { ok: boolean; item?: ExtractedItemRecord; reason?: string } {
+    const result = this.previewStashReturn(uid);
+    if (!result.ok) return result;
+    const inst = [...this.board.placed, ...this.board.tray].find((i) => i.uid === uid)!;
+    for (const unit of inst.origins!) {
+      if (!unit.source) continue;
+      const held = this.pendingWithdrawals.get(unit.source)!;
+      held.count--;
+      held.value -= unit.value;
+      if (!held.count) this.pendingWithdrawals.delete(unit.source);
+    }
+    const left = (inst.count ?? 1) - result.item.count;
+    if (left) {
+      inst.count = left;
+      delete inst.origins;
+    } else {
+      this.board.placed = this.board.placed.filter((i) => i.uid !== uid);
+      this.board.tray = this.board.tray.filter((i) => i.uid !== uid);
+    }
+    this.board.rebuildOccupancy();
+    this.board.history.clear();
+    return result;
   }
 
   private buildRouteChoicesForStage(stageIndex: number): RunRouteChoice[] {
@@ -1583,7 +1645,7 @@ export class FpsRunController {
 
     this.board.history.push(this.board.snapshotLayout());
     if ((matInst.count ?? 1) > 1) {
-      matInst.count = (matInst.count ?? 1) - 1;
+      removeUnits(matInst, 1);
     } else {
       this.board.placed = this.board.placed.filter((i) => i.uid !== matInst.uid);
       this.board.tray = this.board.tray.filter((i) => i.uid !== matInst.uid);

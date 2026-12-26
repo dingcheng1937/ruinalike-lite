@@ -19,11 +19,8 @@ export async function playThreeBattles(page, runDir) {
     await page.screenshot({ path: path.join(runDir, name + '.png') });
   };
 
-  // Verify title meta modal opens and displays supply points & stash
-  await click('spectrum-open-meta');
-  await page.getByTestId('spectrum-meta-modal').waitFor({ state: 'visible', timeout: 3000 });
-  await shot('title-meta');
-  await page.getByRole('button', { name: '关闭' }).click();
+  await page.getByTestId('spectrum-meta-locked').waitFor({ state: 'visible', timeout: 3000 });
+  assert.equal(await page.getByTestId('spectrum-open-meta').count(), 0);
 
   // Default extraction mode: clean survival-craft opening (zero preset clutter)
   await page.getByTestId('title-survival-overview').waitFor({ state: 'visible', timeout: 3000 });
@@ -31,6 +28,8 @@ export async function playThreeBattles(page, runDir) {
   await page.getByTestId('run-prep').waitFor({ state: 'visible', timeout: 5000 });
   const initial = await debug();
   assert.equal(initial.mode, 'extraction');
+  assert.equal(initial.seed, 17);
+  assert.equal(initial.meta.unlocked, false);
 
   // Room 1 starts with empty gear and clean 6-item survival tray; craft knife + bow + arrows!
   await shot('prep-survival-room1');
@@ -339,9 +338,15 @@ export async function playThreeBattles(page, runDir) {
   assert.equal(fresh.stagesCleared, 0);
   assert.equal(fresh.latestReport, null);
   await page.reload({ waitUntil: 'networkidle' });
+  await click('spectrum-open-meta');
+  await page.getByTestId('spectrum-meta-modal').waitFor({ state: 'visible', timeout: 3000 });
+  await shot('title-meta');
+  await page.getByRole('button', { name: '关闭' }).click();
   await click('spectrum-start-run');
-  assert.deepEqual((await debug()).record, won.record);
-  assert.equal((await debug()).meta.extractions, won.meta.extractions);
+  const restored = await debug();
+  assert.deepEqual(restored.record, won.record);
+  // localStorage omits optional undefined durability and tier fields.
+  assert.deepEqual(restored.meta, JSON.parse(JSON.stringify(won.meta)));
   await click('spectrum-exit-title');
   return won.record;
 }

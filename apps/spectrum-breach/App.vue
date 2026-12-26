@@ -75,7 +75,7 @@ function handleTitleUpgrade(key: MetaUpgradeKey): void {
 function handleTitleSellStash(stashUid: string): void {
   const res = sellStashItem(stashUid);
   metaProfile.value = res.profile;
-  if (res.ok) metaFeedback.value = `已变现局外物资 +◆${res.gained}`;
+  metaFeedback.value = res.ok ? `已变现局外物资 +◆${res.gained}` : (res.reason ?? '物资已不在仓库中');
 }
 
 function pickRandomSeed(): void {
@@ -231,6 +231,7 @@ function exitToTitle(): void {
                 走廊战斗练习
               </button>
               <button
+                v-if="metaProfile.unlocked"
                 type="button"
                 class="sb-btn-secondary"
                 data-testid="spectrum-open-meta"
@@ -252,7 +253,10 @@ function exitToTitle(): void {
           <aside class="sb-hero-right">
             <div class="sb-panel">
               <h3>特勤档案 &amp; 局外整备仓</h3>
-              <div class="sb-record-grid">
+              <p v-if="!metaProfile.unlocked" class="sb-panel-desc" data-testid="spectrum-meta-locked">
+                在搜打撤主线首次成功撤离后，解锁局外整备仓与永久特勤养成。第 5 房可安全撤离，也可深入至第 10 房。
+              </p>
+              <div v-else class="sb-record-grid">
                 <div>
                   <span>配给点数</span>
                   <strong class="sb-grade">◆{{ metaProfile.supplyPoints }}</strong>
@@ -266,8 +270,8 @@ function exitToTitle(): void {
                   <strong>{{ metaProfile.stash.length }}/{{ STASH_CAPACITY }}</strong>
                 </div>
               </div>
-              <p class="sb-panel-desc" style="margin: 8px 0 0">
-                出发前可在第 1 房整备台取出仓库物资带入；中途阵亡将损失未投保携带物。
+              <p v-if="metaProfile.unlocked" class="sb-panel-desc" style="margin: 8px 0 0">
+                搜打撤主线第 1 房出发前可从仓库取出物资带入，阵亡将损失未投保的携带物。
               </p>
             </div>
 
@@ -302,7 +306,7 @@ function exitToTitle(): void {
         </main>
       </div>
 
-      <div v-if="metaOpen" class="sb-modal-backdrop" data-testid="spectrum-meta-modal" @click.self="metaOpen = false">
+      <div v-if="metaOpen && metaProfile.unlocked" class="sb-modal-backdrop" data-testid="spectrum-meta-modal" @click.self="metaOpen = false">
         <div class="sb-modal" style="width: min(720px, 92%)">
           <div class="sb-modal-head">
             <h3>局外整备仓 &amp; 特勤永久养成（配给 ◆{{ metaProfile.supplyPoints }}）</h3>

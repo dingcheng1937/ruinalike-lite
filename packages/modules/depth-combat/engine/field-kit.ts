@@ -1,4 +1,5 @@
 import type { AttacheCaseBoard, CaseInstance } from '../../../shared/case/engine/case-board.ts';
+import { removeUnits } from '../../../shared/case/engine/stack.ts';
 import { shapeGeometry } from '../../../shared/case/engine/shape.ts';
 import type { CaseItemDef } from '../../../schema/grid-case.ts';
 import { SURVIVAL_CRAFT_OUTPUTS } from './fps-run-catalog.ts';
@@ -351,7 +352,7 @@ export function tradeKit(
     const list = [l.placed, l.tray].find((a) => a.some((i) => i.uid === uid));
     const i = list?.find((i) => i.uid === uid);
     if (!i || !list || locked.has(uid)) return '材料不足或已锁定';
-    if ((i.count ?? 1) > 1) i.count = (i.count ?? 1) - 1;
+    if ((i.count ?? 1) > 1) removeUnits(i, 1);
     else list.splice(list.indexOf(i), 1);
   }
   if (product) {
@@ -456,7 +457,7 @@ export function planCombineKit(
     if (!list || !inst) {
       return { ok: false, error: '配方条件已改变', consumed: fresh.input, alternatives };
     }
-    if ((inst.count ?? 1) > 1) inst.count = (inst.count ?? 1) - 1;
+    if ((inst.count ?? 1) > 1) removeUnits(inst, 1);
     else list.splice(list.indexOf(inst), 1);
   }
 

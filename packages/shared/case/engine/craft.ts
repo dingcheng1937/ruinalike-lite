@@ -1,9 +1,9 @@
 import type { CaseRecipeDef } from '../../../schema/grid-case.ts';
+import { removeUnits, type StackUnits } from './stack.ts';
 
-export interface CraftItemInstance {
+export interface CraftItemInstance extends StackUnits {
   uid: string;
   id: string;
-  count?: number;
   x?: number;
   y?: number;
   rotation?: number;
@@ -138,7 +138,7 @@ export function consumeMaterials(
     if (!arr) continue;
     const idx = arr.findIndex((x) => x.uid === m.item.uid);
     if (idx < 0) continue;
-    if ((arr[idx].count ?? 1) > 1) arr[idx].count = (arr[idx].count ?? 1) - 1;
+    if ((arr[idx].count ?? 1) > 1) removeUnits(arr[idx], 1);
     else arr.splice(idx, 1);
   }
   return {

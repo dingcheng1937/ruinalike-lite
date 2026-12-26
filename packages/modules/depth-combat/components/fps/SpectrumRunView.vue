@@ -136,6 +136,7 @@ for (const item of Object.values(runCatalog.items)) {
 const classicModeParam = new URLSearchParams(location.search).has('classic');
 const metaState = ref<SpectrumMetaProfile>(loadMetaProfile());
 const extractionSettlement = ref<{ pointsGained: number; stashedCount: number } | null>(null);
+const metaError = ref('');
 const selectedShopOffers = ref<string[]>([]);
 const selectedBarterPayments = ref<string[]>([]);
 const shopFeedback = ref('');
@@ -455,6 +456,7 @@ function switchSeed(seed: number) {
   selectedBarterPayments.value = [];
   shopFeedback.value = '';
   extractionSettlement.value = null;
+  metaError.value = '';
   packKey.value++;
   caseRev.value++;
   uiTick.value++;
@@ -572,10 +574,11 @@ function settleEndedRunIfNeeded(): void {
     if (run.isExtractionMode) {
       const settled = settleRunExtractionToMeta(sum);
       metaState.value = settled.profile;
-      extractionSettlement.value = {
+      metaError.value = settled.reason ?? '';
+      extractionSettlement.value = settled.ok ? {
         pointsGained: settled.pointsGained,
         stashedCount: settled.stashedItems.length,
-      };
+      } : null;
     }
     emit('record-updated', record.value);
   }
@@ -674,6 +677,7 @@ function confirmPushDeeper(): void {
 function buyUpgradeAtEnd(key: MetaUpgradeKey): void {
   const res = buyMetaUpgrade(key);
   metaState.value = res.profile;
+  metaError.value = res.reason ?? '';
   uiTick.value++;
 }
 
@@ -1942,6 +1946,7 @@ onMounted(() => {
         unlinkedCount: diagnoseCaseAttachments(kit).filter(d => d.status !== 'active').length,
         mode: run.mode,
         meta: metaState.value,
+        extractionSettlement: extractionSettlement.value,
         shopOffers: run.currentShopOffers.map((o) => ({
           id: o.id,
           title: o.title,
@@ -2127,7 +2132,8 @@ onUnmounted(() => {
     <!-- ==================== PHASE 1: PREP ==================== -->
     <FieldKit v-if="runPhase === 'prep'" ref="packView" :key="packKey"
       :run="run" :standalone="standalone" @start="startRunCombat"
-      @preset="selectPreset" @seed="switchSeed" @exit="exitToTitle" @change="caseRev++">
+      @preset="selectPreset" @seed="switchSeed" @exit="exitToTitle" @change="caseRev++"
+      @meta-change="metaState = $event">
           <div class="fr-style-pills" data-testid="run-style-switcher">
             <button
               v-for="st in STYLE_OPTIONS"
@@ -2717,7 +2723,8 @@ onUnmounted(() => {
                 : `阵亡损毁报告（遗失物资估值 ◆${runSummary.lostValue}）`
             }}
           </h3>
-          <p v-if="extractionSettlement" class="fr-sub" style="color: #fde68a">
+          <p v-if="metaError" class="fr-sub" role="alert">{{ metaError }}</p>
+          <p v-if="extractionSettlement && metaState.unlocked" class="fr-sub" style="color: #fde68a">
             本局入账配给点 <b>+◆{{ extractionSettlement.pointsGained }}</b> · 新存入局外仓库装备
             <b>{{ extractionSettlement.stashedCount }}</b> 件 · 当前局外配给余额
             <b>◆{{ metaState.supplyPoints }}</b>（仓库 {{ metaState.stash.length }} 件）
@@ -2738,10 +2745,12 @@ onUnmounted(() => {
             </span>
           </div>
           <p v-else-if="runSummary.outcome !== 'victory'" class="fr-dim" style="margin: 6px 0 0; font-size: 12px">
-            未升级「阵亡保险安全箱」，本次携带的战利品与装备已在封锁区全部遗失。可在下方用局外配给点升级保险箱与扩容包具。
+            本次携带的战利品与装备未能带出。
+            <template v-if="!metaState.unlocked">首次成功撤离后解锁局外仓库与养成。</template>
+            <template v-else-if="!metaState.upgrades.safePocketTier">可在下方用局外配给点升级保险箱。</template>
           </p>
 
-          <div class="fr-meta-inline">
+          <div v-if="metaState.unlocked" class="fr-meta-inline">
             <div v-for="up in META_UPGRADE_DEFS" :key="up.key" class="fr-meta-chip-card">
               <div>
                 <strong>{{ up.title }} Lv.{{ metaState.upgrades[up.key] }}/{{ up.costs.length }}</strong>
