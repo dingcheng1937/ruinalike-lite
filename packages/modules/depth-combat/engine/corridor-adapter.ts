@@ -1,7 +1,32 @@
 import type { CorridorFpsCatalog, CorridorEncounter } from '../../../schema/corridor-fps.ts';
 import type { CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
 import type { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
-import { FpsArenaEngine, type ArenaWaveDef } from './fps-arena-engine.ts';
+import {
+  ENEMY_SPECS,
+  FpsArenaEngine,
+  type ArenaEnemySpec,
+  type ArenaWaveDef,
+} from './fps-arena-engine.ts';
+
+export const BENCHMARK_SEEDS = [17, 8, 42, 9, 91, 106] as const;
+
+export function loadingBayWave(
+  front = 8,
+  rear = 10,
+  spec: ArenaEnemySpec = ENEMY_SPECS.infected,
+): ArenaWaveDef {
+  return {
+    key: 'run_s1',
+    room: 'loading',
+    label: '装卸大厅 · 双线逼近',
+    desc: '两名感染者从两翼稳步逼近。瞄准头部或腿部破势省弹，盲目泼射躯干会迅速耗尽备弹。',
+    props: [{ kind: 'barrel', distance: 7.9, lane: 1 }],
+    enemies: [
+      { spec, distance: front },
+      { spec, distance: rear },
+    ],
+  };
+}
 
 export function makeSeededRng(seed: number): () => number {
   let s = (Math.floor(seed) || 1) >>> 0;

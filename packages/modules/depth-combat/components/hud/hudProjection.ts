@@ -1,12 +1,77 @@
 import { actionGeometry, BEND } from './action-frames.ts';
 import { headAnchors } from '@combat-art';
-import type { HudSnapshot } from '../../hud';
 import type { Part } from '../../engine/track';
 import { CORRIDOR_CAMERA_SPEC } from '../../../../combat-space/tactical-projection';
 
-export type HudEnemy = HudSnapshot['enemies'][number];
-export type HudWeapon = NonNullable<HudSnapshot['weapon']>;
-export type HudStrike = HudSnapshot['strikes'][number];
+export interface HudEnemy {
+  readonly uid: string;
+  readonly name: string;
+  readonly hp: number;
+  readonly maxHp: number;
+  readonly distance: number;
+  readonly down: number;
+  readonly ranged: boolean;
+  readonly pursuing: boolean;
+  readonly defended: boolean;
+  readonly charge: number;
+  readonly perfectMs: number;
+  readonly yellow: boolean;
+  readonly windup: number;
+  readonly executable: boolean;
+  readonly parts: readonly { readonly part: Part; readonly x: number; readonly y: number }[];
+}
+
+export interface HudWeapon {
+  readonly uid: string;
+  readonly name: string;
+  readonly ammo: number | null;
+  readonly draw: number;
+  readonly cooldown: number;
+  readonly remaining: number;
+  readonly status: string;
+  readonly cores: readonly {
+    readonly uid: string;
+    readonly name: string;
+    readonly triggered: boolean;
+    readonly remaining: number;
+  }[];
+}
+
+export interface HudStrike {
+  readonly seq: number;
+  readonly time: number;
+  readonly kind: string;
+  readonly enemy?: string;
+  readonly part?: Part;
+  readonly hp: number;
+  readonly stance: number;
+  readonly effects: readonly string[];
+}
+
+export interface HudSnapshot {
+  readonly time: number;
+  readonly blade: string;
+  readonly knife: number;
+  readonly guardCost: number;
+  readonly guardRecovery: number;
+  readonly canGuard: boolean;
+  readonly weapon?: HudWeapon;
+  readonly slots: readonly { readonly uid: string; readonly name: string; readonly disabled: boolean }[];
+  readonly board: {
+    readonly cols: number;
+    readonly rows: number;
+    readonly items: readonly {
+      readonly uid: string;
+      readonly name: string;
+      readonly cells: readonly { readonly x: number; readonly y: number }[];
+      readonly consumed: boolean;
+      readonly durability?: number;
+      readonly bindable: boolean;
+    }[];
+  };
+  readonly enemies: readonly HudEnemy[];
+  readonly strikes: readonly HudStrike[];
+}
 
 export interface ProjectedEnemy {
   uid: string;
