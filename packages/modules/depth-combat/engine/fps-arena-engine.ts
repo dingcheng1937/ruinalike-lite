@@ -838,6 +838,15 @@ export class FpsArenaEngine {
 
     const foundIdx = prevKey ? this.slots.findIndex((s) => s.key === prevKey) : 0;
     this.activeSlotIndex = foundIdx >= 0 ? foundIdx : 0;
+    if (this.fieldEquipment && !this.bladeUid) {
+      const first = this.blade;
+      if (first) {
+        this.bladeUid = first.uid;
+        this.knife = first.durability ?? this.knife;
+      } else {
+        this.knife = 0;
+      }
+    }
     if (!this.fieldEquipment && this.usePlacedWeaponsOnly) {
       const melee = this.slots.filter(s => s.weaponId !== 'unarmed' && this.activeSpecs[s.key]?.paradigm === 'melee');
       const chosen = melee.find(s => s.caseUid === this.bladeUid) ?? melee[0];
@@ -864,13 +873,13 @@ export class FpsArenaEngine {
   selectSlot(index: number): ArenaSlotEntry | null {
     if (index < 0 || index >= this.slots.length) return null;
     if (index !== this.activeSlotIndex) this.cancelMeleeCharge();
-    if(this.fieldEquipment&&this.slots[index].weaponId==='combat_knife'){
+    const slot = this.slots[index];
+    if (this.fieldEquipment && slot.caseUid && this.activeSpecs[slot.caseUid]?.paradigm === 'melee') {
       const old=this.blade;
       if(old)old.durability=this.knife;
-      this.bladeUid=this.slots[index].caseUid;
-      this.knife=this.blade?.durability??0;
+      this.bladeUid=slot.caseUid;
+      this.knife=this.blade?.durability ?? (slot.weaponId === 'simple_knife' ? 36 : 60);
     }
-    const slot = this.slots[index];
     if (!this.fieldEquipment && slot.caseUid && this.activeSpecs[slot.key]?.paradigm === 'melee') {
       this.bladeUid = slot.caseUid;
       const item = this.alternateMelee;

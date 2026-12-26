@@ -50,6 +50,20 @@ test('unarmed practice uses real punches, recovery and no phantom blade', () => 
   assert.equal(foe.downMs, 0);
 });
 
+test('field melee switches retain each tool and its remaining durability', () => {
+  const scenario = cloneScenario(SANDBOX_SCENARIOS.find(s => s.id === 'p2r_opening')!);
+  scenario.loadout.weapons.push({ id: 'hand_axe', durability: 23 }, { id: 'steel_pipe', durability: 31 });
+  const { arena } = buildSandboxArena(scenario);
+  for (const [id, kind, durability] of [
+    ['hand_axe', 'axe', 23], ['steel_pipe', 'pipe', 31], ['simple_knife', 'knife', 16], ['hand_axe', 'axe', 22],
+  ] as const) {
+    arena.selectSlot(arena.slots.findIndex(slot => slot.weaponId === id));
+    assert.equal(arena.meleeSpec.kind, kind);
+    assert.equal(arena.knife, durability);
+    arena.knife--;
+  }
+});
+
 test('star attachments auto-align to target weapons and activate real beltLinks', () => {
   const scenario = cloneScenario(SANDBOX_SCENARIOS.find((s) => s.id === 'firearms_parts')!);
   scenario.loadout.presetId = undefined;

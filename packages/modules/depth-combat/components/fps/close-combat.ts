@@ -137,6 +137,7 @@ function drawGripLayers(c: Ink, layers: GripLayers, tilt: number, durability: nu
 type Tool = 'knife' | 'axe' | 'pipe';
 type GripPose = { x: number; y: number; tilt: number; scale: number };
 type GripMotion = {
+  contact?: 'miss' | 'enemy' | 'solid';
   restX?: number;
   deferCondition?: boolean;
   halfAngle?: number;
@@ -194,6 +195,14 @@ export function meleeGripPose(kind: Tool, halfWidth: number, motion: GripMotion)
   }
   // Pause the contact pose with the hit. Keep the return independent of that hold.
   const travel = 1 - (1 - unit((1 - remaining) * (knife ? 7 : 5.5))) ** 3;
+  // A wall stops the sweep and kicks the grip back. Empty swings overtravel.
+  if (motion.contact === 'solid') {
+    follow = { ...contact, x: contact.x + 39, y: contact.y + 26, tilt: contact.tilt + .21 };
+  } else if (motion.contact === 'miss') {
+    follow.x -= knife ? 16 : 58;
+    follow.y += knife ? -18 : kind === 'axe' ? 45 : 12;
+    follow.tilt -= knife ? .04 : .18;
+  }
   const swing = blendGrip(contact, follow, reduced ? travel * .38 : travel);
   const t = unit(returnProgress);
   const pose = blendGrip(swing, ready, knife ? 1 - (1 - t) ** 4 : t * (2 - t));

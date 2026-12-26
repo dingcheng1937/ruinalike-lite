@@ -244,7 +244,8 @@ let knifeSlashTimer = 0;
 let meleeDuration = 0.2;
 let heavySwing = false;
 let fistHand: -1 | 1 = -1;
-let fistMissed = false;
+let swingUnarmed = false;
+let swingContact: 'miss' | 'enemy' | 'solid' = 'miss';
 let meleeResult: { until: number; text: string } | undefined;
 let cycleRemaining = 0;
 let recentEvents: CombatTelemetryEvent[] = [];
@@ -562,10 +563,10 @@ function performKnifeAttack(c: FpsArenaEngine, mode: 'light' | 'thrust'): void {
         text: events[0].kind === 'safe' ? '重击挥空' : charge?.power === 1 ? '满蓄重击' : '重击命中',
       }
     : undefined;
-  if (punching) {
-    fistHand = fistHand === 1 ? -1 : 1;
-    fistMissed = events[0].kind === 'safe';
-  }
+  // Durability has already been spent. Finish the attack with the original hands.
+  swingUnarmed = punching;
+  swingContact = events.some(e => e.enemyUid) ? 'enemy' : events[0].kind === 'safe' ? 'miss' : 'solid';
+  if (punching) fistHand = fistHand === 1 ? -1 : 1;
   knifeSlashTimer = meleeDuration = punching ? 0.2 : action.recoveryMs / 1000;
   aim.vmKick = Math.max(aim.vmKick, mode === 'thrust' ? 24 : 15);
   emitFeedback(c, events, FPS_WORLD_W / 2, FPS_WORLD_H / 2);
@@ -592,10 +593,8 @@ function canRaise(c: FpsArenaEngine): boolean {
 }
 
 function showFists(c: FpsArenaEngine): boolean {
-  return (
-    c.unarmed &&
-    !!(c.activeWeapon.paradigm === 'melee' || c.tactical?.guardHeld || knifeSlashTimer > 0)
-  );
+  if (knifeSlashTimer > 0) return swingUnarmed;
+  return c.unarmed && (c.activeWeapon.paradigm === 'melee' || !!c.tactical?.guardHeld);
 }
 
 function weaponRaised(c: FpsArenaEngine): boolean {
@@ -1433,10 +1432,11 @@ function tickFrame(now: number): void {
       reactions: meleeFeedback.reactions,
       meleePose: {
         remaining: knifeSlashTimer / meleeDuration,
+        contact: swingContact,
         heavy: heavySwing,
         charging: !!c.meleeCharge,
       },
-      fists: showFists(c) ? { hand: fistHand, missed: fistMissed } : undefined,
+      fists: showFists(c) ? { hand: fistHand, missed: swingContact === 'miss' } : undefined,
       knifeThrustProgress: c.meleeCharge?.progress ?? 0,
     });
   }
@@ -1707,7 +1707,11 @@ function onKeyDown(e: KeyboardEvent): void {
     } else if (ev && ev.kind !== 'block') {
       cancelTrigger();
       interruptReload();
-      if (ev.isProneFinish) knifeSlashTimer = 0.22;
+      if (ev.isProneFinish) {
+        swingUnarmed = false;
+        swingContact = 'enemy';
+        knifeSlashTimer = meleeDuration = 0.22;
+      }
       else kickTimer = 0.28;
       emitFeedback(c, [ev], FPS_WORLD_W / 2, FPS_WORLD_H / 2);
     }
@@ -1781,7 +1785,8 @@ function resetCombatVisuals(): void {
   fallAge.clear();
   meleeFeedback.reset();
   fistHand = -1;
-  fistMissed = false;
+  swingUnarmed = heavySwing = false;
+  swingContact = 'miss';
   impactCamera.trauma = 0;
   kickTimer = 0;
   knifeSlashTimer = 0;
@@ -1862,6 +1867,7 @@ function getCombatDebugState() {
           : undefined,
       fists: showFists(c),
       fistHand: showFists(c) && knifeSlashTimer > 0 ? fistHand : undefined,
+      swingContact: knifeSlashTimer > 0 ? swingContact : undefined,
       kickTimer,
       knifeSlashTimer,
       meleeStopMs: meleeFeedback.weaponMs,

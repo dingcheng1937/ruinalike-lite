@@ -45,6 +45,17 @@ test('contact leads into a thrust, low chop or cross-body sweep and returns on a
   }
 });
 
+test('contact, solid recoil and a miss take distinct paths and recover together', () => {
+  const motion = { guarding: false, charge: 0, heavy: false, reduced: false, remaining: .8, returnProgress: 0 };
+  for (const kind of ['knife', 'axe', 'pipe'] as const) {
+    const hit = meleeGripPose(kind, 640, { ...motion, contact: 'enemy' });
+    assert.ok(meleeGripPose(kind, 640, { ...motion, contact: 'solid' }).x > hit.x);
+    assert.ok(meleeGripPose(kind, 640, { ...motion, contact: 'miss' }).x < hit.x);
+    assert.deepEqual(meleeGripPose(kind, 640, { ...motion, contact: 'solid', returnProgress: 1 }),
+      meleeGripPose(kind, 640, { ...motion, contact: 'miss', returnProgress: 1 }));
+  }
+});
+
 test('block drops the grip, parry lifts it, reduced motion suppresses the impulse', () => {
   const held = { guarding: true, charge: 0, heavy: false, reduced: false, remaining: 0, returnProgress: 1 };
   const guard = meleeGripPose('axe', 640, held);

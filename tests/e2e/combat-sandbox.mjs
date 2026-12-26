@@ -67,10 +67,30 @@ function startDevServer() {
   });
 }
 
+async function equip(page, weapons, ammo = {}, distance = 1.8, knife = 60) {
+  await page.evaluate(() => window.__fpsVirtualLock?.exit());
+  if (!(await page.getByTestId('sandbox-drawer').isVisible())) await page.getByTestId('btn-toggle-drawer').click();
+  await page.getByTestId('tab-json').click();
+  const area = page.locator('.cs-json-area');
+  const scenario = JSON.parse(await area.inputValue());
+  scenario.enemies = [{ specId: 'infected', source: 'classic', distance }];
+  scenario.loadout = {
+    weapons: weapons.map(id => ({ id })), knife, attachments: [], ammo, consumables: {},
+    fieldEquipment: false, hp: 100, maxHp: 100,
+  };
+  await area.fill(JSON.stringify(scenario));
+  await page.getByRole('button', { name: '应用 JSON' }).click();
+  await page.getByTestId('btn-apply-and-fight').click();
+  await page.waitForFunction(() => !!window.__fpsVirtualLock.element);
+  await page.evaluate(() => window.advanceTime(17));
+}
+
 async function run() {
   const srv = production
     ? await startStaticServer(path.join(root, 'dist'))
-    : await startDevServer();
+    : process.argv.includes('--reuse-dev')
+      ? { url: 'http://127.0.0.1:5178', close() {} }
+      : await startDevServer();
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   const errors = [];
@@ -173,6 +193,19 @@ async function run() {
     assert.equal(reset.knife, 0);
     assert.equal(reset.fistHand, undefined);
     assert.equal(reset.stamina, 100);
+
+    await equip(page, ['combat_knife'], {}, 1.8, 2);
+    for (let n = 0; n < 20 && !(await combat()).meleeTargets.length; n++) {
+      await page.evaluate(() => window.advanceTime(50));
+    }
+    assert.ok((await combat()).meleeTargets.length);
+    await fireMouse(page);
+    const last = await combat();
+    assert.equal(last.knife, 0);
+    assert.equal(last.swingContact, 'enemy');
+    assert.equal(last.fists, false, 'last knife hit must still show the blade');
+    await page.evaluate(() => window.advanceTime(450));
+    assert.equal((await combat()).fists, true);
 
     assert.deepEqual(errors, [], `Console/page errors detected: ${errors.join('; ')}`);
     console.log('combat-sandbox e2e passed:', {

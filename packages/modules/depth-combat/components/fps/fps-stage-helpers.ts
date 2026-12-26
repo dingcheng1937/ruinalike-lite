@@ -134,7 +134,7 @@ export interface FpsRenderCanvasContext {
   kickTimer?: number;
   knifeSlashTimer?: number;
   reactions?: import('./melee-feedback').MeleeFeedback['reactions'];
-  meleePose?: { remaining:number; heavy:boolean; charging:boolean };
+  meleePose?: { remaining:number; heavy:boolean; charging:boolean; contact:'miss' | 'enemy' | 'solid' };
   fists?: { hand: -1 | 1; missed: boolean };
   firearm?: FirearmMotion;
   knifeThrustProgress?: number;
@@ -1033,6 +1033,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       deferCondition: !!ctx.worldHeight && spriteCtx !== overlayCtx,
       halfAngle: engine.meleeSpec[ctx.meleePose.heavy ? 'heavy' : 'light'].coneHalfAngleDeg,
       remaining: ctx.meleePose.remaining, heavy: ctx.meleePose.heavy,
+      contact: ctx.meleePose.contact,
       returnProgress: engine.meleeReturnProgress, reduced: !!ctx.reducedMotion, impact,
     }, engine.meleePercent, spriteBank.meleeGrip(engine.meleeSpec.kind));
     wrist.y += dy;
