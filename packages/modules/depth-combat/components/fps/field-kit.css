@@ -592,6 +592,11 @@ article {
 .recipe div {
   margin-right: auto;
 }
+.recipe-obstacle {
+  display: block;
+  color: var(--gold);
+  margin-top: 4px;
+}
 @media (max-height: 740px) {
   .station {
     gap: 6px;

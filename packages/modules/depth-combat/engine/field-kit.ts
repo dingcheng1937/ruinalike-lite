@@ -2,7 +2,7 @@ import type { AttacheCaseBoard, CaseInstance } from '../../../shared/case/engine
 import { removeUnits } from '../../../shared/case/engine/stack.ts';
 import { shapeGeometry } from '../../../shared/case/engine/shape.ts';
 import type { CaseItemDef } from '../../../schema/grid-case.ts';
-import { SURVIVAL_CRAFT_OUTPUTS } from './fps-run-catalog.ts';
+import { SURVIVAL_CRAFT_OUTPUTS, SURVIVAL_REPAIR_SPEC } from './fps-run-catalog.ts';
 
 export type Zone = 'gear' | 'store';
 type Layout = ReturnType<AttacheCaseBoard['snapshotLayout']>;
@@ -309,6 +309,16 @@ export function kitRecipes(b: AttacheCaseBoard) {
     ...b.recipes,
   ];
 }
+/** Repairs take the first unlocked unit, even on a different page. */
+export function planKitRepair(b: AttacheCaseBoard, target: CaseInstance, locked: ReadonlySet<string>) {
+  const spec = SURVIVAL_REPAIR_SPEC[target.id];
+  if (!spec) return;
+  const cur = target.durability ?? spec.max;
+  const after = Math.min(spec.max, cur + spec.gain);
+  const material = [...b.placed, ...b.tray].find((i) => i.id === spec.mat && !locked.has(i.uid));
+  return { ...spec, cur, after, material };
+}
+
 export function formulas(b: AttacheCaseBoard, locked: ReadonlySet<string>) {
   const out: Formula[] = [];
   const recipes = kitRecipes(b);
@@ -345,9 +355,10 @@ export function tradeKit(
   inputs: string[],
   product?: { id: string; count: number; zone: Zone; page: number; durability?: number },
   change?: (items: CaseInstance[]) => void,
-  preview?: (layout: Layout) => void,
+  preview?: (layout: Layout, output?: CaseInstance) => void,
 ) {
   const l = b.snapshotLayout();
+  let output: CaseInstance | undefined;
   for (const uid of inputs) {
     const list = [l.placed, l.tray].find((a) => a.some((i) => i.uid === uid));
     const i = list?.find((i) => i.uid === uid);
@@ -364,6 +375,7 @@ export function tradeKit(
       if (i.id !== id || locked.has(i.uid) || storagePage(b, i) !== page) continue;
       const n = Math.min(left, limit - (i.count ?? 1));
       if (n > 0) {
+        output ??= i;
         i.count = (i.count ?? 1) + n;
         left -= n;
       }
@@ -390,6 +402,7 @@ export function tradeKit(
             }
           }
       if (!fits) return '成品放不下，请先腾出空间';
+      output = item;
       left -= item.count!;
     }
   }
@@ -397,7 +410,7 @@ export function tradeKit(
   const error = checkKitLayout(b, l);
   if (error) return error;
   if (preview) {
-    preview(l);
+    preview(l, output);
     return '';
   }
   b.history.push(b.snapshotLayout());
@@ -450,6 +463,24 @@ export function planCombineKit(
     ),
   ];
 
+  // Batch crafts can fill an existing stack before looking for an empty cell.
+  // Use the exact same exchange as combineKit, stopping before history/UID writes.
+  const batch = SURVIVAL_CRAFT_OUTPUTS[f.id];
+  if (batch) {
+    let plan: CombinePlan | undefined;
+    const error = tradeKit(
+      b, locked, [...consumed],
+      { id: f.result, ...batch, zone: f.zone, page: storagePage(b, fresh.input[0]) },
+      undefined,
+      (layout, output) => {
+        if (output) plan = {
+          ok: true, layout, output, consumed: fresh.input, alternatives, needsUid: output.uid === 'pending',
+        };
+      },
+    );
+    return plan ?? { ok: false, error, consumed: fresh.input, alternatives };
+  }
+
   const l = b.snapshotLayout();
   for (const uid of consumed) {
     const list = [l.bags, l.placed, l.tray].find((a) => a.some((i) => i.uid === uid));
@@ -465,15 +496,13 @@ export function planCombineKit(
   const needsUid = [l.bags, l.placed, l.tray].some((a) => a.some((i) => i.uid === origin.uid));
   const dst = f.zone === 'store' ? l.tray : b.getDef(f.result)?.type === 'bag' ? l.bags : l.placed;
   const startY = f.zone === 'gear' ? 0 : storagePage(b, origin) * b.rows;
-  const craftMeta = SURVIVAL_CRAFT_OUTPUTS[f.id];
   const next: CaseInstance = {
     id: f.result,
     uid: needsUid ? 'pending' : origin.uid,
     x: origin.x,
     y: origin.y,
     rotation: origin.rotation,
-    count: craftMeta?.count ?? 1,
-    ...(craftMeta?.durability !== undefined ? { durability: craftMeta.durability } : {}),
+    count: 1,
   };
   dst.push(next);
 

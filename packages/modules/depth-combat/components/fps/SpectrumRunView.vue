@@ -20,6 +20,7 @@ import {
   loadRecord,
   loadSpectrumStyle,
   META_UPGRADE_DEFS,
+  planExtractionSettlement,
   saveRunResult,
   settleRunExtractionToMeta,
   STYLE_OPTIONS,
@@ -29,6 +30,7 @@ import {
 } from './spectrum-profile';
 import art from '@combat-art';
 import FieldKit from './FieldKit.vue';
+import { barterPreview, draftPreview, restPreview, weaponCondition } from './supply-preview';
 import {
   CORRIDOR_STYLE_LABELS,
   saveCorridorStyle,
@@ -1525,10 +1527,6 @@ const runHp = computed(() => {
   void uiTick.value;
   return run.hp;
 });
-const runKnife = computed(() => {
-  void uiTick.value;
-  return run.knife;
-});
 const runNextWave = computed(() => {
   void uiTick.value;
   return run.nextWave;
@@ -1537,6 +1535,19 @@ const runDrafts = computed(() => {
   void uiTick.value;
   return run.currentDrafts;
 });
+const showSupplyHints = computed(() => run.isExtractionMode && runStageIndex.value < 2);
+const heldCondition = computed(() => {
+  void uiTick.value;
+  void caseRev.value;
+  return weaponCondition(run);
+});
+const restHint = computed(() => {
+  void uiTick.value;
+  return restPreview(run);
+});
+const draftHints = computed(() => showSupplyHints.value
+  ? runDrafts.value.map((draft) => draftPreview(run, draft))
+  : []);
 const runShopOffers = computed(() => {
   void uiTick.value;
   return run.currentShopOffers;
@@ -1556,19 +1567,25 @@ const shopSelectedOffered = computed(() =>
     .filter((c) => !c.protectedReason && selectedBarterPayments.value.includes(c.uid))
     .reduce((s, c) => s + c.value, 0),
 );
-const extractionPreviewItems = computed(() => {
+const tradePreview = computed(() => {
+  if (!showSupplyHints.value || !selectedShopOffers.value.length || !selectedBarterPayments.value.length) return;
+  void caseRev.value;
+  return barterPreview(run, selectedShopOffers.value, selectedBarterPayments.value);
+});
+const extractionPreview = computed(() => {
   void uiTick.value;
   void caseRev.value;
-  return run.collectBoardInventoryRecords();
+  const preview = run.previewExtraction();
+  // Prep may have changed the stash since the title screen loaded.
+  return { ...preview, ...planExtractionSettlement(preview.items, loadMetaProfile().stash.length) };
 });
-const extractionPreviewTotal = computed(() =>
-  Math.round(
-    extractionPreviewItems.value.reduce((s, i) => s + i.value, 0) * run.extractionMultiplier,
-  ),
-);
 const runRoutes = computed(() => {
   void uiTick.value;
-  return run.currentRoutes;
+  if (!run.isExtractionMode) return run.currentRoutes;
+  return run.currentRoutes.map((route) => {
+    const recovery = run.planRecovery(route);
+    return { ...route, healHp: recovery.hp - run.hp, repairKnife: recovery.knife - run.knife };
+  });
 });
 const runActiveCombat = computed(() => {
   void uiTick.value;
@@ -2440,10 +2457,13 @@ onUnmounted(() => {
         <header class="fr-prep-head">
           <div>
             <h2>第 {{ runStageIndex + 1 }} 战后 · 选择战利品</h2>
-            <p class="fr-sub">生命 {{ runHp }}/100 · 刀耐久 {{ runKnife }}/100 · 选一件加入主背包，或放弃奖励休整</p>
+            <p class="fr-sub">
+              生命 {{ runHp }}/{{ run.maxHp }}<template v-if="heldCondition"> · {{ heldCondition }}</template>
+              · 选一件加入主背包，或放弃奖励休整
+            </p>
           </div>
           <button type="button" class="fr-btn" data-testid="run-draft-skip" @click="skipDraft">
-            休整（+{{ Math.min(15, 100 - runHp) }} 生命 / +{{ Math.min(12, 100 - runKnife) }} 刀耐久）
+            休整（{{ restHint }}）
           </button>
         </header>
         <div class="fr-draft-grid">
@@ -2451,10 +2471,24 @@ onUnmounted(() => {
             <img class="fr-draft-art" :src="resolveSpectrumItemArt(dr.itemId, dr.title)" alt="" />
             <div class="fr-draft-meta">
               <span class="fr-tag">{{ dr.tag }}</span>
-              <small class="fr-dim">{{ dr.shapeLabel }}</small>
+              <small class="fr-dim">{{ draftHints[idx]?.shapeLabel ?? dr.shapeLabel }}</small>
             </div>
             <h3>{{ dr.title }}</h3>
             <p class="fr-desc">{{ dr.desc }}</p>
+            <div v-if="draftHints[idx]" class="fr-draft-stock" :data-testid="'draft-stock-' + idx">
+              <div>
+                黑市整堆可抵 ◆{{ draftHints[idx].barterValue }}
+                <template v-if="draftHints[idx].merged"> · 含合并前库存</template>
+                <template v-if="draftHints[idx].protectedStack"> · 已排除受保护物品</template>
+              </div>
+              <div v-for="item in draftHints[idx].items" :key="item.id" class="fr-stock-row">
+                <span>{{ item.name }} <b>+{{ item.count }}</b></span>
+                <span>持有 {{ item.before }} → {{ item.before + item.count }}</span>
+              </div>
+              <p v-if="draftHints[idx].uses.length">
+                下次整备用途 · {{ draftHints[idx].uses.join(' / ') }}
+              </p>
+            </div>
             <button
               type="button"
               class="fr-primary-btn"
@@ -2475,7 +2509,7 @@ onUnmounted(() => {
           <div>
             <h2>第 {{ runStageIndex + 1 }} 房后 · 黑市高溢价易物台（以物易物 · 概不找零）</h2>
             <p class="fr-sub">
-              生命 {{ runHp }}/{{ run.maxHp }} · 刀耐久 {{ runKnife }}/{{ run.maxKnife }} · 距撤离点还剩
+              生命 {{ runHp }}/{{ run.maxHp }}<template v-if="heldCondition"> · {{ heldCondition }}</template> · 距撤离点还剩
               <b>{{ Math.max(1, run.extractionInterval - ((runStageIndex + 1) % run.extractionInterval)) }}</b>
               房 · 勾选背包高价值物品抵扣急需补给
             </p>
@@ -2526,7 +2560,7 @@ onUnmounted(() => {
           <div class="fr-card">
             <h3>2. 勾选急需高溢价补给（需抵扣 ◆{{ shopSelectedRequired }}）</h3>
             <p class="fr-dim" style="margin: 0 0 8px; font-size: 11.5px">
-              黑市溢价 2.1×–2.7× 且溢出差额不找零，可同时勾选多件补给凑单减少折损。
+              按本房标价抵扣，差额不找零。可同时勾选多件补给凑单。
             </p>
             <div class="fr-offer-list">
               <button
@@ -2561,7 +2595,17 @@ onUnmounted(() => {
             <span>
               已选筹码 <b>◆{{ shopSelectedOffered }}</b> / 要价总额 <b>◆{{ shopSelectedRequired }}</b>
             </span>
-            <small v-if="shopSelectedRequired > 0 && shopSelectedOffered > shopSelectedRequired" class="fr-warn-text">
+            <div v-if="tradePreview?.changes" class="fr-trade-delta" data-testid="shop-net" aria-live="polite">
+              <span>交易后</span>
+              <span v-for="item in tradePreview.changes" :key="item.id">
+                {{ item.name }}
+                <b :class="{ loss: item.delta < 0 }">{{ item.delta > 0 ? '+' : '' }}{{ item.delta }}</b>
+                （余{{ item.after }}）
+              </span>
+              <span v-for="(service, idx) in tradePreview.services" :key="idx">{{ service }}</span>
+            </div>
+            <small v-if="tradePreview?.error" class="fr-warn-text">{{ tradePreview.error }}</small>
+            <small v-else-if="shopSelectedRequired > 0 && shopSelectedOffered > shopSelectedRequired" class="fr-warn-text">
               注意：黑市不找零，将吞没溢出差额 ◆{{ shopSelectedOffered - shopSelectedRequired }}（可再勾选一件补给凑单）
             </small>
             <small v-else-if="shopFeedback" class="fr-ok-text">{{ shopFeedback }}</small>
@@ -2570,7 +2614,7 @@ onUnmounted(() => {
             type="button"
             class="fr-primary-btn"
             data-testid="run-shop-confirm"
-            :disabled="shopSelectedRequired <= 0 || shopSelectedOffered < shopSelectedRequired"
+            :disabled="shopSelectedRequired <= 0 || shopSelectedOffered < shopSelectedRequired || !!tradePreview?.error"
             @click="confirmBarterTrade"
           >
             确认以物易物置换
@@ -2586,35 +2630,35 @@ onUnmounted(() => {
           <div>
             <h2>第 {{ runStageIndex + 1 }} 房升降梯已肃清 · 撤离点开启！</h2>
             <p class="fr-sub">
-              当前生命 {{ runHp }}/{{ run.maxHp }} · 刀耐久 {{ runKnife }}/{{ run.maxKnife }} · 当前撤离倍率
+              当前生命 {{ runHp }}/{{ run.maxHp }}<template v-if="heldCondition"> · {{ heldCondition }}</template> · 当前撤离倍率
               <b>×{{ run.extractionMultiplier.toFixed(2) }}</b>
             </p>
           </div>
         </div>
 
         <div class="fr-card">
-          <h3>当前背包待撤离物资清单（预估带出总值 ◆{{ extractionPreviewTotal }}）</h3>
+          <h3 data-testid="extraction-estimate">
+            预估带出总值 ◆{{ extractionPreview.total }} · 配给 +◆{{ extractionPreview.pointsGained }} · 入仓 {{ extractionPreview.stashedItems.length }} 件
+          </h3>
           <div class="fr-pill-list" style="margin-top: 8px">
             <span
-              v-for="(item, idx) in extractionPreviewItems"
+              v-for="(item, idx) in extractionPreview.items"
               :key="idx"
               class="fr-pill"
               :class="{ 'is-gold': item.lootTier === 'contraband' }"
             >
-              {{ item.name }}<template v-if="item.count > 1">×{{ item.count }}</template> · ◆{{
-                Math.round(item.value * run.extractionMultiplier)
-              }}
+              {{ item.name }}<template v-if="item.count > 1">×{{ item.count }}</template> · ◆{{ item.value }}
             </span>
           </div>
           <p class="fr-dim" style="margin: 10px 0 0; font-size: 12px">
-            撤离规则：纯战利品（同位素罐、黑匣子、晶簇、军用盘）撤离后自动变现为局外配给点 ◆；缴获的新武器、L/T/U 异形遗物与多余医疗品将存入局外整备仓库，供下局配装带入！
+            纯战利品直接变现。银鹰手枪和制式战术小刀各首件按估值的 35% 变现，额外件全额变现。其余物资入仓，仓满时自动变现。
           </p>
         </div>
 
         <div class="fr-route-grid">
           <div class="fr-card fr-extract-card is-safe">
             <span class="fr-tag">落袋为安 · 零风险入库</span>
-            <h3>呼叫撤离升降梯（带出 ◆{{ extractionPreviewTotal }}）</h3>
+            <h3>呼叫撤离升降梯（配给 +◆{{ extractionPreview.pointsGained }}）</h3>
             <p class="fr-desc">
               立即结束本轮封锁区行动，将全部战利品与缴获装备安全带回局外整备仓，升级永久特勤养成。
             </p>
@@ -2661,7 +2705,7 @@ onUnmounted(() => {
                 : '终战前 · 选择补给'
           }}
         </h2>
-        <p class="fr-sub">生命 {{ runHp }} · 刀耐久 {{ runKnife }}　/　{{ latestRep?.draftTitle }}　/　选定后立即领取，进入下一战整备。</p>
+        <p class="fr-sub">生命 {{ runHp }}<template v-if="heldCondition"> · {{ heldCondition }}</template>　/　{{ latestRep?.draftTitle }}　/　选定后立即领取，进入下一战整备。</p>
         <div class="fr-route-grid">
           <div v-for="(rt, idx) in runRoutes" :key="rt.id" class="fr-card fr-route-card">
             <img class="fr-route-img" :src="SPECTRUM_ROUTE_ART[rt.sceneKey]" alt="" />
@@ -2676,7 +2720,7 @@ onUnmounted(() => {
               <li v-for="(rw, ri) in rt.rewards" :key="ri">
                 <span>奖励</span><b>{{ rw.label }}</b>
               </li>
-              <li v-if="rt.repairKnife"><span>修刀</span><b>+{{ rt.repairKnife }} 耐久</b></li>
+              <li v-if="rt.repairKnife"><span>修制式刀</span><b>+{{ rt.repairKnife }} 耐久</b></li>
               <li v-if="rt.healHp"><span>休整</span><b>+{{ rt.healHp }} HP</b></li>
             </ul>
             <button
@@ -2709,7 +2753,7 @@ onUnmounted(() => {
               }}
             </h2>
             <p class="fr-desc">
-              种子 #{{ runSummary.seed }} · 已肃清 {{ runSummary.stagesCleared }} 房 · 最终 HP {{ runSummary.finalHp }} · 刀耐久 {{ runSummary.finalKnife }}
+              种子 #{{ runSummary.seed }} · 已肃清 {{ runSummary.stagesCleared }} 房 · 最终 HP {{ runSummary.finalHp }}<template v-if="heldCondition"> · {{ heldCondition }}</template>
             </p>
           </div>
           <div class="fr-grade-badge" :class="`grade-${runSummary.grade}`">{{ runSummary.grade }}</div>
@@ -3039,6 +3083,16 @@ onUnmounted(() => {
 .fr-report-grid, .fr-route-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .fr-draft-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .fr-draft-card { display: flex; flex-direction: column; gap: 7px; }
+.fr-draft-stock {
+  margin-top: auto; padding: 8px 0; border-top: 1px solid #334155;
+  font-size: 12px; line-height: 1.65; color: #cbd5e1; font-variant-numeric: tabular-nums;
+}
+.fr-stock-row { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 6px; }
+.fr-draft-stock p { margin: 5px 0 0; color: #f9cd84; }
+.fr-stock-row b, .fr-trade-delta b { color: #75e4ca; }
+.fr-trade-delta { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 4px 0; font-size: 12px; }
+.fr-trade-delta b.loss { color: #fca5a5; }
+.fr-shop-bar .fr-primary-btn { flex-shrink: 0; }
 .fr-draft-card.is-relic { border-color: rgba(45, 212, 191, 0.65); }
 .fr-draft-art { width: 100%; height: 128px; object-fit: contain; border-radius: 6px; background: #0c1017; }
 .fr-draft-meta { display: flex; justify-content: space-between; align-items: center; gap: 6px; }

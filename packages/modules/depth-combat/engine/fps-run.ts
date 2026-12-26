@@ -12,6 +12,7 @@ import {
   isFieldKit,
   kitRecipes,
   organizeLoot,
+  planKitRepair,
   transferKit,
 } from './field-kit.ts';
 import {
@@ -127,6 +128,12 @@ export interface RunDraftOption {
   shapeLabel: string;
   desc: string;
   rarity: 'relic' | 'weapon' | 'mod' | 'supply' | 'contraband';
+}
+
+export function draftRewards(option: RunDraftOption) {
+  const items = [{ itemId: option.itemId, count: 1 }];
+  if (option.extraItemId) items.push({ itemId: option.extraItemId, count: option.extraCount ?? 1 });
+  return items;
 }
 
 export interface RunRouteChoice {
@@ -545,17 +552,18 @@ export class FpsRunController {
   }
 
   /** Progressively unlocks survival & mid-game recipes in extraction mode so Room 1 stays uncluttered. */
-  syncExtractionRecipes(): void {
-    if (!this.isExtractionMode) return;
+  extractionRecipesAt(stageIndex: number) {
     const all = this.allRecipes;
     const stage0 = new Set(['craft_simple_knife', 'craft_bow', 'craft_arrow', 'craft_mixed_herb']);
     const stage1 = new Set([...stage0, 'craft_crossbow', 'craft_bolt', 'craft_piercer']);
-    const allowed =
-      this.stageIndex === 0
-        ? all.filter((r) => stage0.has(r.id))
-        : this.stageIndex === 1
-          ? all.filter((r) => stage1.has(r.id))
-          : [...all];
+    if (stageIndex === 0) return all.filter((r) => stage0.has(r.id));
+    if (stageIndex === 1) return all.filter((r) => stage1.has(r.id));
+    return [...all];
+  }
+
+  syncExtractionRecipes(): void {
+    if (!this.isExtractionMode) return;
+    const allowed = this.extractionRecipesAt(this.stageIndex);
     if (this.board.recipes === this.catalog.recipes) {
       (this.board as unknown as { recipes: typeof allowed }).recipes = [...allowed];
     } else {
@@ -1247,7 +1255,7 @@ export class FpsRunController {
       },
       {
         id: 'shop_blade_service',
-        title: '黑市砂轮整修（修刀/修弓弩 + 包扎 +15 HP）',
+        title: '黑市砂轮整修（修刀/修弓弩，包扎最多 +15 HP）',
         tag: '即刻整修 · 不占格',
         desc: '当场修复全部随身冷兵器与弓弩耐久并简单包扎，不占用背包格位。',
         baseValue: 18,
@@ -1275,18 +1283,18 @@ export class FpsRunController {
     ];
   }
 
-  listBarterCandidates(): BarterCandidate[] {
+  listBarterCandidates(board = this.board): BarterCandidate[] {
     const allItems: Array<{ inst: CaseInstance; zone: 'gear' | 'store' }> = [
-      ...this.board.tray.map((inst) => ({ inst, zone: 'store' as const })),
-      ...this.board.placed.map((inst) => ({ inst, zone: 'gear' as const })),
+      ...board.tray.map((inst) => ({ inst, zone: 'store' as const })),
+      ...board.placed.map((inst) => ({ inst, zone: 'gear' as const })),
     ];
     const weaponInstances = allItems.filter(({ inst }) => {
-      const def = this.board.getDef(inst);
+      const def = board.getDef(inst);
       return def?.type === 'weapon' || inst.id === 'combat_knife';
     });
 
     return allItems.map(({ inst, zone }) => {
-      const def = this.board.getDef(inst);
+      const def = board.getDef(inst);
       const locked = this.lockedIngredients.has(inst.uid);
       const isWeapon = def?.type === 'weapon' || inst.id === 'combat_knife';
       let protectedReason: string | undefined;
@@ -1300,8 +1308,8 @@ export class FpsRunController {
         name: def?.name ?? inst.id,
         zone,
         count: inst.count ?? 1,
-        value: estimateCaseInstanceValue(this.board, inst),
-        cells: this.board.cells(inst).length,
+        value: estimateCaseInstanceValue(board, inst),
+        cells: board.cells(inst).length,
         lootTier: def?.lootTier,
         locked,
         protectedReason,
@@ -1309,15 +1317,46 @@ export class FpsRunController {
     });
   }
 
-  barterForShopOffers(
+  /** The legacy knife reserve is separate from the crafted knife's per-item durability. */
+  planRecovery(
+    effect: Pick<ShopOffer, 'healHp' | 'repairKnife' | 'repairMelee'>,
+    payments: readonly BarterCandidate[] = [],
+  ) {
+    const retained = [...this.board.placed, ...this.board.tray].filter(
+      (item) => !payments.some((p) => p.uid === item.uid),
+    );
+    const hasKnife = !this.isExtractionMode || retained.some((i) => i.id === 'combat_knife');
+    const repairs = [];
+    if (effect.repairMelee) {
+      for (const item of retained) {
+        const spec = SURVIVAL_REPAIR_SPEC[item.id];
+        if (!spec) continue;
+        const before = item.durability ?? spec.max;
+        repairs.push({ item, before, after: Math.min(spec.max, before + effect.repairMelee) });
+      }
+    }
+    return {
+      hp: effect.healHp ? Math.min(this.maxHp, this.hp + effect.healHp) : this.hp,
+      knife: hasKnife && effect.repairKnife
+        ? Math.min(this.maxKnife, this.knife + effect.repairKnife)
+        : this.knife,
+      repairs,
+    };
+  }
+
+  planRest() {
+    return this.planRecovery({ healHp: 15, repairKnife: 12 });
+  }
+
+  planBarter(
     offerIds: readonly string[],
     paymentUids: readonly string[],
-  ): {
-    ok: boolean;
-    reason?: string;
-    spentValue?: number;
-    requiredValue?: number;
-    forfeitedValue?: number;
+  ): { ok: false; reason: string; spentValue?: number; requiredValue?: number } | {
+    ok: true;
+    offers: ShopOffer[];
+    payments: BarterCandidate[];
+    spentValue: number;
+    requiredValue: number;
   } {
     if (this.phase !== 'shop') return { ok: false, reason: '当前不在黑市商店阶段' };
     const uniqueOffers = [...new Set(offerIds)]
@@ -1358,13 +1397,27 @@ export class FpsRunController {
       };
     }
 
-    // Remove traded items from placed / tray
-    const paySet = new Set(uniquePayments);
-    const tradedNames: string[] = [];
-    for (const uid of uniquePayments) {
-      const c = candidates.get(uid)!;
-      tradedNames.push(`${c.name}(◆${c.value})`);
-    }
+    return {
+      ok: true, offers: uniqueOffers, payments: uniquePayments.map((uid) => candidates.get(uid)!),
+      spentValue, requiredValue,
+    };
+  }
+
+  barterForShopOffers(
+    offerIds: readonly string[],
+    paymentUids: readonly string[],
+  ): {
+    ok: boolean;
+    reason?: string;
+    spentValue?: number;
+    requiredValue?: number;
+    forfeitedValue?: number;
+  } {
+    const plan = this.planBarter(offerIds, paymentUids);
+    if (!plan.ok) return plan;
+    const { offers: uniqueOffers, payments, spentValue, requiredValue } = plan;
+    const paySet = new Set(payments.map((c) => c.uid));
+    const tradedNames = payments.map((c) => `${c.name}(◆${c.value})`);
     this.board.placed = this.board.placed.filter((i) => !paySet.has(i.uid));
     this.board.tray = this.board.tray.filter((i) => !paySet.has(i.uid));
     this.board.rebuildOccupancy();
@@ -1374,20 +1427,10 @@ export class FpsRunController {
       if (offer.rewards) {
         for (const rw of offer.rewards) this.grant(rw.itemId, rw.count);
       }
-      if (offer.healHp) {
-        this.hp = Math.min(this.maxHp, this.hp + offer.healHp);
-      }
-      if (offer.repairKnife) {
-        this.knife = Math.min(this.maxKnife, this.knife + offer.repairKnife);
-      }
-      if (offer.repairMelee) {
-        for (const inst of [...this.board.placed, ...this.board.tray]) {
-          const spec = SURVIVAL_REPAIR_SPEC[inst.id];
-          if (spec) {
-            inst.durability = Math.min(spec.max, (inst.durability ?? spec.max) + offer.repairMelee);
-          }
-        }
-      }
+      const service = this.planRecovery(offer, payments);
+      this.hp = service.hp;
+      this.knife = service.knife;
+      for (const { item, after } of service.repairs) item.durability = after;
     }
     if (isFieldKit(this.board)) organizeLoot(this.board);
 
@@ -1636,11 +1679,10 @@ export class FpsRunController {
     const all = [...this.board.placed, ...this.board.tray];
     const target = all.find((i) => i.uid === uid);
     if (!target) return { ok: false, note: '找不到目标武器' };
-    const spec = SURVIVAL_REPAIR_SPEC[target.id];
+    const spec = planKitRepair(this.board, target, this.lockedIngredients);
     if (!spec) return { ok: false, note: '该物品不支持素材修理' };
-    const cur = target.durability ?? spec.max;
-    if (cur >= spec.max) return { ok: false, note: '耐久已满，无需修理' };
-    const matInst = all.find((i) => i.id === spec.mat && !this.lockedIngredients.has(i.uid));
+    if (spec.cur >= spec.max) return { ok: false, note: '耐久已满，无需修理' };
+    const matInst = spec.material;
     if (!matInst) return { ok: false, note: `缺少未锁定的${spec.matName}` };
 
     this.board.history.push(this.board.snapshotLayout());
@@ -1651,7 +1693,7 @@ export class FpsRunController {
       this.board.tray = this.board.tray.filter((i) => i.uid !== matInst.uid);
       this.board.rebuildOccupancy();
     }
-    target.durability = Math.min(spec.max, cur + spec.gain);
+    target.durability = spec.after;
     return {
       ok: true,
       note: `消耗${spec.matName} ×1，${this.board.getDef(target)?.name ?? target.id}耐久恢复至 ${target.durability}/${spec.max}`,
@@ -1966,8 +2008,9 @@ export class FpsRunController {
     if (!option) return false;
     this.draftPickedIds.add(option.id);
     if (this.latestReport) this.latestReport.draftTitle = option.title;
-    this.board.addItemToTray(option.itemId, 1);
-    if (option.extraItemId) this.grant(option.extraItemId, option.extraCount ?? 1);
+    const [main, extra] = draftRewards(option);
+    this.board.addItemToTray(main.itemId, main.count);
+    if (extra) this.grant(extra.itemId, extra.count);
     if (isFieldKit(this.board)) organizeLoot(this.board);
     this.advanceAfterDraft();
     return true;
@@ -1976,8 +2019,9 @@ export class FpsRunController {
   skipDraftForRest(): void {
     if (this.phase !== 'draft') return;
     if (this.latestReport) this.latestReport.draftTitle = '休整';
-    this.hp = Math.min(this.maxHp, this.hp + 15);
-    this.knife = Math.min(this.maxKnife, this.knife + 12);
+    const rest = this.planRest();
+    this.hp = rest.hp;
+    this.knife = rest.knife;
     this.advanceAfterDraft();
   }
 
@@ -1987,12 +2031,9 @@ export class FpsRunController {
     if (!choice) return false;
 
     for (const rw of choice.rewards) this.grant(rw.itemId, rw.count);
-    if (choice.repairKnife) {
-      this.knife = Math.min(this.maxKnife, this.knife + choice.repairKnife);
-    }
-    if (choice.healHp) {
-      this.hp = Math.min(this.maxHp, this.hp + choice.healHp);
-    }
+    const recovery = this.planRecovery(choice);
+    this.knife = recovery.knife;
+    this.hp = recovery.hp;
 
     this.stageIndex += 1;
     this.syncExtractionRecipes();
@@ -2017,6 +2058,16 @@ export class FpsRunController {
         lootTier: def?.lootTier,
       };
     });
+  }
+
+  /** Each item is rounded once, including items later sold or sent to the stash. */
+  previewExtraction() {
+    const multiplier = this.extractionMultiplier;
+    const items = this.collectBoardInventoryRecords().map((item) => ({
+      ...item,
+      value: Math.round(item.value * multiplier),
+    }));
+    return { items, total: items.reduce((sum, item) => sum + item.value, 0) };
   }
 
   buildRunSummary(): RunSummary {
@@ -2067,18 +2118,15 @@ export class FpsRunController {
     if (props >= 2) medals.push('爆破专家');
 
     const mult = this.extractionMultiplier;
-    const allRecords = this.collectBoardInventoryRecords();
     let extractedItems: ExtractedItemRecord[] = [];
     let rescuedItems: ExtractedItemRecord[] = [];
     let extractedValue = 0;
     let lostValue = 0;
 
     if (this.outcome === 'victory') {
-      extractedItems = allRecords.map((r) => ({
-        ...r,
-        value: Math.round(r.value * mult),
-      }));
-      extractedValue = extractedItems.reduce((s, i) => s + i.value, 0);
+      const extraction = this.previewExtraction();
+      extractedItems = extraction.items;
+      extractedValue = extraction.total;
       if (this.extractionStatus === 'deep_extracted') medals.push('深层满载撤离');
       else if (this.isExtractionMode) medals.push('安全撤离');
     } else if (this.isExtractionMode) {

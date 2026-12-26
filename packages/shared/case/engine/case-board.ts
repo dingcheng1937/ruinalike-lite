@@ -350,7 +350,8 @@ export class AttacheCaseBoard {
     return true;
   }
 
-  private fork() {
+  /** Detached preview with the same recipes and UID sequence, but its own history. */
+  fork(layout = this.snapshotLayout()) {
     const copy = new AttacheCaseBoard({
       config: {
         cols: this.cols,
@@ -359,10 +360,12 @@ export class AttacheCaseBoard {
         initialUnlockedRect: [0, 0, 1, 1],
       },
       items: this.itemsById,
+      recipes: [...this.recipes],
       initialLoadout: { placed: [], tray: [] },
     });
     copy.itemsById.__base = this.itemsById.__base;
-    copy.restoreLayout(this.snapshotLayout());
+    copy.uidCounter = this.uidCounter;
+    copy.restoreLayout(layout);
     return copy;
   }
 

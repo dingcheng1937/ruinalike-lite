@@ -12,6 +12,7 @@ import {
   moveKit,
   organizeLoot,
   planCombineKit,
+  planKitRepair,
   storagePage,
   storagePages,
   transferKit,
@@ -22,9 +23,9 @@ import {
   diagnoseCaseAttachments,
   estimateCaseInstanceValue,
   FPS_RUN_PRESETS,
-  SURVIVAL_REPAIR_SPEC,
   type FpsRunPresetId,
 } from '../../engine/fps-run-catalog';
+import { consumptionHint, outputName, recipeObstacle } from './supply-preview';
 import { BENCHMARK_SEEDS, type FpsRunController } from '../../engine/fps-run';
 import { CORRIDOR_MUTATORS } from '../../engine/fps-arena-engine';
 import {
@@ -51,6 +52,7 @@ const emit = defineEmits<{
   seed: [id: number];
 }>();
 const run = props.run;
+const showSupplyHints = !props.custom && run.isExtractionMode && run.stageIndex < 2;
 const board = shallowRef(run.board);
 const zones: Zone[] = ['gear', 'store'];
 const page = ref(0);
@@ -137,14 +139,8 @@ const canQuickCraftStarter = computed(
 const currentRepairInfo = computed(() => {
   const i = current.value;
   if (!i || !run.repairWeaponWithMaterial) return null;
-  const spec = SURVIVAL_REPAIR_SPEC[i.id];
-  if (!spec) return null;
-  const cur = i.durability ?? spec.max;
-  if (cur >= spec.max) return null;
-  const hasMat = [...board.value.placed, ...board.value.tray].some(
-    (m) => m.id === spec.mat && !locked.value.has(m.uid),
-  );
-  return { ...spec, cur, hasMat };
+  const plan = planKitRepair(board.value, i, locked.value);
+  return plan && plan.cur < plan.max ? plan : null;
 });
 function runQuickCraftStarter() {
   if (!run.quickCraftStarterGear) return;
@@ -208,22 +204,19 @@ const footerRecipes = computed(() =>
 const activeRecipe = computed(() => activeHoverRecipe.value ?? focusRecipe.value);
 const relevant = computed(() => new Set(activeRecipe.value?.input.map((i) => i.uid)));
 const recipeIndex = kitRecipes(board.value);
-function trialBoard(layout: ReturnType<AttacheCaseBoard['snapshotLayout']>) {
-  const copy = new AttacheCaseBoard({
-    ...run.catalog,
-    items: board.value.itemsById,
-    initialLoadout: { placed: [], tray: [] },
-  });
-  copy.restoreLayout(layout);
-  return copy;
-}
+const recipeHints = computed(() => {
+  if (!showSupplyHints || panel.value !== 'recipes') return {};
+  return Object.fromEntries(recipeIndex.map((r) => [
+    r.id, recipeObstacle(board.value, locked.value, r, recipes.value, page.value),
+  ]));
+});
 function describeOutcome(
   layout: ReturnType<AttacheCaseBoard['snapshotLayout']>,
   item: CaseInstance,
   zone: Zone,
   includeUnlocked = true,
 ) {
-  const tb = trialBoard(layout);
+  const tb = board.value.fork(layout);
   const notes: string[] = [];
   if (zone === 'gear') {
     if (def(item).adjacencyMod) {
@@ -273,7 +266,7 @@ const craftPreview = computed(() => {
       formula: f,
       bad: true,
       spot: f.input[0],
-      detail: `${plan.error}（材料不扣除） · ${cost}`,
+      detail: `${plan.error}（材料不扣除）` + (showSupplyHints ? '' : ' · ' + cost),
     };
   }
   const effect = describeOutcome(plan.layout, plan.output, f.zone, false) || def(plan.output).description;
@@ -281,7 +274,9 @@ const craftPreview = computed(() => {
     formula: f,
     bad: false,
     spot: plan.output,
-    detail: `${effect} · ${cost}`,
+    detail: showSupplyHints
+      ? consumptionHint(board.value, locked.value, plan.consumed, f.id)
+      : `${effect} · ${cost}`,
   };
 });
 function formulaSuffix(f: Formula, list: Formula[]) {
@@ -290,7 +285,10 @@ function formulaSuffix(f: Formula, list: Formula[]) {
     : '';
 }
 const craftHeadline = computed(() => {
-  if (activeHoverRecipe.value) return '预览合成　' + def(activeHoverRecipe.value.result).name;
+  if (activeHoverRecipe.value) {
+    const f = activeHoverRecipe.value;
+    return '预览合成　' + (showSupplyHints ? outputName(board.value, f.id, f.result) : def(f.result).name);
+  }
   if (footerRecipes.value.length > 1) {
     return '可合成　' + [...new Set(footerRecipes.value.map((f) => def(f.result).name))].join(' / ');
   }
@@ -306,6 +304,15 @@ const help = computed(() => {
   }
   if (!i && run.milestoneNote) return run.milestoneNote;
   if (!i) return '注意备弹与空间：高价值战利品（◆）占格无战力，撑到第 5 房撤离可高额变现，也可在房后黑市折价换救命物资。';
+  const repair = currentRepairInfo.value;
+  if (showSupplyHints && repair) {
+    if (!repair.material) {
+      const held = [...board.value.placed, ...board.value.tray].some((m) => m.id === repair.mat);
+      return `耐久 ${repair.cur}/${repair.max} · ` + (held ? repair.matName + '已锁定' : '修理缺少' + repair.matName);
+    }
+    return `修理后耐久 ${repair.cur} → ${repair.after}/${repair.max} · ` +
+      consumptionHint(board.value, locked.value, [repair.material]);
+  }
   const info = diag.value.find((d) => d.uid === i.uid);
   const valTag = run.stageIndex === 0 && run.isExtractionMode ? '' : `估值 ◆${itemVal(i)}`;
   return [valTag, info?.reason, def(i).description].filter(Boolean).join(' · ');
@@ -474,7 +481,7 @@ const dropHint = computed(() => {
   if (p) {
     outcome = describeOutcome(p.layout, t.spot, t.z);
   } else if (isBag(t.spot) && t.z === 'gear') {
-    const copy = trialBoard(board.value.snapshotLayout());
+    const copy = board.value.fork();
     if (!moveKit(copy, t.spot.uid, 'gear', t.spot.x, t.spot.y, t.spot.rotation)) {
       outcome = describeOutcome(copy.snapshotLayout(), t.spot, 'gear', false);
     }
@@ -903,7 +910,7 @@ defineExpose({
           <span v-if="craftHeadline" class="craft-note" :class="{ invalid: craftPreview?.bad }">{{
             craftHeadline
           }}</span>
-          <p :class="{ invalid: craftPreview?.bad }">{{ help }}</p>
+          <p data-testid="kit-item-hint" :class="{ invalid: craftPreview?.bad }">{{ help }}</p>
         </div>
         <div v-if="current" class="ops">
           <button @click="transfer(current)" :data-testid="inventory ? 'run-equip' : 'run-stow'">
@@ -913,11 +920,11 @@ defineExpose({
           <button @click="toggleLock">{{ locked.has(selected) ? '解除锁定' : '锁定合成' }}</button>
           <button
             v-if="currentRepairInfo"
-            :disabled="!currentRepairInfo.hasMat"
+            :disabled="!currentRepairInfo.material"
             data-testid="kit-repair-weapon"
             @click="repairSelectedWeapon"
           >
-            用{{ currentRepairInfo.matName }}修理 (+{{ currentRepairInfo.gain }})
+            用{{ currentRepairInfo.matName }}修理 (+{{ showSupplyHints ? currentRepairInfo.after - currentRepairInfo.cur : currentRepairInfo.gain }})
           </button>
           <button
             v-if="stashReturn && !isBag(current)"
@@ -962,7 +969,7 @@ defineExpose({
           @blur="hoveredRecipe = undefined"
           @click="craft(f)"
         >
-          合成{{ def(f.result).name }}{{ formulaSuffix(f, footerRecipes) }}
+          合成{{ showSupplyHints ? outputName(board, f.id, f.result) : def(f.result).name }}{{ formulaSuffix(f, footerRecipes) }}
         </button>
         <span class="msg" aria-live="polite">{{ carrying ? 'R / 右键旋转　·　Esc 取消' : message }}</span>
         <button
@@ -1001,13 +1008,14 @@ defineExpose({
           <p class="recipe-preview" :class="{ active: !!craftPreview, invalid: craftPreview?.bad }">
             {{
               craftPreview
-                ? def(craftPreview.formula.result).name + '：' + craftPreview.detail
+                ? (showSupplyHints ? craftHeadline : def(craftPreview.formula.result).name) + ' · ' + craftPreview.detail
                 : '在同一网格内让材料贴边相邻。锁定的物品不参与合成。悬停合成键可预览消耗与收益。'
             }}
           </p>
           <div class="recipe" v-for="r in recipeIndex" :key="r.id">
             <div>
-              <b>{{ r.ingredients.map((id) => def(id).name).join(' ＋ ') }} → {{ def(r.resultId).name }}</b>
+              <b>{{ r.ingredients.map((id) => def(id).name).join(' ＋ ') }} → {{ showSupplyHints ? outputName(board, r.id, r.resultId) : def(r.resultId).name }}</b>
+              <small v-if="recipeHints[r.id]" class="recipe-obstacle">{{ recipeHints[r.id] }}</small>
               <p>{{ def(r.resultId).description }}</p>
             </div>
             <button
