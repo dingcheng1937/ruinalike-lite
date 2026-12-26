@@ -2,6 +2,10 @@
 import { computed, defineAsyncComponent, ref } from 'vue';
 import SpectrumRunView from '../../packages/modules/depth-combat/components/fps/SpectrumRunView.vue';
 import {
+  prologueEntry,
+  type PrologueMode,
+} from '../../packages/modules/depth-combat/components/fps/prologue-save';
+import {
   buyMetaUpgrade,
   loadMetaProfile,
   loadRecord,
@@ -37,6 +41,7 @@ const movement = ref(urlParams.get('drill') === 'movement');
 const drill = ref(urlParams.has('drill'));
 const classicMode = ref(urlParams.has('classic'));
 const mode = ref<'title' | 'run'>(drill.value || urlParams.has('kit') ? 'run' : 'title');
+const prologue = ref<PrologueMode | undefined>(mode.value === 'title' ? prologueEntry() : undefined);
 const runInstanceKey = ref(0);
 const selectedPreset = ref<FpsRunPresetId>('precision_exec');
 const selectedSeed = ref<number>(Number.isInteger(urlSeed) && urlSeed > 0 ? urlSeed : BENCHMARK_SEEDS[0]);
@@ -48,6 +53,26 @@ const metaFeedback = ref('');
 const localRecord = ref<SavedRunRecord>(loadRecord());
 const metaProfile = ref<SpectrumMetaProfile>(loadMetaProfile());
 
+const extractionOverview = computed(() => {
+  if (prologue.value === 'first') return {
+    label: '徒手起步',
+    title: '序章 · 失守的装卸区',
+    tag: '首次行动 · 基础教学',
+    text: '赤手空拳逃出窄廊，搜集材料制作刀弓，学会用弩和手枪。到达升降梯后，带着全部剩余物资进入第一房。',
+  };
+  if (prologue.value === 'pending') return {
+    label: '首战整备',
+    title: '第一房 · 出发前整备',
+    tag: '序章已完成',
+    text: '序章带出的装备和物资已保存在背包里。选好首战武器，记得把对应弹药也放进装备区。',
+  };
+  return {
+    label: '弓刀起步',
+    title: '白手求生 · 第一房',
+    tag: '2 基础包 · 6 原始素材',
+    text: '可选「一键制成并装备弓刀」，带上小刀、木弓和 4 支木箭。第二房能造弩，清场后可缴获手枪和 4 发子弹。',
+  };
+});
 
 const styleBadgeText = computed(() => CORRIDOR_STYLE_LABELS[renderStyle.value] + ' · 720p');
 
@@ -82,7 +107,8 @@ function pickRandomSeed(): void {
   selectedSeed.value = Math.floor(1 + Math.random() * 9999);
 }
 
-function startRun(): void {
+function startRun(entry?: PrologueMode): void {
+  prologue.value = entry;
   settingsOpen.value = false;
   const url = new URL(location.href);
   if (classicMode.value) url.searchParams.set('classic', '1');
@@ -110,6 +136,7 @@ function exitToTitle(): void {
   }
   localRecord.value = loadRecord();
   metaProfile.value = loadMetaProfile();
+  prologue.value = prologueEntry();
   mode.value = 'title';
 }
 </script>
@@ -156,7 +183,7 @@ function exitToTitle(): void {
                     data-testid="title-mode-extraction"
                     @click="classicMode = false"
                   >
-                    搜打撤主线（弓刀起步）
+                    搜打撤主线（{{ extractionOverview.label }}）
                   </button>
                   <button
                     type="button"
@@ -170,14 +197,21 @@ function exitToTitle(): void {
                 </div>
               </div>
               <div v-if="!classicMode" class="sb-preset-grid" style="grid-template-columns: 1fr">
-                <div class="sb-preset-card is-active" data-testid="title-survival-overview">
+                <div class="sb-preset-card is-active sb-survival" data-testid="title-survival-overview">
                   <div class="sb-preset-top">
-                  <strong>白手求生 · 第一房</strong>
-                    <span>2 基础包 · 6 原始素材</span>
+                    <strong>{{ extractionOverview.title }}</strong>
+                    <span>{{ extractionOverview.tag }}</span>
                   </div>
-                  <p>
-                  首次行动可选「一键制成并装备弓刀」，带上小刀、木弓和 4 支木箭。第二房能造弩，清场后可缴获手枪和 4 发子弹。
-                  </p>
+                  <p>{{ extractionOverview.text }}</p>
+                  <button
+                    v-if="prologue !== 'first'"
+                    type="button"
+                    class="sb-chip sb-replay"
+                    data-testid="title-replay-prologue"
+                    @click="startRun('replay')"
+                  >
+                    重温序章 <small>物资不带出</small>
+                  </button>
                 </div>
               </div>
               <div v-else class="sb-preset-grid">
@@ -219,9 +253,9 @@ function exitToTitle(): void {
                 type="button"
                 class="sb-btn-primary"
                 data-testid="spectrum-start-run"
-                @click="startRun"
+                @click="startRun(classicMode ? undefined : prologueEntry())"
               >
-                开始行动
+                {{ !classicMode && prologue === 'pending' ? '继续整备' : '开始行动' }}
               </button>
               <button
                 type="button"
@@ -431,6 +465,7 @@ function exitToTitle(): void {
       industrial
       :standalone="true"
       :drill="drill"
+      :prologue="prologue"
       :initial-preset="selectedPreset"
       :initial-seed="selectedSeed"
       :render-style="renderStyle"
@@ -666,6 +701,34 @@ function exitToTitle(): void {
   font-size: 11px;
   line-height: 1.45;
   color: #94a3b8;
+}
+
+.sb-survival {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+  cursor: default;
+}
+
+.sb-survival p {
+  grid-column: 1;
+  color: #cbd5e1;
+}
+
+.sb-replay {
+  grid-area: 1 / 2 / 3;
+  align-self: center;
+  line-height: 1.5;
+}
+
+.sb-replay small {
+  display: block;
+  color: #94a3b8;
+}
+
+.sb-replay:hover {
+  border-color: #fbbf24;
+  color: #fde68a;
 }
 
 .sb-seed-row {
@@ -980,6 +1043,16 @@ function exitToTitle(): void {
 }
 
 @media (max-width: 560px) {
+  .sb-survival {
+    padding-block: 6px;
+    row-gap: 4px;
+  }
+  .sb-survival p {
+    grid-column: 1 / -1;
+  }
+  .sb-replay {
+    grid-row: 1;
+  }
   .sb-keymap {
     grid-template-columns: 1fr;
   }

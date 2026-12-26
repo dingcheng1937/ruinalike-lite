@@ -12,6 +12,7 @@ import { checkCenterAim } from './spectrum-center-aim.mjs';
 import { checkCaseDrag } from './spectrum-case.mjs';
 import { playThreeBattles } from './spectrum-victory.mjs';
 import { checkMetaProfile } from './spectrum-profile.mjs';
+import { checkPrologue } from './spectrum-prologue.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const isProduction = process.argv.includes('--production');
@@ -74,7 +75,6 @@ function startServer(port) {
 
 let server;
 let browser;
-const errors = [];
 
 try {
   fs.mkdirSync(runDir, { recursive: true });
@@ -102,6 +102,19 @@ try {
     headless: true,
     args: ['--disable-webgl'],
   });
+  await checkPrologue(browser, url, runDir);
+  if (process.argv.includes('--prologue-only')) {
+    console.log(`PASS spectrum prologue (${isProduction ? 'prod' : 'dev'}), artifacts -> ${runDir}`);
+  } else {
+    await checkRegularRuns(browser, url);
+  }
+} finally {
+  await browser?.close();
+  server?.kill('SIGTERM');
+}
+
+async function checkRegularRuns(browser, url) {
+  const errors = [];
   await checkMetaProfile(browser, url);
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
@@ -275,7 +288,14 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
   await page.setViewportSize({ width: 1280, height: 800 });
+  // Playing classic first does not consume a new player's extraction tutorial.
   await page.getByTestId('title-mode-extraction').click();
+  assert.match(await page.getByTestId('title-survival-overview').innerText(), /首次行动.*基础教学/);
+  // Simulate a legacy save recorded before tutorial markers existed.
+  await page.evaluate(() => localStorage.removeItem('ruinalike_spectrum_prologue_v1'));
+  await page.reload();
+  await page.getByTestId('title-mode-extraction').click();
+  await page.getByTestId('title-replay-prologue').waitFor({ state: 'visible' });
   const finalRecord = await playThreeBattles(page, runDir);
   await page.setViewportSize({ width: 900, height: 720 });
 
@@ -1172,7 +1192,4 @@ try {
   console.log(
     `PASS spectrum-breach (${isProduction ? 'prod' : 'dev'}): RE4R loop verified, artifacts -> ${runDir}`,
   );
-} finally {
-  await browser?.close();
-  server?.kill('SIGTERM');
 }

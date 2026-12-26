@@ -35,6 +35,12 @@
 
 [数值目录与初值估算](../tools/balance/catalog.ts)只读正式定义。外部开发工具可以为独立试验生成候选，禁止自动写回游戏、改动共享表或存档。覆盖范围与隔离验证见[目录和单局回归](../tests/balance-catalog.test.ts)。
 
+### 固定剧情序章与首局
+
+《封锁异域》由 [FpsPrologue](../packages/modules/depth-combat/engine/fps-prologue.ts) 安排固定遭遇、物资和段落重试，沿用同一个 `FpsRunController`、战斗链和整备操作。空手遭遇直接开战，普通整备仍要求装备武器。教学提示根据真实配方、摆位、弹匣、敌人和战斗结果更新。战斗入口可把已有弹匣交给 `startArena` 校正，装填数量已包含在网格总量内。
+
+[首局交接](../packages/modules/depth-combat/components/fps/prologue-save.ts)只保存序章结束时的背包和锁定状态。正式第 1 房按玩家所选种子重新生成，用交接物资替换起步物资，出发时核销。首次正式撤离才开仓，教学失败与重温不写战绩或仓库。见[序章流程](../tests/fps-prologue.test.ts)、[交接与旧档](../tests/prologue-save.test.ts)和[浏览器操作](../tests/e2e/spectrum-prologue.mjs)。
+
 ### 局外仓与整备
 
 《封锁异域》搜打撤沿用 `FpsRunController`、`FieldKit` 与 `AttacheCaseBoard`。首次安全或深层撤离后解锁局外仓与养成。旧档已有撤离、升级、配给或库存变动时保留权限。仅阵亡且资产仍为初始状态的档案继续等待首次撤离。

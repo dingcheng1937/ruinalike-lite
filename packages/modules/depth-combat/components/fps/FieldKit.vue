@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, triggerRef } from 'vue';
 import { AttacheCaseBoard, type CaseInstance } from '../../../../shared/case/engine/case-board';
 import { commitKitDrop, planKitDrop, type KitDrop } from '../../engine/kit-swap';
+import { prologueTask } from '../../engine/fps-prologue';
 import { shapeGeometry } from '../../../../shared/case/engine/shape';
 import {
   combineKit,
@@ -42,18 +43,27 @@ import {
 
 type KitSession = Pick<FpsRunController, 'board'|'catalog'|'lockedIngredients'|'nextWave'|'hp'|'knife'|'stageIndex'|'seed'> &
   Partial<Pick<FpsRunController,'activePreset'|'salvageTrayItem'|'maxKnife'|'isExtractionMode'|'roomsUntilExtraction'|'pendingWithdrawals'|'importStashItemToTray'|'previewStashReturn'|'exportItemToStash'|'quickCraftStarterGear'|'repairWeaponWithMaterial'|'milestoneNote'>> & {totalStages:number};
-const props = defineProps<{ run: KitSession; standalone: boolean; custom?:boolean; revision?:number; onRecipe?:(f:Formula)=>string; blocked?:boolean }>();
+const props = defineProps<{ run: KitSession; standalone: boolean; custom?:boolean; revision?:number; onRecipe?:(f:Formula)=>string; blocked?:boolean; lesson?:number; inherited?:boolean }>();
 const emit = defineEmits<{
   change: [];
   metaChange: [profile: SpectrumMetaProfile];
   exit: [];
   start: [];
+  retry: [];
   preset: [id: FpsRunPresetId | null];
   seed: [id: number];
 }>();
 const run = props.run;
 const showSupplyHints = !props.custom && run.isExtractionMode && run.stageIndex < 2;
 const board = shallowRef(run.board);
+const task = computed(() => props.lesson === undefined ? undefined : prologueTask(board.value, props.lesson));
+function followTask() {
+  const step = task.value;
+  if (step?.item) return transfer(step.item);
+  const recipe = recipes.value.find(f => f.id === step?.recipe);
+  if (recipe) return craft(recipe);
+  message.value = '请先解除材料锁定，检查配方和相邻位置，或重试本段。';
+}
 const zones: Zone[] = ['gear', 'store'];
 const page = ref(0);
 const chain = shallowRef<KitDrop>();
@@ -119,6 +129,7 @@ function upgradeMetaInPrep(key: MetaUpgradeKey) {
 }
 const showMetaDrawerBtn = computed(
   () =>
+    props.lesson === undefined &&
     !props.custom &&
     !!run.isExtractionMode &&
     !run.activePreset &&
@@ -128,6 +139,7 @@ const showMetaDrawerBtn = computed(
 );
 const canQuickCraftStarter = computed(
   () =>
+    props.lesson === undefined &&
     !props.custom &&
     !!run.isExtractionMode &&
     run.stageIndex === 0 &&
@@ -323,6 +335,8 @@ const craftHeadline = computed(() => {
 const help = computed(() => {
   if (craftPreview.value) return craftPreview.value.detail;
   const i = current.value;
+  if (!i && props.lesson !== undefined) return task.value?.text ??
+    (props.lesson === 4 ? '选中物品可锁定或拆堆。拖动配件，让星标指向适配武器。选中受损武器可用材料维修。' : wave.desc);
   if (!i && props.custom) return '选择物品查看用途，双击穿戴。合成需要同页材料共边。';
   if (!i && run.isExtractionMode && run.stageIndex === 0 && !ready.value) {
     if (!board.value.bags.length) return '双击主背包里的基础包，展开装备栏的可用格，再放入武器和弹药。';
@@ -697,12 +711,14 @@ defineExpose({
   <section class="kit" :data-rev="revision" data-testid="run-prep" @contextmenu.prevent>
     <div class="station">
       <header :inert="carrying">
-        <div class="index">
+        <div v-if="lesson !== undefined" class="index">0{{ lesson + 1 }} <small>/ 05</small></div>
+        <div v-else class="index">
           {{ String(run.stageIndex + 1).padStart(2, '0') }} <small>/ {{ String(run.totalStages).padStart(2, '0') }}</small>
         </div>
         <div class="title">
-          <h2>战间整备</h2>
-          <small>{{
+          <h2>{{ lesson !== undefined ? wave.label : '战间整备' }}</h2>
+          <small v-if="lesson !== undefined">序章 · 失守的装卸区</small>
+          <small v-else>{{
             run.isExtractionMode
               ? `第 ${run.stageIndex + 1} 房 · 再战 ${run.roomsUntilExtraction} 房抵达撤离点`
               : 'SPECTRUM BREACH'
@@ -726,6 +742,16 @@ defineExpose({
         <button v-if="standalone" data-testid="spectrum-exit-title" @click="emit('exit')">返回标题</button>
       </header>
       <slot v-if="custom" name="controls" :busy="carrying" :selected="current" :refresh="refresh" />
+      <nav v-else-if="lesson !== undefined" class="lesson" :inert="carrying" data-testid="prologue-task">
+        <strong>{{ lesson === 4 ? '最后整备' : task ? '当前目标' : '整备完成' }}</strong>
+        <span aria-live="polite">{{ task?.text ?? wave.desc }}</span>
+        <button v-if="task?.label" class="active" data-testid="prologue-action" @click="followTask">{{ task.label }}</button>
+        <button class="push" data-testid="prologue-reset-kit" @click="emit('retry')">重试本段</button>
+      </nav>
+      <nav v-else-if="inherited && run.stageIndex === 0" class="lesson" :inert="carrying" data-testid="prologue-inherited">
+        <strong>序章物资已带入</strong><span>你的物品都在这里。装备栏内的武器和弹药才能在战斗中使用。</span>
+        <span class="push">#{{ run.seed }}</span>
+      </nav>
       <nav v-else-if="run.stageIndex === 0 && !run.isExtractionMode" :inert="carrying">
         <small>起始配置</small>
         <button
@@ -1015,10 +1041,10 @@ defineExpose({
         <button
           class="start push"
           data-testid="run-start-combat"
-          :disabled="(!custom && !ready) || !!drag || blocked"
+          :disabled="(!custom && !ready) || !!drag || blocked || !!task"
           @click="depart"
         >
-          {{ blocked?'先选补给':ready ? '出发迎战　→' : custom?'徒手出战　→':'请装备武器' }}
+          {{ task ? '请完成当前目标' : blocked?'先选补给':ready ? (lesson === 4 ? '进入升降梯　→' : '出发迎战　→') : custom?'徒手出战　→':'请装备武器' }}
         </button>
       </footer>
     </div>
@@ -1137,7 +1163,7 @@ defineExpose({
           <h2>行动设置</h2>
           <p>画面风格</p>
           <slot />
-          <template v-if="!custom && !run.stageIndex"
+          <template v-if="!custom && !run.stageIndex && lesson === undefined"
             ><p>切换种子将重置本局整备</p>
             <div class="ops">
               <button v-for="n in BENCHMARK_SEEDS" :key="n" @click="emit('seed', n)">#{{ n }}</button>

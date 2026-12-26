@@ -24,12 +24,15 @@ const corridorKeys = computed(() => {
 <template>
   <div v-if="mode !== 'locked' && mode !== 'drag'" class="fr-mouse-gate" @mousedown.stop>
     <div>
+      <slot v-if="$slots.briefing && mode !== 'lost'" name="briefing" />
+      <template v-else>
       <strong>{{ mode === 'lost' ? '鼠标已释放 · 已暂停' : yard ? '近战演武场' : '中央瞄准' }}</strong>
       <p v-if="yard">WASD 移动，左键轻击，按住右键蓄力后松开重击。<br>数字键换武器，Z / X 切换练习区。</p>
       <p v-else>
         移动鼠标转头，<template v-if="!training && !$slots.controls">右键举枪或近战蓄力，</template>超过 45° 时 WASD
         随视角转向。
       </p>
+      </template>
       <slot name="controls" />
       <button
         type="button"
@@ -101,6 +104,9 @@ const corridorKeys = computed(() => {
   color: #eaf7f7;
 }
 .fr-mouse-gate > div {
+  max-height: 96%;
+  box-sizing: border-box;
+  overflow: auto;
   padding: 24px clamp(16px, 4vw, 44px);
   background: #061318ef;
   border: 1px solid #84d7cc69;

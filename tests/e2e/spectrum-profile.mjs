@@ -1,9 +1,24 @@
 import assert from 'node:assert/strict';
 import { lockMouse } from './corridor-controls.mjs';
 
+// Start a regular extraction without inheriting a prologue loadout or any meta progress.
+// Seed once when creating the context so subsequent reloads exercise the real save.
+export function afterPrologueStorage(url) {
+  return {
+    cookies: [],
+    origins: [{
+      origin: new URL(url).origin,
+      localStorage: [{ name: 'ruinalike_spectrum_prologue_v1', value: 'done' }],
+    }],
+  };
+}
+
 // Keep migration fixtures and the deliberate defeat out of the five-room run's record.
 export async function checkMetaProfile(browser, url) {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    storageState: afterPrologueStorage(url),
+  });
   try {
     const page = await context.newPage();
     const errors = [];

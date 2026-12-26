@@ -33,6 +33,9 @@ import {
 } from './spectrum-profile';
 import art from '@combat-art';
 import FieldKit from './FieldKit.vue';
+import PrologueCheckpoint from './PrologueCheckpoint.vue';
+import { FpsPrologue, PROLOGUE_SEED, prologueMagazines, rememberPrologueMagazines } from '../../engine/fps-prologue';
+import { consumePrologueKit, rememberUnplayedPrologue, restorePrologueKit, savePrologueKit, type PrologueMode } from './prologue-save';
 import { barterPreview, draftPreview, restPreview, weaponCondition } from './supply-preview';
 import {
   CORRIDOR_STYLE_LABELS,
@@ -110,6 +113,7 @@ const props = withDefaults(
     battle?: {arena:FpsArenaEngine; wave:import('../../engine/fps-arena-types').ArenaWaveDef; more:boolean; notices:string[]};
     initialPreset?: FpsRunPresetId;
     initialSeed?: number;
+    prologue?: PrologueMode;
     standalone?: boolean;
     industrial?: boolean;
     drill?: boolean;
@@ -147,10 +151,14 @@ const selectedShopOffers = ref<string[]>([]);
 const selectedBarterPayments = ref<string[]>([]);
 const shopFeedback = ref('');
 
-const run = new FpsRunController(props.initialSeed, runCatalog, props.battle, {
+const teaching = props.prologue === 'first' || props.prologue === 'replay';
+const run = new FpsRunController(teaching ? PROLOGUE_SEED : props.initialSeed, runCatalog, props.battle, {
   mode: !props.drill && !props.battle && !classicModeParam ? 'extraction' : 'classic',
-  meta: metaState.value.upgrades,
+  meta: teaching ? undefined : metaState.value.upgrades,
 });
+const lesson = shallowRef(teaching ? new FpsPrologue(run) : undefined);
+const inherited = ref(props.prologue === 'pending' && restorePrologueKit(run.board, run.lockedIngredients));
+const atExit = ref(false);
 if (!run.isExtractionMode && props.initialPreset && props.initialPreset !== 'precision_exec') {
   run.applyPreset(props.initialPreset);
 }
@@ -468,6 +476,7 @@ function switchSeed(seed: number) {
   run.restart(seed, metaState.value.upgrades);
   if (preset) run.applyPreset(preset);
   run.prepareKit(!preset);
+  if (inherited.value) inherited.value = restorePrologueKit(run.board, run.lockedIngredients);
   selectedShopOffers.value = [];
   selectedBarterPayments.value = [];
   shopFeedback.value = '';
@@ -553,7 +562,51 @@ function startDrill(mode: number, station = 0, keep = false) {
   }
 }
 
+function showNextLesson() {
+  pauseCaseOpen.value = false;
+  resetShopSelections();
+  packKey.value++;
+  uiTick.value++;
+  caseRev.value++;
+}
+
+function retryLesson() {
+  if (!lesson.value) return;
+  pointer.release();
+  releaseCombatInputs();
+  lesson.value.retry();
+  showNextLesson();
+  if (lesson.value.index === 0) startRunCombat();
+}
+
+function advanceLesson() {
+  lesson.value?.advance();
+  showNextLesson();
+}
+
+function finishLesson() {
+  if (!lesson.value?.atLift || !atExit.value) return;
+  if (props.prologue === 'replay') return exitToTitle();
+  savePrologueKit(run.board, run.lockedIngredients);
+  lesson.value = undefined;
+  atExit.value = false;
+  run.restart(props.initialSeed, metaState.value.upgrades);
+  inherited.value = restorePrologueKit(run.board, run.lockedIngredients);
+  showNextLesson();
+}
+
 function startRunCombat(): void {
+  if (lesson.value?.atLift) {
+    atExit.value = true;
+    return;
+  }
+  if (inherited.value && !consumePrologueKit()) {
+    // A different open tab has already used this one-time loadout.
+    inherited.value = false;
+    switchSeed(run.seed);
+    run.milestoneNote = '序章物资已在另一份行动中使用。请重新整备。';
+    return;
+  }
   impact = undefined;
   damageArc = undefined;
   fallAge.clear();
@@ -572,7 +625,10 @@ function startRunCombat(): void {
   Object.assign(aim, createFpsAimState(FPS_WORLD_W, FPS_WORLD_H));
   releaseCombatInputs();
   lastShot = null;
-  const combat = run.startCombat(props.drill ? 'practice' : 'run', yard?.room ?? practiceRoom);
+  const magazines = lesson.value || inherited.value ? prologueMagazines(run.board) : undefined;
+  const combat = run.startCombat(props.drill ? 'practice' : 'run', yard?.room ?? practiceRoom, magazines);
+  lesson.value?.selectWeapon(combat);
+  inherited.value = false;
   yard?.install(combat);
   travelX = travelY = 0;
   drillHud.value = drillSnapshot(combat);
@@ -590,6 +646,7 @@ function settleEndedRunIfNeeded(): void {
   if (run.phase === 'ended' && !resultRecordedForRun) {
     resultRecordedForRun = true;
     const sum = run.buildRunSummary();
+    if (classicModeParam && props.standalone && !run.isExtractionMode) rememberUnplayedPrologue();
     record.value = saveRunResult(sum.grade, sum.outcome === 'victory');
     if (run.isExtractionMode) {
       const settled = settleRunExtractionToMeta(sum);
@@ -610,8 +667,9 @@ function finishCombatNow(): void {
     window.clearTimeout(pendingCompleteTimer);
     pendingCompleteTimer = 0;
   }
+  if (lesson.value && run.activeCombat) rememberPrologueMagazines(run.activeCombat);
   run.completeCombat();
-  settleEndedRunIfNeeded();
+  if (!lesson.value) settleEndedRunIfNeeded();
   mouseDown = false;
   rmbDown = false;
   held.clear();
@@ -674,6 +732,11 @@ function confirmBarterTrade(): void {
 }
 
 function proceedFromShop(): void {
+  if (lesson.value) {
+    lesson.value.leaveShop();
+    showNextLesson();
+    return;
+  }
   resetShopSelections();
   run.leaveShop();
   uiTick.value++;
@@ -1700,6 +1763,29 @@ const runActiveCombat = computed(() => {
   void uiTick.value;
   return run.activeCombat;
 });
+const lessonTip = computed(() => {
+  if (!lesson.value) return '';
+  // Use the live HUD snapshot so a warning also expires without an input event.
+  void drillHud.value;
+  const c = currentCombat();
+  if (!c || c.outcome) return '';
+  if (c.grabbedByUid) return '连续按 F 挣脱，不要停。';
+  if (c.interaction) return '';
+  if (c.getExecutionTarget()) return '敌人失衡，按 F 反踢。';
+  if (c.getProneFinishTarget() && c.canFinish) return '目标倒地，按 F ' + c.proneFinish.label + '。';
+  if (c.incomingAxes.length) return '飞斧来了，按住 E 蹲下，或开火击落。';
+  if (c.stamina < 20) return '体力不足，退一步，等体力恢复。';
+  if (c.activeSlot.kind === 'heal') return '按左键使用治疗物品，数字键切回武器。';
+  if (c.activeWeapon.paradigm === 'melee') {
+    if (c.tactical?.guardHeld) return c.unarmed ? '徒手格挡仍会受伤。闪光时按空格精防，再靠近按 F 反踢。' : '闪光时按空格精防，靠近按 F 反踢，倒地后再按 F 处决。';
+    if (c.unarmed) return c.elapsedMs < 3000 && !c.corridor?.moved ? 'WASD 走近目标，Shift + 方向键闪避，Q 回正。' : '左键或 V 出拳，空格格挡。看准闪光精防，再按 F 反踢。';
+    return '左键轻击，右键蓄力后松开重击。空格格挡，破势后按 F。';
+  }
+  if (aim.reloading) return '装填中，留出后退的空间。';
+  if (!c.activeAmmo?.mag) return c.activeAmmo?.reserve ? '按 R 装填，再按住右键瞄准。' : '弹药用尽，按 V 近战，或用数字键换武器。';
+  if (c.activeWeapon.id === 'sls_pistol') return '右键举枪，准星收紧后左键点射。按 E 躲开扑抓。';
+  return c.activeWeapon.id === 'crossbow' ? '右键瞄准，左键发射。按 R 上弦，按 E 躲飞斧。' : '右键瞄准，按住左键拉弓，松手射腿。近身按 V。';
+});
 const grabHud = computed(() => {
   void uiTick.value;
   const c = currentCombat();
@@ -2245,6 +2331,7 @@ onMounted(() => {
     ]);
     startDrill(location.pathname === '/melee-range' ? YARD : modes.get(drill ?? '') ?? 0);
   }
+  if (lesson.value) startRunCombat();
   lastFrameTs = performance.now();
   rafId = requestAnimationFrame(tick);
 });
@@ -2283,7 +2370,12 @@ onUnmounted(() => {
     data-testid="fps-run-lab"
   >
     <!-- ==================== PHASE 1: PREP ==================== -->
-    <FieldKit v-if="runPhase === 'prep'" ref="packView" :key="packKey"
+    <PrologueCheckpoint v-if="lesson && (atExit || runPhase === 'report' || runPhase === 'ended')"
+      :lesson="lesson" :run="run" :replay="props.prologue === 'replay'"
+      @retry="retryLesson" @advance="advanceLesson" @finish="finishLesson"
+      @back="atExit = false" @exit="exitToTitle" />
+    <FieldKit v-else-if="runPhase === 'prep'" ref="packView" :key="packKey"
+      :lesson="lesson?.index" :inherited="inherited" @retry="retryLesson"
       :run="run" :standalone="standalone" @start="startRunCombat"
       @preset="selectPreset" @seed="switchSeed" @exit="exitToTitle" @change="caseRev++"
       @meta-change="metaState = $event">
@@ -2326,10 +2418,21 @@ onUnmounted(() => {
         :retry="() => startDrill(drillMode)" :combat="runActiveCombat" />
       <CorridorLookHud v-if="drillHud && !pauseCaseOpen && !runActiveCombat.outcome && (!presentation || !waitingForMouse)"
         :yard="!!drillHud.yard" :mode="mouseMode" :yaw="drillHud.position.yaw" @capture="pointer.capture">
-        <template v-if="showFieldGuide && showSupplyHints" #controls>
+        <template v-if="lesson" #briefing>
+          <div class="fr-briefing" data-testid="prologue-briefing">
+            <small>{{ props.prologue === 'replay' ? '重温序章 · 不带出物资' : '剧情序章' }}　 /　0{{ lesson.index + 1 }}　—　05</small>
+            <h2>{{ lesson.scene.wave.label }}</h2>
+            <p>{{ lesson.scene.intro }}</p>
+            <b>{{ lesson.scene.tip }}</b>
+          </div>
+        </template>
+        <template v-if="showFieldGuide && showSupplyHints && !lesson" #controls>
           <ExtractionControls :combat="runActiveCombat" :opening-slot="openingSlot" @select="selectCombatSlot" />
         </template>
       </CorridorLookHud>
+      <div v-if="lesson && lessonTip && !waitingForMouse && !pauseCaseOpen" class="fr-lesson-tip">
+        <strong>序章　0{{ lesson.index + 1 }}</strong>{{ lessonTip }}
+      </div>
       <MeleeYardHud v-if="drillHud?.yard && !pauseCaseOpen" :state="drillHud.yard" />
       <MovementHud v-if="!presentation && drillHud && !drillHud.yard && !pauseCaseOpen && !partsResult" v-bind="drillHud" combat :class="{ bounded: practiceRoom }" />
       <template v-if="!presentation && !drillHud?.yard && practiceRoom && (roomId || battle) && drillHud?.lines && !pauseCaseOpen && !partsResult">
@@ -2533,6 +2636,7 @@ onUnmounted(() => {
           >
             继续交战 (TAB)
           </button>
+          <button v-if="lesson" type="button" class="fr-btn" data-testid="prologue-retry" @click="retryLesson">重试本段</button>
           <button
             v-if="props.standalone"
             type="button"
@@ -2612,7 +2716,7 @@ onUnmounted(() => {
       <div class="fr-report-wrap">
         <header class="fr-prep-head">
           <div>
-            <h2>第 {{ runStageIndex + 1 }} 战后 · 选择战利品</h2>
+            <h2>{{ lesson ? '序章 · 警卫岗' : '第 ' + (runStageIndex + 1) + ' 战后' }} · 选择战利品</h2>
             <p class="fr-sub">
               生命 {{ runHp }}/{{ run.maxHp }}<template v-if="heldCondition"> · {{ heldCondition }}</template>
               · 选一件加入主背包，或放弃奖励休整
@@ -2663,15 +2767,16 @@ onUnmounted(() => {
       <div class="fr-report-wrap">
         <header class="fr-prep-head">
           <div>
-            <h2>第 {{ runStageIndex + 1 }} 房后 · 黑市高溢价易物台（以物易物 · 概不找零）</h2>
-            <p class="fr-sub">
+            <h2>{{ lesson ? '序章 · 黑市换物' : '第 ' + (runStageIndex + 1) + ' 房后 · 黑市高溢价易物台' }}（以物易物 · 概不找零）</h2>
+            <p v-if="lesson" class="fr-sub">先选补给，再勾选用于交换的物品。确认后才扣除，也可以保留物资直接离开。</p>
+            <p v-else class="fr-sub">
               生命 {{ runHp }}/{{ run.maxHp }}<template v-if="heldCondition"> · {{ heldCondition }}</template> · 距撤离点还剩
               <b>{{ Math.max(1, run.extractionInterval - ((runStageIndex + 1) % run.extractionInterval)) }}</b>
               房 · 勾选背包高价值物品抵扣急需补给
             </p>
           </div>
           <button type="button" class="fr-primary-btn" data-testid="run-shop-leave" @click="proceedFromShop">
-            离开黑市 · 选择下一房间 →
+            {{ lesson ? '保留剩余物资 · 前往升降梯 →' : '离开黑市 · 选择下一房间 →' }}
           </button>
         </header>
 
@@ -3111,6 +3216,20 @@ onUnmounted(() => {
   font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   overflow: hidden;
 }
+.fr-briefing {
+  width: min(480px, 72vw); text-align: left; margin-bottom: 20px; line-height: 1.65;
+}
+.fr-briefing small { color: #7ee6d3; letter-spacing: .14em; font-weight: 700; }
+.fr-briefing h2 { font-size: clamp(20px, 3vw, 30px); margin: 6px 0; }
+.fr-briefing p { font-size: 14px; color: #c3d4d7; margin: 6px 0 15px; }
+.fr-briefing b { display: block; padding: 9px 12px; color: #ffdb98; border-left: 3px solid #de9a3e; background: #f5bc5312; font-size: 14px; }
+.fr-lesson-tip {
+  position: absolute; top: calc(6% + 72px); left: 50%; transform: translateX(-50%); z-index: 4;
+  background: #04151be6; padding: 6px 12px; text-align: center; color: #eff8fd;
+  font-size: clamp(12px, 1.05vw, 16px); width: max-content; max-width: 62%;
+  pointer-events: none; border-bottom: 1px solid #e5b66d80;
+}
+.fr-lesson-tip strong { color: #ffc776; margin-right: 12px; }
 .fr-prep-head {
   display: flex;
   justify-content: space-between;

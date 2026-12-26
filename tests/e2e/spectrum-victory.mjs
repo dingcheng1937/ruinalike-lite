@@ -1,4 +1,5 @@
 import { lockMouse, aimAt, fireMouse } from './corridor-controls.mjs';
+import { afterPrologueStorage } from './spectrum-profile.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 
@@ -9,7 +10,10 @@ import path from 'node:path';
 export async function playThreeBattles(page, runDir) {
   // Repeat the same opening in isolation. Firing the crossbow consumes materials
   // needed for the original bow/pistol run, so do not reuse that inventory.
-  const branch = await page.context().browser().newPage({ viewport: page.viewportSize() });
+  const branch = await page.context().browser().newPage({
+    viewport: page.viewportSize(),
+    storageState: afterPrologueStorage(page.url()),
+  });
   try {
     await branch.goto(page.url(), { waitUntil: 'networkidle' });
     await branch.getByTestId('title-mode-extraction').click();

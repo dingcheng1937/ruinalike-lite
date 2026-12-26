@@ -117,6 +117,15 @@ nav button {
   color: #b8c8d7;
   background: transparent;
 }
+.lesson {
+  border-left: 3px solid #e6ad5d;
+  padding: 5px 10px;
+  background: #e6ad5d0d;
+  color: #dbe8ef;
+  flex-wrap: wrap;
+}
+.lesson strong { color: #f4c177; white-space: nowrap; }
+.lesson span:not(.push) { flex: 1 1 18em; }
 nav button.active {
   background: #3b3022;
   border-color: #b38b48;
