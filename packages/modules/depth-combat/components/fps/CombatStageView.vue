@@ -10,7 +10,7 @@ import { LOOK_SENSITIVITY, movementSnapshot } from '../../../../combat-core/corr
 import { MOVE_LIMIT } from '../../../../combat-core/tactical';
 import { roomSurface } from '../../../../combat-space/tactical-projection';
 import type { TacticalCorridorTextures } from '../../../../combat-view/tactical-corridor';
-import { FirearmMotion, firearmModel } from '../../engine/firearm-motion';
+import { FirearmMotion, firearmModel, manualCycleDelay } from '../../engine/firearm-motion';
 import {
   CORRIDOR_GRAB,
   GRAB,
@@ -809,7 +809,7 @@ function firePrimary(draw?: number): void {
   if (shared) {
     gun.shotFired();
     aim.vmKick = Math.min(48, w.recoilPitch * 1.4);
-    cycleRemaining = gun.model === 'm870' ? 0.2 : gun.model === 'm24' ? 0.26 : 0;
+    cycleRemaining = manualCycleDelay(w.id);
   }
 
   const pelletInputs: Array<{
@@ -1472,7 +1472,7 @@ const activeAmmoReadout = computed(() => {
               Math.round(c.drawFraction * 100) +
               '%'
             : w.id === 'crossbow'
-              ? (aim.reloading
+              ? (w.ap ? '破甲 · ' : '') + (aim.reloading
                   ? '上弦 ' + Math.round((1 - aim.reloadTimer / aim.reloadDuration) * 100) + '%'
                   : pool?.mag
                     ? '已上弦'
@@ -1883,6 +1883,10 @@ function getCombatDebugState() {
       slots: c.slots.map((s) => s.key),
       activeModLinks: [...c.activeModLinks],
       ammo: c.activeAmmo ? { ...c.activeAmmo } : null,
+      ammoId: c.activeWeapon.caseAmmoId,
+      cycleRemaining,
+      heat: aim.heat,
+      mana: aim.mana,
       activeWeaponId: c.activeWeapon.id,
       hasLaser: Boolean(c.activeWeapon.hasLaser),
       view: 'first_person',

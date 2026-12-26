@@ -39,6 +39,18 @@ export function firearmModel(id: string) {
   return models[id];
 }
 
+// The M14 shares artwork with the M24, but does not cycle a manual bolt.
+export function manualCycleDelay(id: string): number {
+  return id === 'm870_shotgun' ? .2 : id === 'm24_sniper' ? .26 : 0;
+}
+
+export function crossbowTension(loaded: boolean, aim: Pick<FpsAimState, 'reloading' | 'reloadTimer' | 'reloadDuration'>) {
+  if (loaded) return 1;
+  if (!aim.reloading || aim.reloadDuration <= 0) return 0;
+  const t = Math.max(0, Math.min(1, (1 - aim.reloadTimer / aim.reloadDuration) / .86));
+  return t * t * (3 - 2 * t);
+}
+
 export abstract class FirearmMotion {
   abstract aim: FpsAimState;
   abstract weapon: FpsWeaponSpec;

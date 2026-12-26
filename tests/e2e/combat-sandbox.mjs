@@ -73,7 +73,9 @@ async function equip(page, weapons, ammo = {}, distance = 1.8, knife = 60) {
   await page.getByTestId('tab-json').click();
   const area = page.locator('.cs-json-area');
   const scenario = JSON.parse(await area.inputValue());
-  scenario.enemies = [{ specId: 'infected', source: 'classic', distance }];
+  // Keep a single target alive for the whole loadout without changing retail presets.
+  scenario.enemies = [{ specId: 'infected', source: 'classic', distance, hpMult: 10,
+    speedMult: distance > 2 ? .1 : 1 }];
   scenario.loadout = {
     weapons: weapons.map(id => ({ id })), knife, attachments: [], ammo, consumables: {},
     fieldEquipment: false, hp: 100, maxHp: 100,
@@ -83,6 +85,77 @@ async function equip(page, weapons, ammo = {}, distance = 1.8, knife = 60) {
   await page.getByTestId('btn-apply-and-fight').click();
   await page.waitForFunction(() => !!window.__fpsVirtualLock.element);
   await page.evaluate(() => window.advanceTime(17));
+}
+
+async function exerciseWeapons(page) {
+  const state = () => page.evaluate(() => window.__combatSandboxDebug().combat);
+  const step = ms => page.evaluate(n => window.advanceTime(n), ms);
+  const aim = async () => {
+    await page.mouse.down({ button: 'right' });
+    await step(550);
+    const c = await state();
+    assert.ok(c.reticle, c.activeWeaponId + ' cannot aim');
+  };
+  const lower = () => page.mouse.up({ button: 'right' });
+  const choose = async (ids, index) => {
+    await page.keyboard.press(String(index + 1));
+    const c = await state();
+    assert.equal(c.activeWeaponId, ids[index], JSON.stringify({ wanted: ids[index], active: c.activeWeaponId,
+      grabbed: c.grabbed, outcome: c.outcome, hp: c.hp }));
+  };
+  const melee = ['simple_knife', 'hand_axe', 'steel_pipe'];
+  await equip(page, melee, {}, 6);
+  for (const i of melee.keys()) {
+    await choose(melee, i);
+    await page.mouse.down({ button: 'right' });
+    await step(300);
+    assert.ok((await state()).meleeCharge?.ready, melee[i]);
+    await lower();
+    assert.ok((await state()).recoveringMelee, melee[i]);
+    await step(900);
+  }
+  const guns = ['sls_pistol', 'm870_shotgun', 'vector_smg', 'm24_sniper', 'm14_dmr', 'm79_launcher'];
+  await equip(page, guns, { pistol_round: 60, shell_round: 10, heavy_round: 30 }, 10);
+  for (const i of guns.keys()) {
+    await choose(guns, i);
+    await aim();
+    const before = await state();
+    await fireMouse(page);
+    const after = await state();
+    assert.equal(after.ammo.mag, before.ammo.mag - 1, guns[i]);
+    assert.equal(after.stats.shotsFired, before.stats.shotsFired + 1, guns[i]);
+    assert.equal(after.cycleRemaining > 0, [1, 3].includes(i), guns[i]);
+    await lower();
+    await step(900);
+  }
+  await equip(page, ['bow', 'crossbow'], { arrow: 3, bolt: 3 }, 8);
+  await aim();
+  await page.mouse.down();
+  await step(350);
+  assert.ok((await state()).draw > 0);
+  await lower();
+  await page.mouse.up();
+  assert.equal((await state()).stats.shotsFired, 0);
+  await aim();
+  await page.mouse.down();
+  await step(300);
+  await page.mouse.up();
+  assert.equal((await state()).stats.shotsFired, 1);
+  await lower();
+  await page.keyboard.press('2');
+  await aim();
+  await fireMouse(page);
+  await lower();
+  assert.equal((await state()).ammo.mag, 0);
+  await page.keyboard.press('r');
+  await step(300);
+  assert.ok((await state()).reloading);
+  await page.keyboard.press('Space');
+  assert.equal((await state()).reloading, false);
+  assert.equal((await state()).ammo.mag, 0);
+  await page.keyboard.press('r');
+  await step(1900);
+  assert.equal((await state()).ammo.mag, 1);
 }
 
 async function run() {
@@ -207,6 +280,8 @@ async function run() {
     await page.evaluate(() => window.advanceTime(450));
     assert.equal((await combat()).fists, true);
 
+    await page.setViewportSize({ width: 960, height: 540 });
+    await exerciseWeapons(page);
     assert.deepEqual(errors, [], `Console/page errors detected: ${errors.join('; ')}`);
     console.log('combat-sandbox e2e passed:', {
       production,

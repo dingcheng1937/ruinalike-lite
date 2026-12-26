@@ -3,6 +3,7 @@ import { legY } from '../hud/fps-sprite-collider';
 import type { FirearmMotion } from '../../engine/firearm-motion';
 import { drawTrainingTarget, drawWoodBarrel } from './yard-art';
 import { drawMeleeGrip, drawMeleeTool, drawFists, drawInteraction, drawStrike } from './close-combat';
+import { crossbowTension } from '../../engine/firearm-motion';
 import { axePoint } from '../../engine/drill-corridor';
 import { drawWrist, drawMeleeSight, drawResource, drawCondition } from './combat-instruments';
 import { drawFirearm } from '../hud/firearm-view';
@@ -1040,9 +1041,14 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     nextMuzzle = { x: width/2, y: height };
   } else if (w.drawSeconds || w.id==='crossbow') {
     const g=spriteCtx, draw=engine.drawFraction, bow=!!w.drawSeconds;
-    const x=screenAim.x+(bow?1:0)*height*.075, y=screenAim.y+height*(.14+(1-aim.adsProgress)*.42);
+    const loaded = !!engine.activeAmmo?.mag;
+    const tension = bow ? draw : crossbowTension(loaded, aim);
+    const kick = ctx.reducedMotion ? 0 : aim.vmKick;
+    const crank = !bow && aim.reloading && !ctx.reducedMotion ? Math.sin(Math.PI * tension) : 0;
+    const x=screenAim.x+(bow?1:0)*height*.075;
+    const y=screenAim.y+height*(.14+(1-aim.adsProgress)*.42 + .045*crank + kick*.0014);
     g.save();g.translate(x,y);g.scale(height/710,height/710);
-    if(bow)g.rotate(.17);
+    g.rotate(bow ? .17 - kick * .003 : -.13 * crank);
     const stroke=(path:string,color:string,size:number)=>{
       g.lineWidth=size;g.strokeStyle=color;g.lineCap='round';g.stroke(new Path2D(path));
     };
@@ -1050,12 +1056,12 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     stroke(limbs,'#161413',20);stroke(limbs,'#815331',15);stroke(limbs,'#ce9562',3);
     if(!bow){stroke('M0 30L0 375','#271c16',88);stroke('M0 30L0 375','#745136',68);stroke('M0 30L0 375','#22272a',35)}
     else {stroke('M0 -9L0 43','#2b2a27',24);stroke('M0 28L110 310','#262d33',62)}
-    const loaded=engine.activeAmmo?.mag;
-    stroke(bow?'M-38 -285L'+(-48-148*draw)+' 65L-38 286':'M-216 62L0 '+(loaded?172:70)+'L216 62','#dbcaa8',2);
-    if(loaded){
+    const stringX = -48 - 148 * draw + (bow ? kick * 1.8 : 0);
+    stroke(bow?'M-38 -285L'+stringX+' 65L-38 286':'M-216 62L0 '+(70+102*tension)+'L216 62','#dbcaa8',2);
+    if(loaded && (!bow || aim.fireCooldown <= 0)){
       const shaft=bow?'M-26 -50L'+(-48-148*draw)+' 65':'M0 -6L0 172';
       stroke(shaft,'#2c231b',10);stroke(shaft,'#cea36d',6);
-      stroke(bow?'M-29 -38L-23 -57L-43 -47':'M-8 11L0 -12L8 11','#94acb1',5);
+      stroke(bow?'M-29 -38L-23 -57L-43 -47':'M-8 11L0 -12L8 11',w.ap?'#f8bb64':'#94acb1',5);
     }
     g.restore();nextMuzzle={x,y};
     grip = { x, y: y + height*.12 };

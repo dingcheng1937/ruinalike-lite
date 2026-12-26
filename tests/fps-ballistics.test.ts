@@ -4,6 +4,18 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
+import { crossbowTension, manualCycleDelay } from '../packages/modules/depth-combat/engine/firearm-motion.ts';
+
+test('manual cycles follow weapon action and crossbow tension follows interrupted reload', () => {
+  assert.equal(manualCycleDelay('m14_dmr'), 0);
+  assert.equal(manualCycleDelay('m24_sniper'), .26);
+  assert.equal(manualCycleDelay('m870_shotgun'), .2);
+  const aim = { reloading: true, reloadDuration: 1.8, reloadTimer: .9 };
+  const mid = crossbowTension(false, aim);
+  assert.ok(mid > 0 && mid < 1);
+  assert.equal(crossbowTension(false, { ...aim, reloading: false }), 0);
+  assert.equal(crossbowTension(true, { ...aim, reloading: false }), 1);
+});
 import { GridCaseCatalogSchema } from '../packages/schema/grid-case.ts';
 import {
   FPS_JUICE_PRESETS,

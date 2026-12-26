@@ -64,6 +64,26 @@ test('field melee switches retain each tool and its remaining durability', () =>
   }
 });
 
+test('last armour-piercing bolt leaves an empty chamber and R loads standard bolts', () => {
+  for (const fieldEquipment of [true, false]) {
+    const scenario = cloneScenario(SANDBOX_SCENARIOS.find(s => s.id === 'p2r_crossbow_pistol')!);
+    scenario.loadout.fieldEquipment = fieldEquipment;
+    scenario.loadout.ammo = { piercer: 1, bolt: 3 };
+    const { arena } = buildSandboxArena(scenario);
+    arena.completeReload();
+    assert.equal(arena.activeWeapon.ap, true);
+    assert.equal(arena.activeAmmo?.mag, 1);
+    arena.fireWeapon(arena.activeWeapon, []);
+    assert.equal(arena.countGridAmmo('piercer'), 0);
+    assert.equal(arena.activeWeapon.caseAmmoId, 'bolt');
+    assert.equal(arena.activeAmmo?.mag, 0);
+    assert.equal(arena.completeReload(), 1);
+    assert.equal(arena.countGridAmmo('bolt'), 3);
+    arena.fireWeapon(arena.activeWeapon, []);
+    assert.equal(arena.countGridAmmo('bolt'), 2);
+  }
+});
+
 test('star attachments auto-align to target weapons and activate real beltLinks', () => {
   const scenario = cloneScenario(SANDBOX_SCENARIOS.find((s) => s.id === 'firearms_parts')!);
   scenario.loadout.presetId = undefined;
