@@ -1,4 +1,7 @@
-import { ATTACK_COST, AXE, DEFENSE_LOCK, FIST, KNIFE, MELEE, chargedStrike, meleeCharge, sweepMelee, type Strike } from './melee.ts';
+import {
+  ATTACK_COST, AXE, DEFENSE_LOCK, EXECUTION_CONTACT_MS, FIST, KNIFE, MELEE,
+  chargedStrike, meleeCharge, sweepMelee, type ProneFinish, type Strike,
+} from './melee.ts';
 import { projectTacticalEnemy, TACTICAL_LANE_WIDTH, TACTICAL_ROOMS, type TacticalRoom } from '../../../combat-space/tactical-projection.ts';
 import { RETREAT_MS, type CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
 import { DrillCorridor, axePoint } from './drill-corridor.ts';
@@ -128,6 +131,7 @@ export class FpsArenaEngine {
   corridor?: DrillCorridor;
   interaction?: {
     kind: 'kick' | 'finish' | 'grab' | 'escape';
+    finish?: ProneFinish;
     foe: ArenaEnemy; start: number; ms: number; duration: number;
     swept?: { foe: ArenaEnemy; start: number; at: number }[];
   };
@@ -173,7 +177,15 @@ export class FpsArenaEngine {
   }
   get meleePercent() { return Math.max(0, Math.min(100, Math.round(100 * this.knife / Math.max(1,this.meleeDurabilityMax)))) }
   get attackCost() { return ATTACK_COST[this.meleeSpec.kind] }
-  get canFinish() { return this.meleeSpec.kind === 'knife' && this.knife >= (this.blade?.id === 'simple_knife' ? 4 : 18) }
+  get proneFinish(): ProneFinish {
+    if (this.unarmed) return { kind: 'stomp', label: '踩踏处决', cost: 0 };
+    const { kind } = this.meleeSpec;
+    if (kind === 'knife') {
+      return { kind, label: '刀刺处决', cost: this.blade?.id === 'simple_knife' ? 4 : 18 };
+    }
+    return { kind, label: kind === 'axe' ? '短斧下劈处决' : '钢管下砸处决', cost: this.meleeAction('thrust').hitCost };
+  }
+  get canFinish() { return this.knife >= this.proneFinish.cost }
   get meleeName() { return this.activeSpecs[this.blade?.id ?? 'combat_knife']?.short ?? '小刀' }
 
   maxKnife = 100;
@@ -886,7 +898,7 @@ export class FpsArenaEngine {
   }
 
   selectSlot(index: number): ArenaSlotEntry | null {
-    if (index < 0 || index >= this.slots.length) return null;
+    if (this.interaction?.kind === 'finish' || index < 0 || index >= this.slots.length) return null;
     if (index !== this.activeSlotIndex) this.cancelMeleeCharge();
     const slot = this.slots[index];
     if (this.fieldEquipment && slot.caseUid && this.activeSpecs[slot.caseUid]?.paradigm === 'melee') {
@@ -1300,7 +1312,7 @@ export class FpsArenaEngine {
 
   private primaryStrike(target: ArenaEnemy, mode: 'light' | 'thrust', action: Strike, distance: number): ArenaEvent {
     const weak = action === FIST;
-    // A depleted blade can still deal chip damage, never free crowd control or finishers.
+    // A punch only deals chip damage. Stomping a prone target is a separate F action.
     if (weak) {
       const dealt = Math.min(this.healthDamage(action.damage,target), target.hp);
       target.hp -= dealt;
@@ -1629,26 +1641,27 @@ export class FpsArenaEngine {
     const foe = this.getExecutionTarget();
     const prone = foe ? null : this.getProneFinishTarget();
     const target = foe ?? prone;
-    if (this.corridor && target && (foe || this.canFinish)) {
+    const finish = prone ? this.proneFinish : undefined;
+    if (finish && !this.canFinish) {
+      return { kind: 'block', label: `${finish.label}需 ${finish.cost} 耐久`, color: '#f87171', sfx: 'dry_fire' };
+    }
+    if (this.corridor && target) {
+      // Keep the starting tool through recovery even if the hit consumes its last durability.
       this.interaction = {kind: foe ? 'kick' : 'finish', foe: target, start: target.distance,
-        ms: 0, duration: foe ? 550 : 850};
+        ms: 0, duration: foe ? 550 : 850, finish};
       return null;
     }
-    return this.applyExecution(foe, prone);
+    return this.applyExecution(foe, prone, finish);
   }
 
-  private applyExecution(foe: ArenaEnemy | null, prone: ArenaEnemy | null): ArenaEvent | null {
+  private applyExecution(foe: ArenaEnemy | null, prone: ArenaEnemy | null, finish?: ProneFinish): ArenaEvent | null {
     if (!foe && this.tactical) {
-      if (!prone) return null;
-      const finishCost = this.blade?.id === 'simple_knife' ? 4 : 18;
-      if (!this.canFinish) {
-        return { kind: 'block', label: `处决需小刀和 ${finishCost} 耐久`, color: '#f87171', sfx: 'dry_fire' };
-      }
-      this.knife = Math.max(0, this.knife - finishCost);
+      if (!prone || !finish) return null;
+      if (finish.cost) this.knife = Math.max(0, this.knife - finish.cost);
       prone.proneMs = 0;
       prone.getupMs = 0;
       prone.aiState = 'approach';
-      const bloodPact = this.hasAnyBloodPact();
+      const bloodPact = finish.kind !== 'stomp' && this.hasAnyBloodPact();
       const baseExecDmg = Math.round((prone.frozenTimer > 0 ? 240 : 120) * (bloodPact ? 1.25 : 1));
       const rawDmg = this.healthDamage(baseExecDmg, prone);
       if (bloodPact) {
@@ -1669,17 +1682,17 @@ export class FpsArenaEngine {
       this.stats.executions++;
       this.stats.damageDealt += dealt;
       this.checkVictory();
-      this.pushLog(`刀刺处决 ${prone.uid} −${dealt}`);
+      this.pushLog(`${finish.label} ${prone.uid} −${dealt}`);
       return {
         kind: 'execute',
         enemyUid: prone.uid,
         dmg: dealt,
-        label: `刀刺处决 −${dealt}!`,
+        label: `${finish.label} −${dealt}!`,
         color: '#fde047',
         big: true,
         isCrit: true,
         isProneFinish: true,
-        sfx: 'stab',
+        sfx: finish.kind === 'stomp' ? 'kick' : finish.kind === 'knife' ? 'stab' : 'hit',
       };
     }
     if (!foe) return null;
@@ -2737,9 +2750,9 @@ export class FpsArenaEngine {
       return events;
     }
     a.ms = Math.min(a.duration, a.ms + dtMs);
-    const contact = a.kind === 'kick' ? 220 : 410;
+    const contact = a.kind === 'kick' ? EXECUTION_CONTACT_MS.kick : EXECUTION_CONTACT_MS.finish;
     if ((a.kind === 'kick' || a.kind === 'finish') && before < contact && a.ms >= contact) {
-      const hit = this.applyExecution(a.kind === 'kick' ? a.foe : null, a.foe);
+      const hit = this.applyExecution(a.kind === 'kick' ? a.foe : null, a.foe, a.finish);
       if (hit) events.push(hit);
     }
     const travel = a.kind === 'kick' ? Math.max(0,(a.ms-contact)/(a.duration-contact)) : a.ms/a.duration;

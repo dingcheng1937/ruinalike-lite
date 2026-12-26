@@ -405,7 +405,7 @@ function exitToTitle(): void {
               <li><kbd>V</kbd><span>快速轻击，持枪时也可使用。武器损坏后出拳</span></li>
               <li><kbd>E</kbd><span>蹲下躲飞斧或扑抓，扑抓无法格挡或精防</span></li>
               <li><kbd>被抓</kbd><span>快速连按 F 挣脱，停手后进度会回落，生命会持续减少</span></li>
-              <li><kbd>F</kbd><span>精防后回旋踢震退前方人群，持小刀靠近倒地目标可处决</span></li>
+              <li><kbd>F</kbd><span>精防后反踢，靠近倒地目标再按 F 用刀、斧或钢管处决，徒手时踩踏</span></li>
               <li><kbd>C</kbd><span>狙击开镜屏息稳枪</span></li>
               <li><kbd>R</kbd><span>整备旋转物品 / 战斗换弹散热</span></li>
               <li><kbd>1 – 8</kbd><span>切换武器、闪光弹与草药槽位</span></li>

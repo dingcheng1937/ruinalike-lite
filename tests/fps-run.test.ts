@@ -769,6 +769,9 @@ test('empty corridor loadout punches without supplying a phantom blade', () => {
   });
   assert.equal(a.activeWeapon.id, 'unarmed');
   assert.ok(a.unarmed);
+  assert.equal(a.proneFinish.kind, 'stomp');
+  assert.equal(a.triggerExecute(), null);
+  assert.equal(a.interaction, undefined, 'standing targets cannot be stomped');
   a.beginMeleeCharge();
   assert.equal(a.meleeWarning, '徒手 · 左键出拳');
   assert.equal(a.triggerQuickKnife()[0].kind, 'safe');
@@ -798,6 +801,67 @@ test('field melee switches retain the condition of each equipped instance', () =
   assert.equal(pipe.durability, 30);
 });
 
+function proneEncounter(id: string, durability: number) {
+  const run = new FpsRunController(17);
+  run.board.placed = [];
+  run.board.rebuildOccupancy();
+  if (id !== 'unarmed') {
+    assert.ok(run.board.autoPlaceInBoard(id).ok);
+    run.board.placed[0].durability = durability;
+  }
+  const a = startArena({
+    grid: run.catalog, board: run.board, wave: run.nextWave, seed: 17,
+    hp: 100, maxHp: 100, knife: id === 'combat_knife' ? durability : 0,
+  });
+  const foe = a.livingEnemies[0];
+  foe.lanePosition = a.tactical!.position;
+  foe.proneMs = 2400;
+  return { a, foe };
+}
+
+test('every prone finish locks its tool through contact and charges only once', () => {
+  for (const [id, kind, cost] of [
+    ['unarmed', 'stomp', 0], ['combat_knife', 'knife', 18], ['simple_knife', 'knife', 4],
+    ['hand_axe', 'axe', 6], ['steel_pipe', 'pipe', 4],
+  ] as const) {
+    const { a, foe } = proneEncounter(id, cost);
+    const hp = foe.hp;
+    assert.equal(a.getProneFinishTarget(), null);
+    foe.distance = 1.6;
+    assert.equal(a.getProneFinishTarget(), foe);
+    assert.ok(a.canFinish, id);
+    a.triggerExecute();
+    assert.equal(a.interaction?.finish?.kind, kind);
+    assert.equal(a.selectSlot(0), null);
+    a.step(.409);
+    assert.equal(foe.hp, hp);
+    assert.equal(a.knife, cost);
+    assert.equal(a.triggerExecute(), null);
+    const events = a.step(.002);
+    assert.equal(events.length, 1);
+    assert.ok(events[0].isProneFinish);
+    assert.equal(hp - foe.hp, 96);
+    assert.equal(a.knife, 0);
+    assert.equal(a.interaction?.finish?.kind, kind);
+    a.step(.45);
+    assert.equal(a.interaction, undefined);
+    assert.equal(a.stats.executions, 1);
+    assert.equal(a.proneFinish.kind, 'stomp');
+  }
+});
+
+test('insufficient positive durability blocks a finish without a free stomp', () => {
+  for (const [id, cost] of [['simple_knife', 4], ['combat_knife', 18], ['hand_axe', 6], ['steel_pipe', 4]] as const) {
+    const { a, foe } = proneEncounter(id, cost - 1);
+    foe.distance = 1.6;
+    assert.equal(a.canFinish, false, id);
+    assert.ok(a.triggerExecute()?.label.includes(`需 ${cost} 耐久`));
+    assert.equal(a.interaction, undefined);
+    assert.equal(a.knife, cost - 1);
+    assert.equal(a.stats.executions, 0);
+  }
+});
+
 test('melee loadout retains per-item condition through switches, repairs and fallback', () => {
   const run = new FpsRunController(42);
   run.applyPreset('melee');
@@ -811,7 +875,9 @@ test('melee loadout retains per-item condition through switches, repairs and fal
   assert.equal(a.triggerQuickKnife('thrust')[0].dmg,69);
   assert.equal(axe.durability,54);
   assert.deepEqual(a.triggerQuickKnife(),[]);
-  assert.equal(a.canFinish,false);
+  assert.equal(a.canFinish, true);
+  assert.equal(a.proneFinish.kind, 'axe');
+  assert.equal(a.proneFinish.cost, a.meleeAction('thrust').hitCost);
   a.selectSlot(1);
   assert.equal(a.meleeSpec.kind,'pipe');
   a.knife=0;

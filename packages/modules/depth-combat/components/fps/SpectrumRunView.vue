@@ -237,7 +237,9 @@ function drillSnapshot(c: FpsArenaEngine) {
     grabWarning: !c.interaction && !c.grabbedByUid && c.livingEnemies.some(e => e.chargeMs > 0 && e.tacticalAttack?.isGrab),
     boxes: player.boxes,
     notice: c.interaction ? '' : c.getExecutionTarget() ? 'F  踢开' :
-      c.getProneFinishTarget() ? (c.canFinish ? 'F  处决' : '处决需小刀 · 18 耐久') :
+      c.getProneFinishTarget() ? (c.canFinish
+        ? `F  ${c.proneFinish.label}`
+        : `${c.proneFinish.label}需 ${c.proneFinish.cost} 耐久`) :
       player.rearBlocked ? '已抵后墙' :
       player.frontBlocked ? '前排拦截 · 击退或击杀' :
       player.shelter ? (c.tactical?.aiming ? '探身中 · 松开右键缩回' :
@@ -2003,7 +2005,9 @@ onMounted(() => {
         combat: c
           ? {
               outcome: c.outcome,
-              interaction: c.interaction ? {kind:c.interaction.kind,ms:c.interaction.ms} : null,
+              interaction: c.interaction
+                ? { kind: c.interaction.kind, ms: c.interaction.ms, finishKind: c.interaction.finish?.kind }
+                : null,
               cover: c.corridor?.boxes.map(b=>[b.bay,c.corridor!.integrity(b.bay)]),
               impact, damageArc, drill: props.drill, room: c.room,
               mouseMode: mouseMode.value,
@@ -2335,7 +2339,7 @@ onUnmounted(() => {
           <p v-if="runActiveCombat.fieldEquipment" class="fr-desc">弓按住左键蓄力，松开发射。弩按 R 上弦。匕首精防后左键反刺。数字键按本页顺序换装备。</p>
           <p v-if="!presentation" class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
           <p v-if="!runActiveCombat.unarmed" class="fr-desc">左键或 V 轻击，右键蓄力松开重击。匕首、钢管、短斧分别可打 1、2、3 人，轻击耗 14、18、24，重击耗 24–36、30–45、36–54。金色刻度表示目标，橙色挡线表示障碍，断线表示暂不能出手。收招前段不能防闪，后段可举防或闪避。空格取消蓄力并举防，接招消耗 20，精防只需 5。体力每秒恢复 10。</p>
-          <p class="fr-desc">WASD 行走，Shift + WASD 闪避，撞箱后按住方向绕行。E 蹲伏，F 踢击或持刀处决。武器损坏后改用双拳，防御仍会扣血。红线标记最前排活敌，击退后可追击。</p>
+          <p class="fr-desc">WASD 行走，Shift + WASD 闪避，撞箱后按住方向绕行。E 蹲伏，F 踢开失衡敌人。靠近倒地目标再按 F 用近战武器处决，徒手时踩踏。红线标记最前排活敌，击退后可追击。</p>
           <p v-if="practiceRoom" class="fr-desc">普通格挡后踉跄 0.8 秒，松开空格再按才能恢复防御。蹲躲抓抱可让敌人原地硬直 1 秒，不能踢飞。被抓后撤退计时暂停，挣脱后继续。</p>
           <p class="fr-desc">精防后按敌人头顶的 F 踢开前方人群。扑抓只能按 E 蹲避，不能格挡或精防。被抓时快速连按 F 挣脱，停手后进度会回落，生命会持续减少。</p>
           <p v-if="!drill && !battle" class="fr-desc">举枪后按住左键给轨炮蓄力，松开左键发射。Shift + 左键使用冰矛、蓄力陨石或强化激光。星杖举起扫过敌人后按左键齐射。</p>

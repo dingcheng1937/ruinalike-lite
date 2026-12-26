@@ -70,6 +70,36 @@ try {
     const hit = after.enemies.filter(e => e.hp < before.enemies.find(b => b.uid === e.uid).hp);
     assert.deepEqual(hit.map(e => e.uid).sort(), before.meleeTargets.sort());
   }
+  // Follow a parry and kick with the selected tool, even if another key is pressed mid-swing.
+  for (const [slot, kind, cost] of [['1', 'axe', 6], ['2', 'pipe', 4]]) {
+    await open('?drill=melee&kit=melee&room=wide_hall');
+    await ready();
+    await step(16);
+    await lockMouse(page);
+    await press(slot);
+    let enemy;
+    for (let i = 0; i < 60 && !enemy?.attack; i++) enemy = (await step(70)).combat.enemies[0];
+    assert.ok(enemy.attack, kind);
+    await step(enemy.attack.windupMs - enemy.chargeMs - 120);
+    await press('Space');
+    const parried = (await step(210)).combat;
+    assert.equal(parried.stats.parries, 1);
+    await press('f');
+    await step(600);
+    await page.keyboard.down('w');
+    const close = (await step(900)).combat;
+    await page.keyboard.up('w');
+    assert.ok(close.enemies[0].proneFinishable);
+    await press('f');
+    await step(100);
+    await press('3');
+    const wind = (await step(250)).combat;
+    assert.equal(wind.interaction?.finishKind, kind);
+    assert.equal(wind.knife, parried.knife);
+    const hit = (await step(115)).combat;
+    assert.equal(hit.knife, parried.knife - cost);
+    assert.equal(hit.stats.executions, close.stats.executions + 1);
+  }
   // Release a heavy swing off-axis with 400 ms left on an incoming fast cut.
   // A crate may absorb the swing and freeze the arm, but must not delay defense.
   await open('?drill=melee&kit=melee&room=wide_hall');

@@ -620,6 +620,7 @@ try {
   await page.keyboard.press('KeyF');
   const wind = await advance(350);
   assert.equal(wind.interaction?.kind,'finish');
+  assert.equal(wind.interaction.finishKind, 'knife');
   assert.equal(wind.knife,pStart-2);
   const afterFinish = await advance(115);
   await page.screenshot({path:path.join(runDir,'finish.png')});
@@ -748,6 +749,26 @@ try {
   assert.equal(weakAgain.enemies[0].hp, weakHit.enemies[0].hp - 5);
   assert.equal(weakAgain.knife, 0);
   await page.screenshot({ path: path.join(runDir, 'last-guard.png') });
+
+  // Break the blade on a parry. The kick is still free and the second F uses a foot.
+  await drill(5);
+  const lastStrike = (await waitWindupStart()).enemies[0];
+  await advance(lastStrike.attack.windupMs - lastStrike.chargeMs - 120);
+  await page.keyboard.press('Space');
+  assert.equal((await advance(210)).knife, 0);
+  await page.keyboard.press('KeyF');
+  assert.equal((await advance(120)).interaction?.kind, 'kick');
+  await advance(480);
+  await page.keyboard.down('w');
+  const stompTarget = await advance(900);
+  await page.keyboard.up('w');
+  assert.ok(stompTarget.enemies[0].proneFinishable);
+  await page.keyboard.press('KeyF');
+  assert.equal((await advance(350)).interaction?.finishKind, 'stomp');
+  const stomp = await advance(115);
+  assert.equal(stomp.stats.executions, stompTarget.stats.executions + 1);
+  assert.equal(stomp.knife, 0);
+  await page.screenshot({ path: path.join(runDir, 'stomp.png') });
 
   // Aim with the fixed central reticle, through the same mask used for damage.
   await drill(1);

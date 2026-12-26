@@ -107,6 +107,14 @@ export const FIST = {
 
 export type Strike = MeleeProfile['light'];
 
+export const EXECUTION_CONTACT_MS = { kick: 220, finish: 410 } as const;
+
+export type ProneFinish = {
+  kind: MeleeProfile['kind'] | 'stomp';
+  label: string;
+  cost: number;
+};
+
 export const MELEE = {
   fist: 12, block: 20, parry: 5,
   minMs: 220, fullMs: 800,
