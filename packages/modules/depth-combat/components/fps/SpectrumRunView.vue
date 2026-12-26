@@ -14,6 +14,7 @@ import MeleeYardHud from './MeleeYardHud.vue';
 import MovementHud from './MovementHud.vue';
 import CorridorLookHud from './CorridorLookHud.vue';
 import ExtractionControls from './ExtractionControls.vue';
+import { lastInjuryReview } from './injury-review';
 import { useRelativeMouse } from './use-relative-mouse';
 import {
   buyMetaUpgrade,
@@ -707,6 +708,16 @@ function pickRoute(routeId: RunRouteChoice['id']): void {
 function restartWholeRun(newSeed = run.seed): void {
   switchSeed(newSeed);
   pauseCaseOpen.value = false;
+}
+
+function retryWithStarter(): void {
+  restartWholeRun();
+  // Use the regular fresh kit and recipes. Leave the player in prep if a future
+  // starter layout cannot fit the full set. Never take anything from the stash.
+  const result = run.quickCraftStarterGear();
+  if (result.ok && ['simple_knife', 'bow', 'arrow'].every(id => run.board.placed.some(i => i.id === id))) {
+    startRunCombat();
+  }
 }
 
 function exitToTitle(): void {
@@ -1707,6 +1718,12 @@ const latestRep = computed(() => {
 const runSummary = computed(() => {
   void uiTick.value;
   return run.buildRunSummary();
+});
+const injuryReview = computed(() => {
+  const last = latestRep.value;
+  if (run.isExtractionMode && last && runSummary.value.extractionStatus === 'kia') {
+    return lastInjuryReview(last.report.reactionSide.injuries);
+  }
 });
 
 const hasShieldActive = computed(() => {
@@ -2893,6 +2910,16 @@ onUnmounted(() => {
           <div class="fr-grade-badge" :class="`grade-${runSummary.grade}`">{{ runSummary.grade }}</div>
         </div>
 
+        <aside v-if="injuryReview && latestRep" class="fr-injury" data-testid="run-injury-review">
+          <h3>第 {{ latestRep.stageIndex + 1 }} 房 · 最后一次受伤</h3>
+          <div>
+            <span>{{ injuryReview.timeSec }} 秒</span>
+            <strong>{{ injuryReview.source }} · {{ injuryReview.note }}</strong>
+            <b>−{{ injuryReview.dmg }} HP</b>
+          </div>
+          <p v-if="injuryReview.tip"><b>下次试试</b>{{ injuryReview.tip }}</p>
+        </aside>
+
         <div v-if="run.isExtractionMode" class="fr-card">
           <h3>
             {{
@@ -2928,6 +2955,9 @@ onUnmounted(() => {
             <template v-else-if="!metaState.upgrades.safePocketTier">可在下方用局外配给点升级保险箱。</template>
           </p>
 
+          <p v-if="runSummary.outcome === 'victory' && extractionSettlement && metaState.unlocked" class="fr-next-kit">
+            下一局在首房整备时打开「局外仓」带上战利品，出发时才扣除库存。
+          </p>
           <div v-if="metaState.unlocked" class="fr-meta-inline">
             <div v-for="up in META_UPGRADE_DEFS" :key="up.key" class="fr-meta-chip-card">
               <div>
@@ -2976,9 +3006,13 @@ onUnmounted(() => {
             <strong>{{ st.draftTitle || (st.report.outcome === 'victory' ? '突破' : '阵亡') }}</strong>
           </div>
         </div>
-        <div class="fr-end-actions">
+        <div class="fr-end-actions" :class="{ 'is-extraction': run.isExtractionMode }">
+          <button v-if="showFieldGuide && runSummary.extractionStatus === 'kia'" type="button"
+            class="fr-btn" data-testid="run-retry-starter" @click="retryWithStarter">
+            同种子弓刀再战
+          </button>
           <button type="button" class="fr-primary-btn" data-testid="run-restart" @click="restartWholeRun(runSummary.seed)">
-            同种子换流派重开
+            {{ run.isExtractionMode ? '同种子重新整备' : '同种子换流派重开' }}
           </button>
           <button type="button" class="fr-btn" data-testid="run-random-restart" @click="restartWholeRun((runSeed + Math.floor(Math.random() * 9998)) % 9999 + 1)">
             随机新种子开局
@@ -3274,6 +3308,26 @@ onUnmounted(() => {
 .fr-grade-badge.grade-B { border-color: #4ade80; color: #86efac; background: rgba(74,222,128,0.14); }
 .fr-grade-badge.grade-C { border-color: #94a3b8; color: #cbd5e1; background: rgba(148,163,184,0.14); }
 .fr-end-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.fr-end-actions.is-extraction {
+  position: sticky;
+  bottom: 0;
+  padding: 10px 0;
+  background: #090f1af7;
+  border-top: 1px solid #334155;
+}
+.fr-injury {
+  border-left: 3px solid #fb9979;
+  padding: 12px 16px;
+  background: linear-gradient(100deg, #352428, #151b28);
+  font-size: 14px;
+  color: #e2e8f0;
+}
+.fr-injury h3 { color: #ffc4ab; font-size: 13px; margin: 0 0 8px; }
+.fr-injury > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 16px; }
+.fr-injury > div span { font-size: 13px; color: #cbd5e1; }
+.fr-injury > div b { color: #ff9d87; font: bold 16px monospace; }
+.fr-injury p, .fr-next-kit { margin: 8px 0 0; font-size: 13px; line-height: 1.55; }
+.fr-injury p b, .fr-next-kit { color: #86efda; margin-right: 10px; }
 .fr-shop-layout { display: grid; grid-template-columns: 1fr 1.1fr; gap: 12px; }
 .fr-barter-list, .fr-offer-list { display: flex; flex-direction: column; gap: 6px; max-height: 360px; overflow: auto; padding-right: 4px; }
 .fr-barter-item {

@@ -478,6 +478,8 @@ async function playExtraction(page, runDir, testCrossbow) {
   const won = await debug();
   assert.equal(won.outcome, 'victory');
   assert.equal(won.stagesCleared, 5);
+  assert.equal(await page.getByTestId('run-injury-review').count(), 0);
+  assert.match(await page.getByTestId('run-ended').innerText(), /下一局.*局外仓/);
   assert.equal(won.meta.unlocked, true);
   assert.equal(won.meta.extractions, initial.meta.extractions + 1);
   assert.equal(won.meta.deepExtractions, initial.meta.deepExtractions);
@@ -503,6 +505,12 @@ async function playExtraction(page, runDir, testCrossbow) {
   assert.deepEqual(restored.record, won.record);
   // localStorage omits optional undefined durability and tier fields.
   assert.deepEqual(restored.meta, JSON.parse(JSON.stringify(won.meta)));
+  await click('kit-open-stash');
+  const loot = restored.meta.stash.at(-1);
+  await page.getByTestId('stash-take-' + loot.id).last().click();
+  assert.equal((await debug()).meta.stash.length, restored.meta.stash.length - 1);
+  await page.locator('.panel .close').click();
+  assert.ok((await debug()).tray.some(i => i.id === loot.id));
   await click('spectrum-exit-title');
   return won.record;
 }

@@ -68,6 +68,13 @@ export async function checkMetaProfile(browser, url) {
     assert.match(await byId('run-ended').innerText(), /首次成功撤离后解锁/);
     assert.equal(await page.locator('.fr-meta-inline').count(), 0);
     const defeated = await debug();
+    const hit = defeated.latestReport.report.reactionSide.injuries.at(-1);
+    const review = await byId('run-injury-review').innerText();
+    assert.ok(review.includes(hit.timeSec + ' 秒') && review.includes('−' + hit.dmg + ' HP'));
+    assert.ok(review.includes(hit.note) && review.includes(hit.source.replace(/^E\d+\s+/, '')));
+    assert.doesNotMatch(review, /E\d+\s/);
+    assert.match(review, /下次试试/);
+    assert.equal(await byId('run-restart').innerText(), '同种子重新整备');
     await click('run-restart');
     await byId('run-prep').waitFor();
     assert.equal(await byId('kit-open-stash').count(), 0);
@@ -75,6 +82,7 @@ export async function checkMetaProfile(browser, url) {
     assert.equal(retry.seed, first.seed);
     assert.equal(retry.latestReport, null);
     assert.deepEqual(retry.record, defeated.record);
+    assert.equal(await byId('run-injury-review').count(), 0);
 
     // Make the bow the first slot this time. Moving arrows is still a player decision.
     for (const id of ['craft_bow', 'craft_arrow', 'craft_simple_knife']) {
@@ -135,6 +143,29 @@ export async function checkMetaProfile(browser, url) {
     assert.equal(melee.durability, empty.durability);
     assert.equal(melee.stats.shotsFired, empty.stats.shotsFired);
 
+    await page.evaluate(() => {
+      for (let sec = 0; sec < 60 && !window.__fpsRunDebug().combat?.outcome; sec++) window.advanceTime(1000);
+    });
+    await byId('run-ended').waitFor({ timeout: 10000 });
+    const record = (await debug()).record;
+    await click('run-retry-starter');
+    await byId('capture-mouse').waitFor();
+    const fast = await debug();
+    assert.equal(fast.seed, first.seed);
+    assert.equal(fast.stageIndex, 0);
+    assert.equal(fast.latestReport, null);
+    assert.deepEqual(fast.record, record);
+    assert.equal(fast.combat.mouseMode, 'idle');
+    assert.equal(fast.combat.hp, first.combat.hp);
+    assert.deepEqual(fast.combat.slots, first.combat.slots);
+    assert.equal(fast.combat.activeWeaponId, first.combat.activeWeaponId);
+    assert.equal(fast.combat.knifeSlashTimer, 0);
+    await openingBow.click();
+    const fresh = (await debug()).combat;
+    assert.deepEqual(fresh.ammo, chosen.ammo);
+    assert.equal(fresh.durability, chosen.durability);
+    assert.equal(fresh.draw, 0);
+    assert.equal(fresh.stats.shotsFired, 0);
     await page.keyboard.press('Tab');
     await click('spectrum-pause-exit');
 

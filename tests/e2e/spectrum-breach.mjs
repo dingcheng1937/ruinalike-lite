@@ -251,6 +251,8 @@ try {
   assert.equal(defeat.outcome, 'defeated');
   assert.equal(defeat.hp, 0);
   assert.deepEqual(defeat.record, { runs: 1, wins: 0, bestGrade: 'C' });
+  assert.equal(await page.getByTestId('run-injury-review').count(), 0);
+  assert.equal(await page.getByTestId('run-restart').innerText(), '同种子换流派重开');
   await page.getByTestId('run-restart').click();
   const retry = await page.evaluate(() => window.__fpsRunDebug());
   assert.equal(retry.seed, defeat.seed);
