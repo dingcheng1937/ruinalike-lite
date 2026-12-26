@@ -140,8 +140,11 @@ export class DrillCorridor extends CorridorMovement {
     return super.key(code, down, this.allowDodge());
   }
 
-  constructor(seed: number, room?: CorridorRoomConfig, allowDodge = () => true) {
+  readonly meleeTrial: boolean;
+
+  constructor(seed: number, room?: CorridorRoomConfig, allowDodge = () => true, meleeTrial = false) {
     super(seed, room);
+    this.meleeTrial = meleeTrial;
     this.allowDodge = allowDodge;
     this.refresh();
   }
@@ -249,6 +252,21 @@ export class DrillCorridor extends CorridorMovement {
     }
   }
 
+  // A successful strike buys a sidestep. Keep the formation centred on the
+  // old lane without pausing attacks, ranged movement, or collision resolution.
+  private rankCentre = 0;
+  private regroupMs = 0;
+  private followThroughMs = 0;
+
+  openFiringLane(kind: 'light' | 'thrust' | 'kick', recoveryMs = 0) {
+    if (!this.meleeTrial) return;
+    if (kind !== 'kick' && this.followThroughMs > 0) return;
+    this.rankCentre = this.x;
+    this.regroupMs = kind === 'kick' ? 2250 : recoveryMs + (kind === 'thrust' ? 1100 : 820);
+    // Even continuous light hits leave a beat for enemies to catch up.
+    this.followThroughMs = this.regroupMs + 900;
+  }
+
   private sinceContactMs = Infinity;
   private beat = 0;
   private counterDelayMs = 0;
@@ -287,7 +305,8 @@ export class DrillCorridor extends CorridorMovement {
       const row = melee.slice(start, start + 3).sort((a, b) => (a.lanePosition ?? 0) - (b.lanePosition ?? 0));
       const half = (row.length - 1) * .33;
       const limit = this.limit;
-      const center = Math.max(-limit + half, Math.min(limit - half, this.x));
+      const anchor = this.regroupMs > 0 ? this.rankCentre : this.x;
+      const center = Math.max(-limit + half, Math.min(limit - half, anchor));
       row.forEach((e, i) => this.rows.set(e, center - half + .66 * i));
     }
   }
@@ -296,6 +315,8 @@ export class DrillCorridor extends CorridorMovement {
   coordinate(living: ArenaEnemy[], dt: number, previous?: ArenaEnemy) {
     this.sinceContactMs += dt * 1000;
     this.counterDelayMs = Math.max(0, this.counterDelayMs - dt * 1000);
+    this.regroupMs = Math.max(0, this.regroupMs - dt * 1000);
+    this.followThroughMs = Math.max(0, this.followThroughMs - dt * 1000);
     this.formRanks(living);
     const ready = living.filter(
       (e) => (e.spec.ranged || this.front.has(e)) && !(e.downMs || e.stunMs || e.frozenTimer || e.proneMs || e.getupMs || e.grabMissMs || e.recoveryMs || e.restMs > 0),
@@ -389,7 +410,7 @@ export class DrillCorridor extends CorridorMovement {
         this.push(e, e.distance + 0.65);
         e.retreated = true;
       } else if (e.waiting && !ranged && e.restMs <= 0) {
-        const rank = this.front.has(e) ? 1.65 : 2.95;
+        const rank = this.front.has(e) && this.regroupMs <= 0 ? 1.65 : 2.95;
         if (e.distance > rank || !this.front.has(e)) {
           const limping = e.limbHits && e.limbHits.legs === e.spec.limbBreakHits;
           const pace = this.pursuing && !limping && !e.slowMs && !e.frozenTimer ? 3.6 : e.spec.speed;

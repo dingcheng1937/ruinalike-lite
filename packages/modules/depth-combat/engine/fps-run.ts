@@ -1912,7 +1912,7 @@ export class FpsRunController {
   }
 
   startCombat(
-    mode: 'run' | 'practice' = 'run',
+    mode: 'run' | 'practice' | 'melee-trial' = 'run',
     practiceRoom?: CorridorRoomConfig,
     magazines?: Record<string, number>,
   ): FpsArenaEngine {
@@ -1932,10 +1932,11 @@ export class FpsRunController {
       maxHp: this.maxHp,
       knife: this.carriesKnife() ? this.knife : 0,
       seed: this.seed ^ (0x473a + this.stageIndex),
-      corridorSeed: mode === 'practice' ? 42 : this.seed + this.stageIndex * 10007,
-      practice: mode === 'practice',
+      corridorSeed: mode === 'run' ? this.seed + this.stageIndex * 10007 : 42,
+      practice: mode !== 'run',
+      meleeTrial: mode === 'melee-trial',
       restrainedTorsoPush: mode === 'run' && this.isExtractionMode,
-      room: mode === 'practice' ? practiceRoom : extractionRoom,
+      room: mode === 'run' ? extractionRoom : practiceRoom,
     });
     this.activeCombat = combat;
     this.phase = 'combat';

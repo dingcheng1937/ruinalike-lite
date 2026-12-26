@@ -243,6 +243,7 @@ export interface ArenaEvent {
   isFocused?: boolean;
   isQuickKnife?: boolean;
   meleeStopMs?: number;
+  meleeObstacle?: { material: 'wood' | 'wall'; angle: number };
   aoeKnockback?: boolean;
   isProneFinish?: boolean;
   sfx?:

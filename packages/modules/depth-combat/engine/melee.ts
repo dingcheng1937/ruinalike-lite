@@ -1,6 +1,6 @@
 import { HALF, type Crate } from '../../../combat-core/corridor-movement.ts';
 import type { MeleeProfile } from '../../../schema/corridor-fps.ts';
-import type { ArenaEnemy } from './fps-arena-types.ts';
+import type { ArenaEnemy, PelletHitInput } from './fps-arena-types.ts';
 import type { DrillCorridor } from './drill-corridor.ts';
 
 export const KNIFE: MeleeProfile = {
@@ -94,6 +94,26 @@ export const PIPE: MeleeProfile = {
   },
 };
 
+// Player-only comparison in the melee drills. Enemy telegraphs and the original
+// entries still read the unmodified catalogue, including custom weapon specs.
+export const TRIAL_MELEE: Record<MeleeProfile['kind'], MeleeProfile> = {
+  knife: {
+    ...KNIFE,
+    light: { ...KNIFE.light, push: .14, recoveryMs: 400, hitstopMs: 62 },
+    heavy: { ...KNIFE.heavy, push: .56, recoveryMs: 550, hitstopMs: 94 },
+  },
+  pipe: {
+    ...PIPE,
+    light: { ...PIPE.light, push: .6, stance: 20, recoveryMs: 600, hitstopMs: 78 },
+    heavy: { ...PIPE.heavy, push: 1.1, stance: 38, recoveryMs: 850, hitstopMs: 112 },
+  },
+  axe: {
+    ...AXE,
+    light: { ...AXE.light, push: .95, stance: 30, recoveryMs: 740, hitstopMs: 90 },
+    heavy: { ...AXE.heavy, push: 1.55, stance: 56, recoveryMs: 1050, hitstopMs: 138 },
+  },
+};
+
 export const FIST = {
   ...KNIFE.light,
   coneHalfAngleDeg: 45,
@@ -175,9 +195,9 @@ function contacts(room: DrillCorridor, action: Strike, yaw: number, halfAngle: n
   const width = room.room?.halfWidth ?? HALF;
   // Sample the leading edge as well as the centre. Keep small boxes visible
   // even between the coarse rays of the original heavy strike.
-  const steps = Math.max(Math.ceil(action.sweepSteps / 2), Math.ceil(halfAngle * span / .08));
+  const steps = halfAngle === 0 ? 0 : Math.max(Math.ceil(action.sweepSteps / 2), Math.ceil(halfAngle * span / .08));
   for (let i = -steps; i <= steps; i++) {
-    const angle = halfAngle * i / steps;
+    const angle = steps ? halfAngle * i / steps : 0;
     const dx = Math.sin(yaw + angle), dz = Math.cos(yaw + angle);
     const side = dx > 0 ? width : -width;
     const sideDist = dx ? (side - room.x) / dx : Infinity;
@@ -194,12 +214,20 @@ function contacts(room: DrillCorridor, action: Strike, yaw: number, halfAngle: n
   return [...found.values()].sort((a,b) => a.distance - b.distance);
 }
 
+// The view supplies the first opaque pixel along the sight line. An empty
+// sample is a real miss, whereas no sample keeps the original geometric sweep.
+export interface MeleeAim {
+  hit?: Required<PelletHitInput>;
+  bay?: number;
+}
+
 // Snapshot both sets before applying knockback or destroying any cover.
 export function sweepMelee(
   action: Strike,
   enemies: ArenaEnemy[],
   position: number,
   room?: DrillCorridor,
+  aim?: MeleeAim,
 ) {
   const angle = action.coneHalfAngleDeg * Math.PI / 180;
   const yaw = (room?.yaw ?? 0) * Math.PI / 180;
@@ -213,14 +241,20 @@ export function sweepMelee(
     const offset = Math.abs(x * dz - z * dx);
     const distance = Math.hypot(x, z);
     const size = foe.training?.size ?? 1;
-    if (depth <= 0 || seen.has(foe.uid) || distance > action.reach + .16 * size + 1e-8 ||
-        offset * Math.cos(angle) - depth * Math.sin(angle) > .27 * size ||
+    // For a precise stab the visible hand/head can lie outside the narrow
+    // cone around the *centre* of the body. Reach and solid cover still apply.
+    const aligned = aim ? aim.hit?.enemyUid === foe.uid
+      : offset * Math.cos(angle) - depth * Math.sin(angle) <= .27 * size;
+    if (!aligned || depth <= 0 || seen.has(foe.uid) || distance > action.reach + .16 * size + 1e-8 ||
         (room && !room.reachable(foe))) continue;
     seen.add(foe.uid);
     targets.push({ foe, distance, offset, angle: Math.atan2(x * dz - z * dx, depth) });
   }
   targets.sort((a,b) => a.distance - b.distance || a.offset - b.offset);
-  const obstacles = room ? contacts(room, action, yaw, angle) : [];
+  // The knife has one tip. Query only its centre ray, and never charge for
+  // striking the crate beside an exposed limb or beneath an empty sight.
+  let obstacles = room && !(aim && targets.length) ? contacts(room, action, yaw, aim ? 0 : angle) : [];
+  if (aim) obstacles = obstacles.filter(contact => contact.box?.bay === aim.bay);
   return {
     targets: targets.slice(0, 1 + action.pierceFalloff.length),
     obstacles,

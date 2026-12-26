@@ -262,7 +262,7 @@ export function createFpsRunCatalog(options?: { baselineOnly?: boolean }): GridC
       },
       steel_pipe: {
         id:'steel_pipe',name:'钢管',type:'weapon',shapePattern:'▣▣▣',
-        description:'横扫可命中三人。重砸削势后按 F 踢开。',glyph:'钢管',color:'#84cbd5',
+        description:'横扫最多命中两人。重砸削势后按 F 踢开。',glyph:'钢管',color:'#84cbd5',
       },
       // ===== Heavy Sci-Fi (Heat / Charge) =====
       x09_railgun: {

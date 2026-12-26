@@ -42,6 +42,7 @@ export interface ArenaStart {
   seed: number;
   corridorSeed?: number;
   practice?: boolean;
+  meleeTrial?: boolean;
   restrainedTorsoPush?: boolean;
   hp: number;
   maxHp: number;
@@ -73,7 +74,7 @@ export function startArena(input: ArenaStart) {
     }
     combat.syncFromBoard();
   }
-  combat.enableCorridor(input.corridorSeed ?? input.seed, input.room);
+  combat.enableCorridor(input.corridorSeed ?? input.seed, input.room, !!input.practice && !!input.meleeTrial);
   return combat;
 }
 

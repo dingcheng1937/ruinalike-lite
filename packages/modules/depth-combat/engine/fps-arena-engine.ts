@@ -1,6 +1,6 @@
 import {
   ATTACK_COST, AXE, DEFENSE_LOCK, EXECUTION_CONTACT_MS, FIST, KNIFE, MELEE,
-  chargedStrike, meleeCharge, sweepMelee, type ProneFinish, type Strike,
+  TRIAL_MELEE, chargedStrike, meleeCharge, sweepMelee, type MeleeAim, type ProneFinish, type Strike,
 } from './melee.ts';
 import { projectTacticalEnemy, TACTICAL_LANE_WIDTH, TACTICAL_ROOMS, type TacticalRoom } from '../../../combat-space/tactical-projection.ts';
 import { RETREAT_MS, type CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
@@ -119,6 +119,11 @@ export function shotgunFalloff(distance: number): number {
   return 0.25;
 }
 
+const FIST_SLOT: ArenaSlotEntry = { key: 'unarmed', label: '双拳', kind: 'weapon', weaponId: 'unarmed' };
+const FIST_WEAPON: FpsWeaponSpec = {
+  ...SPECTRUM_RUN_WEAPONS.combat_knife, id: 'unarmed', short: '徒手', name: '徒手',
+};
+
 export class FpsArenaEngine {
   shotRandom(): number { return this.rng(); }
   private readonly catalog?: FpsArenaOptions['catalog'];
@@ -139,8 +144,10 @@ export class FpsArenaEngine {
     return !!this.grabbedByUid && (!this.interaction || this.interaction.ms >= GRAB.latchMs);
   }
 
-  enableCorridor(seed: number, room?: CorridorRoomConfig) {
-    this.corridor = new DrillCorridor(seed, room, () => !this.defenseLocked);
+  get meleeTrial() { return this.corridor?.meleeTrial === true }
+
+  enableCorridor(seed: number, room?: CorridorRoomConfig, meleeTrial = false) {
+    this.corridor = new DrillCorridor(seed, room, () => !this.defenseLocked, meleeTrial);
     for (const e of this.enemies) {
       e.lanePosition = Math.max(-1.6, Math.min(1.6, e.lanePosition ?? 0));
       this.corridor.resolveEnemy(e, e.distance);
@@ -185,7 +192,12 @@ export class FpsArenaEngine {
     }
     return { kind, label: kind === 'axe' ? '短斧下劈处决' : '钢管下砸处决', cost: this.meleeAction('thrust').hitCost };
   }
-  get canFinish() { return this.knife >= this.proneFinish.cost }
+  get finishBlocked() { return this.holstered && this.knife > 0 }
+  get canFinish() { return !this.finishBlocked && this.knife >= this.proneFinish.cost }
+  get finishWarning() {
+    const { label, cost } = this.proneFinish;
+    return this.finishBlocked ? '取出武器再处决' : label + '需 ' + cost + ' 耐久';
+  }
   get meleeName() { return this.activeSpecs[this.blade?.id ?? 'combat_knife']?.short ?? '小刀' }
 
   maxKnife = 100;
@@ -208,14 +220,15 @@ export class FpsArenaEngine {
   }
 
   get meleeSpec() {
-    return this.activeSpecs[this.blade?.id ?? 'combat_knife']?.melee ?? KNIFE;
+    const spec = this.activeSpecs[this.blade?.id ?? 'combat_knife']?.melee ?? KNIFE;
+    return this.meleeTrial ? TRIAL_MELEE[spec.kind] : spec;
   }
   private get perfectWindowMs() { return this.unarmed ? KNIFE.parryWindowMs : this.meleeSpec.parryWindowMs }
   meleeAction(mode: 'light' | 'thrust'): Strike {
     const spec = this.meleeSpec;
     const action = mode === 'light' ? spec.light : spec.heavy;
     const hitCost = this.fieldEquipment ? 1 : action.hitCost;
-    if (mode === 'light' && this.knife < hitCost) return FIST;
+    if (this.holstered || (mode === 'light' && this.knife < hitCost)) return FIST;
     return this.fieldEquipment ? {...action, hitCost} : action;
   }
 
@@ -315,10 +328,18 @@ export class FpsArenaEngine {
     this.stats.modBreakdown[label] = (this.stats.modBreakdown[label] ?? 0) + 1;
   }
 
+  private attackSide(x: number, depth: number) {
+    const dx = x - (this.tactical?.position ?? 0);
+    if (!this.meleeTrial) return relativeSide(dx);
+    // Indicators face the camera, while the actual attack stays in world space.
+    const yaw = this.corridor!.yaw * Math.PI / 180;
+    return relativeSide(dx * Math.cos(yaw) - depth * Math.sin(yaw));
+  }
+
   private getEnemyLaneSide(uid?: string): 'left' | 'center' | 'right' {
     if (this.tactical) {
       const enemy = this.enemies.find((foe) => foe.uid === uid);
-      return relativeSide((enemy?.lanePosition ?? this.tactical.position) - this.tactical.position);
+      return enemy ? this.attackSide(enemy.lanePosition ?? this.tactical.position, enemy.distance) : 'center';
     }
     return resolveEnemyLaneSide(this.livingEnemies, uid);
   }
@@ -834,7 +855,7 @@ export class FpsArenaEngine {
       if ((this.catalog || this.fieldEquipment || (this.usePlacedWeaponsOnly && !this.knife)) &&
           !next.some(slot => slot.kind === 'weapon')) {
         next.unshift({key:'unarmed',label:'徒手',kind:'weapon',weaponId:'unarmed'});
-        this.activeSpecs.unarmed = {...SPECTRUM_RUN_WEAPONS.combat_knife, id:'unarmed',short:'徒手',name:'徒手'};
+        this.activeSpecs.unarmed = { ...FIST_WEAPON };
       }
       this.slots =
         next.length > 0
@@ -902,9 +923,26 @@ export class FpsArenaEngine {
     );
   }
 
+  // A holstered weapon stays in its numbered slot. Never model fists by
+  // writing zero durability or inserting an extra slot into the case.
+  private handsFree = false;
+  get holstered() { return this.handsFree }
+
+  holsterWeapon(): boolean {
+    if (!this.meleeTrial || this.holstered || this.paused || this.outcome ||
+        this.interaction || this.grabbedByUid || this.activeSlot.key === 'unarmed') return false;
+    this.cancelMeleeCharge();
+    this.drawTime = 0;
+    this.meleeNotice = undefined;
+    this.handsFree = true;
+    return true;
+  }
+
   selectSlot(index: number): ArenaSlotEntry | null {
     if (this.interaction?.kind === 'finish' || index < 0 || index >= this.slots.length) return null;
-    if (index !== this.activeSlotIndex) this.cancelMeleeCharge();
+    if (index !== this.activeSlotIndex || this.holstered) this.cancelMeleeCharge();
+    this.handsFree = false;
+    if (this.meleeTrial) this.meleeNotice = undefined;
     const slot = this.slots[index];
     if (this.fieldEquipment && slot.caseUid && this.activeSpecs[slot.caseUid]?.paradigm === 'melee') {
       const old=this.blade;
@@ -923,6 +961,7 @@ export class FpsArenaEngine {
   }
 
   get activeSlot(): ArenaSlotEntry {
+    if (this.holstered) return FIST_SLOT;
     return this.slots[this.activeSlotIndex] ?? this.slots[0];
   }
 
@@ -942,6 +981,7 @@ export class FpsArenaEngine {
   get activeItem(){return this.board.placed.find(i=>i.uid===this.activeSlot.caseUid)}
   get drawFraction(){return Math.min(1,this.drawTime/(this.activeWeapon.drawSeconds??1))}
   get activeWeapon(): FpsWeaponSpec {
+    if (this.holstered) return FIST_WEAPON;
     if(this.fieldEquipment&&this.activeSlot?.caseUid)return this.activeSpecs[this.activeSlot.caseUid];
     const id = this.activeSlot?.weaponId ?? 'sls_pistol';
     return this.activeSpecs[id] ?? this.activeSpecs.sls_pistol ?? this.activeSpecs[this.slots[0].key];
@@ -975,7 +1015,12 @@ export class FpsArenaEngine {
   }
 
   get unarmed(): boolean {
-    return !!this.corridor && this.knife <= 0;
+    return !!this.corridor && (this.holstered || this.knife <= 0);
+  }
+
+  get meleeExhausted() {
+    return this.meleeTrial && this.activeWeapon.paradigm === 'melee' &&
+      this.stamina < (this.meleeAction('light') === FIST ? MELEE.fist : this.attackCost.light);
   }
 
   get livingEnemies(): ArenaEnemy[] {
@@ -1036,6 +1081,7 @@ export class FpsArenaEngine {
     this.incomingAxes = [];
     this.axeSeq = 0;
     this.stamina = this.maxStamina;
+    this.handsFree = false;
     this.cancelMeleeCharge();
     this.meleeNotice = undefined;
     this.elapsedMs = 0;
@@ -1198,7 +1244,11 @@ export class FpsArenaEngine {
   beginMeleeCharge() {
     if (this.paused || this.outcome || this.interaction || this.grabbedByUid ||
         !this.tactical || this.tactical.guardHeld || this.activeSlot.kind !== 'weapon' ||
-        this.activeWeapon.paradigm !== 'melee') return;
+        this.activeWeapon.paradigm !== 'melee' || this.holstered) return;
+    if (this.meleeTrial && this.stamina < this.attackCost.heavy) {
+      this.warnMelee('体力不足 · 重击需 ' + this.attackCost.heavy);
+      return;
+    }
     if (this.knife < this.meleeAction('thrust').hitCost) {
       this.warnMelee(this.unarmed
         ? (this.blade ? '耐久耗尽 · 左键出拳' : '徒手 · 左键出拳')
@@ -1211,7 +1261,7 @@ export class FpsArenaEngine {
 
   cancelMeleeCharge() { this.chargeStartMs = undefined }
 
-  releaseMeleeCharge(): ArenaEvent[] {
+  releaseMeleeCharge(aim?: MeleeAim): ArenaEvent[] {
     const charge = this.meleeCharge;
     this.cancelMeleeCharge();
     if (!charge) return [];
@@ -1219,16 +1269,28 @@ export class FpsArenaEngine {
       if (this.stamina < this.attackCost.heavy) this.warnMelee(`体力不足 · 重击需 ${this.attackCost.heavy}`);
       return [];
     }
-    return this.strikeMelee('thrust', charge);
+    return this.strikeMelee('thrust', charge, aim);
   }
 
-  triggerQuickKnife(mode: 'light' | 'thrust' = 'light'): ArenaEvent[] {
+  triggerQuickKnife(mode: 'light' | 'thrust' = 'light', aim?: MeleeAim): ArenaEvent[] {
     if (this.chargeStartMs !== undefined) return [];
-    return this.strikeMelee(mode);
+    return this.strikeMelee(mode, undefined, aim);
   }
 
-  private strikeMelee(mode: 'light' | 'thrust', charge?: ReturnType<typeof meleeCharge>): ArenaEvent[] {
+  get preciseStab() {
+    return this.meleeTrial && this.activeWeapon.paradigm === 'melee' &&
+      this.meleeSpec.kind === 'knife' && this.meleeAction('light') !== FIST;
+  }
+
+  private sweep(action: Strike, aim?: MeleeAim) {
+    return sweepMelee(action, this.livingEnemies, this.tactical?.position ?? 0, this.corridor,
+      this.preciseStab ? aim : undefined);
+  }
+
+  private strikeMelee(mode: 'light' | 'thrust', charge?: ReturnType<typeof meleeCharge>, aim?: MeleeAim): ArenaEvent[] {
     if (this.paused || this.outcome || !this.tactical) return [];
+    if (this.meleeTrial && (this.activeWeapon.paradigm !== 'melee' ||
+        (this.holstered && mode !== 'light'))) return [];
     if (this.grabbedByUid || this.interaction) return [];
     const base = this.meleeAction(mode);
     const action = charge ? chargedStrike(base, this.meleeSpec.light.push, charge.power) : base;
@@ -1249,7 +1311,11 @@ export class FpsArenaEngine {
     this.meleeReadyMs = this.elapsedMs + action.recoveryMs;
     const lock = weak ? 0 : DEFENSE_LOCK[this.meleeSpec.kind][mode];
     this.defenseReadyMs = this.elapsedMs + Math.min(action.recoveryMs, lock);
-    const { targets, box, obstacles } = sweepMelee(action, this.livingEnemies, this.tactical.position, this.corridor);
+    const { targets, box, obstacles } = this.sweep(action, aim);
+    // Capture the tool before the durability debit can turn the final stab into fists.
+    const precise = this.preciseStab;
+    const point = precise ? aim?.hit : undefined;
+    if (targets.length && !weak) this.corridor?.openFiringLane(mode, action.recoveryMs);
     const cost = targets.length || box ? action.hitCost : action.missCost;
     this.knife = Math.max(0, this.knife - cost);
     const p = this.corridor;
@@ -1262,17 +1328,21 @@ export class FpsArenaEngine {
       if (barrel) flights.set(barrel.box.bay,yard.launch(p,barrel,this.livingEnemies,action.damage));
     }
     const events: ArenaEvent[] = targets.map(({foe, distance}, i) => {
-      if (!i) return this.primaryStrike(foe, mode, action, distance);
+      if (!i) return this.primaryStrike(foe, mode, action, distance, point);
       const dealt = Math.min(foe.hp, this.healthDamage(Math.round(action.damage * action.pierceFalloff[i-1]), foe));
       foe.hp -= dealt;
       foe.hitFlash = 1;
       foe.recentHitMs = 240;
+      if (this.meleeTrial) {
+        foe.recentHitPart = 'body';
+        this.reactToStrike(foe, mode, action, action.pierceFalloff[i-1]);
+      }
       this.stats.damageDealt += dealt;
       return {kind:'hit' as const, enemyUid:foe.uid, dmg:dealt, label:'扫击 −'+dealt,
         color:'#cbd5e1', isQuickKnife:true, meleeStopMs:action.hitstopMs};
     });
     if (strike) strike.hits = events.map((ev,i) => ({ name:targets[i].foe.spec.name, damage:ev.dmg ?? 0 }));
-    if (p) for (const {box:cover} of obstacles) {
+    if (p) for (const {box:cover, angle} of obstacles) {
       const metres = cover && flights.get(cover.bay);
       let event: ArenaEvent;
       if (cover && metres === undefined) {
@@ -1284,7 +1354,8 @@ export class FpsArenaEngine {
         event = {kind:'hit',hitSource:'wood',label,color:'#ffa362'};
         strike?.contacts.push({name:label,metres});
       }
-      events.push({...event, isQuickKnife:true, meleeStopMs:action.hitstopMs});
+      if (this.meleeTrial) event.meleeObstacle = { material: cover ? 'wood' : 'wall', angle: precise ? 0 : angle };
+      events.push({ ...event, isQuickKnife: true, meleeStopMs: this.meleeTrial ? 32 : action.hitstopMs });
     }
     if (!events.length) events.push({ kind:'safe', label:weak ? '挥空' : mode === 'thrust' ? '空刺' : '挥刀',
       color:'#cbd5e1', isQuickKnife:true, sfx:mode === 'thrust' ? 'stab' : 'slash' });
@@ -1303,19 +1374,62 @@ export class FpsArenaEngine {
   }
 
   // Preview and impact query the same geometry, without consuming stamina or RNG.
-  meleePreview() {
+  meleePreview(aim?: MeleeAim) {
     const charge = this.meleeCharge;
     const action = this.meleeAction(charge ? 'thrust' : 'light');
-    const sweep = sweepMelee(action, this.livingEnemies, this.tactical?.position ?? 0, this.corridor);
+    const sweep = this.sweep(action, aim);
     const cost = action === FIST ? MELEE.fist : charge?.cost ?? this.attackCost.light;
-    const ready = !this.interaction && !this.grabbedByUid &&
+    const ready = (!this.meleeTrial || (!this.paused && !this.outcome)) && !this.interaction && !this.grabbedByUid &&
       this.knife >= action.hitCost && !this.recoveringMelee && !this.tactical?.guardHeld && this.stamina >= cost &&
       (!charge || charge.ready);
-    return { action, ready, ...sweep };
+    const part = this.preciseStab && sweep.targets.length ? aim?.hit?.part : undefined;
+    return { action, ready, part, ...sweep };
   }
   get recoveringMelee() { return this.elapsedMs < this.meleeReadyMs }
 
-  private primaryStrike(target: ArenaEnemy, mode: 'light' | 'thrust', action: Strike, distance: number): ArenaEvent {
+  private reactToStrike(target: ArenaEnemy, mode: 'light' | 'thrust', action: Strike, force = 1) {
+    if (this.meleeTrial) {
+      target.hitDirection = this.meleeSpec.kind === 'knife' ? 1 : -1;
+      target.hitPower = (mode === 'thrust' ? 1.4 : 1) * force;
+      if (target.recentHitPart === 'legs') target.legStagger = 1;
+    }
+    target.swayVel = Math.max(-8, Math.min(8, target.swayVel + (mode === 'thrust' ? 7 : 5)));
+    const inLunge = target.aiState === 'lunge';
+    const interrupted = target.chargeMs > 0 && !inLunge &&
+      (mode === 'thrust' || (!target.spec.elite && (!this.meleeTrial || !target.winceGuardMs)));
+    if (interrupted) {
+      target.chargeMs = 0;
+      target.defended = null;
+      target.tacticalAttack = undefined;
+      target.recoveryMs = Math.max(target.recoveryMs ?? 0, 520);
+      target.aiState = 'recovery';
+      this.stats.interrupts++;
+    }
+    if (target.hp > 0) {
+      const stanceLoss = Math.round(action.stance * force);
+      target.stance = Math.max(0, target.stance - stanceLoss);
+      const dest = target.distance + action.push * force;
+      if (this.corridor) this.corridor.push(target,dest);
+      else target.distance = Math.min(12,dest);
+      if (target.stance <= 0 && target.downMs <= 0 && (target.proneMs ?? 0) <= 0) {
+        target.downMs = 2800;
+        target.staggerKind = 'face';
+        target.aiState = 'stagger';
+        if (!this.corridor) target.distance = Math.max(target.distance, 2.25);
+        target.stance = target.spec.maxStance;
+        target.chargeMs = 0;
+        target.defended = null;
+      } else if ((target.winceGuardMs ?? 0) <= 0 && !inLunge && (target.proneMs ?? 0) <= 0 && (target.getupMs ?? 0) <= 0 && target.downMs <= 0) {
+        target.winceMs = 360;
+        target.winceGuardMs = 950;
+        if (!interrupted) target.aiState = 'wince';
+      }
+    }
+    return interrupted;
+  }
+
+  private primaryStrike(target: ArenaEnemy, mode: 'light' | 'thrust', action: Strike,
+      distance: number, point?: MeleeAim['hit']): ArenaEvent {
     const weak = action === FIST;
     // A punch only deals chip damage. Stomping a prone target is a separate F action.
     if (weak) {
@@ -1343,38 +1457,12 @@ export class FpsArenaEngine {
     target.hp = Math.max(0, target.hp - rawDmg);
     target.hitFlash = 1;
     target.recentHitMs = 240;
-    target.recentHitPart = finisher ? 'head' : 'body';
-    target.swayVel = Math.max(-8, Math.min(8, target.swayVel + (mode === 'thrust' ? 7 : 5)));
-    const inLunge = target.aiState === 'lunge';
-    const interrupted = target.chargeMs > 0 && !inLunge && (mode === 'thrust' || !target.spec.elite);
-    if (interrupted) {
-      target.chargeMs = 0;
-      target.defended = null;
-      target.tacticalAttack = undefined;
-      target.recoveryMs = Math.max(target.recoveryMs ?? 0, 520);
-      target.aiState = 'recovery';
-      this.stats.interrupts++;
+    target.recentHitPart = point?.part ?? (finisher ? 'head' : 'body');
+    if (point) {
+      target.decals.push({ lx: point.lx, ly: point.ly, kind: 'blood' });
+      if (target.decals.length > 32) target.decals.shift();
     }
-    if (target.hp > 0) {
-      const stanceLoss = action.stance;
-      target.stance = Math.max(0, target.stance - stanceLoss);
-      const dest = target.distance + action.push;
-      if (this.corridor) this.corridor.push(target,dest);
-      else target.distance = Math.min(12,dest);
-      if (target.stance <= 0 && target.downMs <= 0 && (target.proneMs ?? 0) <= 0) {
-        target.downMs = 2800;
-        target.staggerKind = 'face';
-        target.aiState = 'stagger';
-        if (!this.corridor) target.distance = Math.max(target.distance, 2.25);
-        target.stance = target.spec.maxStance;
-        target.chargeMs = 0;
-        target.defended = null;
-      } else if ((target.winceGuardMs ?? 0) <= 0 && !inLunge && (target.proneMs ?? 0) <= 0 && (target.getupMs ?? 0) <= 0 && target.downMs <= 0) {
-        target.winceMs = 360;
-        target.winceGuardMs = 950;
-        if (!interrupted) target.aiState = 'wince';
-      }
-    }
+    const interrupted = this.reactToStrike(target, mode, action);
     this.stats.damageDealt += dealt;
     const label = this.meleeSpec.kind !== 'knife'
       ? this.meleeName + (mode === 'thrust' ? '重击' : '轻击') + ' −' + dealt
@@ -1392,6 +1480,7 @@ export class FpsArenaEngine {
         kind: 'hit',
         meleeStopMs: interrupted ? this.meleeSpec.heavy.hitstopMs : action.hitstopMs,
         enemyUid: target.uid,
+        ...(point && { part: point.part, wx: point.wx, wy: point.wy }),
         dmg: dealt,
         label,
         color: mode === 'thrust' ? '#fde047' : '#e2e8f0',
@@ -1482,6 +1571,7 @@ export class FpsArenaEngine {
   }
 
   private getGuardKnifeCost(perfect = false): number {
+    if (this.holstered) return 0;
     if(this.fieldEquipment)return perfect?0:this.blade?.upgrade==='tactical'||(this.bladePart==='grip'&&!this.firstGuardSpent)?1:2;
     const blade = this.blade;
     const isSimpleKnife = blade?.id === 'simple_knife';
@@ -1648,7 +1738,7 @@ export class FpsArenaEngine {
     const target = foe ?? prone;
     const finish = prone ? this.proneFinish : undefined;
     if (finish && !this.canFinish) {
-      return { kind: 'block', label: `${finish.label}需 ${finish.cost} 耐久`, color: '#f87171', sfx: 'dry_fire' };
+      return { kind: 'block', label: this.finishWarning, color: '#f87171', sfx: 'dry_fire' };
     }
     if (this.corridor && target) {
       // Keep the starting tool through recovery even if the hit consumes its last durability.
@@ -1741,6 +1831,7 @@ export class FpsArenaEngine {
     this.stats.damageDealt += dealt;
     const hitDist = foe.distance;
     if (this.corridor && path) {
+      this.corridor.openFiringLane('kick');
       foe.distance = path.stop;
       for (const { other, at, collision } of path.contacts) {
         const splash = Math.round((18 - 2 * Math.min(3, other.distance)) * (other.damageTakenMult ?? 1));
@@ -3313,7 +3404,8 @@ export class FpsArenaEngine {
     const perfectCost = this.getGuardKnifeCost(true);
     const blockCost = this.getGuardKnifeCost(false);
     const laneSide = this.tactical && axe.sourceLane !== undefined
-      ? relativeSide(axe.sourceLane - this.tactical.position) : this.getEnemyLaneSide(axe.enemyUid);
+      ? this.attackSide(axe.sourceLane, axe.flight && this.corridor ? axe.flight.z - this.corridor.z : axe.startDist)
+      : this.getEnemyLaneSide(axe.enemyUid);
     if (def === 'perfect') {
       if (!this.unarmed && this.meleeSpec.kind === 'knife' && this.hasCore('combat_knife', 'durable_grip')) {
         this.recordModTrigger('耐用刀柄');
@@ -3326,6 +3418,7 @@ export class FpsArenaEngine {
       return {
         kind: 'parry',
         enemyUid: axe.enemyUid,
+        ...(this.meleeTrial && { laneSide }),
         label: chip ? `徒手精防 −${chip}` : '弹开飞斧!',
         dmg: chip,
         color: '#fef08a',
@@ -3459,6 +3552,7 @@ export class FpsArenaEngine {
       return {
         kind: 'parry',
         enemyUid: foe.uid,
+        ...(this.meleeTrial && { laneSide }),
         label: chip ? `徒手精防 −${chip}` : foe.spec.ranged ? '弹开飞斧!' : '完美弹反!',
         dmg: chip,
         color: '#fef08a',

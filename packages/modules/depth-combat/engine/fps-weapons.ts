@@ -1160,7 +1160,7 @@ export const SPECTRUM_RUN_WEAPONS: Record<string, FpsWeaponSpec> = {
     ...RE4_BASE_WEAPONS.combat_knife,
     id:'steel_pipe', caseItemId:'steel_pipe', name:'钢管', short:'钢管', melee:PIPE,
     damage:PIPE.light.damage, range:PIPE.light.reach, badge:'近战 / 压制',
-    info:{tag:'PIPE',paradigm:'横扫与重砸',ballistics:'横扫最多三人，重砸削势',alt:'空格招架',feel:'打出空间，接踢击'},
+    info:{tag:'PIPE',paradigm:'横扫与重砸',ballistics:'横扫最多两人，重砸削势',alt:'空格招架',feel:'打出空间，接踢击'},
   },
   flare: {
     ...RE4_BASE_WEAPONS.flare,

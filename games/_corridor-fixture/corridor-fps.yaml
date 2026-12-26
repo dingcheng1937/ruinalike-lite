@@ -338,7 +338,7 @@ weapons:
     info:
       tag: PIPE
       paradigm: 横扫与重砸
-      ballistics: 横扫最多三人，重砸削势
+      ballistics: 横扫最多两人，重砸削势
       alt: 空格招架
       feel: 打出空间，接踢击
     caseItemId: steel_pipe
