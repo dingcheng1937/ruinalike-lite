@@ -1,19 +1,26 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MeleeYard } from '../packages/modules/depth-combat/engine/melee-yard.ts';
-import { FpsRunController } from '../packages/modules/depth-combat/engine/fps-run.ts';
+import { AttacheCaseBoard } from '../packages/shared/case/engine/case-board.ts';
+import { loadingBayWave, startArena } from '../packages/modules/depth-combat/engine/corridor-adapter.ts';
+import { applyFpsRunPresetToBoard, createFpsRunCatalog } from '../packages/modules/depth-combat/engine/fps-run-catalog.ts';
+
+function meleeArena(wave: import('../packages/modules/depth-combat/engine/fps-arena-types.ts').ArenaWaveDef, room?: import('../packages/combat-core/corridor-rooms.ts').CorridorRoomConfig, practice = false) {
+  const grid = createFpsRunCatalog();
+  const board = new AttacheCaseBoard(grid);
+  applyFpsRunPresetToBoard(board, 'melee');
+  board.tray = [];
+  board.rebuildOccupancy();
+  return startArena({ grid, board, wave, room, seed: 42, practice, hp: 100, maxHp: 100, knife: 60 });
+}
 
 function practice(index = 0, slot = 0) {
-  const run = new FpsRunController(42);
   const yard = new MeleeYard(index);
-  run.applyPreset('melee');
-  run.nextWave = {
-    key: 'drill',
-    label: '演武场',
-    desc: '',
-    enemies: yard.wave(),
-  };
-  const c = run.startCombat('practice', yard.room);
+  const c = meleeArena(
+    { key: 'drill', label: '演武场', desc: '', enemies: yard.wave() },
+    yard.room,
+    true,
+  );
   yard.install(c);
   c.selectSlot(slot);
   return { c, p: c.corridor!, yard };
@@ -214,9 +221,7 @@ test('barrel flies without splash damage and stops at the first obstacle or mode
 });
 
 test('armed enemy knife still connects at the end of its lunge', () => {
-  const run = new FpsRunController(42);
-  run.applyPreset('melee');
-  const c = run.startCombat();
+  const c = meleeArena(loadingBayWave());
   const e = c.enemies[0];
   c.enemies = [e];
   e.spec = { ...e.spec, meleeWeapon: 'combat_knife' };

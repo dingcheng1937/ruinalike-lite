@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1152 864">
-  <rect width="1152" height="864" fill="#0b151e"/>
-  <path d="M0 720 Q280 680 560 730 T1152 700 L1152 864 L0 864 Z" fill="#102536"/>
-  <path d="M90 650 L840 650 L840 580 L90 580 Z" fill="#172430" stroke="#475569" stroke-width="2"/>
-  <rect x="610" y="130" width="140" height="450" rx="8" fill="#182430" stroke="#e5a93c" stroke-width="2" stroke-opacity="0.45"/>
-  <circle cx="360" cy="180" r="85" fill="none" stroke="#e5a93c" stroke-width="2" stroke-dasharray="6 6" opacity="0.5"/>
-  <text x="576" y="790" text-anchor="middle" fill="#8ca3b8" font-size="20" font-family="sans-serif">雾港琥珀灯塔 · 海岸平面剖面图</text>
-</svg>

@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
-  <rect width="1280" height="720" fill="#131920"/>
-  <polygon points="120,620 420,440 860,440 1160,620" fill="#1c2733" stroke="#475569" stroke-width="2"/>
-  <rect x="260" y="260" width="220" height="190" fill="#232d3b" stroke="#e5a93c" stroke-width="2"/>
-  <rect x="820" y="240" width="190" height="240" fill="#101822" stroke="#58c4dc" stroke-width="2"/>
-  <text x="640" y="110" text-anchor="middle" fill="#f3e6cf" font-size="32" font-family="sans-serif">旧艇库 · 搁浅救生艇与油桶架</text>
-</svg>

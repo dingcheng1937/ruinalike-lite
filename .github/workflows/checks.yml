@@ -1,4 +1,4 @@
-name: Game checks
+name: Combat focus checks
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
@@ -19,63 +19,12 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Install browser
         run: pnpm exec playwright install --with-deps chromium
-      - name: Static gates
+      - name: Static and unit gates
         run: |
-          pnpm validate -- --all --strict
-          pnpm export:schemas -- --check
-          pnpm graph -- --all --check
           pnpm typecheck
           pnpm lint
           pnpm test
-          pnpm test:walkthrough -- --all
-      - name: Prologue production build and e2e
+      - name: Production build and combat sandbox e2e
         run: |
           pnpm build
           pnpm test:e2e -- --production
-      - name: Spectrum Breach production build and e2e
-        run: |
-          pnpm build:spectrum
-          pnpm test:e2e:spectrum -- --production
-
-  full-matrix:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22.17.1
-          cache: pnpm
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Install browser
-        run: pnpm exec playwright install --with-deps chromium
-      - name: Last Roll production build and e2e
-        run: |
-          GAME=rpd-last-roll pnpm exec vite build
-          pnpm test:e2e:last-roll -- --production
-      - name: Last Roll reduced-rendering e2e
-        run: pnpm test:e2e:last-roll:fallback -- --production
-      - name: Release package audit
-        run: pnpm release -- --game rpd-last-roll
-      - name: Last Roll release black-box routes
-        run: pnpm test:e2e:release
-      - name: Demo fixture build and e2e
-        run: |
-          TEST_FIXTURE=1 GAME=rpd-demo pnpm exec vite build
-          pnpm test:e2e:demo -- --production
-      - name: Combat lab browser regression
-        run: pnpm test:e2e:combat-lab -- --capture-report
-      - name: Upload regression artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: regression-artifacts
-          path: |
-            artifacts/combat-lab
-            dist/shots
-          if-no-files-found: ignore

@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { virtualMouse, fireMouse } from './corridor-controls.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const production = process.argv.includes('--production');
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.webp': 'image/webp',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json',
+};
+
+function startStaticServer(dir) {
+  return new Promise((resolve) => {
+    const server = http.createServer((req, res) => {
+      const cleanUrl = (req.url || '/').split('?')[0];
+      const rel = cleanUrl === '/' ? 'index.html' : cleanUrl.replace(/^\/+/, '');
+      const full = path.join(dir, rel);
+      if (!full.startsWith(dir) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {
+        res.statusCode = 404;
+        res.end('Not Found');
+        return;
+      }
+      res.setHeader('Content-Type', MIME[path.extname(full)] || 'application/octet-stream');
+      fs.createReadStream(full).pipe(res);
+    });
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      resolve({ url: `http://127.0.0.1:${addr.port}`, close: () => server.close() });
+    });
+  });
+}
+
+function startDevServer() {
+  return new Promise((resolve, reject) => {
+    const port = 5198;
+    const child = spawn(
+      process.platform === 'win32' ? 'cmd.exe' : 'pnpm',
+      process.platform === 'win32'
+        ? ['/c', 'corepack', 'pnpm', 'dev', '--port', String(port), '--strictPort']
+        : ['dev', '--port', String(port), '--strictPort'],
+      { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    let out = '';
+    const onData = (chunk) => {
+      out += chunk.toString();
+      if (out.includes(`:${port}`)) {
+        resolve({
+          url: `http://127.0.0.1:${port}`,
+          close: () => child.kill(),
+        });
+      }
+    };
+    child.stdout.on('data', onData);
+    child.stderr.on('data', onData);
+    child.on('exit', (code) => reject(new Error(`dev server exited early (${code}): ${out}`)));
+  });
+}
+
+async function run() {
+  const srv = production
+    ? await startStaticServer(path.join(root, 'dist'))
+    : await startDevServer();
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const errors = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text());
+  });
+
+  try {
+    // 1. Direct entry into standalone combat stage (no title screen / extraction clutter)
+    await page.goto(srv.url, { waitUntil: 'networkidle' });
+    await virtualMouse(page);
+    await page.getByTestId('run-combat').waitFor({ state: 'visible', timeout: 10000 });
+    await page.waitForFunction(() => window.__combatSandboxDebug?.().assetsReady === true, null, {
+      timeout: 10000,
+    });
+
+    const initial = await page.evaluate(() => JSON.parse(window.render_game_to_text()));
+    assert.equal(initial.appMode, 'sandbox');
+    assert.equal(initial.scenarioId, 'p2r_opening');
+    assert.equal(initial.restrainedTorsoPush, true);
+    assert.equal(initial.combat.enemies.length, 2);
+
+    // 2. Open config drawer (F2), switch to firearms preset, add laser_sight mod, verify activeModLinks
+    await page.getByTestId('btn-toggle-drawer').click();
+    await page.getByTestId('sandbox-drawer').waitFor({ state: 'visible' });
+    await page.getByTestId('scenario-select').selectOption('firearms_parts');
+    await page.waitForFunction(
+      () => window.__combatSandboxDebug?.().scenarioId === 'firearms_parts',
+      null,
+      { timeout: 5000 },
+    );
+    const firearmsState = await page.evaluate(() => window.__combatSandboxDebug());
+    assert.ok(firearmsState.activeModLinks.length >= 2, 'firearms_parts must activate star mod links');
+    assert.equal(firearmsState.combat.hasLaser, true);
+
+    // 3. Apply and fight with virtual mouse lock, ADS + fire, verify ammo drops & telemetry works
+    await page.getByTestId('btn-apply-and-fight').click();
+    await page.waitForFunction(() => !!window.__fpsVirtualLock?.element, null, {
+      polling: 20,
+      timeout: 5000,
+    });
+    await page.evaluate(() => window.advanceTime(200));
+    await page.getByTestId('sandbox-telemetry').waitFor({ state: 'visible', timeout: 5000 });
+
+    const beforeFire = await page.evaluate(() => window.__combatSandboxDebug().combat);
+    const ammoBefore = beforeFire.ammo.mag;
+    await page.mouse.down({ button: 'right' });
+    await page.evaluate(() => window.advanceTime(400));
+    await fireMouse(page);
+    await page.evaluate(() => window.advanceTime(100));
+    await page.mouse.up({ button: 'right' });
+
+    const afterFire = await page.evaluate(() => window.__combatSandboxDebug().combat);
+    assert.equal(afterFire.stats.shotsFired, 1, 'should fire exactly 1 shot after ADS');
+    assert.equal(afterFire.ammo.mag, ammoBefore - 1, 'ammo should decrement by 1');
+
+    // 4. Same-seed instant restart (F4) restores full ammo & initial enemy state
+    await page.keyboard.press('F4');
+    await page.evaluate(() => window.advanceTime(100));
+    const afterRestart = await page.evaluate(() => window.__combatSandboxDebug().combat);
+    assert.equal(afterRestart.stats.shotsFired, 0);
+    assert.equal(afterRestart.ammo.mag, ammoBefore);
+
+    // 5. Switch to Melee Yard drill mode and verify 5-station yard works
+    await page.evaluate(() => window.__fpsVirtualLock?.exit());
+    await page.getByTestId('mode-drill').click();
+    await page.getByTestId('drill-select').selectOption('9');
+    await page.waitForFunction(
+      () => Boolean(window.__combatSandboxDebug?.().combat?.movement?.yard),
+      null,
+      { timeout: 5000 },
+    );
+    const yardState = await page.evaluate(() => window.__combatSandboxDebug());
+    assert.equal(yardState.appMode, 'drill');
+    assert.equal(yardState.drillMode, 9);
+    assert.ok(yardState.combat.movement.yard, 'MeleeYard HUD state should be active');
+
+    assert.deepEqual(errors, [], `Console/page errors detected: ${errors.join('; ')}`);
+    console.log('combat-sandbox e2e passed:', {
+      production,
+      scenariosChecked: ['p2r_opening', 'firearms_parts', 'drill:yard'],
+      activeModLinks: firearmsState.activeModLinks,
+    });
+  } finally {
+    await browser.close();
+    srv.close();
+  }
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

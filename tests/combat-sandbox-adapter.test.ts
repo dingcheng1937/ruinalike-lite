@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  DRILL_MODES,
+  SANDBOX_SCENARIOS,
+  YARD_DRILL_INDEX,
+  buildDrillArena,
+  buildSandboxArena,
+  cloneScenario,
+  encodeScenarioJson,
+  parseScenarioJson,
+} from '../packages/modules/depth-combat/engine/combat-sandbox-adapter.ts';
+import {
+  ENEMY_SPECS,
+  ROGUELITE_ENEMY_SPECS,
+} from '../packages/modules/depth-combat/engine/fps-arena-engine.ts';
+
+test('all built-in sandbox scenarios build cleanly through startArena and step without error', () => {
+  assert.ok(SANDBOX_SCENARIOS.length >= 6);
+  for (const scenario of SANDBOX_SCENARIOS) {
+    const built = buildSandboxArena(scenario);
+    assert.equal(built.unplacedIds.length, 0, `Unplaced items in ${scenario.id}: ${built.unplacedIds}`);
+    assert.ok(built.arena.slots.length > 0, `${scenario.id} should have active weapon slots`);
+    assert.ok(built.arena.livingEnemies.length > 0, `${scenario.id} should spawn living enemies`);
+    for (let i = 0; i < 10; i++) built.arena.step(0.05);
+    assert.ok(built.arena.elapsedMs > 0);
+  }
+});
+
+test('star attachments auto-align to target weapons and activate real beltLinks', () => {
+  const scenario = cloneScenario(SANDBOX_SCENARIOS.find((s) => s.id === 'firearms_parts')!);
+  scenario.loadout.presetId = undefined;
+  scenario.loadout.weapons = [{ id: 'sls_pistol' }, { id: 'm870_shotgun' }, { id: 'combat_knife' }];
+  scenario.loadout.attachments = [
+    { modId: 'laser_sight', targetWeaponId: 'sls_pistol' },
+    { modId: 'stagger_muzzle', targetWeaponId: 'm870_shotgun' },
+    { modId: 'durable_grip', targetWeaponId: 'combat_knife' },
+  ];
+  const built = buildSandboxArena(scenario);
+  assert.equal(built.unplacedIds.length, 0, `Unexpected unplaced: ${built.unplacedIds.join(', ')}`);
+  assert.ok(built.board.beltLinks().length >= 3, 'all 3 star attachments must link in AttacheCaseBoard');
+  assert.ok(built.activeModLinks.length >= 3, 'FpsArenaEngine must resolve all active mod links');
+  assert.equal(built.arena.activeSpecs.sls_pistol.hasLaser, true);
+});
+
+test('sandbox ammo accounting strictly obeys single-source board conservation', () => {
+  const scenario = cloneScenario(SANDBOX_SCENARIOS.find((s) => s.id === 'p2r_crossbow_pistol')!);
+  scenario.loadout.weapons = [{ id: 'sls_pistol' }, { id: 'combat_knife' }];
+  scenario.loadout.ammo = { pistol_round: 4 };
+  scenario.loadout.fieldEquipment = false;
+  const built = buildSandboxArena(scenario);
+  const { arena } = built;
+
+  assert.equal(arena.activeWeapon.id, 'sls_pistol');
+  assert.equal(arena.activeAmmo?.mag, 4);
+  assert.equal(arena.activeAmmo?.reserve, 0);
+
+  arena.fireWeapon(arena.activeWeapon, [], { consumeResource: true });
+  const boardRounds = arena.board.placed
+    .filter((i) => i.id === 'pistol_round')
+    .reduce((sum, i) => sum + (i.count ?? 1), 0);
+  assert.equal(arena.activeAmmo?.mag, 3);
+  assert.equal(boardRounds, 3);
+});
+
+test('enemy multiplier overrides only affect the spawned instance and never mutate global specs', () => {
+  const origClassicHp = ENEMY_SPECS.infected.maxHp;
+  const origRogueSpeed = ROGUELITE_ENEMY_SPECS.infected.speed;
+  const origRogueWindup = ROGUELITE_ENEMY_SPECS.infected.windupMs;
+
+  const scenario = cloneScenario(SANDBOX_SCENARIOS[0]);
+  scenario.enemies = [
+    {
+      specId: 'infected',
+      source: 'roguelite',
+      distance: 6,
+      hpMult: 2,
+      speedMult: 1.5,
+      windupMult: 0.75,
+      stanceMult: 1.5,
+    },
+  ];
+  const built = buildSandboxArena(scenario);
+  const spawned = built.arena.enemies[0];
+  assert.equal(spawned.spec.maxHp, Math.round(ROGUELITE_ENEMY_SPECS.infected.maxHp * 2));
+  assert.equal(ENEMY_SPECS.infected.maxHp, origClassicHp);
+  assert.equal(ROGUELITE_ENEMY_SPECS.infected.speed, origRogueSpeed);
+  assert.equal(ROGUELITE_ENEMY_SPECS.infected.windupMs, origRogueWindup);
+});
+
+test('all 10 drill modes including 5-station MeleeYard build cleanly', () => {
+  assert.equal(DRILL_MODES.length, 10);
+  for (let mode = 0; mode < DRILL_MODES.length; mode++) {
+    const built = buildDrillArena(mode);
+    assert.ok(built.arena.slots.length > 0);
+    assert.ok(built.arena.livingEnemies.length > 0);
+    if (mode === YARD_DRILL_INDEX) {
+      assert.ok(built.yard);
+      assert.ok(built.arena.corridor?.yard);
+    }
+    built.arena.step(0.05);
+  }
+});
+
+test('scenario JSON serialization round-trips cleanly', () => {
+  const original = cloneScenario(SANDBOX_SCENARIOS[1]);
+  original.seed = 999;
+  original.restrainedTorsoPush = true;
+  const encoded = encodeScenarioJson(original);
+  const decoded = parseScenarioJson(encoded);
+  assert.equal(decoded.id, original.id);
+  assert.equal(decoded.seed, 999);
+  assert.equal(decoded.roomId, original.roomId);
+  assert.equal(decoded.restrainedTorsoPush, true);
+  assert.equal(decoded.enemies.length, original.enemies.length);
+  assert.deepEqual(decoded.loadout.ammo, original.loadout.ammo);
+});

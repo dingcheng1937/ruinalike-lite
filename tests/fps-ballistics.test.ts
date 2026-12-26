@@ -26,10 +26,10 @@ import {
   stepTargetStatus,
   worldToScreen,
 } from '../packages/modules/depth-combat/engine/fps-ballistics.ts';
-import { Re4ArenaEngine } from '../tools/combat-lab/re4-arena-engine.ts';
+import { Re4ArenaEngine } from '../packages/modules/depth-combat/engine/fps-arena-engine.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const gridRaw = fs.readFileSync(path.join(root, 'games/rpd-last-roll/grid-case.yaml'), 'utf8');
+const gridRaw = fs.readFileSync(path.join(root, 'tests/fixtures/combat-grid-case.yaml'), 'utf8');
 const catalog = GridCaseCatalogSchema.parse(yaml.load(gridRaw));
 
 test('worldToScreen and screenToWorld are inverse across ADS zoom levels', () => {
@@ -329,13 +329,12 @@ test('audio freeze redline: zero Web Audio API or volume/SFX controls in new 2D 
   const files = [
     'packages/modules/depth-combat/engine/fps-weapons.ts',
     'packages/modules/depth-combat/engine/fps-ballistics.ts',
+    'packages/modules/depth-combat/engine/combat-sandbox-adapter.ts',
     'packages/modules/depth-combat/components/hud/fps-sprite-collider.ts',
     'packages/modules/depth-combat/components/hud/fps-vfx.ts',
     'packages/modules/depth-combat/components/hud/fps-viewmodel.ts',
-    'tools/combat-lab/range-targets.ts',
-    'tools/combat-lab/RangeLab.vue',
-    'tools/combat-lab/re4-arena-engine.ts',
-    'tools/combat-lab/Re4Arena.vue',
+    'packages/modules/depth-combat/components/fps/CombatStageView.vue',
+    'apps/combat-sandbox/CombatSandboxApp.vue',
   ];
   const forbidden = /AudioContext|webkitAudioContext|createOscillator|optSfx|optVolume|TacticalAudio/;
   for (const rel of files) {

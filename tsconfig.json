@@ -14,11 +14,9 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["vite/client"],
     "paths": {
-      "@combat-art": ["./packages/modules/depth-combat/no-art.ts"],
+      "@combat-art": ["./packages/modules/depth-combat/components/hud/combat-art/base/index.ts"],
       "@schema/*": ["./packages/schema/*"],
-      "@core/*": ["./packages/core/*"],
-      "@modules/*": ["./packages/modules/*"],
-      "@games/*": ["./games/*"]
+      "@modules/*": ["./packages/modules/*"]
     }
   },
   "include": [
@@ -26,13 +24,6 @@
     "packages/**/*.d.ts",
     "packages/**/*.vue",
     "apps/**/*.ts",
-    "apps/**/*.vue",
-    "games/**/*.ts",
-    "games/rpd-last-roll/sprint/**/*.vue",
-    "tools/workbench/**/*.ts",
-    "tools/workbench/**/*.vue",
-    "tools/combat-lab/**/*.ts",
-    "tools/combat-lab/**/*.vue",
-    "vite.config.ts"
+    "apps/**/*.vue"
   ]
 }

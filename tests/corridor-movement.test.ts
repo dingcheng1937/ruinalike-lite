@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { FpsRunController } from '../packages/modules/depth-combat/engine/fps-run.ts';
-import { ENEMY_SPECS, PART_DRILL_THROWER } from '../packages/modules/depth-combat/engine/fps-arena-types.ts';
+import { AttacheCaseBoard } from '../packages/shared/case/engine/case-board.ts';
+import { startArena } from '../packages/modules/depth-combat/engine/corridor-adapter.ts';
+import { applyFpsRunPresetToBoard, createFpsRunCatalog } from '../packages/modules/depth-combat/engine/fps-run-catalog.ts';
+import { ENEMY_SPECS, PART_DRILL_THROWER, type ArenaWaveDef } from '../packages/modules/depth-combat/engine/fps-arena-types.ts';
 import { CORRIDOR_ROOMS, type CorridorRoomConfig } from '../packages/combat-core/corridor-rooms.ts';
 import {
   BAY,
@@ -358,13 +360,37 @@ test('200 seeds × 100 inputs stay between walls, solid boxes and a moving front
   }
 });
 
+function startPresetCorridor(seed: number, wave: ArenaWaveDef, room: CorridorRoomConfig) {
+  const grid = createFpsRunCatalog();
+  const board = new AttacheCaseBoard(grid);
+  applyFpsRunPresetToBoard(board, 'precision_exec');
+  board.tray = [];
+  board.rebuildOccupancy();
+  return startArena({
+    grid,
+    board,
+    wave,
+    room,
+    seed: seed ^ 0x473a,
+    corridorSeed: 42,
+    practice: true,
+    hp: 100,
+    maxHp: 100,
+    knife: 60,
+  });
+}
+
 function encounter(room: CorridorRoomConfig = CORRIDOR_ROOMS.narrow_corridor) {
-  const run = new FpsRunController(42);
-  run.nextWave = {
-    key: 'drill', label: '撤离测试', desc: '',
-    enemies: [6, 8].map(distance => ({ spec: PART_DRILL_THROWER, distance })),
-  };
-  const combat = run.startCombat('practice', room);
+  const combat = startPresetCorridor(
+    42,
+    {
+      key: 'drill',
+      label: '撤离测试',
+      desc: '',
+      enemies: [6, 8].map((distance) => ({ spec: PART_DRILL_THROWER, distance })),
+    },
+    room,
+  );
   for (const e of combat.enemies) e.restMs = 60000;
   return combat;
 }
@@ -480,10 +506,16 @@ test('backing up charges alert, crossing triggers immediate pursuit, return reta
 });
 
 function chase(seed: number) {
-  const run = new FpsRunController(seed);
-  run.nextWave = { key: 'drill', label: '追扑', desc: '',
-    enemies: [4, 5].map(distance => ({ spec: ENEMY_SPECS.infected, distance })) };
-  return run.startCombat('practice', CORRIDOR_ROOMS.narrow_corridor);
+  return startPresetCorridor(
+    seed,
+    {
+      key: 'drill',
+      label: '追扑',
+      desc: '',
+      enemies: [4, 5].map((distance) => ({ spec: ENEMY_SPECS.infected, distance })),
+    },
+    CORRIDOR_ROOMS.narrow_corridor,
+  );
 }
 
 test('pursuing melee can catch a continuously retreating player, without changing elite rage', () => {

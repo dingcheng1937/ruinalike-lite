@@ -36,7 +36,7 @@ export function turnMouse(page, dx, dy = 0) {
 // for precision shots since the sprite can move and the weapon can sway.
 export async function aimAt(page, point) {
   const delta = await page.evaluate(({x, y}) => {
-    const c = window.__fpsRunDebug().combat;
+    const c = (window.__combatSandboxDebug ?? window.__fpsRunDebug)().combat;
     const rect = window.__fpsVirtualLock.element.getBoundingClientRect();
     const scale = Math.min(rect.width / 1280, rect.height / 720) * c.camera.zoom;
     const focal = scale * 360 / Math.tan(29 * Math.PI / 180);

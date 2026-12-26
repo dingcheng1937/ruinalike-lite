@@ -1,9 +1,0 @@
-id: rpd_prologue
-title: 浣熊市警局 · 克莱尔表关 1F
-subtitle: 1998 年暴雨夜 · 1F 12 房间沉浸探索（克莱尔视角 · 入房演出 · 环境过渡 · 生存合成）
-theme: horror
-strictAssets: true
-modules:
-  - puzzle-lock
-  - item-combine
-  - status-resource

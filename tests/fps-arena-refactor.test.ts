@@ -88,22 +88,13 @@ test('arena report and lane helpers work deterministically as pure functions', (
   assert.equal(resolveEnemyLaneSide(engine.livingEnemies, undefined), 'center');
 });
 
-test('main depth-combat story module stays isolated from fps components and spectrum art', () => {
-  const indexSrc = fs.readFileSync(
-    path.join(root, 'packages/modules/depth-combat/index.ts'),
+test('CombatStageView stays decoupled from roguelite, FieldKit, and exploration core', () => {
+  const stageSrc = fs.readFileSync(
+    path.join(root, 'packages/modules/depth-combat/components/fps/CombatStageView.vue'),
     'utf8',
   );
-  const hudSrc = fs.readFileSync(
-    path.join(root, 'packages/modules/depth-combat/components/hud/HudView.vue'),
-    'utf8',
-  );
-  for (const [label, src] of [
-    ['depth-combat/index.ts', indexSrc],
-    ['HudView.vue', hudSrc],
-  ]) {
-    assert.ok(!src.includes('components/fps/'), `${label} must not import components/fps/`);
-    assert.ok(!src.includes('SpectrumRunView'), `${label} must not import SpectrumRunView`);
-    assert.ok(!src.includes('combat-art/spectrum'), `${label} must not import spectrum art pack`);
+  for (const forbidden of ['FpsRunController', 'FieldKit', 'spectrum-profile', '@core/', 'games/']) {
+    assert.ok(!stageSrc.includes(forbidden), `CombatStageView.vue must not depend on ${forbidden}`);
   }
 });
 
@@ -114,11 +105,9 @@ test('zero-audio redline allows only default-muted procedural placeholder SFX', 
   assert.ok(!/\.(mp3|wav|ogg)\b/i.test(sfxSrc) && !/<audio\b/i.test(sfxSrc), 'no static audio files allowed');
 
   const targets = [
-    ...listFilesRecursive(path.join(root, 'apps/spectrum-breach')),
+    ...listFilesRecursive(path.join(root, 'apps/combat-sandbox')),
     ...listFilesRecursive(path.join(root, 'packages/modules/depth-combat/components/fps')),
-    path.join(root, 'packages/modules/depth-combat/engine/fps-arena-types.ts'),
-    path.join(root, 'packages/modules/depth-combat/engine/fps-arena-report.ts'),
-    path.join(root, 'packages/modules/depth-combat/engine/fps-arena-engine.ts'),
+    ...listFilesRecursive(path.join(root, 'packages/modules/depth-combat/engine')),
   ].filter(
     (f) =>
       /\.(ts|vue|js|mjs|html|css)$/.test(f) &&
@@ -132,11 +121,4 @@ test('zero-audio redline allows only default-muted procedural placeholder SFX', 
       assert.ok(!pat.test(content), `Audio API violation (${pat}) in ${path.relative(root, file)}`);
     }
   }
-});
-
-test('FpsRunLab.vue stays a thin wrapper delegating to SpectrumRunView', () => {
-  const labSrc = fs.readFileSync(path.join(root, 'tools/combat-lab/FpsRunLab.vue'), 'utf8');
-  const lines = labSrc.trim().split(/\r?\n/).length;
-  assert.ok(lines <= 20, `Expected FpsRunLab.vue <= 20 lines, got ${lines}`);
-  assert.ok(labSrc.includes('SpectrumRunView'));
 });

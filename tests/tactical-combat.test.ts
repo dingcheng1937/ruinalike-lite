@@ -4,7 +4,7 @@ import { TacticalPlayer, createEnemyAttack } from '../packages/combat-core/tacti
 import { strikeMotion } from '../packages/modules/depth-combat/components/fps/close-combat.ts';
 import { actionGeometry, BEND, FOLLOW, LIFT, REACH } from '../packages/modules/depth-combat/components/hud/action-frames.ts';
 import { CUT_HANDOFF_MS, enemyMotion, liftedWeaponPoint } from '../packages/modules/depth-combat/components/fps/enemy-motion.ts';
-import { loadingBayWave } from '../packages/modules/depth-combat/engine/fps-run.ts';
+import { loadingBayWave } from '../packages/modules/depth-combat/engine/corridor-adapter.ts';
 import { projectTacticalEnemy, projectTacticalGround, roomSurface } from '../packages/combat-space/tactical-projection.ts';
 import { FpsVfxPool } from '../packages/modules/depth-combat/components/hud/fps-vfx.ts';
 import {

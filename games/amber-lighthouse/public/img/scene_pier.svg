@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
-  <rect width="1280" height="720" fill="#0c1721"/>
-  <rect x="0" y="500" width="1280" height="220" fill="#12283a"/>
-  <rect x="80" y="420" width="1120" height="100" fill="#252c34"/>
-  <rect x="920" y="210" width="180" height="260" fill="#1b2631" stroke="#e5a93c" stroke-width="3"/>
-  <circle cx="300" cy="360" r="46" fill="#1f3242" stroke="#58c4dc" stroke-width="2"/>
-  <text x="640" y="120" text-anchor="middle" fill="#f3e6cf" font-size="32" font-family="sans-serif">雾港石堤 · 起雾的引桥与铁栅门</text>
-</svg>
