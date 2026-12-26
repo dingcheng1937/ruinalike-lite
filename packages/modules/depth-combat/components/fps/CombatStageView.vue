@@ -1013,7 +1013,8 @@ function emitTelemetryIfDue(c: FpsArenaEngine, now: number): void {
   if (now - lastTelemetryEmit < 66) return;
   lastTelemetryEmit = now;
 
-  const nearest = [...c.livingEnemies].sort((a, b) => a.distance - b.distance)[0];
+  const nearest = c.livingEnemies.reduce<(typeof c.enemies)[number] | undefined>(
+    (best, enemy) => !best || enemy.distance < best.distance ? enemy : best, undefined);
   emit('telemetry', {
     fps: measuredFps,
     elapsedSec: Number((c.elapsedMs / 1000).toFixed(2)),
@@ -1866,6 +1867,7 @@ function getCombatDebugState() {
     resolution: [worldSpriteCanvas?.width, worldSpriteCanvas?.height],
     postFxActive: Boolean(fpsCanvasEl.value && renderStyle.value !== 'realistic'),
     combat: {
+      elapsedMs: c.elapsedMs,
       outcome: c.outcome,
       interaction: c.interaction ? { kind: c.interaction.kind, ms: c.interaction.ms } : null,
       cover: c.corridor?.boxes.map((b) => [b.bay, c.corridor!.integrity(b.bay)]),
@@ -2083,6 +2085,13 @@ onUnmounted(() => {
 });
 
 defineExpose({
+  refreshResources() {
+    cancelReload(aim);
+    aim.mana = 100;
+    aim.heat = 0;
+    aim.overheated = false;
+    uiTick.value++;
+  },
   getCombatDebugState,
   advanceTime,
   togglePause: toggleTacticalPause,

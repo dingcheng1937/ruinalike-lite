@@ -84,6 +84,28 @@ test('last armour-piercing bolt leaves an empty chamber and R loads standard bol
   }
 });
 
+test('refill restores spent grid stacks exactly once and preserves the encounter', () => {
+  const scenario = cloneScenario(SANDBOX_SCENARIOS.find(s => s.id === 'firearms_parts')!);
+  const { arena, refill } = buildSandboxArena(scenario);
+  const original = arena.countGridAmmo('pistol_round');
+  const target = arena.frontEnemy;
+  for (const index of [0, 1]) {
+    arena.selectSlot(index);
+    while (arena.activeAmmo?.mag) arena.fireWeapon(arena.activeWeapon, []);
+  }
+  assert.equal(arena.countGridAmmo('pistol_round'), 0);
+  refill();
+  refill();
+  assert.equal(arena.frontEnemy, target);
+  assert.equal(arena.countGridAmmo('pistol_round'), original);
+  assert.equal(arena.ammoPools.sls_pistol.mag + arena.ammoPools.vector_smg.mag, original);
+  assert.equal(arena.activeAmmo?.reserve, 0);
+  const empty = buildSandboxArena(SANDBOX_SCENARIOS.find(s => s.id === 'unarmed')!);
+  empty.refill();
+  assert.equal(empty.arena.unarmed, true);
+  assert.equal(empty.arena.board.placed.length, 0);
+});
+
 test('star attachments auto-align to target weapons and activate real beltLinks', () => {
   const scenario = cloneScenario(SANDBOX_SCENARIOS.find((s) => s.id === 'firearms_parts')!);
   scenario.loadout.presetId = undefined;

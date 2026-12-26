@@ -534,13 +534,28 @@ export class FpsArenaEngine {
         if (left <= 0) return;
       }
     }
-    if (left > 0) {
+    while (left > 0) {
       const res = this.board.autoPlaceInBoard(ammoId);
-      if (res.ok && res.uid) {
-        const added = this.board.placed.find((i) => i.uid === res.uid);
-        if (added) added.count = Math.min(cap, left);
-      }
+      if (!res.ok || !res.uid) break;
+      const added = this.board.placed.find((i) => i.uid === res.uid);
+      if (!added) break;
+      added.count = Math.min(cap, left);
+      left -= added.count;
     }
+  }
+
+  /** Practice only. Loaded rounds are included in the physical grid totals. */
+  restockGridAmmo(targets: ReadonlyMap<FpsCaseAmmoId, number>): void {
+    if (this.ammoMode !== 'grid') return;
+    for (const [id, count] of targets) {
+      this.refundGridAmmo(id, count - this.countGridAmmo(id));
+    }
+    // Reallocate shared reserves once, including a formerly empty crossbow.
+    for (const pool of Object.values(this.ammoPools)) pool.mag = 0;
+    this.syncFromBoard();
+    for (const pool of Object.values(this.ammoPools)) pool.mag = pool.magMax;
+    this.syncGridAmmoPools();
+    this.halfReload.clear();
   }
 
   private getPoolKey(weapon: FpsWeaponSpec): string | null {

@@ -86,6 +86,7 @@ export interface SandboxBoardBuildResult {
 }
 
 export interface SandboxArenaBuildResult extends SandboxBoardBuildResult {
+  refill: () => void;
   arena: FpsArenaEngine;
   wave: ArenaWaveDef;
   room?: CorridorRoomConfig;
@@ -93,6 +94,7 @@ export interface SandboxArenaBuildResult extends SandboxBoardBuildResult {
 }
 
 export interface DrillArenaBuildResult {
+  refill: () => void;
   arena: FpsArenaEngine;
   wave: ArenaWaveDef;
   room?: CorridorRoomConfig;
@@ -336,7 +338,7 @@ export const SANDBOX_SCENARIOS: readonly SandboxScenarioConfig[] = [
     id: 'elemental_scifi',
     name: '科幻与元素联携',
     tag: '高阶构筑',
-    desc: '宽大厅对抗盾卫 + 再生体 + 投掷手，携带轨炮/激光/凛冬冰霜/炽炎法典/风暴法杖，测试蓄力穿甲与元素反应。',
+    desc: '宽大厅对抗盾卫、再生体和投掷手。携带轨炮、凛冬冰霜、炽炎法典、风暴法杖和制式小刀，测试蓄力穿甲与元素反应。',
     seed: 9,
     roomId: 'wide_hall',
     mutator: 'wet_conduit',
@@ -618,6 +620,26 @@ export function buildSandboxBoard(
   };
 }
 
+// Capture only the starting limits. All live quantities stay on the arena/board.
+function practiceRefill(arena: FpsArenaEngine) {
+  const ammo = new Map(SANDBOX_AMMO_IDS.map(id => [id, arena.countGridAmmo(id)]));
+  const startingKnife = arena.knifeReserve;
+  const durability = new Map(arena.board.placed.map(item => [item.uid, item.durability]));
+  return () => {
+    if (arena.outcome) return;
+    arena.hp = arena.maxHp;
+    arena.stamina = arena.maxStamina;
+    for (const item of arena.board.placed) {
+      const limit = durability.get(item.uid);
+      if (limit !== undefined) item.durability = limit;
+      else if (item.id === 'hand_axe' || item.id === 'steel_pipe') item.durability = 60;
+      else if (item.id === 'simple_knife') item.durability = 36;
+    }
+    arena.knifeReserve = arena.fieldEquipment ? arena.blade?.durability ?? startingKnife : startingKnife;
+    arena.restockGridAmmo(ammo);
+  };
+}
+
 export function buildSandboxArena(
   scenario: SandboxScenarioConfig,
   catalogOverride?: GridCaseCatalog,
@@ -666,6 +688,7 @@ export function buildSandboxArena(
 
   return {
     ...built,
+    refill: practiceRefill(arena),
     arena,
     wave,
     room,
@@ -787,6 +810,7 @@ export function buildDrillArena(
     mode === 2 ? 'grab-only' : mode === 1 || mode === LAST_GUARD_DRILL_INDEX ? 'slash-heavy' : undefined;
 
   return {
+    refill: practiceRefill(arena),
     arena,
     wave,
     room,

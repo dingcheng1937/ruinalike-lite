@@ -149,6 +149,7 @@ const drillRoomId = ref<CorridorRoomId | ''>(
 const drillMeleeKit = ref(initialMeleeKit);
 
 const activeArena = shallowRef<FpsArenaEngine>(null as unknown as FpsArenaEngine);
+let refillArena: () => void;
 const activeWaveLabel = ref('');
 const activeRoomConfig = shallowRef<CorridorRoomConfig | undefined>(undefined);
 const activeRoomId = ref<CorridorRoomId | undefined>(undefined);
@@ -192,6 +193,8 @@ function launchSandbox(keepDrawer = false): void {
   activeYard.value = undefined;
   activeEnemyClamp.value = undefined;
   const built = buildSandboxArena(scenario.value, catalogRef);
+  refillArena = built.refill;
+  telemetry.value = null;
   activeArena.value = built.arena;
   activeWaveLabel.value = built.wave.label;
   activeRoomConfig.value = built.room;
@@ -224,11 +227,14 @@ function launchDrill(mode = drillMode.value, station = 0, keepResources = false)
       : undefined;
   const built = buildDrillArena(mode, {
     station,
+    seed: Number.isInteger(initialSeedParam) && initialSeedParam > 0 ? initialSeedParam : undefined,
     roomId: drillRoomId.value || undefined,
     meleeKit: drillMeleeKit.value,
     catalog: createSandboxCatalog(7, 5),
     carryOver,
   });
+  refillArena = built.refill;
+  telemetry.value = null;
   for (const item of Object.values(built.arena.board.itemsById)) {
     item.icon = resolveSpectrumItemArt(item.id, item.name);
   }
@@ -258,16 +264,8 @@ function restartCurrent(newSeed = false): void {
 function refillResourcesInPlace(): void {
   const c = activeArena.value;
   if (!c || c.outcome) return;
-  c.hp = c.maxHp;
-  c.stamina = c.maxStamina;
-  if (!c.slots.some(slot => slot.key === 'unarmed')) c.knife = c.maxKnife;
-  for (const pool of Object.values(c.ammoPools)) {
-    pool.mag = pool.magMax;
-  }
-  for (const item of c.board.placed) {
-    if (item.durability !== undefined) item.durability = Math.max(item.durability, 30);
-  }
-  c.syncFromBoard();
+  refillArena();
+  stageRef.value?.refreshResources();
 }
 
 function selectScenarioPreset(id: string): void {

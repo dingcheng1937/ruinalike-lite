@@ -45,10 +45,9 @@ function startDevServer() {
   return new Promise((resolve, reject) => {
     const port = 5198;
     const child = spawn(
-      process.platform === 'win32' ? 'cmd.exe' : 'pnpm',
-      process.platform === 'win32'
-        ? ['/c', 'corepack', 'pnpm', 'dev', '--port', String(port), '--strictPort']
-        : ['dev', '--port', String(port), '--strictPort'],
+      process.execPath,
+      [path.join(root, 'node_modules/vite/bin/vite.js'), '--config', 'apps/combat-sandbox/vite.config.ts',
+        '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
       { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] },
     );
     let out = '';
@@ -229,6 +228,17 @@ async function run() {
     assert.equal(initial.scenarioId, 'p2r_opening');
     assert.equal(initial.restrainedTorsoPush, true);
     assert.equal(initial.combat.enemies.length, 2);
+    const snapshot = () => page.evaluate(() => window.__combatSandboxDebug());
+    const scenarios = await page.getByTestId('scenario-select').locator('option').evaluateAll(
+      options => options.map(option => option.value));
+    assert.ok(scenarios.length >= 7);
+    for (const id of scenarios) {
+      await page.getByTestId('scenario-select').selectOption(id);
+      const preset = await snapshot();
+      assert.equal(preset.scenarioId, id);
+      assert.ok(preset.combat.enemies.length > 0);
+      assert.deepEqual(preset.unplacedWarnings, []);
+    }
 
     // 2. Open config drawer (F2), switch to firearms preset, add laser_sight mod, verify activeModLinks
     await page.getByTestId('btn-toggle-drawer').click();
@@ -263,6 +273,25 @@ async function run() {
     const afterFire = await page.evaluate(() => window.__combatSandboxDebug().combat);
     assert.equal(afterFire.stats.shotsFired, 1, 'should fire exactly 1 shot after ADS');
     assert.equal(afterFire.ammo.mag, ammoBefore - 1, 'ammo should decrement by 1');
+    await page.keyboard.press('F3');
+    assert.equal((await snapshot()).telemetryOpen, false);
+    await page.keyboard.press('F3');
+    await page.keyboard.press('Tab');
+    await page.getByTestId('btn-refill').click();
+    assert.equal((await snapshot()).combat.ammo.mag, ammoBefore);
+    await page.getByTestId('run-hud-style-comic_ink').click();
+    await page.evaluate(() => window.advanceTime(50));
+    assert.equal((await snapshot()).postFxActive, true);
+    assert.equal((await snapshot()).combat.elapsedMs, afterFire.elapsedMs);
+    await page.getByTestId('run-hud-style-realistic').click();
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(() => !!window.__fpsVirtualLock.element);
+    await page.evaluate(() => window.__fpsVirtualLock.exit());
+    await page.evaluate(() => window.advanceTime(100));
+    assert.equal((await snapshot()).combat.elapsedMs, afterFire.elapsedMs);
+    await page.getByTestId('capture-mouse').click({ force: true });
+    await page.evaluate(() => window.advanceTime(50));
+    assert.ok((await snapshot()).combat.elapsedMs > afterFire.elapsedMs);
 
     // 4. Same-seed instant restart (F4) restores full ammo & initial enemy state
     await page.keyboard.press('F4');
@@ -274,6 +303,12 @@ async function run() {
     // 5. Switch to Melee Yard drill mode and verify 5-station yard works
     await page.evaluate(() => window.__fpsVirtualLock?.exit());
     await page.getByTestId('mode-drill').click();
+    for (let i = 0; i < 9; i++) {
+      await page.getByTestId('drill-select').selectOption(String(i));
+      const drill = await snapshot();
+      assert.equal(drill.drillMode, i);
+      assert.ok(drill.combat.enemies.length > 0);
+    }
     await page.getByTestId('drill-select').selectOption('9');
     await page.waitForFunction(
       () => Boolean(window.__combatSandboxDebug?.().combat?.movement?.yard),
@@ -329,7 +364,8 @@ async function run() {
     console.log('combat-sandbox e2e passed:', {
       production,
       weaponsChecked: 20,
-      scenariosChecked: ['p2r_opening', 'firearms_parts', 'drill:yard', 'unarmed'],
+      scenariosChecked: scenarios.length,
+      drillsChecked: 10,
       activeModLinks: firearmsState.activeModLinks,
     });
   } finally {
