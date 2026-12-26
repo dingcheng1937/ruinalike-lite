@@ -703,6 +703,11 @@ export class FpsArenaEngine {
       for(const i of this.board.placed){
         if(this.board.getDef(i)?.type!=='weapon')continue;
         const uid=links.find(l=>l.targetUid===i.uid)?.sourceUid;
+        // An already loaded bolt keeps its type. Empty crossbows prefer the
+        // armour-piercing stack, just like the shared grid weapon above.
+        if (i.id === 'crossbow' && !(this.ammoPools[i.uid]?.mag ?? i.loaded)) {
+          i.chamber = this.countGridAmmo('piercer') > 0 ? 'piercer' : 'bolt';
+        }
         specs[i.uid]=fieldWeapon(i,this.board.placed.find(j=>j.uid===uid)?.id);
       }
     }
@@ -1810,6 +1815,10 @@ export class FpsArenaEngine {
       pool.mag--;
       if (this.ammoMode === 'grid' && weapon.caseAmmoId) {
         this.consumeGridAmmo(weapon.caseAmmoId, 1);
+        if (weapon.id === 'crossbow' && weapon.caseAmmoId === 'piercer' && !this.countGridAmmo('piercer')) {
+          // Keep the empty magazine. Only R can move a normal bolt into it.
+          this.syncFromBoard();
+        }
       }
       return true;
     }

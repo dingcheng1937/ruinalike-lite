@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
+import { bowOffset, crossbowTension, manualCycleDelay } from '../packages/modules/depth-combat/engine/firearm-motion.ts';
 import { GridCaseCatalogSchema } from '../packages/schema/grid-case.ts';
 import {
   FPS_JUICE_PRESETS,
@@ -27,6 +28,22 @@ import {
   worldToScreen,
 } from '../packages/modules/depth-combat/engine/fps-ballistics.ts';
 import { Re4ArenaEngine } from '../tools/combat-lab/re4-arena-engine.ts';
+
+test('manual cycles follow weapon action and crossbow tension follows interrupted reload', () => {
+  assert.equal(manualCycleDelay('m14_dmr'), 0);
+  assert.equal(manualCycleDelay('m24_sniper'), .26);
+  assert.equal(manualCycleDelay('m870_shotgun'), .2);
+  const aim = { reloading: true, reloadDuration: 1.8, reloadTimer: .9 };
+  const mid = crossbowTension(false, aim);
+  assert.ok(mid > 0 && mid < 1);
+  assert.equal(crossbowTension(false, { ...aim, reloading: false }), 0);
+  assert.equal(crossbowTension(true, { ...aim, reloading: false }), 1);
+  for (const reloadTimer of [1.8, 1.35, .9, .45, .2, 0]) {
+    const frame = { ...aim, reloadTimer, adsProgress: 0 };
+    const catchY = 70 + 102 * crossbowTension(false, frame);
+    assert.ok(.5 + bowOffset(false, frame).y + catchY / 710 < 1, 'winding catch is on screen');
+  }
+});
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const gridRaw = fs.readFileSync(path.join(root, 'games/rpd-last-roll/grid-case.yaml'), 'utf8');

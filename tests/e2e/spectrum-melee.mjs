@@ -39,7 +39,9 @@ try {
   assert.equal(rifle.activeWeaponId, 'm24_sniper');
   await fireMouse(page);
   await page.mouse.up({ button: 'right' });
-  assert.equal((await step(0)).combat.ammo.mag, rifle.ammo.mag - 1);
+  const cycled = (await step(0)).combat;
+  assert.equal(cycled.ammo.mag, rifle.ammo.mag - 1);
+  assert.ok(cycled.cycleRemaining > 0);
   await press('5');
   const knife = (await step(140)).combat;
   assert.equal(knife.activeWeaponId, 'combat_knife');

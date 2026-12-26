@@ -82,6 +82,9 @@ export function playBattle(
   let ranged = long >= 0;
   if (near < 0) throw new Error('简易小刀未装入装备盘');
   a.selectSlot(ranged ? long : near);
+  // The trial switches to melee when its opening ammo type runs out. Players
+  // can choose to reload ordinary bolts instead, a different input policy.
+  const openingAmmo = a.activeWeapon.caseAmmoId;
 
   function interruptReload() {
     if (aim.reloading) log?.canceled.push(ms(a));
@@ -151,6 +154,7 @@ export function playBattle(
       return;
     }
     const ammo = a.activeAmmo;
+    const depleted = !ammo || (!ammo.mag && !ammo.reserve) || a.activeWeapon.caseAmmoId !== openingAmmo;
     // Same input rule in both arms. Leave the remaining ammo in the real kit.
     if (probe?.stopAfterTwo && room === 3 && ranged && shots.length >= 2) {
       probe.log.switchReason = '中庭射两箭后主动切刀';
@@ -160,13 +164,12 @@ export function playBattle(
     if (
       !ranged ||
       first.distance <= 2.2 ||
-      !ammo ||
-      (!ammo.mag && !ammo.reserve) ||
+      depleted ||
       !a.activeItem?.durability
     ) {
       if (log && ranged) {
         log.switchReason =
-          !ammo || (!ammo.mag && !ammo.reserve)
+          depleted
             ? '当前弹种耗尽'
             : !a.activeItem?.durability
               ? '武器耐久耗尽'

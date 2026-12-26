@@ -116,6 +116,7 @@ async function playExtraction(page, runDir, testCrossbow) {
           await step(520);
           const before = (await debug()).combat;
           assert.equal(before.activeWeaponId, 'crossbow');
+          assert.equal(before.ammoId, 'bolt');
           assert.deepEqual([before.ammo.mag, before.ammo.reserve, before.durability], [1, 2, 8]);
           await fireMouse(page);
           await step(100);
@@ -126,7 +127,12 @@ async function playExtraction(page, runDir, testCrossbow) {
           await shot('crossbow-fired');
           await step(700);
           await page.keyboard.press('KeyR');
-          await step(1900);
+          await step(900);
+          const winding = (await debug()).combat;
+          assert.ok(winding.reloading);
+          assert.deepEqual([winding.ammo.mag, winding.ammo.reserve], [0, 2]);
+          await shot('crossbow-winding');
+          await step(1000);
           const loaded = (await debug()).combat;
           assert.deepEqual([loaded.ammo.mag, loaded.ammo.reserve, loaded.durability], [1, 1, 7]);
           return;

@@ -3,7 +3,7 @@ import { SPECTRUM_RUN_WEAPONS } from '../../engine/fps-weapons';
 import { ImpactCamera, MeleeFeedback } from './melee-feedback';
 import MeleeHud from './MeleeHud.vue';
 import { strikeMotion } from './close-combat';
-import { FirearmMotion, firearmModel } from '../../engine/firearm-motion';
+import { FirearmMotion, firearmModel, manualCycleDelay } from '../../engine/firearm-motion';
 import { MOVE_LIMIT } from '../../../../combat-core/tactical';
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { CORRIDOR_ROOMS, LEAVE_MS, RETREAT_MS, type CorridorRoomConfig, type CorridorRoomId } from '../../../../combat-core/corridor-rooms';
@@ -1007,7 +1007,7 @@ function firePrimary(draw?:number): void {
   if (shared) {
     gun.shotFired();
     aim.vmKick = Math.min(48, w.recoilPitch * 1.4);
-    cycleRemaining = gun.model === 'm870' ? 0.2 : gun.model === 'm24' ? 0.26 : 0;
+    cycleRemaining = manualCycleDelay(w.id);
   }
 
   const pelletInputs: Array<{ enemyUid: string; part: Part; lx?: number; ly?: number; wx?: number; wy?: number }> = [];
@@ -1514,9 +1514,21 @@ const activeAmmoReadout = computed(() => {
   }
   if (w.resType === 'ammo') {
     const pool = c.activeAmmo;
+    const durability = c.activeItem?.durability;
+    let sub = pool ? `/ ${pool.reserve}` : '';
+    if (durability === 0) sub = '换武器或撤退修理';
+    else if (w.drawSeconds) {
+      const arrows = Math.min(durability ?? 0, (pool?.mag ?? 0) + (pool?.reserve ?? 0));
+      sub = `耐 ${durability ?? 0} · 可射 ${arrows} · 蓄力 ${Math.round(c.drawFraction * 100)}%`;
+    } else if (w.id === 'crossbow') {
+      const status = aim.reloading
+        ? `上弦 ${Math.round((1 - aim.reloadTimer / aim.reloadDuration) * 100)}%`
+        : pool?.mag ? '已上弦' : 'R 上弦';
+      sub = `${w.ap ? '破甲 · ' : ''}${status} · 耐 ${durability}`;
+    }
     return {
-      main: c.activeItem?.durability===0?'已损坏':pool ? String(pool.mag).padStart(2, '0') : '00',
-      sub:c.activeItem?.durability===0?'换武器或撤退修理':w.drawSeconds?'耐 '+(c.activeItem?.durability??0)+' · 可射 '+Math.min(c.activeItem?.durability??0,(pool?.mag??0)+(pool?.reserve??0))+' · 蓄力 '+Math.round(c.drawFraction*100)+'%':w.id==='crossbow'?(aim.reloading?'上弦 '+Math.round((1-aim.reloadTimer/aim.reloadDuration)*100)+'%':pool?.mag?'已上弦':'R 上弦')+' · 耐 '+c.activeItem?.durability:pool ? `/ ${pool.reserve}` : '',
+      main: durability === 0 ? '已损坏' : String(pool?.mag ?? 0).padStart(2, '0'),
+      sub,
       empty: !!pool && pool.mag <= 0,
     };
   }
@@ -2045,6 +2057,8 @@ onMounted(() => {
               backstepCooldown: c.tactical?.backstepCooldown ?? 0,
               slots: c.slots.map((s) => s.key),
               ammo: c.activeAmmo ? { ...c.activeAmmo } : null,
+              ammoId: c.activeWeapon.caseAmmoId,
+              cycleRemaining,
               activeWeaponId: c.activeWeapon.id,
               hasLaser: Boolean(c.activeWeapon.hasLaser),
               view: 'first_person',

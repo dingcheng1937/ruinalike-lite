@@ -78,6 +78,35 @@ test('shield estimates respect discrete bolt and direct shield rounding without 
     }
 });
 
+test('the last piercer leaves an empty crossbow and preserves the run-local bolt damage', () => {
+  const base = SPECTRUM_RUN_WEAPONS.crossbow;
+  const damage = base.damage + 7;
+  const run = new FpsRunController(17, undefined, undefined, {
+    mode: 'extraction',
+    weaponBases: { crossbow: { ...base, damage } },
+  });
+  run.board.placed = [];
+  run.board.rebuildOccupancy();
+  for (const id of ['crossbow', 'piercer', 'bolt']) assert.ok(run.board.autoPlaceInBoard(id).ok);
+  const a = run.startCombat();
+  assert.equal(a.activeWeapon.caseAmmoId, 'piercer');
+  assert.equal(a.activeWeapon.damage, piercerDamage(damage));
+  const wear = a.activeItem!.durability!;
+  a.fireWeapon(a.activeWeapon, []);
+  assert.equal(a.activeWeapon.caseAmmoId, 'bolt');
+  assert.equal(a.activeWeapon.damage, damage);
+  assert.equal(a.countGridAmmo('piercer'), 0);
+  assert.equal(a.activeAmmo!.mag, 0);
+  assert.equal(a.activeAmmo!.reserve, 1);
+  assert.equal(a.completeReload(), 1);
+  assert.equal(a.countGridAmmo('bolt'), 1);
+  a.fireWeapon(a.activeWeapon, []);
+  assert.equal(a.countGridAmmo('bolt'), 0);
+  assert.equal(a.activeItem!.durability, wear - 2);
+  assert.equal(a.canReload(), false);
+  assert.equal(SPECTRUM_RUN_WEAPONS.crossbow.damage, base.damage);
+});
+
 test('a run-local weapon base survives board resync with no leak to default or classic runs', () => {
   const base = SPECTRUM_RUN_WEAPONS.bow;
   const weaponBases = { bow: { ...base, damage: base.damage + 7 } };
