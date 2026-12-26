@@ -34,7 +34,10 @@ test('unarmed practice uses real punches, recovery and no phantom blade', () => 
   assert.equal(board.placed.length, 0);
   assert.equal(arena.activeWeapon.id, 'unarmed');
   assert.equal(arena.unarmed, true);
-  assert.equal(arena.canFinish, false);
+  assert.equal(arena.canFinish, true);
+  assert.equal(arena.proneFinish.kind, 'stomp');
+  assert.equal(arena.triggerExecute(), null);
+  assert.equal(arena.interaction, undefined, 'standing targets cannot be stomped');
   assert.equal(arena.triggerQuickKnife()[0].kind, 'safe');
   assert.equal(arena.stamina, 88);
   assert.deepEqual(arena.triggerQuickKnife(), []);
@@ -48,6 +51,85 @@ test('unarmed practice uses real punches, recovery and no phantom blade', () => 
   assert.equal(hp - foe.hp, hit.dmg);
   assert.equal(arena.knife, 0);
   assert.equal(foe.downMs, 0);
+});
+
+test('each melee finisher lands once at contact and keeps its tool through recovery', () => {
+  for (const [id, kind, cost] of [
+    ['unarmed', 'stomp', 0], ['combat_knife', 'knife', 18], ['simple_knife', 'knife', 4],
+    ['hand_axe', 'axe', 6], ['steel_pipe', 'pipe', 4],
+  ] as const) {
+    const scenario = cloneScenario(SANDBOX_SCENARIOS.find(s => s.id === 'unarmed')!);
+    if (id !== 'unarmed') scenario.loadout.weapons = [{ id, durability: cost }];
+    scenario.loadout.knife = cost;
+    const { arena } = buildSandboxArena(scenario);
+    const foe = arena.livingEnemies[0];
+    foe.proneMs = 2400;
+    const initialHp = foe.hp;
+    assert.equal(arena.triggerExecute(), null);
+    assert.equal(arena.interaction, undefined, 'a distant prone target stays out of reach');
+    foe.distance = 1.6;
+    assert.equal(arena.getProneFinishTarget(), foe);
+    assert.equal(arena.canFinish, true, id);
+    arena.triggerExecute();
+    const action = arena.interaction;
+    assert.equal(action?.kind, 'finish');
+    assert.equal(action.finish?.kind, kind);
+    arena.step(.409);
+    assert.equal(foe.hp, initialHp);
+    assert.equal(arena.knife, cost);
+    assert.equal(arena.triggerExecute(), null);
+    const events = arena.step(.002);
+    assert.equal(events.length, 1);
+    assert.ok(events[0].isProneFinish);
+    assert.ok(events[0].label.includes(action.finish.label));
+    assert.equal(initialHp - foe.hp, 96, '120 base damage with the corridor multiplier');
+    assert.equal(arena.knife, 0);
+    assert.equal(arena.interaction?.finish?.kind, kind);
+    arena.step(.45);
+    assert.equal(arena.interaction, undefined);
+    assert.equal(arena.stats.executions, 1);
+    assert.equal(arena.getProneFinishTarget(), null);
+    assert.equal(arena.proneFinish.kind, 'stomp');
+  }
+});
+
+test('finishing uses the selected field tool, and a broken tool falls back to a stomp', () => {
+  const scenario = cloneScenario(SANDBOX_SCENARIOS.find(s => s.id === 'p2r_opening')!);
+  scenario.loadout.weapons.push({ id: 'steel_pipe', durability: 1 });
+  const { arena } = buildSandboxArena(scenario);
+  const pipe = arena.slots.findIndex(s => s.weaponId === 'steel_pipe');
+  const knife = arena.slots.findIndex(s => s.weaponId === 'simple_knife');
+  arena.selectSlot(pipe);
+  const foe = arena.livingEnemies[0];
+  foe.distance = 1.6;
+  foe.lanePosition = arena.tactical!.position;
+  foe.hp = 300;
+  foe.proneMs = 2400;
+  arena.triggerExecute();
+  assert.equal(arena.interaction?.finish?.kind, 'pipe');
+  assert.equal(arena.selectSlot(knife), null);
+  arena.step(.85);
+  assert.equal(arena.knife, 0);
+  foe.proneMs = 2400;
+  arena.triggerExecute();
+  assert.equal(arena.interaction?.finish?.kind, 'stomp');
+  assert.match(arena.step(.85)[0].label, /踩踏/);
+  assert.equal(arena.knife, 0);
+  arena.selectSlot(knife);
+  assert.equal(arena.knife, 16);
+});
+
+test('low knife durability still blocks the stab without spending resources', () => {
+  const scenario = cloneScenario(SANDBOX_SCENARIOS.find(s => s.id === 'unarmed')!);
+  scenario.loadout.weapons = [{ id: 'simple_knife', durability: 3 }];
+  const { arena } = buildSandboxArena(scenario);
+  arena.livingEnemies[0].proneMs = 2400;
+  arena.livingEnemies[0].distance = 1.6;
+  assert.equal(arena.canFinish, false);
+  assert.match(arena.triggerExecute()!.label, /4 耐久/);
+  assert.equal(arena.interaction, undefined);
+  assert.equal(arena.knife, 3);
+  assert.equal(arena.stats.executions, 0);
 });
 
 test('field melee switches retain each tool and its remaining durability', () => {

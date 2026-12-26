@@ -376,7 +376,7 @@ export const SANDBOX_SCENARIOS: readonly SandboxScenarioConfig[] = [
     id: 'unarmed',
     name: '赤手空拳',
     tag: '徒手 1v1',
-    desc: '单人对练。左键或 V 出拳，空格格挡，精防后靠近按 F 反踢。徒手防御仍会损失生命。',
+    desc: '单人对练。左键或 V 出拳，空格格挡，精防后按 F 反踢，追上倒地的敌人再按 F 踩踏处决。徒手防御仍会损失生命。',
     seed: 17,
     roomId: 'narrow_corridor',
     restrainedTorsoPush: false,

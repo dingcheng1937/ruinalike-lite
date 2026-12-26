@@ -1,4 +1,5 @@
 import type { FpsArenaEngine } from '../../engine/fps-arena-engine.ts';
+import { EXECUTION_CONTACT_MS } from '../../engine/melee.ts';
 
 import { drawCondition, drawWrist } from './combat-instruments.ts';
 
@@ -43,6 +44,7 @@ function arm(
   scale: number,
   knife: boolean | 'axe' | 'pipe' | 'knife' = false,
   durability?: number,
+  gripTilt = -.13,
 ) {
   c.save();
   c.translate(x, y);
@@ -63,9 +65,9 @@ function arm(
       blade(c);
     } else {
       c.translate(-14, 0);
-      c.rotate(-.13);
+      c.rotate(gripTilt);
       drawMeleeTool(c,knife);
-      if (durability !== undefined) drawCondition(c, durability, tilt - .13);
+      if (durability !== undefined) drawCondition(c, durability, tilt + gripTilt);
     }
     c.restore();
   }
@@ -320,7 +322,7 @@ export function strikeMotion(action: FpsArenaEngine['interaction'], reduced = fa
   if (reduced || !action || (action.kind !== 'kick' && action.kind !== 'finish'))
     return { rush: 0, zoom: 1, x: 0, y: 0 };
   const kick = action.kind === 'kick';
-  const after = action.ms - (kick ? 220 : 410);
+  const after = action.ms - EXECUTION_CONTACT_MS[action.kind];
   const wind = ease(1 + after / (kick ? 215 : 300));
   const rush = wind * (1 - ease(after / 125));
   const push = wind * (1 - ease(after / (kick ? 320 : 430)));
@@ -338,7 +340,7 @@ export function drawInteraction(
   engine: FpsArenaEngine,
   w: number,
   h: number,
-  shoulder?: { x: number; y: number },
+  anchor?: { x: number; y: number },
   reduced = false,
 ) {
   const a = engine.interaction!;
@@ -352,7 +354,7 @@ export function drawInteraction(
   const motion = strikeMotion(a, reduced);
   if (motion.rush > 0) {
     c.save();
-    c.translate(shoulder?.x ?? w / 2, h * (a.kind === 'kick' ? .48 : .64));
+    c.translate(anchor?.x ?? w / 2, h * (a.kind === 'kick' ? .48 : .64));
     c.scale(w, h);
     // Peripheral streaks lengthen as the camera closes on the target.
     for (let i = 0; i < 36; i++) {
@@ -367,7 +369,7 @@ export function drawInteraction(
     }
     c.restore();
   }
-  const originX = (shoulder?.x ?? w / 2) - motion.x * .35;
+  const originX = (anchor?.x ?? w / 2) - motion.x * .35;
   const originY = motion.y * .45;
   let cuff: { x: number; y: number; tilt: number } | undefined;
   c.translate(originX, originY);
@@ -377,19 +379,44 @@ export function drawInteraction(
     boot(c, 180 - 108 * k, 850 - 458 * k + Math.sin(Math.PI * k) * -48, k);
     arm(c, -290 - 82 * k, 755 - 200 * k, -1, 0.54, 1);
   } else if (a.kind === 'finish') {
-    const down = ease(t / 0.3) * (1 - ease((t - 0.72) / 0.28));
-    const thrust = ease((t - 0.29) / 0.19) * (1 - ease((t - 0.57) / 0.21));
-    arm(c, -280 + 184 * down, 820 - 318 * down, -1, -0.61, 1);
-    const x = 448 - 161 * down - 83 * thrust;
-    const y = 896 - 780 * down + 120 * thrust;
-    const tilt = -.75 + .61 * thrust;
-    arm(c, x, y, 1, tilt, 1.09, true);
-    cuff = { x: x - Math.sin(tilt)*117, y: y + Math.cos(tilt)*117, tilt };
+    const kind = (a.finish ?? engine.proneFinish).kind;
+    const contact = EXECUTION_CONTACT_MS.finish;
+    const targetY = Math.max(255, Math.min(655, (anchor?.y ?? h * .68) * 720 / h));
+    const lift = ease(a.ms / 250) * (1 - ease((a.ms - 585) / (a.duration - 585)));
+    const drive = ease((a.ms - 250) / (contact - 250)) * (1 - ease((a.ms - contact - 60) / 230));
+    if (kind === 'stomp') {
+      // Raise the knee first, then drive the boot down onto the prone sprite.
+      const raisedY = targetY - (reduced ? 90 : 185);
+      const y = 860 + (raisedY - 860) * lift + (targetY + 44 - raisedY) * drive;
+      boot(c, 204 - 135 * lift - 62 * drive, y, lift - .38 * drive);
+      arm(c, -285 - 74 * drive, 825 - 270 * lift, -1, .38, 1);
+    } else {
+      const knife = kind === 'knife';
+      const down = knife ? ease(t / 0.3) * (1 - ease((t - 0.72) / 0.28)) : lift;
+      arm(c, -280 + (knife ? 184 : 42) * down, 820 - 318 * down, -1, -0.61, 1);
+      let x: number, y: number, tilt: number;
+      if (knife) {
+        const thrust = ease((t - 0.29) / 0.19) * (1 - ease((t - 0.57) / 0.21));
+        x = 448 - 161 * down - 83 * thrust;
+        y = 896 - 780 * down + (targetY - 360) * thrust;
+        tilt = -.75 + .61 * thrust;
+        arm(c, x, y, 1, tilt, 1.09, true);
+      } else {
+        // Rotate the tool in the grip. The axe edge and pipe end have different offsets.
+        const axe = kind === 'axe';
+        const swing = -.38 - (axe ? 1.44 : 1.8) * drive;
+        x = 410 - 102 * lift - (axe ? 104 : 16) * drive;
+        y = 1100 - 867 * lift + (targetY - (axe ? 385 : 415)) * drive;
+        tilt = -.45 - .33 * lift + .23 * drive;
+        arm(c, x, y, 1, tilt, 1.09, kind, undefined, swing - tilt);
+      }
+      cuff = { x: x - Math.sin(tilt)*117, y: y + Math.cos(tilt)*117, tilt };
+    }
   } else {
     const pull = a.kind === 'grab' ? ease(t) : 1 - ease(t);
     const fight = a.kind === 'grab' ? Math.sin(a.ms * 0.043) * 5 + engine.struggleProgress * .48 : 0;
     // Brace the player's hands against the projected chest as the grab closes.
-    const chest = Math.max(340, Math.min(510, (shoulder?.y ?? h * .62) * 720 / h + 65));
+    const chest = Math.max(340, Math.min(510, (anchor?.y ?? h * .62) * 720 / h + 65));
     const handX = 300 - 224 * pull + fight;
     const handY = 876 + (chest - 876) * pull;
     for (const side of [-1, 1]) arm(c, side * handX, handY, side, -0.58, 1.1);

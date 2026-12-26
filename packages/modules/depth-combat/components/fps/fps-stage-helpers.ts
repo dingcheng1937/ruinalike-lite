@@ -65,6 +65,17 @@ export interface WorldEnemyLayout {
   height: number;
 }
 
+function headPosition(l: WorldEnemyLayout, spriteBank: SpriteAssetBank) {
+  const head = spriteBank.forEnemy(l.enemy.spec.id).getPartLocalCenter(l.sheet, l.pose, l.parts, 'head');
+  const rise = l.height * (1 - legY(head.lx / 160, head.ly / 300, l.stride, false, l.crouchDrop));
+  const angle = l.swayAngle * .08;
+  const dx = (head.lx / 160 - .5) * l.width;
+  return {
+    x: l.x + dx * Math.cos(angle) + rise * Math.sin(angle),
+    y: l.y - rise * Math.cos(angle) + dx * Math.sin(angle),
+  };
+}
+
 export interface WorldPropLayout {
   prop: ArenaEnvProp;
   x: number;
@@ -1152,8 +1163,11 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     vfx.drawShells(overlayCtx);
     if (engine.interaction) {
       const actor = layouts.find(l=>l.enemy===engine.interaction?.foe);
-      const shoulder = actor && worldToScreen(actor.x, actor.y - actor.height * .63, vp, cam);
-      drawInteraction(overlayCtx, engine, width, height, shoulder, ctx.reducedMotion);
+      const anchor = actor && (engine.interaction.kind === 'finish'
+        ? headPosition(actor, spriteBank)
+        : { x: actor.x, y: actor.y - actor.height * .63 });
+      drawInteraction(overlayCtx, engine, width, height,
+        anchor && worldToScreen(anchor.x, anchor.y, vp, cam), ctx.reducedMotion);
       return nextMuzzle;
     }
     if (ctx.firearm) {
@@ -1220,11 +1234,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       }
       const warn = alert > 0 && !e.downMs && !e.stunMs && !e.proneMs && !e.getupMs && !e.grabMissMs;
       if (warn || (corridor && l.hud.executable && !engine.outcome)) {
-        const head = spriteBank.forEnemy(l.enemy.spec.id).getPartLocalCenter(l.sheet, l.pose, l.parts, 'head');
-        const rise = l.height * (1 - legY(head.lx / 160, head.ly / 300, l.stride, false, l.crouchDrop));
-        const angle = l.swayAngle * .08;
-        const x = l.x + (head.lx / 160 - .5) * l.width * Math.cos(angle) + rise * Math.sin(angle);
-        const headY = l.y - rise * Math.cos(angle) + (head.lx / 160 - .5) * l.width * Math.sin(angle);
+        const { x, y: headY } = headPosition(l, spriteBank);
         const size = warn ? Math.max(.8, Math.min(1, l.height / 160)) : 1;
         const y = Math.max(cam.camY - height / (2 * scale) + 36, headY - l.height * .09 - 27 * size);
         if (warn && !l.hud.executable) {

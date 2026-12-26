@@ -309,8 +309,8 @@ function drillSnapshot(c: FpsArenaEngine) {
         ? 'F  踢开'
         : c.getProneFinishTarget()
           ? c.canFinish
-            ? 'F  处决'
-            : '处决需小刀 · 18 耐久'
+            ? `F  ${c.proneFinish.label}`
+            : `${c.proneFinish.label}需 ${c.proneFinish.cost} 耐久`
           : player.rearBlocked
             ? '已抵后墙'
             : player.frontBlocked
@@ -1869,7 +1869,9 @@ function getCombatDebugState() {
     combat: {
       elapsedMs: c.elapsedMs,
       outcome: c.outcome,
-      interaction: c.interaction ? { kind: c.interaction.kind, ms: c.interaction.ms } : null,
+      interaction: c.interaction
+        ? { kind: c.interaction.kind, ms: c.interaction.ms, finishKind: c.interaction.finish?.kind }
+        : null,
       cover: c.corridor?.boxes.map((b) => [b.bay, c.corridor!.integrity(b.bay)]),
       impact,
       drill: props.drill,
@@ -2412,7 +2414,7 @@ defineExpose({
           左键或 V 轻击，右键蓄力松开重击。匕首、钢管、短斧分别可打 1、2、3 人，轻击耗 14、18、24，重击耗 24–36、30–45、36–54。空格取消蓄力并举防，接招消耗 20，精防只需 5。
         </p>
         <p class="fr-desc">
-          WASD 行走，Shift + WASD 闪避，E 蹲伏，F 踢击或持刀处决。扑抓只能按 E 蹲避，被抓时连按 F 挣脱，停手后进度会回落。
+          WASD 行走，Shift + WASD 闪避，E 蹲伏，F 踢开失衡敌人。敌人倒地后靠近再按 F 用近战武器处决，徒手时踩踏。扑抓只能按 E 蹲避，被抓时连按 F 挣脱，停手后进度会回落。
         </p>
         <span v-if="hasShieldActive">护盾就绪</span>
         <span v-if="arena.mutator">{{ arena.mutator.name }}</span>

@@ -321,7 +321,7 @@ async function run() {
     assert.ok(yardState.combat.movement.yard, 'MeleeYard HUD state should be active');
 
     // Empty board, real input bindings and the same virtual lock as gun practice.
-    await page.goto(srv.url + '/?scenario=unarmed', { waitUntil: 'networkidle' });
+    await page.goto(srv.url + '/?scenario=unarmed&seed=17', { waitUntil: 'networkidle' });
     await virtualMouse(page);
     await page.waitForFunction(() => window.__combatSandboxDebug?.().assetsReady);
     await page.getByTestId('capture-mouse').click({ force: true });
@@ -344,6 +344,39 @@ async function run() {
     assert.equal(reset.knife, 0);
     assert.equal(reset.fistHand, undefined);
     assert.equal(reset.stamina, 100);
+
+    // Use the enemy's actual tell and follow the two distinct F interactions.
+    const advanceUntil = async (ready, description) => {
+      for (let i = 0; i < 48; i++) {
+        await page.evaluate(() => window.advanceTime(100));
+        const state = await combat();
+        if (ready(state)) return state;
+      }
+      assert.fail('Unarmed practice never reached ' + description);
+    };
+    await advanceUntil(c => c.enemies[0]?.parryWindow, 'the first parry window');
+    await page.keyboard.down('Space');
+    await advanceUntil(c => c.stats.parries === 1 && c.enemies[0]?.executable, 'a counter kick');
+    await page.keyboard.up('Space');
+    await page.keyboard.press('f');
+    assert.equal((await combat()).interaction?.kind, 'kick');
+    await advanceUntil(c => !c.interaction, 'the end of the kick');
+    await page.keyboard.down('w');
+    const prone = await advanceUntil(c => c.enemies[0]?.proneFinishable, 'a prone target');
+    await page.keyboard.up('w');
+    assert.match(prone.movement.notice, /踩踏/);
+    await page.keyboard.press('f');
+    await page.evaluate(() => window.advanceTime(200));
+    const stomp = await combat();
+    assert.equal(stomp.interaction?.kind, 'finish');
+    assert.equal(stomp.interaction.finishKind, 'stomp');
+    assert.equal(stomp.enemies[0].hp, prone.enemies[0].hp, 'no damage before foot contact');
+    const result = await advanceUntil(c => !c.interaction, 'the end of the stomp');
+    assert.equal(result.stats.executions, prone.stats.executions + 1);
+    assert.equal(result.stats.damageDealt - prone.stats.damageDealt, prone.enemies[0].hp);
+    assert.equal(result.enemies.length, 0);
+    assert.equal(result.knife, 0);
+    await page.keyboard.press('F4'); // Dismiss the cleared-room report before changing gear.
 
     await equip(page, ['combat_knife'], {}, 1.8, 2);
     for (let n = 0; n < 20 && !(await combat()).meleeTargets.length; n++) {

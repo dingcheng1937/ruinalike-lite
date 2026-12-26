@@ -2,15 +2,17 @@
 
 ## GOAL · 独立 2.5D 走廊战斗打磨（`D:\projects\COMBAT_FOCUS`）
 
-- **DONE · 2026-12-26 复验**　`3bbb4d9` 通过独立分支全部五项门禁，单测 143/143，生产回归覆盖 7 套预设、10 个演练和 20 件武器。虚拟锁补测打通徒手普防、精防与反踢。见[复验与后续计划](docs/combat-focus-next.md)和本机 `artifacts/reports/combat-focus-recheck/gate.md`。
+- **已定**　所有近战都能对倒地目标按 F 处决。小刀刺击、短斧下劈、钢管下砸，空手踩踏。
+- **DONE · 近战处决**　复用原反踢、目标筛选和处决时钟。类型检查、lint、146 项单测、构建和生产 E2E 通过。实战补测已核对四种动作及耐久结算，见本机 `artifacts/reports/melee-finish/gate.md`。
 - **已定**　仅完成独立战斗项目，徒手先行，再打磨持械、敌人与空间。核心乐趣留在基础手感试玩后讨论。
 - **已定**　复用 `startArena` → `FpsArenaEngine` → `CombatStageView` 与 `AttacheCaseBoard` 的弹药、配件结算。音频仅允许默认静音的程序化占位音。
 - **TODO · 建议优先 / Codex 高档**　统一 F2 和暂停页的抽屉入口。已复现松键后仍移动、举防或瞄准，暂停页打开配置恢复计时并锁鼠，演练 F2 无抽屉却失锁。
-- **TODO · 随后 / Codex 中档**　演练未传种子时实际为 42，调试快照为 17。修正记录来源，补测 F4 重开、失焦和徒手精防反踢，不改默认数值。
-- **TODO · 真人试玩**　[赤手空拳，种子 17](http://127.0.0.1:5178/?scenario=unarmed&seed=17) 验证原生锁鼠、出拳力度、精防与反踢。建议抽屉修复后再在同一敌群中对照持械手感。
+- **TODO · 随后 / Codex 中档**　演练未传种子时实际为 42，调试快照为 17。修正记录来源，补测 F4 重开、失焦和徒手普防与精防伤害差异，不改默认数值。
+- **TODO · 真人试玩**　[赤手空拳，种子 17](http://127.0.0.1:5178/?scenario=unarmed&seed=17) 验证原生锁鼠、出拳力度、精防反踢后追近再按 F 踩踏的节奏。建议抽屉修复后再在同一敌群中对照持械手感。
 
 ## DONE · 前期记录
 
+- **DONE · 2026-12-26 复验**　`3bbb4d9` 通过独立分支全部五项门禁，单测 143/143，生产回归覆盖 7 套预设、10 个演练和 20 件武器。虚拟锁补测打通徒手普防、精防与反踢。见[复验与后续计划](docs/combat-focus-next.md)和本机 `artifacts/reports/combat-focus-recheck/gate.md`。
 - **DONE · 平行工作树建分支与纯净战斗栈裁剪**　通过 `git worktree add -b combat-focus ../COMBAT_FOCUS` 在平行目录建独立战斗分支（主仓 `D:\projects\ruinalike-lite` 保持零改动）。将 `@combat-art` 基础图迁入 `packages/modules/depth-combat/components/hud/combat-art/base/`，从 `SpectrumRunView.vue` 抽离共用纯战斗舞台 `CombatStageView.vue`，新增纯 TS 快捷配装适配器 `combat-sandbox-adapter.ts` 与独立工作台 `apps/combat-sandbox/`（端口 `5178`，含 6 套打磨场景、自由武器/星标配件/敌群与倍率编排、9+1 专项演练与演武场、`F2/F3/F4` 效率热键与实时遥测）。
 - **DONE · 精防窗口时间轴统一**　`FpsArenaEngine` 暴露 `enemyPerfectWindowMs` / `attackWindupMs` 单一来源，HUD 预警条、弹反提示与武器闪光同步到实际判定，修正战术 260ms 窗口被 HUD 按 185ms 绘制导致约 75ms 晚按的问题；134 项单测、类型检查、lint、生产构建与战斗沙盒 E2E 全通过。
 - **DONE · P0 徒手**　空配装、左右拳交替、挥空回收、格挡与精防反馈。工作台和反馈定向测试 14 项、类型检查、开发 E2E 通过，已复核待机与出拳画面。
