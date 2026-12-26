@@ -20,6 +20,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Install browser
         run: pnpm exec playwright install --with-deps chromium
+      - name: Install FFmpeg for image fixture tests
+        run: sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Static gates
         run: |
           pnpm validate -- --all --strict
