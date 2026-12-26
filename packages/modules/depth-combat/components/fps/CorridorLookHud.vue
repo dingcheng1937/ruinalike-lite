@@ -27,9 +27,10 @@ const corridorKeys = computed(() => {
       <strong>{{ mode === 'lost' ? '鼠标已释放 · 已暂停' : yard ? '近战演武场' : '中央瞄准' }}</strong>
       <p v-if="yard">WASD 移动，左键轻击，按住右键蓄力后松开重击。<br>数字键换武器，Z / X 切换练习区。</p>
       <p v-else>
-        移动鼠标转头，<template v-if="!training">右键举枪或近战蓄力，</template>超过 45° 时 WASD
+        移动鼠标转头，<template v-if="!training && !$slots.controls">右键举枪或近战蓄力，</template>超过 45° 时 WASD
         随视角转向。
       </p>
+      <slot name="controls" />
       <button
         type="button"
         class="fr-primary-btn"

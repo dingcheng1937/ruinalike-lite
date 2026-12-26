@@ -13,6 +13,7 @@ import { MeleeYard, STATIONS } from '../../engine/melee-yard';
 import MeleeYardHud from './MeleeYardHud.vue';
 import MovementHud from './MovementHud.vue';
 import CorridorLookHud from './CorridorLookHud.vue';
+import ExtractionControls from './ExtractionControls.vue';
 import { useRelativeMouse } from './use-relative-mouse';
 import {
   buyMetaUpgrade,
@@ -291,6 +292,9 @@ let resizeObserver: ResizeObserver | null = null;
 let rafId = 0;
 let lastFrameTs = 0;
 let mouseDown = false;
+// Display only. A held physical button is not a valid trigger until a fresh
+// press after raising the weapon. Never pass this flag to combat or aiming.
+let archeryButtonHeld = false;
 let alternateDown = false;
 let lastShot: { x: number; y: number } | null = null;
 let rmbDown = false;
@@ -1525,6 +1529,40 @@ function tick(now: number): void {
 }
 
 // ---------- UI Readouts ----------
+const showFieldGuide = run.isExtractionMode && !presentation && !run.activePreset;
+const openingSlot = computed(() => {
+  void uiTick.value;
+  return mouseMode.value === 'idle' ? currentCombat()?.activeSlotIndex : undefined;
+});
+// The reticle follows the same raise, cooldown and draw state as onMouseDown / onMouseUp.
+// Never start a timer of our own or suggest a shot while another action is in progress.
+const archeryGuide = computed(() => {
+  void uiTick.value;
+  const c = currentCombat();
+  if (!showFieldGuide || run.stageIndex >= 2 || !c || c.outcome || c.interaction ||
+      c.activeSlot.kind !== 'weapon' || c.activeItem?.durability === 0 ||
+      c.tactical?.guardHeld || c.corridor?.dodging || knifeSlashTimer > 0 || kickTimer > 0) return;
+  const bow = !!c.activeWeapon.drawSeconds;
+  if (!bow && c.activeWeapon.id !== 'crossbow') return;
+  if (!bow && aim.reloading) {
+    return { label: '上弦中', progress: 1 - aim.reloadTimer / aim.reloadDuration };
+  }
+  const ammo = c.activeAmmo;
+  if (!ammo?.mag) {
+    if (!bow && ammo?.reserve) return { label: '按 R 上弦' };
+    return;
+  }
+  if (aim.fireCooldown > 0) return;
+  if (!weaponRaised(c)) {
+    if (c.stats.shotsFired) return;
+    return { label: canRaise(c) ? '瞄准中…' : '按住右键瞄准' };
+  }
+  if (archeryButtonHeld && !mouseDown) return { label: bow ? '松开左键，再按住拉弓' : '松开左键，再按发射' };
+  if (!bow) return c.stats.shotsFired ? undefined : { label: '左键发射' };
+  const progress = c.drawFraction;
+  if (!progress) return c.stats.shotsFired ? undefined : { label: '按住左键拉弓' };
+  return { label: progress >= 1 ? '满弓 · 松开放箭' : '拉弓中', progress };
+});
 const activeAmmoReadout = computed(() => {
   void uiTick.value;
   const c = currentCombat();
@@ -1537,14 +1575,17 @@ const activeAmmoReadout = computed(() => {
     const pool = c.activeAmmo;
     const durability = c.activeItem?.durability;
     let sub = pool ? `/ ${pool.reserve}` : '';
-    if (durability === 0) sub = '换武器或撤退修理';
+    if (durability === 0) sub = showFieldGuide ? '换武器 · 战后修理' : '换武器或撤退修理';
     else if (w.drawSeconds) {
       const arrows = Math.min(durability ?? 0, (pool?.mag ?? 0) + (pool?.reserve ?? 0));
-      sub = `耐 ${durability ?? 0} · 可射 ${arrows} · 蓄力 ${Math.round(c.drawFraction * 100)}%`;
+      const percent = showFieldGuide ? Math.floor(c.drawFraction * 100) : Math.round(c.drawFraction * 100);
+      sub = showFieldGuide && !arrows
+        ? '无木箭 · 按 V 近战'
+        : `耐 ${durability ?? 0} · 可射 ${arrows} · 蓄力 ${percent}%`;
     } else if (w.id === 'crossbow') {
       const status = aim.reloading
         ? `上弦 ${Math.round((1 - aim.reloadTimer / aim.reloadDuration) * 100)}%`
-        : pool?.mag ? '已上弦' : 'R 上弦';
+        : pool?.mag ? '已上弦' : showFieldGuide && !pool?.reserve ? '无弩矢 · 按 V 近战' : 'R 上弦';
       sub = `${w.ap ? '破甲 · ' : ''}${status} · 耐 ${durability}`;
     }
     return {
@@ -1707,6 +1748,7 @@ function onMouseDown(e: MouseEvent): void {
     return;
   }
   // A premature click must never turn into a queued burst when the gun rises.
+  archeryButtonHeld = showFieldGuide && (!!c.activeWeapon.drawSeconds || c.activeWeapon.id === 'crossbow');
   if (!weaponRaised(c)) return;
   if (e.shiftKey && c.activeWeapon.id === 'fire_tome') {
     alternateDown = true;
@@ -1744,6 +1786,7 @@ function onMouseDown(e: MouseEvent): void {
 }
 
 function onMouseUp(e: MouseEvent): void {
+  if (e.button === 0) archeryButtonHeld = false;
   if (!pointer.ready()) return;
   if (e.button === 0) {
     const c=currentCombat();
@@ -1888,6 +1931,7 @@ function onKeyUp(e: KeyboardEvent): void {
 
 function releaseCombatInputs(): void {
   deltaX = deltaY = 0;
+  archeryButtonHeld = false;
   meleeFeedback.cancel();
   const c = currentCombat();
   if (c?.corridor && c.tactical) {
@@ -2259,7 +2303,11 @@ onUnmounted(() => {
         :mode="mouseMode" :capture="pointer.capture" :result="roomResult" :lines="drillHud?.lines"
         :retry="() => startDrill(drillMode)" :combat="runActiveCombat" />
       <CorridorLookHud v-if="drillHud && !pauseCaseOpen && !runActiveCombat.outcome && (!presentation || !waitingForMouse)"
-        :yard="!!drillHud.yard" :mode="mouseMode" :yaw="drillHud.position.yaw" @capture="pointer.capture" />
+        :yard="!!drillHud.yard" :mode="mouseMode" :yaw="drillHud.position.yaw" @capture="pointer.capture">
+        <template v-if="showFieldGuide && showSupplyHints" #controls>
+          <ExtractionControls :combat="runActiveCombat" :opening-slot="openingSlot" @select="selectCombatSlot" />
+        </template>
+      </CorridorLookHud>
       <MeleeYardHud v-if="drillHud?.yard && !pauseCaseOpen" :state="drillHud.yard" />
       <MovementHud v-if="!presentation && drillHud && !drillHud.yard && !pauseCaseOpen && !partsResult" v-bind="drillHud" combat :class="{ bounded: practiceRoom }" />
       <template v-if="!presentation && !drillHud?.yard && practiceRoom && (roomId || battle) && drillHud?.lines && !pauseCaseOpen && !partsResult">
@@ -2359,6 +2407,14 @@ onUnmounted(() => {
       </aside>
       <MeleeHud v-if="drillHud && !pauseCaseOpen && !waitingForMouse && !runActiveCombat.outcome && !grabHud"
         :state="drillHud.melee" />
+      <div v-if="!pauseCaseOpen && !waitingForMouse && !grabHud && !drillHud?.grabWarning && archeryGuide"
+        class="fr-archery" data-testid="archery-guide" :class="{ full: archeryGuide.progress === 1 }">
+        <div v-if="archeryGuide.progress !== undefined" role="progressbar" :aria-label="archeryGuide.label"
+          :aria-valuenow="Math.floor(archeryGuide.progress * 100)">
+          <i :style="{ transform: 'scaleX(' + archeryGuide.progress + ')' }" />
+        </div>
+        <span>{{ archeryGuide.label }}</span>
+      </div>
       <footer v-if="!pauseCaseOpen && !runActiveCombat.outcome" class="fr-bottom">
         <span><template v-if="!drillHud">生命 {{ runActiveCombat.hp }}</template>
           <span v-if="runActiveCombat.unarmed" class="fr-unarmed">{{ runActiveCombat.blade ? '武器已损坏' : '赤手空拳' }} · 徒手防御会扣血</span>
@@ -2374,18 +2430,25 @@ onUnmounted(() => {
         @mousedown.stop @click="toggleTacticalPause">Tab 暂停</button>
 
       <div v-if="pauseCaseOpen" class="fr-modal-backdrop" @mousedown.stop>
-        <div class="fr-modal">
+        <div class="fr-modal" :class="{ 'fr-field-pause': showFieldGuide }">
           <h3>战术暂停 · {{ presentation?.wave.label ?? (drill ? drillModes[drillMode] : runNextWave.label) }}</h3>
-          <p v-if="presentation" class="fr-desc">鼠标转头，Q 回正，G 切换精度，T 重开。数字键换武器。清场后越过前方或后方的线并停留 {{ LEAVE_MS / 1000 }} 秒。</p>
-          <p v-else class="fr-desc">移动鼠标转头，准星固定在中央。举枪降低灵敏度，松开右键保持朝向。Q 回正，Esc 释放鼠标。超过 45° 时 WASD 随视角转向，已起步的闪避保持原方向。</p>
-          <p v-if="runActiveCombat.unarmed" class="fr-desc">左键或 V 交替出拳，每拳消耗 12 体力。空格格挡消耗 20，精防消耗 5。徒手防御仍会受伤，精防后可靠近按 F 反踢。</p>
-          <p v-if="runActiveCombat.fieldEquipment" class="fr-desc">弓按住左键蓄力，松开发射。弩按 R 上弦。匕首精防后左键反刺。数字键按本页顺序换装备。</p>
-          <p v-if="!presentation" class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
-          <p v-if="!runActiveCombat.unarmed" class="fr-desc">左键或 V 轻击，右键蓄力松开重击。匕首、钢管、短斧分别可打 1、2、3 人，轻击耗 14、18、24，重击耗 24–36、30–45、36–54。金色刻度表示目标，橙色挡线表示障碍，断线表示暂不能出手。收招前段不能防闪，后段可举防或闪避。空格取消蓄力并举防，接招消耗 20，精防只需 5。体力每秒恢复 10。</p>
-          <p class="fr-desc">WASD 行走，Shift + WASD 闪避，撞箱后按住方向绕行。E 蹲伏，F 踢开失衡敌人。靠近倒地目标再按 F 用近战武器处决，徒手时踩踏。红线标记最前排活敌，击退后可追击。</p>
-          <p v-if="practiceRoom" class="fr-desc">普通格挡后踉跄 0.8 秒，松开空格再按才能恢复防御。蹲躲抓抱可让敌人原地硬直 1 秒，不能踢飞。被抓后撤退计时暂停，挣脱后继续。</p>
-          <p class="fr-desc">精防后按敌人头顶的 F 踢开前方人群。扑抓只能按 E 蹲避，不能格挡或精防。被抓时快速连按 F 挣脱，停手后进度会回落，生命会持续减少。</p>
-          <p v-if="!drill && !battle" class="fr-desc">举枪后按住左键给轨炮蓄力，松开左键发射。Shift + 左键使用冰矛、蓄力陨石或强化激光。星杖举起扫过敌人后按左键齐射。</p>
+          <ExtractionControls v-if="showFieldGuide" :combat="runActiveCombat" />
+          <p v-if="showFieldGuide" class="fr-essentials">
+            WASD 移动，Shift + WASD 闪避。扑抓时按 E 蹲避，被抓后连按 F 挣脱。精防后按 F 反踢，靠近倒地敌人再按 F 处决。
+          </p>
+          <component :is="showFieldGuide ? 'details' : 'div'" :class="showFieldGuide ? 'fr-field-help' : 'fr-inline-help'">
+            <summary v-if="showFieldGuide">查看完整操作说明</summary>
+            <p v-if="presentation" class="fr-desc">鼠标转头，Q 回正，G 切换精度，T 重开。数字键换武器。清场后越过前方或后方的线并停留 {{ LEAVE_MS / 1000 }} 秒。</p>
+            <p v-else class="fr-desc">移动鼠标转头，准星固定在中央。举枪降低灵敏度，松开右键保持朝向。Q 回正，Esc 释放鼠标。超过 45° 时 WASD 随视角转向，已起步的闪避保持原方向。</p>
+            <p v-if="runActiveCombat.unarmed" class="fr-desc">左键或 V 交替出拳，每拳消耗 12 体力。空格格挡消耗 20，精防消耗 5。徒手防御仍会受伤，精防后可靠近按 F 反踢。</p>
+            <p v-if="runActiveCombat.fieldEquipment" class="fr-desc">弓按住左键蓄力，松开发射。弩按 R 上弦。匕首精防后左键反刺。数字键按本页顺序换装备。</p>
+            <p v-if="!presentation" class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
+            <p v-if="!runActiveCombat.unarmed" class="fr-desc">左键或 V 轻击，右键蓄力松开重击。匕首、钢管、短斧分别可打 1、2、3 人，轻击耗 14、18、24，重击耗 24–36、30–45、36–54。金色刻度表示目标，橙色挡线表示障碍，断线表示暂不能出手。收招前段不能防闪，后段可举防或闪避。空格取消蓄力并举防，接招消耗 20，精防只需 5。体力每秒恢复 10。</p>
+            <p class="fr-desc">WASD 行走，Shift + WASD 闪避，撞箱后按住方向绕行。E 蹲伏，F 踢开失衡敌人。靠近倒地目标再按 F 用近战武器处决，徒手时踩踏。红线标记最前排活敌，击退后可追击。</p>
+            <p v-if="practiceRoom" class="fr-desc">普通格挡后踉跄 0.8 秒，松开空格再按才能恢复防御。蹲躲抓抱可让敌人原地硬直 1 秒，不能踢飞。被抓后撤退计时暂停，挣脱后继续。</p>
+            <p class="fr-desc">精防后按敌人头顶的 F 踢开前方人群。扑抓只能按 E 蹲避，不能格挡或精防。被抓时快速连按 F 挣脱，停手后进度会回落，生命会持续减少。</p>
+            <p v-if="!drill && !battle" class="fr-desc">举枪后按住左键给轨炮蓄力，松开左键发射。Shift + 左键使用冰矛、蓄力陨石或强化激光。星杖举起扫过敌人后按左键齐射。</p>
+          </component>
           <span v-if="hasShieldActive">护盾就绪</span>
           <span v-if="runActiveCombat.mutator">{{ runActiveCombat.mutator.name }}</span>
           <div class="fr-top-actions" @mousedown.stop>
@@ -3077,6 +3140,29 @@ onUnmounted(() => {
 }
 .fr-stage { position: relative; width: 100%; height: 100%; overflow: hidden; cursor: none; background: #04060a; }
 .fr-stage.is-paused { cursor: default; }
+.fr-archery {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + clamp(54px, 10vh, 82px));
+  transform: translateX(-50%);
+  color: #b9fff0;
+  pointer-events: none;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  text-shadow: 0 1px 2px #000;
+}
+.fr-archery > div {
+  width: 110px;
+  height: 4px;
+  background: #0b1a22d9;
+  box-shadow: 0 0 0 1px #0b1a22, 0 0 0 2px #ddfff955;
+  margin: 0 auto 5px;
+}
+.fr-archery i { display: block; height: 100%; background: currentColor; }
+.fr-archery span { background: #06161fd6; padding: 2px 7px; border-radius: 3px; }
+.fr-archery.full { color: #ffcf74; }
+.fr-archery.full i { box-shadow: 0 0 7px #ffba4d; }
 .fr-fps-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .fr-pause {
   position: absolute; right: 18px; top: 12px; padding: 4px; background: none; border: 0;
@@ -3148,6 +3234,14 @@ onUnmounted(() => {
 .fr-ammo-num span { font-size: 11px; color: #94a3b8; margin-left: 4px; }
 .fr-modal-backdrop { position: absolute; inset: 0; background: rgba(2,6,23,0.72); z-index: 20; display: grid; place-items: center; }
 .fr-modal { width: min(600px, 90%); max-height: 90%; overflow: auto; box-sizing: border-box; background: #0f172a; border: 1px solid rgba(251,191,36,0.5); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.fr-inline-help { display: contents; }
+.fr-field-pause h3, .fr-field-pause .shortcuts, .fr-essentials { margin: 0; }
+.fr-essentials, .fr-field-help .fr-desc { font-size: 13px; line-height: 1.6; color: #cbd5e1; }
+.fr-field-help summary { color: #fcd34d; cursor: pointer; font-size: 13px; }
+.fr-field-help[open] summary { margin-bottom: 8px; }
+@media (max-height: 680px) {
+  .fr-field-pause { gap: 6px; padding: 12px; max-height: 96%; }
+}
 .fr-center-panel { width: 100%; height: 100%; display: grid; place-items: center; padding: 16px; box-sizing: border-box; overflow: auto; }
 .fr-report-wrap { width: min(920px, 100%); display: flex; flex-direction: column; gap: 12px; }
 .fr-report-wrap h2 { margin: 0; color: #fbbf24; font-size: 20px; }

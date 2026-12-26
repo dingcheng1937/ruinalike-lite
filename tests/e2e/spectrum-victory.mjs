@@ -123,14 +123,22 @@ async function playExtraction(page, runDir, testCrossbow) {
             await craft.click();
           }
           assert.equal(await equipped('crossbow').count(), 1);
+          const warning = page.getByTestId('kit-departure');
+          assert.match(await warning.innerText(), /短弩矢在主背包/);
+          assert.ok(await page.getByTestId('run-start-combat').isEnabled());
+          await shot('crossbow-stowed');
           assert.ok(await equipFromStorage('bolt'), 'three bolts must enter the equipped bags');
+          assert.equal(await warning.count(), 0);
           await shot('crossbow-kit');
           await click('run-start-combat');
           await page.waitForFunction(() => window.__fpsRunDebug().assetsReady);
-          await lockMouse(page);
           const slot = (await debug()).combat.slots.indexOf('crossbow');
           assert.ok(slot >= 0, 'crafted crossbow must be usable in room 2');
-          await page.keyboard.press('Digit' + (slot + 1));
+          const tips = await page.getByTestId('extraction-controls').innerText();
+          assert.match(tips, new RegExp((slot + 1) + '\\s+简易弩\\s+按住右键.*左键发射.*R 上弦'));
+          await click('opening-slot-' + (slot + 1));
+          assert.equal((await debug()).combat.activeWeaponId, 'crossbow');
+          await lockMouse(page);
           await page.mouse.down({ button: 'right' });
           await step(520);
           const before = (await debug()).combat;
@@ -143,17 +151,20 @@ async function playExtraction(page, runDir, testCrossbow) {
           await page.mouse.up({ button: 'right' });
           assert.equal(fired.stats.shotsFired, 1);
           assert.deepEqual([fired.ammo.mag, fired.ammo.reserve, fired.durability], [0, 2, 7]);
+          assert.match(await page.getByTestId('archery-guide').innerText(), /R 上弦/);
           await shot('crossbow-fired');
           await step(700);
           await page.keyboard.press('KeyR');
           await step(900);
           const winding = (await debug()).combat;
           assert.ok(winding.reloading);
+          assert.match(await page.getByTestId('archery-guide').innerText(), /上弦中/);
           assert.deepEqual([winding.ammo.mag, winding.ammo.reserve], [0, 2]);
           await shot('crossbow-winding');
           await step(1000);
           const loaded = (await debug()).combat;
           assert.deepEqual([loaded.ammo.mag, loaded.ammo.reserve, loaded.durability], [1, 1, 7]);
+          assert.equal(await page.getByTestId('archery-guide').count(), 0);
           return;
         }
       }

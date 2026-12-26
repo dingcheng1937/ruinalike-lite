@@ -9,6 +9,8 @@ export async function checkMetaProfile(browser, url) {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     const byId = (id) => page.getByTestId(id);
+    const step = (ms) => page.evaluate(t => window.advanceTime(t), ms);
+    const debug = () => page.evaluate(() => window.__fpsRunDebug());
     const click = (id) => byId(id).click({ timeout: 5000 });
     const metaKey = 'ruinalike_spectrum_meta_v2';
     const stored = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), metaKey);
@@ -30,18 +32,111 @@ export async function checkMetaProfile(browser, url) {
     assert.equal(unlocked, false);
     assert.equal(await byId('kit-open-stash').count(), 0);
     await click('run-quick-starter');
+    assert.equal(await byId('kit-departure').count(), 0);
     await click('run-start-combat');
     await byId('run-combat').waitFor();
     await page.waitForFunction(() => window.__fpsRunDebug().assetsReady);
+    const first = await debug();
+    const controls = byId('extraction-controls');
+    const bowKey = first.combat.slots.indexOf('bow') + 1;
+    assert.ok(bowKey > 0);
+    assert.match(await controls.innerText(), new RegExp(bowKey + '\\s+简易木弓\\s+按住右键.*按住左键.*松开左键放箭'));
+    const instructions = await controls.locator('.shortcut span').allInnerTexts();
+    const openingBow = byId('opening-slot-' + bowKey);
+    assert.equal(first.combat.activeWeaponId, 'simple_knife');
+    await openingBow.click();
+    assert.equal(await openingBow.getAttribute('aria-pressed'), 'true');
+    const chosen = (await debug()).combat;
+    assert.equal(chosen.activeWeaponId, 'bow');
+    assert.equal(chosen.stats.shotsFired, 0);
+    assert.equal(chosen.ammo.mag + chosen.ammo.reserve, 4);
+    assert.equal(chosen.hp, first.combat.hp);
     await lockMouse(page);
-    await page.evaluate(() => window.advanceTime(60000));
+    assert.equal(await controls.count(), 0);
+    await page.keyboard.press('Tab');
+    assert.deepEqual(await controls.locator('.shortcut span').allInnerTexts(), instructions);
+    assert.equal(await openingBow.count(), 0);
+    assert.equal(await byId('archery-guide').count(), 0);
+    await page.locator('.fr-field-help summary').click();
+    assert.ok(await page.locator('.fr-field-help').getByText(/移动鼠标转头/).isVisible());
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(() => !!window.__fpsVirtualLock.element);
+    await page.evaluate(() => {
+      for (let sec = 0; sec < 60 && !window.__fpsRunDebug().combat?.outcome; sec++) window.advanceTime(1000);
+    });
     await byId('run-ended').waitFor({ timeout: 10000 });
     assert.match(await byId('run-ended').innerText(), /首次成功撤离后解锁/);
     assert.equal(await page.locator('.fr-meta-inline').count(), 0);
+    const defeated = await debug();
     await click('run-restart');
     await byId('run-prep').waitFor();
     assert.equal(await byId('kit-open-stash').count(), 0);
-    await click('spectrum-exit-title');
+    const retry = await debug();
+    assert.equal(retry.seed, first.seed);
+    assert.equal(retry.latestReport, null);
+    assert.deepEqual(retry.record, defeated.record);
+
+    // Make the bow the first slot this time. Moving arrows is still a player decision.
+    for (const id of ['craft_bow', 'craft_arrow', 'craft_simple_knife']) {
+      await click('kit-recipes');
+      await click('run-craft-' + id);
+    }
+    const storedItem = (id) => byId('storage-grid').locator(`[data-item="${id}"]`);
+    for (const id of ['bow', 'simple_knife']) await storedItem(id).dblclick();
+    assert.ok(await byId('run-start-combat').isEnabled());
+    assert.match(await byId('kit-departure').innerText(), /木箭在主背包/);
+    await byId('kit-departure').getByRole('button', { name: '定位弹药' }).click();
+    assert.equal(await storedItem('arrow').count(), 1);
+    await click('run-equip');
+    assert.equal(await byId('kit-departure').count(), 0);
+    await click('run-start-combat');
+    assert.equal((await debug()).combat.slots[0], 'bow');
+    assert.match(await controls.innerText(), /1\s+简易木弓/);
+    await page.waitForFunction(() => window.__fpsRunDebug().assetsReady);
+    await step(0);
+    await lockMouse(page);
+    const guide = byId('archery-guide');
+    await step(40);
+    assert.match(await guide.innerText(), /按住右键瞄准/);
+    await page.mouse.down({ button: 'right' });
+    // Pressing too soon is not a queued arrow. Recover by releasing and pressing again.
+    await page.mouse.down();
+    await step(550);
+    assert.match(await guide.innerText(), /松开左键，再按住拉弓/);
+    assert.equal((await debug()).combat.draw, 0);
+    await page.mouse.up();
+    await step(40);
+    assert.equal((await debug()).combat.stats.shotsFired, 0);
+    assert.match(await guide.innerText(), /按住左键拉弓/);
+    for (let i = 0; i < 4; i++) {
+      await page.mouse.down();
+      await step(330);
+      const progress = Math.floor((await debug()).combat.draw * 100);
+      assert.ok(progress > 0 && progress < 100);
+      assert.equal(await guide.getByRole('progressbar').getAttribute('aria-valuenow'), String(progress));
+      await step(550);
+      assert.match(await guide.innerText(), /满弓.*松开放箭/);
+      await page.mouse.up();
+      await step(500);
+      assert.equal(await guide.count(), 0);
+    }
+    await page.mouse.up({ button: 'right' });
+    const empty = (await debug()).combat;
+    assert.equal(empty.ammo.mag + empty.ammo.reserve, 0);
+    assert.equal(empty.stats.shotsFired, 4);
+    await page.keyboard.press('Tab');
+    assert.match(await controls.innerText(), /没有可用木箭.*V 近战/);
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(() => !!window.__fpsVirtualLock.element);
+    await page.keyboard.press('KeyV');
+    await step(40);
+    const melee = (await debug()).combat;
+    assert.ok(melee.knifeSlashTimer > 0);
+    assert.equal(melee.durability, empty.durability);
+    assert.equal(melee.stats.shotsFired, empty.stats.shotsFired);
+
+    await page.keyboard.press('Tab');
+    await click('spectrum-pause-exit');
 
     // A v2 save can be the untouched result of a defeat. A returned item has a new UID.
     await loadLegacy(legacy);

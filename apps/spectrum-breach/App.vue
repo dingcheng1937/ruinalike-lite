@@ -140,9 +140,10 @@ function exitToTitle(): void {
             <p class="sb-kicker">SECTOR LOCKDOWN · SURVIVAL CRAFT × 5-ROOM EXTRACTION × 7×4 CASE</p>
             <h1 class="sb-heading">SPECTRUM BREACH</h1>
             <h2 class="sb-subheading">封锁异域 · 白手搜打撤战术 2.5D FPS</h2>
-            <p class="sb-lead">
-              从 2 个基础包与 6 件原始素材起步：亲手制作简易小刀、木弓与木箭，第 2 房解锁简易弩与破甲矢，打通第 2 房才获配仅 4 发子弹的稀缺手枪。在有限纵深走廊与高溢价黑市间权衡生存与带货，突破第 5 房守关战安全撤离。
+            <p class="sb-lead" v-if="!classicMode">
+              用手边的材料做出弓和刀，穿过五间封锁室。战利品可以在黑市换救命的补给，也可以留到撤离。击败第五房的守关者，决定带货回仓还是继续深入。
             </p>
+            <p class="sb-lead" v-else>选择起始配装，连续突破三场战斗。每一战的剩余生命、弹药和武器耐久会带入下一战。</p>
 
             <div class="sb-section">
               <div class="sb-section-head">
@@ -171,11 +172,11 @@ function exitToTitle(): void {
               <div v-if="!classicMode" class="sb-preset-grid" style="grid-template-columns: 1fr">
                 <div class="sb-preset-card is-active" data-testid="title-survival-overview">
                   <div class="sb-preset-top">
-                    <strong>白手求生 · 极简开局</strong>
+                  <strong>白手求生 · 第一房</strong>
                     <span>2 基础包 · 6 原始素材</span>
                   </div>
                   <p>
-                    开局零枪械、零星标配件与零爆炸机关：用铁片/布条/木板/绳子/木条束自制小刀、木弓与木箭迎战，后续逐房解锁简易弩、稀缺手枪、星标遗物与高溢价黑市易物。
+                  首次行动可选「一键制成并装备弓刀」，带上小刀、木弓和 4 支木箭。第二房能造弩，清场后可缴获手枪和 4 发子弹。
                   </p>
                 </div>
               </div>
@@ -296,7 +297,12 @@ function exitToTitle(): void {
 
             <div class="sb-panel">
               <h3>核心战斗要点</h3>
-              <ul class="sb-tips">
+              <ul v-if="!classicMode" class="sb-tips">
+                <li><strong>木弓</strong>　按住右键等准星出现，按住左键蓄力，松开左键放箭</li>
+                <li><strong>近战</strong>　左键轻击，空格格挡。精防后按 F 反踢</li>
+                <li><strong>扑抓</strong>　按 E 蹲避。被抓住后连按 F 挣脱</li>
+              </ul>
+              <ul v-else class="sb-tips">
                 <li><strong>举枪收束：</strong>按住右键，准星出现后左键射击。等准星收紧再打头或腿</li>
                 <li><strong>免费体术：</strong>踉跄后按 F 免费回旋踢，震退并撞晕周围敌人</li>
                 <li><strong>近战招式</strong>　左键或 V 轻击，右键蓄力松开重击。空格格挡或精防</li>
@@ -397,6 +403,7 @@ function exitToTitle(): void {
             <h4>键鼠操作速查</h4>
             <ul class="sb-keymap">
               <li><kbd>鼠标 / Q</kbd><span>锁定鼠标后转头，准星居中。Q 回正</span></li>
+              <li v-if="!classicMode"><kbd>木弓 / 弩</kbd><span>按住右键瞄准。弓按住左键蓄力，松开放箭。弩左键发射，按 R 上弦</span></li>
               <li><kbd>鼠标左键</kbd><span>近战轻击 / 举枪射击 / 击落飞斧 / 引爆机关</span></li>
               <li><kbd>鼠标右键</kbd><span>近战按住蓄力，松开重击。持枪时按住瞄准</span></li>
               <li><kbd>WASD</kbd><span>转头超过 45° 时方向随之转动 90°，贴箱半速绕行</span></li>
