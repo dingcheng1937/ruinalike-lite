@@ -3,20 +3,45 @@ import type { ArenaEnemy, ArenaEvent } from '../../engine/fps-arena-types.ts';
 
 type Attack = 'light' | 'thrust';
 type Pose = { pose: number; swayAngle: number; stride?: number };
+type Frame = Pose & { x: number; y: number; width: number; height: number; crouchDrop?: number };
+export type TrialSwing = {
+  tool: 'knife' | 'axe' | 'pipe' | 'fist';
+  heavy: boolean;
+  frames: readonly (Frame & { enemy: { uid: string } })[];
+};
+export type StrikeMark = {
+  tool: TrialSwing['tool'] | 'wood' | 'wall';
+  age: number;
+  heavy: boolean;
+  origin?: { x: number; y: number };
+};
 
 // Visual time only. Guard input, attack windows and simulation always use the arena clock.
 export class MeleeFeedback {
   weaponMs = 0;
   queued?: Attack;
-  readonly reactions = new Map<string, { ms: number; strikeMs?: number; headStrike?: boolean; pose?: Pose }>();
+  readonly reactions = new Map<string, {
+    ms: number; strikeMs?: number; headStrike?: boolean; pose?: Pose; frame?: Frame;
+  }>();
+  readonly wounds = new Map<string, StrikeMark>();
+  readonly fragments: (StrikeMark & { angle: number })[] = [];
 
   contact(events: readonly ArenaEvent[], reduced: boolean,
-    enemies: readonly Pick<ArenaEnemy, 'uid' | 'recentHitPart'>[] = []) {
-    if (reduced) return;
+    enemies: readonly Pick<ArenaEnemy, 'uid' | 'recentHitPart'>[] = [], swing?: TrialSwing) {
     for (const ev of events) {
       const parry = ev.kind === 'parry' && ev.hitSource !== 'axe';
       const ms = parry ? 110 : ev.meleeStopMs;
       if (!ms) continue;
+      if (swing && ev.isQuickKnife) {
+        if (ev.enemyUid && swing.tool !== 'fist') {
+          const origin = ev.wx !== undefined && ev.wy !== undefined ? { x: ev.wx, y: ev.wy } : undefined;
+          this.wounds.set(ev.enemyUid, { tool: swing.tool, heavy: swing.heavy, age: 0, origin });
+        } else if (ev.meleeObstacle) {
+          const { material, angle } = ev.meleeObstacle;
+          this.fragments.push({ tool: material, angle, heavy: swing.heavy, age: 0 });
+        }
+      }
+      if (reduced) continue;
       if (!parry) this.weaponMs = Math.max(this.weaponMs, ms);
       if (ev.enemyUid) {
         const strikeMs = ev.kind === 'hit' && ev.isQuickKnife ? ms : undefined;
@@ -24,7 +49,9 @@ export class MeleeFeedback {
         // still carry an old headshot from a previous attack.
         const headStrike = !!strikeMs && ev === events[0] &&
           enemies.find(e => e.uid === ev.enemyUid)?.recentHitPart === 'head';
-        this.reactions.set(ev.enemyUid, { ms, strikeMs, headStrike });
+        // Keep contact on the visible pose even if the hit just interrupted a wind-up.
+        const frame = swing?.frames.find(l => l.enemy.uid === ev.enemyUid);
+        this.reactions.set(ev.enemyUid, { ms, strikeMs, headStrike, frame });
       }
     }
   }
@@ -37,6 +64,8 @@ export class MeleeFeedback {
   reset() {
     this.cancel();
     this.reactions.clear();
+    this.wounds.clear();
+    this.fragments.length = 0;
   }
 
   advance(ms: number) {
@@ -45,6 +74,13 @@ export class MeleeFeedback {
     for (const [id, held] of this.reactions) {
       held.ms -= ms;
       if (held.ms <= 0) this.reactions.delete(id);
+    }
+    for (const [id, mark] of this.wounds) {
+      mark.age += ms;
+      if (mark.age >= 280) this.wounds.delete(id);
+    }
+    for (let i = this.fragments.length - 1; i >= 0; i--) {
+      if ((this.fragments[i].age += ms) >= 190) this.fragments.splice(i, 1);
     }
     return free;
   }
@@ -65,7 +101,27 @@ function noise(phase: number) {
 
 export class ImpactCamera {
   trauma = 0;
-  contact(events: readonly ArenaEvent[]) {
+  private jolt?: { time: number; force: number; side: number; drop: number };
+
+  reset() {
+    this.trauma = 0;
+    this.jolt = undefined;
+  }
+
+  contact(events: readonly ArenaEvent[], swing?: TrialSwing) {
+    if (swing && events.some(e => e.meleeStopMs)) {
+      // One impulse per swing, regardless of the number of bodies or crates.
+      const solid = !events.some(e => e.enemyUid);
+      const { tool, heavy } = swing;
+      const force = solid ? .5 : tool === 'fist' ? .32 : tool === 'knife' ? .62 : tool === 'pipe' ? .82 : 1;
+      this.jolt = {
+        time: 0, force: force * (heavy ? 1.26 : 1),
+        side: (solid ? -1 : 1) * (tool === 'knife' ? .52 : -1),
+        drop: tool === 'pipe' ? .24 : tool === 'axe' ? 1 : -.75,
+      };
+      this.trauma = Math.max(this.trauma, solid ? .25 : force * .55);
+      return;
+    }
     let impulse = 0;
     for (const e of events) {
       if (
@@ -86,14 +142,20 @@ export class ImpactCamera {
   }
 
   step(dt: number, nowMs: number, disabled: boolean, strength: number = camera.strength) {
-    this.trauma = disabled ? 0 : Math.max(0, this.trauma - dt * camera.decayPerSecond);
+    if (disabled) this.reset();
+    this.trauma = Math.max(0, this.trauma - dt * camera.decayPerSecond);
     const k = this.trauma ** 2 * Math.max(0, Math.min(1, strength));
     const phase = nowMs * 0.019;
-    if (!k) return { yaw: 0, pitch: 0, roll: 0 };
+    const jolt = this.jolt;
+    if (!jolt && !k) return { yaw: 0, pitch: 0, roll: 0 };
+    const t = jolt ? Math.min(1, (jolt.time += dt) / .16) : 1;
+    if (t >= 1) this.jolt = undefined;
+    const pulse = jolt ? jolt.force * Math.sin(3 * Math.PI * t) * (1 - t) ** 2 * strength : 0;
+    const side = pulse * (jolt?.side ?? 0);
     return {
-      yaw: k * noise(phase) * 2.3,
-      pitch: k * noise(phase + 34) * 2.8,
-      roll: k * noise(phase + 68) * camera.maxRollDeg,
+      yaw: k * noise(phase) * 2.3 + side * 2.4,
+      pitch: k * noise(phase + 34) * 2.8 + pulse * (jolt?.drop ?? 0) * 2.3,
+      roll: k * noise(phase + 68) * camera.maxRollDeg + side * 1.25,
     };
   }
 }

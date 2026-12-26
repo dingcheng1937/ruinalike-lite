@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { SPECTRUM_RUN_WEAPONS } from '../../engine/fps-weapons';
-import { ImpactCamera, MeleeFeedback } from './melee-feedback';
+import { ImpactCamera, MeleeFeedback, type TrialSwing } from './melee-feedback';
 import MeleeHud from './MeleeHud.vue';
 import { strikeMotion } from './close-combat';
 import { preloadIndustrialGear } from './industrial-gear';
@@ -11,6 +11,7 @@ import { CORRIDOR_ROOMS, LEAVE_MS, RETREAT_MS, type CorridorRoomConfig, type Cor
 import { LOOK_SENSITIVITY, movementSnapshot } from '../../../../combat-core/corridor-movement';
 import { DrillView } from './drill-view';
 import { MeleeYard, STATIONS } from '../../engine/melee-yard';
+import { meleeTrialWave, TRIAL_LOADOUT } from '../../engine/melee-trial';
 import MeleeYardHud from './MeleeYardHud.vue';
 import MovementHud from './MovementHud.vue';
 import CorridorLookHud from './CorridorLookHud.vue';
@@ -80,6 +81,7 @@ import {
   createFpsRunCatalog,
   diagnoseCaseAttachments,
   type FpsRunPresetId,
+  SURVIVAL_REPAIR_SPEC,
 } from '../../engine/fps-run-catalog';
 import {
   FpsRunController,
@@ -101,6 +103,7 @@ import {
   computeWorldProps,
   getWorldEnemyCenter,
   hitTestWorldAll,
+  sampleStab,
   renderFpsCombatCanvas,
   spawnArenaEventFeedback,
   type WorldPropLayout,
@@ -193,6 +196,7 @@ const record = ref<SavedRunRecord>(loadRecord());
 let impact: {source?: string; kind: string; side: string; height: string; timer: number} | undefined;
 let damageArc: { side: 'left' | 'center' | 'right'; timer: number } | undefined;
 let kickTimer = 0;
+let gripFatigue = 0;
 let knifeSlashTimer = 0;
 let meleeDuration = .2;
 let heavySwing = false;
@@ -208,11 +212,11 @@ const roomNames: Record<CorridorRoomId, string> = {
 const roomParam = new URLSearchParams(location.search).get('room');
 const roomId = props.drill && roomParam && Object.hasOwn(CORRIDOR_ROOMS, roomParam)
   ? roomParam as CorridorRoomId : undefined;
-const practiceRoom: CorridorRoomConfig | undefined = presentation?.room ?? props.battle?.arena.corridor?.room ?? (roomId && CORRIDOR_ROOMS[roomId]);
+const selectedRoom: CorridorRoomConfig | undefined = presentation?.room ?? props.battle?.arena.corridor?.room ?? (roomId && CORRIDOR_ROOMS[roomId]);
 const rearCanvas = ref<HTMLCanvasElement>();
 const roomResult = ref('');
 
-const drillModes = ['1v1 博弈','快劈重劈','扑抓脱困','后排飞斧','三敌控场','最后一挡','部位拆解','四枪实战','双敌逼近','近战演武场'];
+const drillModes = ['1v1 博弈','快劈重劈','扑抓脱困','后排飞斧','三敌控场','最后一挡','部位拆解','四枪实战','双敌逼近','近战演武场','近战试验 · 单挑','近战试验 · 三敌'];
 const YARD = 9;
 let yard: MeleeYard | undefined;
 let drillView: DrillView | undefined;
@@ -229,6 +233,7 @@ function drillSnapshot(c: FpsArenaEngine) {
     yard: player.yard?.snapshot(c),
     melee: {
       stamina: c.stamina, max: c.maxStamina, charge: c.meleeCharge,
+      trial: c.meleeTrial && c.activeWeapon.paradigm === 'melee', exhausted: c.meleeExhausted,
       warning: c.meleeWarning, guard: !!c.tactical?.guardHeld,
       result: meleeResult && c.elapsedMs < meleeResult.until ? meleeResult.text : '',
     },
@@ -248,10 +253,11 @@ function drillSnapshot(c: FpsArenaEngine) {
     frontFlash: c.frontEnemy ? player.frontFlash : 0,
     grabWarning: !c.interaction && !c.grabbedByUid && c.livingEnemies.some(e => e.chargeMs > 0 && e.tacticalAttack?.isGrab),
     boxes: player.boxes,
-    notice: c.interaction ? '' : c.getExecutionTarget() ? 'F  踢开' :
+    notice: c.meleeTrial && player.cleared ? '已清场 · T 重练 · Tab 选择练习' :
+      c.interaction ? '' : c.getExecutionTarget() ? 'F  踢开' :
       c.getProneFinishTarget() ? (c.canFinish
         ? `F  ${c.proneFinish.label}`
-        : `${c.proneFinish.label}需 ${c.proneFinish.cost} 耐久`) :
+        : c.finishWarning) :
       player.rearBlocked ? '已抵后墙' :
       player.frontBlocked ? '前排拦截 · 击退或击杀' :
       player.shelter ? (c.tactical?.aiming ? '探身中 · 松开右键缩回' :
@@ -266,6 +272,11 @@ const LAST_GUARD_DRILL = 5;
 const PARTS_DRILL = 6;
 const FIREARMS_DRILL = 7;
 const drillMode = ref(0);
+const DUEL_DRILL = 10;
+const COMBO_DRILL = 11;
+const trial = computed(() => props.drill && !presentation &&
+  (drillMode.value === DUEL_DRILL || drillMode.value === COMBO_DRILL));
+const practiceRoom = computed(() => selectedRoom ?? (trial.value ? CORRIDOR_ROOMS.wide_hall : undefined));
 const partsResult = ref('');
 const previousPartsResult = ref('');
 
@@ -424,12 +435,13 @@ function getCam(): FpsCamera {
   };
 }
 
-function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: number, fy: number): void {
-  meleeFeedback.contact(events, reducedMotion.matches, c.enemies);
-  if (!reducedMotion.matches) impactCamera.contact(events);
+function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: number, fy: number, swing?: TrialSwing): void {
+  meleeFeedback.contact(events, reducedMotion.matches, c.enemies, swing);
+  if (!reducedMotion.matches) impactCamera.contact(events, swing);
   for (const ev of events) {
     if (ev.enemyUid && (ev.kind === 'parry' || ev.kind === 'block')) {
-      meleeResult = { until: c.elapsedMs + 650, text: ev.kind === 'parry' ? '精防成功' : '格挡成功' };
+      const label = c.meleeTrial && ev.dmg && c.unarmed ? ev.label : ev.kind === 'parry' ? '精防成功' : '格挡成功';
+      meleeResult = { until: c.elapsedMs + 650, text: label };
     }
     if (ev.sfx) sfx.play(ev.sfx);
     if (ev.focusBoost) {
@@ -518,6 +530,13 @@ function startDrill(mode: number, station = 0, keep = false) {
     const inst = added[0] ?? run.board.tray.find((t) => t.id === id);
     if (inst) run.board.placeFromTray(inst.uid, x, y, 0);
   };
+  if (trial.value) {
+    for (const item of TRIAL_LOADOUT) put(...item);
+    run.board.rebuildOccupancy();
+    run.nextWave = meleeTrialWave(mode === COMBO_DRILL);
+    startRunCombat();
+    return;
+  }
   put('sls_pistol', 0, 0);
   if (mode === FIREARMS_DRILL || mode === LOADING_DRILL) {
     put('vector_smg', 2, 0);
@@ -614,7 +633,8 @@ function startRunCombat(): void {
   fistHand = -1;
   swingUnarmed = heavySwing = false;
   swingContact = 'miss';
-  impactCamera.trauma = 0;
+  impactCamera.reset();
+  gripFatigue = 0;
   kickTimer = 0;
   knifeSlashTimer = 0;
   meleeResult = undefined;
@@ -626,7 +646,8 @@ function startRunCombat(): void {
   releaseCombatInputs();
   lastShot = null;
   const magazines = lesson.value || inherited.value ? prologueMagazines(run.board) : undefined;
-  const combat = run.startCombat(props.drill ? 'practice' : 'run', yard?.room ?? practiceRoom, magazines);
+  const mode = trial.value ? 'melee-trial' : props.drill ? 'practice' : 'run';
+  const combat = run.startCombat(mode, yard?.room ?? practiceRoom.value, magazines);
   lesson.value?.selectWeapon(combat);
   inherited.value = false;
   yard?.install(combat);
@@ -855,16 +876,27 @@ function fireLockedMissiles(c: FpsArenaEngine): void {
   uiTick.value++;
 }
 
+function stabAim(c: FpsArenaEngine, layouts: ReturnType<typeof computeWorldEnemies>) {
+  if (!c.preciseStab) return;
+  const centre = screenToWorld(mouseX, mouseY, getViewport(), getCam());
+  return sampleStab(c, spriteBank, centre, { layouts, reactions: meleeFeedback.reactions });
+}
+
 function performKnifeAttack(c: FpsArenaEngine, mode: 'light' | 'thrust'): void {
   if (mode === 'light' && (c.meleeCharge || c.tactical?.guardHeld)) return;
   if (mode === 'light' && meleeFeedback.weaponMs > 0) {
-    meleeFeedback.queued ??= mode;
+    if (!c.meleeExhausted) meleeFeedback.queued ??= mode;
     return;
   }
   const action = c.meleeAction(mode);
   const punching = c.unarmed;
   const charge = c.meleeCharge;
-  const events = mode === 'thrust' ? c.releaseMeleeCharge() : c.triggerQuickKnife();
+  const frames = c.meleeTrial ? computeWorldEnemies(c, !juice.sway) : undefined;
+  const swing: TrialSwing | undefined = frames ? {
+    tool: punching ? 'fist' : c.meleeSpec.kind, heavy: mode === 'thrust', frames,
+  } : undefined;
+  const sample = frames ? stabAim(c, frames) : undefined;
+  const events = mode === 'thrust' ? c.releaseMeleeCharge(sample) : c.triggerQuickKnife('light', sample);
   if (!events.length) return;
   heavySwing = mode === 'thrust';
   meleeResult = heavySwing ? { until: c.elapsedMs + 500,
@@ -875,7 +907,7 @@ function performKnifeAttack(c: FpsArenaEngine, mode: 'light' | 'thrust'): void {
   if (punching) fistHand = fistHand === 1 ? -1 : 1;
   knifeSlashTimer = meleeDuration = punching ? .2 : action.recoveryMs / 1000;
   aim.vmKick = Math.max(aim.vmKick, mode === 'thrust' ? 24 : 15);
-  emitFeedback(c, events, FPS_WORLD_W / 2, FPS_WORLD_H / 2);
+  emitFeedback(c, events, sample?.hit?.wx ?? FPS_WORLD_W / 2, sample?.hit?.wy ?? FPS_WORLD_H / 2, swing);
   uiTick.value++;
   checkCombatEnd(c);
 }
@@ -883,6 +915,7 @@ function performKnifeAttack(c: FpsArenaEngine, mode: 'light' | 'thrust'): void {
 function canRaise(c: FpsArenaEngine): boolean {
   return rmbDown && !c.paused && !c.outcome && !aim.reloading && !c.grabbedByUid &&
     !c.corridor?.dodging && !c.tactical?.dashRemaining && !c.tactical?.guardHeld && !c.meleeCharge &&
+    !(c.meleeTrial && c.recoveringMelee) &&
     knifeSlashTimer <= 0 && kickTimer <= 0 && c.activeSlot.kind !== 'heal' &&
     c.activeWeapon.paradigm !== 'melee';
 }
@@ -906,9 +939,7 @@ function cancelTrigger(): void {
   lockScanCooldown = 0;
 }
 
-function selectCombatSlot(index: number): void {
-  const c = currentCombat();
-  if (!c || c.interaction || c.outcome || !c.slots[index] || index === c.activeSlotIndex) return;
+function resetWeaponInput(): void {
   cancelTrigger();
   interruptReload();
   aim.adsProgress = aim.focusProgress = 0;
@@ -918,8 +949,15 @@ function selectCombatSlot(index: number): void {
   aim.camY = FPS_WORLD_H / 2;
   aim.recoilPitch = aim.recoilYaw = 0;
   meleeFeedback.cancel();
+  gripFatigue = 0;
   meleeResult = undefined;
   knifeSlashTimer = 0;
+}
+
+function selectCombatSlot(index: number): void {
+  const c = currentCombat();
+  if (!c || c.interaction || c.outcome || !c.slots[index] || (index === c.activeSlotIndex && !c.holstered)) return;
+  resetWeaponInput();
   c.selectSlot(index);
   // A held gun sight carries across guns, but must never become a melee charge.
   if (c.activeWeapon.paradigm === 'melee') rmbDown = false;
@@ -1202,7 +1240,7 @@ function checkCombatEnd(c: FpsArenaEngine): void {
     }
     return;
   }
-  if (practiceRoom && (c.outcome === 'evacuated' || c.outcome === 'victory')) {
+  if (practiceRoom.value && (c.outcome === 'evacuated' || c.outcome === 'victory')) {
     pointer.release();
     roomResult.value = c.outcome === 'victory' ? '已通过房间'
       : '已撤退 · 残敌 ' + (c.buildBattleReport().remainingEnemies?.length ?? 0) + ' 人';
@@ -1499,7 +1537,7 @@ function tickFrame(now: number): void {
       }
       const heldBy = c.grabbedByUid;
       const simEvents = c.step(dt, rawDt);
-      if (practiceRoom && (c.outcome || c.corridor?.cleared)) checkCombatEnd(c);
+      if (practiceRoom.value && (c.outcome || c.corridor?.cleared)) checkCombatEnd(c);
       if (c.interaction) {
         releaseCombatInputs();
         impact = undefined;
@@ -1527,14 +1565,22 @@ function tickFrame(now: number): void {
     const usePostFx = renderStyle.value !== 'realistic';
 
     const cv = fpsCanvasEl.value;
+    if (c.meleeTrial) {
+      const goal = c.meleeExhausted ? 1 : 0;
+      const speed = rawDt / (goal ? .16 : .22);
+      gripFatigue = reducedMotion.matches ? goal
+        : gripFatigue + Math.max(-speed, Math.min(speed, goal - gripFatigue));
+    }
     if (cv) {
       // Rotate the complete frame together. Aiming neutralizes the effect before
       // firing, so it never enters movement, cover traces or inverse projection.
       const rotation = impactCamera.step(frameDt, now,
         reducedMotion.matches || rmbDown || weaponRaised(c) || pauseCaseOpen.value);
       const {yaw,pitch,roll} = rotation;
+      const margin = c.meleeTrial ? Math.min(.09, .018 * Math.abs(yaw) + .012 * Math.abs(pitch) + .034 * Math.abs(roll)) : 0;
       cv.style.transform = impactCamera.trauma > 0
-        ? 'perspective(100vh) rotateX('+pitch+'deg) rotateY('+yaw+'deg) rotateZ('+roll+'deg)'
+        ? (margin ? 'scale(' + (1 + margin) + ') ' : '') +
+          'perspective(100vh) rotateX('+pitch+'deg) rotateY('+yaw+'deg) rotateZ('+roll+'deg)'
         : '';
       if (c.corridor) {
         drillHud.value = drillSnapshot(c);
@@ -1588,8 +1634,10 @@ function tickFrame(now: number): void {
         kickTimer,
         knifeSlashTimer,
         reactions: meleeFeedback.reactions,
+        wounds: meleeFeedback.wounds,
+        fragments: meleeFeedback.fragments,
         meleePose: {
-          remaining: knifeSlashTimer / meleeDuration, contact: swingContact,
+          remaining: knifeSlashTimer / meleeDuration, contact: swingContact, fatigue: gripFatigue,
           heavy: heavySwing, charging: !!c.meleeCharge,
         },
         fists: showFists(c) ? { hand: fistHand, missed: swingContact === 'miss' } : undefined,
@@ -1616,7 +1664,7 @@ const openingSlot = computed(() => {
 const archeryGuide = computed(() => {
   void uiTick.value;
   const c = currentCombat();
-  if (!showFieldGuide || run.stageIndex >= 2 || !c || c.outcome || c.interaction ||
+  if ((!showFieldGuide && !trial.value) || run.stageIndex >= 2 || !c || c.outcome || c.interaction ||
       c.activeSlot.kind !== 'weapon' || c.activeItem?.durability === 0 ||
       c.tactical?.guardHeld || c.corridor?.dodging || knifeSlashTimer > 0 || kickTimer > 0) return;
   const bow = !!c.activeWeapon.drawSeconds;
@@ -1652,17 +1700,19 @@ const activeAmmoReadout = computed(() => {
     const pool = c.activeAmmo;
     const durability = c.activeItem?.durability;
     let sub = pool ? `/ ${pool.reserve}` : '';
-    if (durability === 0) sub = showFieldGuide ? '换武器 · 战后修理' : '换武器或撤退修理';
-    else if (w.drawSeconds) {
+    if (durability === 0) {
+      sub = c.meleeTrial ? '数字键换武器 · V 徒手' : showFieldGuide ? '换武器 · 战后修理' : '换武器或撤退修理';
+    } else if (w.drawSeconds) {
       const arrows = Math.min(durability ?? 0, (pool?.mag ?? 0) + (pool?.reserve ?? 0));
       const percent = showFieldGuide ? Math.floor(c.drawFraction * 100) : Math.round(c.drawFraction * 100);
-      sub = showFieldGuide && !arrows
-        ? '无木箭 · 按 V 近战'
+      sub = (showFieldGuide || c.meleeTrial) && !arrows
+        ? c.meleeTrial ? '无木箭 · 1–3 换近战' : '无木箭 · 按 V 近战'
         : `耐 ${durability ?? 0} · 可射 ${arrows} · 蓄力 ${percent}%`;
     } else if (w.id === 'crossbow') {
+      const empty = c.meleeTrial ? '无弩矢 · 1–3 换近战' : showFieldGuide ? '无弩矢 · 按 V 近战' : 'R 上弦';
       const status = aim.reloading
         ? `上弦 ${Math.round((1 - aim.reloadTimer / aim.reloadDuration) * 100)}%`
-        : pool?.mag ? '已上弦' : showFieldGuide && !pool?.reserve ? '无弩矢 · 按 V 近战' : 'R 上弦';
+        : pool?.mag ? '已上弦' : pool?.reserve ? 'R 上弦' : empty;
       sub = `${w.ap ? '破甲 · ' : ''}${status} · 耐 ${durability}`;
     }
     return {
@@ -1821,6 +1871,21 @@ const hasShieldActive = computed(() => {
   return run.board.placed.some((i) => i.id === 'one_shot_shield');
 });
 
+const trialNames: Record<string, string> = {
+  simple_knife: '匕首', sls_pistol: '手枪', crossbow: '弩', bow: '木弓',
+};
+const trialBelt = computed(() => {
+  void uiTick.value;
+  const c = currentCombat();
+  if (!c?.meleeTrial) return [];
+  return c.slots.map((slot, i) => {
+    const spec = SURVIVAL_REPAIR_SPEC[slot.key];
+    const item = c.board.placed.find(item => item.uid === slot.caseUid);
+    const condition = spec ? item?.durability ?? spec.max : undefined;
+    return { label: trialNames[slot.key] ?? slot.label, condition, active: !c.holstered && i === c.activeSlotIndex };
+  });
+});
+
 function slotArt(key: string, label: string): string {
   return resolveSpectrumItemArt(key, label.replace(/\(9mm\)/gi, ''));
 }
@@ -1854,7 +1919,7 @@ function onMouseDown(e: MouseEvent): void {
     return;
   }
   // A premature click must never turn into a queued burst when the gun rises.
-  archeryButtonHeld = showFieldGuide && (!!c.activeWeapon.drawSeconds || c.activeWeapon.id === 'crossbow');
+  archeryButtonHeld = (showFieldGuide || trial.value) && (!!c.activeWeapon.drawSeconds || c.activeWeapon.id === 'crossbow');
   if (!weaponRaised(c)) return;
   if (e.shiftKey && c.activeWeapon.id === 'fire_tome') {
     alternateDown = true;
@@ -1918,7 +1983,7 @@ function onKeyDown(e: KeyboardEvent): void {
   const c = currentCombat();
   if (!c || (c.outcome && !props.drill)) return;
   if (e.repeat) return;
-  if (presentation && e.code === 'KeyT' && !pauseCaseOpen.value) {
+  if ((presentation || c.meleeTrial) && e.code === 'KeyT' && !pauseCaseOpen.value) {
     startDrill(drillMode.value);
     return;
   }
@@ -1975,9 +2040,17 @@ function onKeyDown(e: KeyboardEvent): void {
     }
   } else if (e.code === 'KeyV') {
     e.preventDefault();
-    interruptReload();
-    cancelTrigger();
-    performKnifeAttack(c, 'light');
+    if (c.meleeTrial) {
+      if (c.holsterWeapon()) {
+        resetWeaponInput();
+        rmbDown = false;
+        uiTick.value++;
+      }
+    } else {
+      interruptReload();
+      cancelTrigger();
+      performKnifeAttack(c, 'light');
+    }
   } else if (e.code === 'KeyE') {
     if (c.toggleCrouch()) {
       uiTick.value++;
@@ -2132,7 +2205,9 @@ onMounted(() => {
       const vp = getViewport();
       const cam = getCam();
       const noSway = !juice.sway;
-      const layouts = new Map(c ? computeWorldEnemies(c, noSway).map(l => [l.enemy.uid, l]) : []);
+      const frames = c ? computeWorldEnemies(c, noSway) : [];
+      const layouts = new Map(frames.map(l => [l.enemy.uid, l]));
+      const preview = c?.activeWeapon.paradigm === 'melee' ? c.meleePreview(stabAim(c, frames)) : undefined;
       const screenBounds = (uid: string) => {
         const l = layouts.get(uid);
         if (!l) return;
@@ -2216,9 +2291,14 @@ onMounted(() => {
               guardRecoveryMs: c.guardRecoveryMs,
               recoveringMelee: c.recoveringMelee,
               meleePercent:c.meleePercent,
-              meleeObstacles:c.activeWeapon.paradigm === 'melee' ? c.meleePreview().obstacles.map(o=>o.key) : undefined,
-              meleeTargets: c.activeWeapon.paradigm === 'melee'
-                ? c.meleePreview().targets.map(({foe}) => foe.uid) : undefined,
+              meleeTrial: c.meleeTrial,
+              holstered: c.holstered,
+              exhausted: c.meleeExhausted, gripFatigue,
+              drawTime: c.drawTime,
+              meleePart: preview?.part,
+              meleeReady: preview?.ready,
+              meleeObstacles: preview?.obstacles.map(o => o.key),
+              meleeTargets: preview?.targets.map(({foe}) => foe.uid),
               fists: showFists(c),
               fistHand: showFists(c) && knifeSlashTimer > 0 ? fistHand : undefined,
               swingContact: knifeSlashTimer > 0 ? swingContact : undefined,
@@ -2227,6 +2307,8 @@ onMounted(() => {
               meleeStopMs:meleeFeedback.weaponMs,
               buffered:meleeFeedback.queued,
               reacting:[...meleeFeedback.reactions.keys()],
+              wounds: [...meleeFeedback.wounds.keys()],
+              fragments: meleeFeedback.fragments.map(f => f.tool),
               grabbed: Boolean(c.grabbedByUid),
               struggle: c.struggleCount, struggleProgress: c.struggleProgress,
               struggleGoal: CORRIDOR_GRAB.goal,
@@ -2246,6 +2328,7 @@ onMounted(() => {
               reticle: weaponRaised(c) ? gun.sight : null,
               camera: cam,
               trauma:impactCamera.trauma,
+              damageSide: damageArc?.side,
               firearm: isFirearm(c) ? { model: gun.model, pose: gun.gunPose, fatigue: gun.fatigue, amplitude: gun.amplitude, spread: gun.spread } : null,
               lastShot,
               draw:c.drawFraction, durability:c.activeItem?.durability,
@@ -2293,6 +2376,7 @@ onMounted(() => {
                 parryWindow: c.isEnemyInYellowWindow(e),
                 counterWindowMs: e.counterWindowMs ?? 0,
                 decals: e.decals.length,
+                recentHitPart: e.recentHitPart,
               })),
               partAt: (x: number, y: number) => {
                 if (!rect) return null;
@@ -2328,6 +2412,7 @@ onMounted(() => {
       ['melee', 1], ['grab', 2], ['loading', LOADING_DRILL], ['firearms', FIREARMS_DRILL],
       ['parts', PARTS_DRILL], ['last-guard', LAST_GUARD_DRILL],
       ['axe', 3], ['squad', 4], ['yard', YARD],
+      ['duel', DUEL_DRILL], ['combo', COMBO_DRILL],
     ]);
     startDrill(location.pathname === '/melee-range' ? YARD : modes.get(drill ?? '') ?? 0);
   }
@@ -2417,8 +2502,19 @@ onUnmounted(() => {
         :mode="mouseMode" :capture="pointer.capture" :result="roomResult" :lines="drillHud?.lines"
         :retry="() => startDrill(drillMode)" :combat="runActiveCombat" />
       <CorridorLookHud v-if="drillHud && !pauseCaseOpen && !runActiveCombat.outcome && (!presentation || !waitingForMouse)"
+        :custom-sight="trial && runActiveCombat.activeWeapon.paradigm === 'melee'"
         :yard="!!drillHud.yard" :mode="mouseMode" :yaw="drillHud.position.yaw" @capture="pointer.capture">
-        <template v-if="lesson" #briefing>
+        <template v-if="trial" #briefing>
+          <div class="fr-briefing fr-trial-intro" data-testid="trial-briefing">
+            <small>近战试验　/　{{ drillMode === DUEL_DRILL ? '01　单挑' : '02　三敌' }}</small>
+            <h2>{{ drillMode === DUEL_DRILL ? '瞄准露出的部位' : '打散前排，射击投斧手' }}</h2>
+            <p v-if="drillMode === DUEL_DRILL">走近敌人。眼睛亮成金色双刃时，左键轻击，或按住右键蓄力后松开。橙色表示障碍挡刀。</p>
+            <p v-else>近战命中后，按 A 或 D 侧移，切到手枪或弩。按住右键瞄准，左键射击。空格精防后按 F 反踢，能争取更长时间。</p>
+            <b><span v-for="(item, i) in trialBelt" :key="i">{{ i + 1 }} {{ item.label }}</span></b>
+            <p>V 收起武器，左键出拳。按数字键重新装备。T 重练。</p>
+          </div>
+        </template>
+        <template v-else-if="lesson" #briefing>
           <div class="fr-briefing" data-testid="prologue-briefing">
             <small>{{ props.prologue === 'replay' ? '重温序章 · 不带出物资' : '剧情序章' }}　 /　0{{ lesson.index + 1 }}　—　05</small>
             <h2>{{ lesson.scene.wave.label }}</h2>
@@ -2486,7 +2582,7 @@ onUnmounted(() => {
           </div>
         </div>
       </template>
-      <template v-if="drillHud?.lines && practiceRoom && (roomId || battle || presentation) && !pauseCaseOpen && !partsResult">
+      <template v-if="drillHud?.lines && practiceRoom && (roomId || trial || battle || presentation) && !pauseCaseOpen && !partsResult">
         <div v-if="!roomResult && (drillHud.lines.guardBrokenMs || drillHud.lines.guardNeedsRelease)"
           class="guard-stagger" data-testid="guard-stagger">
           <strong v-if="drillHud.lines.guardBrokenMs">踉跄 · {{ secondsLeft(drillHud.lines.guardBrokenMs) }} 秒</strong>
@@ -2540,7 +2636,19 @@ onUnmounted(() => {
         </div>
         <span>{{ archeryGuide.label }}</span>
       </div>
-      <footer v-if="!pauseCaseOpen && !runActiveCombat.outcome" class="fr-bottom">
+      <div v-if="trial && !pauseCaseOpen && !waitingForMouse && !runActiveCombat.outcome" class="fr-trial-belt"
+        data-testid="trial-belt" aria-label="武器快捷键">
+        <div v-if="runActiveCombat.unarmed && runActiveCombat.activeWeapon.paradigm === 'melee'" class="fr-unarmed">
+          {{ runActiveCombat.holstered ? '已收起武器' : '武器已损坏' }}　左键出拳 · 徒手防御会扣血
+        </div>
+        <div class="fr-trial-keys">
+          <span v-for="(item, i) in trialBelt" :key="i" :class="{ active: item.active, broken: item.condition === 0 }">
+            <kbd>{{ i + 1 }}</kbd>{{ item.label }}
+          </span>
+          <span :class="{ active: runActiveCombat.holstered }"><kbd>V</kbd>徒手</span>
+        </div>
+      </div>
+      <footer v-else-if="!trial && !pauseCaseOpen && !runActiveCombat.outcome" class="fr-bottom">
         <span><template v-if="!drillHud">生命 {{ runActiveCombat.hp }}</template>
           <span v-if="runActiveCombat.unarmed" class="fr-unarmed">{{ runActiveCombat.blade ? '武器已损坏' : '赤手空拳' }} · 徒手防御会扣血</span>
           <template v-else-if="!drillHud && runActiveCombat.activeWeapon.paradigm !== 'melee'">{{ runActiveCombat.meleeName }} {{ runActiveCombat.knife }}</template>
@@ -2555,21 +2663,27 @@ onUnmounted(() => {
         @mousedown.stop @click="toggleTacticalPause">Tab 暂停</button>
 
       <div v-if="pauseCaseOpen" class="fr-modal-backdrop" @mousedown.stop>
-        <div class="fr-modal" :class="{ 'fr-field-pause': showFieldGuide }">
+        <div class="fr-modal" :class="{ 'fr-field-pause': showFieldGuide || trial, 'fr-trial-pause': trial }">
           <h3>战术暂停 · {{ presentation?.wave.label ?? (drill ? drillModes[drillMode] : runNextWave.label) }}</h3>
           <ExtractionControls v-if="showFieldGuide" :combat="runActiveCombat" />
           <p v-if="showFieldGuide" class="fr-essentials">
             WASD 移动，Shift + WASD 闪避。扑抓时按 E 蹲避，被抓后连按 F 挣脱。精防后按 F 反踢，靠近倒地敌人再按 F 处决。
           </p>
-          <component :is="showFieldGuide ? 'details' : 'div'" :class="showFieldGuide ? 'fr-field-help' : 'fr-inline-help'">
-            <summary v-if="showFieldGuide">查看完整操作说明</summary>
+          <p v-if="trial" class="fr-essentials">左键轻击 · 右键蓄力 · 空格精防后按 F 反踢 · V 收起武器 · 数字键取出 · T 重练</p>
+          <component :is="showFieldGuide || trial ? 'details' : 'div'" :class="showFieldGuide || trial ? 'fr-field-help' : 'fr-inline-help'">
+            <summary v-if="showFieldGuide || trial">查看完整操作说明</summary>
             <p v-if="presentation" class="fr-desc">鼠标转头，Q 回正，G 切换精度，T 重开。数字键换武器。清场后越过前方或后方的线并停留 {{ LEAVE_MS / 1000 }} 秒。</p>
             <p v-else class="fr-desc">移动鼠标转头，准星固定在中央。举枪降低灵敏度，松开右键保持朝向。Q 回正，Esc 释放鼠标。超过 45° 时 WASD 随视角转向，已起步的闪避保持原方向。</p>
-            <p v-if="runActiveCombat.unarmed" class="fr-desc">左键或 V 交替出拳，每拳消耗 12 体力。空格格挡消耗 20，精防消耗 5。徒手防御仍会受伤，精防后可靠近按 F 反踢。</p>
+            <template v-if="trial">
+              <p class="fr-desc">左键轻击，右键蓄力后松开重击。匕首只刺准星所指的部位，钢管与短斧最多扫中 2 人和 3 人。金色双刃表示能命中，橙色表示挡刀。</p>
+              <p class="fr-desc">V 收起武器，左键出拳。徒手防御仍会受伤。按数字键取出指定武器，T 重新练习。弩按 R 上弦，木弓瞄准后按住左键拉弓，松开发射。</p>
+              <p class="fr-desc">轻击需要 14、18、24 体力。手腕放低时先等体力恢复。空格可取消蓄力并防御，普通格挡需 20 体力，精防只需 5。</p>
+            </template>
+            <p v-else-if="runActiveCombat.unarmed" class="fr-desc">左键或 V 交替出拳，每拳消耗 12 体力。空格格挡消耗 20，精防消耗 5。徒手防御仍会受伤，精防后可靠近按 F 反踢。</p>
             <p v-if="runActiveCombat.fieldEquipment" class="fr-desc">弓按住左键蓄力，松开发射。弩按 R 上弦。匕首精防后左键反刺。数字键按本页顺序换装备。</p>
             <p v-if="!presentation" class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
-            <p v-if="!runActiveCombat.unarmed" class="fr-desc">左键或 V 轻击，右键蓄力松开重击。匕首、钢管、短斧分别可打 1、2、3 人，轻击耗 14、18、24，重击耗 24–36、30–45、36–54。金色刻度表示目标，橙色挡线表示障碍，断线表示暂不能出手。收招前段不能防闪，后段可举防或闪避。空格取消蓄力并举防，接招消耗 20，精防只需 5。体力每秒恢复 10。</p>
-            <p class="fr-desc">WASD 行走，Shift + WASD 闪避，撞箱后按住方向绕行。E 蹲伏，F 踢开失衡敌人。靠近倒地目标再按 F 用近战武器处决，徒手时踩踏。红线标记最前排活敌，击退后可追击。</p>
+            <p v-if="!trial && !runActiveCombat.unarmed" class="fr-desc">左键或 V 轻击，右键蓄力松开重击。匕首、钢管、短斧分别可打 1、2、3 人，轻击耗 14、18、24，重击耗 24–36、30–45、36–54。金色刻度表示目标，橙色挡线表示障碍，断线表示暂不能出手。收招前段不能防闪，后段可举防或闪避。空格取消蓄力并举防，接招消耗 20，精防只需 5。体力每秒恢复 10。</p>
+            <p class="fr-desc">WASD 行走，Shift + WASD 闪避，撞箱后按住方向绕行。E 蹲伏，F 踢开失衡敌人。靠近倒地目标再按 F 用近战武器处决{{ trial ? '，主动收起后需先取出武器' : '，徒手时踩踏' }}。红线标记最前排活敌，击退后可追击。</p>
             <p v-if="practiceRoom" class="fr-desc">普通格挡后踉跄 0.8 秒，松开空格再按才能恢复防御。蹲躲抓抱可让敌人原地硬直 1 秒，不能踢飞。被抓后撤退计时暂停，挣脱后继续。</p>
             <p class="fr-desc">精防后按敌人头顶的 F 踢开前方人群。扑抓只能按 E 蹲避，不能格挡或精防。被抓时快速连按 F 挣脱，停手后进度会回落，生命会持续减少。</p>
             <p v-if="!drill && !battle" class="fr-desc">举枪后按住左键给轨炮蓄力，松开左键发射。Shift + 左键使用冰矛、蓄力陨石或强化激光。星杖举起扫过敌人后按左键齐射。</p>
@@ -2579,8 +2693,9 @@ onUnmounted(() => {
           <div class="fr-top-actions" @mousedown.stop>
             <div v-if="drill" class="fr-style-pills">
               <button v-for="(name,i) in (presentation ? ['重新开始'] : drillModes)" :key="name" type="button" class="fr-style-chip"
-                :data-testid="'drill-'+i" :class="{ 'is-active':drillMode===i }" @click="startDrill(i)">{{ name }}</button>
-              <button class="fr-style-chip" @click="exitToTitle">退出</button>
+                :data-testid="'drill-'+i" :class="{ 'is-active':drillMode===i, 'fr-trial-chip': trial && i >= DUEL_DRILL }"
+                @click="startDrill(i)">{{ name }}</button>
+              <button v-if="!trial || !props.standalone" class="fr-style-chip" @click="exitToTitle">退出</button>
             </div>
             <div v-else class="fr-style-pills">
               <button
@@ -2612,20 +2727,21 @@ onUnmounted(() => {
               :key="s.key"
               type="button"
               class="fr-slot"
-              :class="{ 'is-active': idx === runActiveCombat.activeSlotIndex }"
+              :class="{ 'is-active': !runActiveCombat.holstered && idx === runActiveCombat.activeSlotIndex }"
               @click="selectCombatSlot(idx)"
             >
-              <svg v-if="runActiveCombat.unarmed && (s.key === 'unarmed' || (s.caseUid && s.caseUid === runActiveCombat.blade?.uid))" class="fr-slot-art" viewBox="0 0 40 32" fill="#f9bc84" aria-hidden="true">
+              <svg v-if="!runActiveCombat.holstered && runActiveCombat.unarmed && (s.key === 'unarmed' || (s.caseUid && s.caseUid === runActiveCombat.blade?.uid))" class="fr-slot-art" viewBox="0 0 40 32" fill="#f9bc84" aria-hidden="true">
                 <path d="M9 13V6q3-4 5 0v6H9m6 0V4q3-4 5 0v8zm6 0V5q3-4 5 0v7zm6 0V7q3-4 5 0v7h-5zM8 14h14q1 5-7 5v2q10 0 9-7h2v2h6l-3 9H13l-6-6zM13 26h16v4H13z" />
               </svg>
               <img v-else class="fr-slot-art" :src="(s.caseUid && runActiveCombat.board.getDef(s.weaponId??s.key)?.icon) || slotArt(s.weaponId ?? s.key, s.label)" alt="" />
               <kbd>{{ idx + 1 }}</kbd>
-              <span class="fr-slot-label">{{ s.caseUid && s.caseUid === runActiveCombat.blade?.uid && runActiveCombat.unarmed ? '双拳' : s.label.slice(0, 4) }}</span>
+              <span class="fr-slot-label">{{ s.caseUid && s.caseUid === runActiveCombat.blade?.uid && runActiveCombat.unarmed && !runActiveCombat.holstered ? '双拳' : (trialBelt[idx]?.label ?? s.label.slice(0, 4)) }}</span>
               <em v-if="s.count !== undefined">{{ s.count }}</em>
+              <em v-else-if="trialBelt[idx]?.condition !== undefined">耐 {{ trialBelt[idx].condition }}</em>
             </button>
           </div>
-          <p class="fr-desc">暂停期间冻结战斗推进，不可排队攻击。</p>
-          <div class="fr-pill-list">
+          <p v-if="!trial" class="fr-desc">暂停期间冻结战斗推进，不可排队攻击。</p>
+          <div v-if="!trial || runActiveCombat.activeModLinks.length" class="fr-pill-list">
             <span v-for="(lk, i) in runActiveCombat.activeModLinks" :key="i" class="fr-pill">{{ lk }}</span>
             <span v-if="runActiveCombat.activeModLinks.length === 0" class="fr-sub">当前无星标连线</span>
           </div>
@@ -3223,6 +3339,23 @@ onUnmounted(() => {
 .fr-briefing h2 { font-size: clamp(20px, 3vw, 30px); margin: 6px 0; }
 .fr-briefing p { font-size: 14px; color: #c3d4d7; margin: 6px 0 15px; }
 .fr-briefing b { display: block; padding: 9px 12px; color: #ffdb98; border-left: 3px solid #de9a3e; background: #f5bc5312; font-size: 14px; }
+.fr-trial-intro p:last-child { margin: 12px 0 0; }
+.fr-trial-intro b { display: grid; grid-template-columns: repeat(3, 1fr); line-height: 1.9; word-spacing: .35em; }
+.fr-trial-belt {
+  position: absolute; bottom: 2.8%; left: 2.8%; pointer-events: none;
+  color: #cedbdc; font-size: clamp(11px, 1vw, 15px); text-shadow: 0 1px 3px #000;
+}
+.fr-trial-belt .fr-unarmed { display: inline-block; padding: 4px 8px; background: #041015da; }
+.fr-trial-keys { display: flex; align-items: center; background: #031014ce; border-bottom: 1px solid #8bafaf68; }
+.fr-trial-keys span { display: flex; align-items: center; padding: .54em .65em; gap: .38em; }
+.fr-trial-keys kbd { color: #91b2b8; font: bold 1em monospace; }
+.fr-trial-keys span:nth-child(4), .fr-trial-keys span:last-child { border-left: 1px solid #8bafaf69; }
+.fr-trial-keys .active { background: #96611755; box-shadow: inset 0 -2px #ffd374; }
+.fr-trial-keys .active, .fr-trial-keys .active kbd { color: #ffe4a7; }
+.fr-trial-keys .broken { color: #ff8f7a; text-decoration: line-through; }
+@media (max-width: 840px) {
+  .fr-trial-keys span { padding: .45em .4em; gap: .25em; }
+}
 .fr-lesson-tip {
   position: absolute; top: calc(6% + 72px); left: 50%; transform: translateX(-50%); z-index: 4;
   background: #04151be6; padding: 6px 12px; text-align: center; color: #eff8fd;
@@ -3397,6 +3530,12 @@ onUnmounted(() => {
 .fr-essentials, .fr-field-help .fr-desc { font-size: 13px; line-height: 1.6; color: #cbd5e1; }
 .fr-field-help summary { color: #fcd34d; cursor: pointer; font-size: 13px; }
 .fr-field-help[open] summary { margin-bottom: 8px; }
+.fr-trial-pause { width: min(646px, 94%); background: #07151bf5; border-color: #72959780; border-radius: 4px; }
+.fr-trial-pause > * { flex-shrink: 0; }
+.fr-trial-pause .fr-trial-chip { order: -1; font-weight: 700; }
+.fr-trial-pause .fr-style-chip { padding: 4px 8px; font-size: 12px; }
+.fr-trial-pause .fr-belt { display: grid; grid-template-columns: repeat(6, 1fr); }
+.fr-trial-pause .fr-slot { width: 100%; }
 @media (max-height: 680px) {
   .fr-field-pause { gap: 6px; padding: 12px; max-height: 96%; }
 }

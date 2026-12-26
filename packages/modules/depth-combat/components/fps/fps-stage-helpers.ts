@@ -1,9 +1,11 @@
 import { PURSUIT_MS } from '../../../../combat-core/corridor-rooms';
 import { legY } from '../hud/fps-sprite-collider';
 import type { FirearmMotion } from '../../engine/firearm-motion';
+import type { MeleeAim } from '../../engine/melee';
 import { drawTrainingTarget, drawWoodBarrel } from './yard-art';
 import { drawMeleeGrip, drawMeleeTool, drawFists, drawInteraction, drawStrike } from './close-combat';
-import { contactStroke, drawContactInk } from './contact-ink';
+import type { MeleeFeedback } from './melee-feedback';
+import { contactStroke, drawContactInk, drawStrikeMark } from './contact-ink';
 import { bowOffset, crossbowTension } from '../../engine/firearm-motion';
 import { axePoint } from '../../engine/drill-corridor';
 import { drawWrist, drawMeleeSight, drawResource, drawCondition } from './combat-instruments';
@@ -66,7 +68,7 @@ export interface WorldEnemyLayout {
   height: number;
 }
 
-function partPosition(l: WorldEnemyLayout, spriteBank: SpriteAssetBank, part: 'head' | 'body') {
+function partPosition(l: WorldEnemyLayout, spriteBank: SpriteAssetBank, part: Part) {
   const point = spriteBank.forEnemy(l.enemy.spec.id).getPartLocalCenter(l.sheet, l.pose, l.parts, part);
   const rise = l.height * (1 - legY(point.lx / 160, point.ly / 300, l.stride, false, l.crouchDrop));
   const angle = l.swayAngle * .08;
@@ -146,8 +148,10 @@ export interface FpsRenderCanvasContext {
   damageArc?: { side: 'left' | 'center' | 'right'; timer: number };
   kickTimer?: number;
   knifeSlashTimer?: number;
-  reactions?: import('./melee-feedback').MeleeFeedback['reactions'];
-  meleePose?: { remaining:number; heavy:boolean; charging:boolean; contact:'miss' | 'enemy' | 'solid' };
+  reactions?: MeleeFeedback['reactions'];
+  wounds?: MeleeFeedback['wounds'];
+  fragments?: MeleeFeedback['fragments'];
+  meleePose?: { remaining:number; fatigue?:number; heavy:boolean; charging:boolean; contact:'miss' | 'enemy' | 'solid' };
   fists?: { hand: -1 | 1; missed: boolean };
   firearm?: FirearmMotion;
   knifeThrustProgress?: number;
@@ -376,6 +380,8 @@ export function getAxeWorldState(
   };
 }
 
+type StabFrame = { layouts: readonly WorldEnemyLayout[]; reactions?: MeleeFeedback['reactions'] };
+
 export function hitTestWorldAll(
   engine: FpsArenaEngine,
   spriteBank: SpriteAssetBank,
@@ -386,8 +392,10 @@ export function hitTestWorldAll(
   includeProps = true,
   worldW = FPS_WORLD_W,
   worldH = FPS_WORLD_H,
+  stabbing?: StabFrame,
 ): WorldHitTestResult {
-  for (const axe of engine.incomingAxes) {
+  // A thrust samples the visible sprite, never a flying projectile.
+  if (!stabbing) for (const axe of engine.incomingAxes) {
     if (axe.flight && engine.corridor && sceneFor(engine.corridor)?.covers(wx,wy,axePoint(axe.flight,axe.progress).z-engine.corridor.z)) continue;
     const st = getAxeWorldState(engine, axe, noSway, worldW, worldH);
     if (Math.hypot(wx - st.x, wy - st.y) <= st.r + 8) {
@@ -405,19 +413,22 @@ export function hitTestWorldAll(
       }
     }
   }
-  const layouts = [...computeWorldEnemies(engine, noSway, worldW, worldH)].sort(
+  const layouts = [...(stabbing?.layouts ?? computeWorldEnemies(engine, noSway, worldW, worldH))].sort(
     (a, b) => a.enemy.visualDistance - b.enemy.visualDistance,
   );
   const hits: WorldHitEntry[] = [];
   for (const l of layouts) {
     if (scene?.covers(wx, wy, l.enemy.visualDistance)) continue;
     if (propHit && propHit.prop.distance < l.enemy.visualDistance) break;
-    const res = spriteBank.forEnemy(l.enemy.spec.id).hitTestSprite(wx, wy, l.sheet, l.pose, l.parts, {
-      x: l.x,
-      y: l.y,
-      width: l.width,
-      height: l.height,
-      swayAngle: l.swayAngle, stride: l.stride, crouchDrop: l.crouchDrop,
+    const held = stabbing?.reactions?.get(l.enemy.uid);
+    const frame = held?.frame ?? l;
+    const pose = held?.pose ?? frame;
+    const res = spriteBank.forEnemy(l.enemy.spec.id).hitTestSprite(wx, wy, l.sheet, pose.pose, l.parts, {
+      x: frame.x,
+      y: frame.y,
+      width: frame.width,
+      height: frame.height,
+      swayAngle: pose.swayAngle, stride: pose.stride, crouchDrop: frame.crouchDrop,
     });
     if (res) {
       hits.push({ layout: l, part: res.part, lx: res.lx, ly: res.ly });
@@ -427,6 +438,18 @@ export function hitTestWorldAll(
   if (hits.length === 0 && propHit) return { prop: propHit, hits: [] };
   if (!hits.length && scene) return { bay:scene.boxAt(wx,wy), hits };
   return { hits };
+}
+
+export function sampleStab(
+  engine: FpsArenaEngine, bank: SpriteAssetBank, point: { x: number; y: number },
+  frame: StabFrame,
+): MeleeAim {
+  const { x: wx, y: wy } = point;
+  const { hits, bay } = hitTestWorldAll(engine, bank, wx, wy, false, false, false, FPS_WORLD_W, FPS_WORLD_H, frame);
+  const first = hits[0];
+  if (!first) return { bay };
+  const { layout, part, lx, ly } = first;
+  return { hit: { enemyUid: layout.enemy.uid, part, lx, ly, wx, wy } };
 }
 
 export function spawnArenaEventFeedback(
@@ -444,7 +467,9 @@ export function spawnArenaEventFeedback(
   const noSway = !juice.sway;
 
   for (const ev of events) {
-    if (ev.dmg && ev.kind !== 'hurt' && ev.kind !== 'block') {
+    if (engine.meleeTrial && ev.dmg && ev.kind === 'parry') {
+      opts.onDamageArc?.(ev.laneSide ?? 'center');
+    } else if (ev.dmg && ev.kind !== 'hurt' && ev.kind !== 'block') {
       opts.onDamageDealt?.(ev.dmg);
     }
     if (opts.applyResourceRefunds) {
@@ -816,10 +841,12 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   const drawEnemy = (l: WorldEnemyLayout) => {
     const e = l.enemy;
     const held = ctx.reactions?.get(e.uid);
+    if (held?.frame) l = { ...l, ...held.frame };
+    const wound = ctx.wounds?.get(e.uid);
     const pose = held ? (held.pose ??= {pose:l.pose,swayAngle:l.swayAngle,stride:l.stride}) : l;
     if (e.training) return drawTrainingTarget(spriteCtx,{...l,swayAngle:pose.swayAngle});
     const action = engine.interaction;
-    const stroke = industrial && !ctx.reducedMotion && (!action || action.foe === e)
+    const stroke = industrial && !wound && !ctx.reducedMotion && (!action || action.foe === e)
       ? contactStroke(held, action ?? undefined, e.hitFlash) : undefined;
     const enemyFog = ctx.paperFog
       ? computeSpriteFogFactor(e.visualDistance, atmSpec.baseFogDensity, .36)
@@ -860,6 +887,8 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
         industrial,
         // Keep tactical status feedback on the moving sprite, clear of the sight line.
         statusTint: !engine.corridor || e.hp <= 0 ? undefined :
+          engine.meleeTrial && e.chargeMs > 0 && e.smashBay === undefined ? '#ff8938' :
+          engine.meleeTrial && (e.downMs || e.stunMs) ? '#75c4c2' :
           e.frozenTimer > 0 ? '#8fe8ff' :
           e.shieldHp > 0 && engine.blindMs <= 0 ? '#26afff' :
           e.burnTimer > 0 ? '#ff822e' :
@@ -867,13 +896,19 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
           e.spec.regenPerSec && e.hp < e.spec.maxHp ? '#57e3a3' :
           e.chill > 15 ? '#70cfff' : undefined,
         localFlash: Boolean(engine.tactical),
-        flashPoint: engine.tactical && !stroke ? e.decals.at(-1) : undefined,
+        flashPoint: engine.tactical && !stroke && !wound ? e.decals.at(-1) : undefined,
         nowMs: now,
         parts: l.parts,
         hoverPart: hoveredHit?.layout.enemy.uid === e.uid ? hoveredHit.part : null,
       },
     );
-    if (stroke) {
+    if (wound) {
+      const point = held?.frame && wound.origin ? wound.origin
+        : partPosition({ ...l, ...pose }, spriteBank, e.recentHitPart ?? 'body');
+      if (!ctx.drillView?.covers(point.x, point.y, e.visualDistance)) {
+        drawStrikeMark(spriteCtx, wound, point.x, point.y, Math.min(1.35, l.height / 465), !!ctx.reducedMotion);
+      }
+    } else if (stroke) {
       const atHead = stroke.kind === 'finish' || (stroke.kind === 'strike' && held?.headStrike);
       const point = partPosition({ ...l, ...pose }, spriteBank, atHead ? 'head' : 'body');
       if (!ctx.drillView?.covers(point.x, point.y, e.visualDistance)) {
@@ -1023,6 +1058,13 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
 
   if (!engine.tactical) vfx.drawShells(spriteCtx);
   vfx.drawParticles(spriteCtx, 'screen');
+  if (ctx.fragments?.length) {
+    for (const mark of ctx.fragments) {
+      // The side of a sweep can glance off a wall while the centre stays clear.
+      const x = width / 2 + Math.sin(mark.angle) * Math.min(width * .46, height * .78);
+      drawStrikeMark(spriteCtx, mark, x, height / 2, height / 720, !!ctx.reducedMotion);
+    }
+  }
 
   let nextMuzzle = ctx.lastMuzzle;
   let grip = { x: width*.66, y: height*.80 };
@@ -1047,6 +1089,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   } else if (ctx.fists) {
     wrist = drawFists(spriteCtx, width, height, {
       ...ctx.fists, guarding: !!engine.tactical?.guardHeld,
+      fatigue: ctx.meleePose?.fatigue,
       remaining: ctx.meleePose?.remaining ?? 0, reduced: !!ctx.reducedMotion, impact,
     }, industrial, spriteBank);
     wrist.y += dy;
@@ -1056,6 +1099,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     wrist = drawMeleeGrip(spriteCtx, width, height, engine.meleeSpec.kind, {
       guarding: !!engine.tactical?.guardHeld, charge: ctx.knifeThrustProgress ?? 0,
       restX: ctx.restX,
+      trial: engine.meleeTrial ? { fatigue: ctx.meleePose.fatigue ?? 0, crouchY: dy * 720 / height } : undefined,
       deferCondition: !!ctx.worldHeight && spriteCtx !== overlayCtx,
       halfAngle: engine.meleeSpec[ctx.meleePose.heavy ? 'heavy' : 'light'].coneHalfAngleDeg,
       remaining: ctx.meleePose.remaining, heavy: ctx.meleePose.heavy,
@@ -1275,9 +1319,11 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
         impact.kind, impact.source, impact.side, impact.timer / .32, axeImg);
       drawContactCue(overlayCtx, width, height, impact);
     }
-    if (engine.corridor && w.paradigm === 'melee' && engine.activeSlot.kind === 'weapon')
-      drawMeleeSight(overlayCtx, engine, width, height);
-    else if (!ctx.firearm && ctx.showReticle) {
+    if (engine.corridor && w.paradigm === 'melee' && engine.activeSlot.kind === 'weapon') {
+      const sample = engine.preciseStab
+        ? sampleStab(engine, spriteBank, worldAim, { layouts, reactions: ctx.reactions }) : undefined;
+      drawMeleeSight(overlayCtx, engine, width, height, sample);
+    } else if (!ctx.firearm && ctx.showReticle) {
       drawSpectrumReticle(overlayCtx, screenAim, w, aim, juice);
       if (ctx.lockedEnemyUids.length) {
         const points = [...new Set(ctx.lockedEnemyUids)]

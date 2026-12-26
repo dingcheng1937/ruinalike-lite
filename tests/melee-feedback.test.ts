@@ -115,3 +115,69 @@ test('camera uses one impulse per swing, caps roll, decays and clears for reduce
   assert.equal(camera.step(0, 1000, true).roll, 0);
   assert.equal(camera.trauma, 0);
 });
+
+test('trial knife tip stays on the sight during contact, standing or crouched', () => {
+  for (const heavy of [false, true]) {
+    for (const crouchY of [0, 25.2]) {
+      const pose = meleeGripPose('knife', 640, {
+        guarding: false, charge: 0, heavy, reduced: false, remaining: 1, returnProgress: 0,
+        contact: 'enemy', trial: { fatigue: 0, crouchY },
+      });
+      // Apply the sheet's scale and the two pivots to its first opaque pixel.
+      const { tilt, scale } = pose;
+      const edge = tilt - .13;
+      const px = 241 * 320 / 480 - 160;
+      const py = 157 * 880 / 1320 - 348;
+      const x = pose.x + scale * (-14 * Math.cos(tilt) + px * Math.cos(edge) - py * Math.sin(edge));
+      const y = pose.y + scale * (-14 * Math.sin(tilt) + px * Math.sin(edge) + py * Math.cos(edge));
+      assert.ok(Math.hypot(x, y + crouchY - 360) < 1);
+    }
+  }
+});
+
+test('fatigue lowers all three trial grips, with distinct static poses and an intact guard', () => {
+  for (const kind of ['knife', 'pipe', 'axe'] as const) {
+    const motion = { guarding: false, charge: 0, heavy: false, reduced: true, remaining: 0, returnProgress: 1 };
+    const regular = meleeGripPose(kind, 640, motion);
+    const low = { ...motion, trial: { fatigue: 1, crouchY: 0 } };
+    const tired = meleeGripPose(kind, 640, low);
+    assert.ok(tired.y > regular.y && tired.tilt < regular.tilt - .35);
+    assert.deepEqual(meleeGripPose(kind, 640, { ...low, guarding: true }),
+      meleeGripPose(kind, 640, { ...motion, guarding: true }));
+    assert.deepEqual(meleeGripPose(kind, 640, { ...motion, trial: { fatigue: 0, crouchY: 0 } }), regular);
+  }
+});
+
+test('trial holds the sampled pose, produces one mark per foe and one camera impulse per stroke', () => {
+  const feedback = new MeleeFeedback();
+  const frame = { enemy: { uid: 'a' }, pose: 5, swayAngle: 2, x: 425, y: 500, width: 170, height: 320 };
+  const swing = { tool: 'axe' as const, heavy: true, frames: [frame] };
+  const hits = ['a', 'b', 'c'].map(enemyUid => ({
+    kind: 'hit' as const, isQuickKnife: true, enemyUid, label: '', color: '', meleeStopMs: 138,
+  }));
+  feedback.contact(hits, false, [], swing);
+  assert.equal(feedback.reactions.get('a')?.frame?.pose, frame.pose);
+  assert.equal(feedback.wounds.size, 3);
+  assert.equal(feedback.advance(100), 0);
+  assert.equal(feedback.advance(88), 50);
+  assert.equal(feedback.reactions.size, 0);
+  assert.equal(feedback.wounds.size, 3);
+  feedback.advance(110);
+  assert.equal(feedback.wounds.size, 0);
+  const one = new ImpactCamera(), three = new ImpactCamera();
+  one.contact(hits.slice(0, 1), swing);
+  three.contact(hits, swing);
+  assert.deepEqual(one.step(.016, 123, false), three.step(.016, 123, false));
+  assert.deepEqual(one.step(.016, 139, true), { yaw: 0, pitch: 0, roll: 0 });
+  feedback.contact(hits, true, [], swing);
+  assert.equal(feedback.weaponMs, 0);
+  assert.equal(feedback.reactions.size, 0);
+  assert.equal(feedback.wounds.size, 3);
+  feedback.reset();
+  const wall = { ...hits[0], enemyUid: undefined, meleeObstacle: { angle: .2, material: 'wall' as const } };
+  feedback.contact([wall], false, [], swing);
+  assert.equal(feedback.fragments[0].tool, 'wall');
+  assert.equal(feedback.wounds.size, 0);
+  feedback.advance(200);
+  assert.equal(feedback.fragments.length, 0);
+});

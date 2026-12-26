@@ -1,4 +1,5 @@
 import { exerciseYard } from './spectrum-yard.mjs';
+import { exerciseMeleeTrial } from './spectrum-melee-trial.mjs';
 import { lockMouse, fireMouse, turnMouse } from './corridor-controls.mjs';
 // Run after pnpm build:spectrum. Exercise public controls only, in a fresh context.
 import assert from 'node:assert/strict';
@@ -306,6 +307,7 @@ try {
   const end = await step(0);
   assert.equal(end.outcome, 'victory');
   assert.equal(end.stagesCleared, 3);
+  await exerciseMeleeTrial(page, { open, ready, step });
   assert.deepEqual(errors, []);
   console.log('PASS melee', end.seed, battles);
 } finally {

@@ -1,5 +1,5 @@
 import type { FpsArenaEngine } from '../../engine/fps-arena-engine.ts';
-import { MELEE } from '../../engine/melee.ts';
+import { MELEE, type MeleeAim } from '../../engine/melee.ts';
 import { litGear } from './industrial-gear.ts';
 
 type Ink = CanvasRenderingContext2D;
@@ -129,8 +129,60 @@ export function drawWrist(
   c.restore();
 }
 
-export function drawMeleeSight(c: Ink, engine: FpsArenaEngine, width: number, height: number) {
-  const { action, targets, obstacles, ready } = engine.meleePreview();
+// Both blades grow out of the eye. Leave the centre clear except for the
+// pin-point pupil so a player can keep aiming at a small hand or head.
+let sightShapes: ReturnType<typeof makeSightShapes> | undefined;
+function makeSightShapes() {
+  return {
+    eye: new Path2D('M-14 0Q0-13 14 0Q0 13-14 0ZM-11.3 0Q0 9.6 11.3 0Q0-9.6-11.3 0Z'),
+    edge: new Path2D('M-26 12Q-11-10 10-10L3-5.8Q-11-5-26 12ZM26-12Q11 10-10 10L-3 5.8Q11 5 26-12Z'),
+    bevel: new Path2D('M-18 8L-10-1L-4-2ZM18-8L10 1L4 2Z'),
+    stop: new Path2D('M-20 2Q-7-14 10-7L7-4Q-6-9-20 2ZM20-2Q7 14-10 7L-7 4Q6 9 20-2Z'),
+    bars: new Path2D('M-13 .5H-4V3H-13ZM4-3H13V-.5H4Z'),
+  };
+}
+
+function drawBladeEye(c: Ink, engine: FpsArenaEngine, width: number, height: number,
+  preview: ReturnType<FpsArenaEngine['meleePreview']>) {
+  const shapes = sightShapes ??= makeSightShapes();
+  const enemy = preview.targets.length > 0;
+  const blocked = !enemy && preview.obstacles.length > 0;
+  const neutral = !enemy && !blocked;
+  const tired = engine.meleeExhausted;
+  const lowered = tired || !preview.ready && !engine.meleeCharge;
+  const scale = clamp(height / 760, .85, 1.55);
+  const span = enemy ? 1 + .12 * preview.action.pierceFalloff.length : 1;
+  c.save();
+  c.translate(width / 2, height / 2);
+  c.scale(scale, scale);
+  c.globalAlpha = neutral ? .48 : lowered ? .62 : 1;
+  c.strokeStyle = '#0b1015';
+  c.lineJoin = 'round';
+  c.save();
+  c.scale(span, tired ? .43 : lowered ? .68 : 1);
+  const shape = enemy ? shapes.edge : blocked ? shapes.stop : shapes.eye;
+  c.lineWidth = neutral ? 1.6 : 2.6;
+  c.stroke(shape);
+  c.fillStyle = enemy ? '#ffda70' : blocked ? '#ff8c43' : '#dde7df';
+  c.fill(shape, 'evenodd');
+  if (!neutral) {
+    c.fillStyle = enemy ? '#fffcee' : '#ffc187';
+    c.fill(enemy ? shapes.bevel : shapes.bars);
+  }
+  c.restore();
+  c.beginPath();
+  c.arc(0, 0, neutral ? 2.5 : 1.95, 0, Math.PI * 2);
+  c.lineWidth = 2.4;
+  c.stroke();
+  c.fillStyle = '#fffef3';
+  c.fill();
+  c.restore();
+}
+
+export function drawMeleeSight(c: Ink, engine: FpsArenaEngine, width: number, height: number, aim?: MeleeAim) {
+  const preview = engine.meleePreview(aim);
+  if (engine.meleeTrial) return drawBladeEye(c, engine, width, height, preview);
+  const { action, targets, obstacles, ready } = preview;
   const stab = action.coneHalfAngleDeg < 10;
   const charged = !!engine.meleeCharge;
   const half = action.coneHalfAngleDeg * Math.PI / 180;

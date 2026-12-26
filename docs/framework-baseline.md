@@ -57,6 +57,7 @@
 - 水平转角绝对值不超过 45° 时，W 沿走廊推进。超过 45° 时 WASD 随视角转向 90°，面向左侧时 D 推进，面向右侧时 A 推进。按住的方向键立即生效，闪避保持起步方向。箭头始终指向走廊前方。
 - 暂停、失焦和可操作的结算界面释放鼠标。失锁清空输入并暂停，主动恢复后继续。练习自动重开时保留锁定。整备、探索和菜单沿用可见光标。
 - 自动化验证不得锁定用户的系统鼠标。在隔离的无头浏览器中使用[虚拟鼠标锁定](../tests/e2e/corridor-controls.mjs)，未注入模拟器时走拖动输入。原生锁定手感仅由玩家手动验证。
+- 《封锁异域》练习中的 `?drill=duel` 和 `?drill=combo` 通过 `startCombat('melee-trial')` 进入同一条 `startArena → FpsArenaEngine → SpectrumRunView` 调用链。仅这两项开启[试验配装](../packages/modules/depth-combat/engine/melee-trial.ts)、匕首部位刺击、低体力握姿和前排受击后延迟补位。V 只收起，左键出拳，数字键重新装备。正式行动、序章和原练习保留原操作、耐久及存档。回归见[近战与三敌实射](../tests/e2e/spectrum-melee-trial.mjs)。
 - 回归覆盖[统一瞄准与失锁恢复](../tests/e2e/spectrum-center-aim.mjs)、[分区移动与闪避](../tests/corridor-movement.test.ts)和[正式三战](../tests/e2e/spectrum-victory.mjs)。
 
 ### 《封锁异域》走廊画风

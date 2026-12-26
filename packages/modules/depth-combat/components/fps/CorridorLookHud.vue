@@ -8,6 +8,7 @@ const props = defineProps<{
   yaw: number;
   training?: boolean;
   yard?: boolean;
+  customSight?: boolean;
 }>();
 defineEmits<{ capture: [] }>();
 const corridorKeys = computed(() => {
@@ -49,7 +50,7 @@ const corridorKeys = computed(() => {
       <small>进入后尝试锁定鼠标　·　Esc 释放　·　Tab 暂停　·　Q 回正</small>
     </div>
   </div>
-  <i v-else-if="!training" class="fr-center-dot" aria-hidden="true" />
+  <i v-else-if="!training && !customSight" class="fr-center-dot" aria-hidden="true" />
   <div class="fr-forward" data-testid="corridor-forward" :aria-label="'走廊方向，' + corridorKeys">
     <svg viewBox="-24 -24 48 48" aria-hidden="true">
       <circle r="22" fill="#051316dd" stroke="#97e5da77" />

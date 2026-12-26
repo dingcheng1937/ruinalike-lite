@@ -178,6 +178,7 @@ type GripMotion = {
   returnProgress: number;
   reduced: boolean;
   impact?: { kind: string; timer: number };
+  trial?: { fatigue: number; crouchY: number };
 };
 
 function blendGrip(a: GripPose, b: GripPose, t: number): GripPose {
@@ -187,13 +188,38 @@ function blendGrip(a: GripPose, b: GripPose, t: number): GripPose {
   };
 }
 
-// Knuckles relative to screen centre, in the same 720-high space as the arm art.
+// The transparent knife sheet is 480 × 1320. Its tip (241,157) and the
+// grip pivot use the same 320 × 880 transform as drawGripLayers above.
+function plantedKnife(heavy: boolean, crouchY: number): GripPose {
+  const scale = heavy ? .76 : .84;
+  const tilt = heavy ? -.7 : -.59;
+  const edge = tilt - .13;
+  const dx = (241 - 240) * 2 / 3, dy = 157 * 2 / 3 - 348;
+  return {
+    x: scale * (14 * Math.cos(tilt) - dx * Math.cos(edge) + dy * Math.sin(edge)),
+    y: 360 - crouchY + scale * (14 * Math.sin(tilt) - dx * Math.sin(edge) - dy * Math.cos(edge)),
+    tilt, scale,
+  };
+}
+
+function fatigueWeight(motion: GripMotion) {
+  if (!motion.trial || motion.guarding || motion.charge) return 0;
+  const resting = motion.remaining <= 0 ? 1 : ease(motion.returnProgress);
+  return ease(motion.trial.fatigue) * resting;
+}
+
+// Knuckles measured from the top centre of the 720-high arm art.
 // The engine resolves a strike on release. Frame zero is therefore contact.
 export function meleeGripPose(kind: Tool, halfWidth: number, motion: GripMotion): GripPose {
   const { guarding, charge, remaining, heavy, returnProgress, reduced, impact } = motion;
   const knife = kind === 'knife';
   const scale = knife ? 1.03 : 1.18;
-  const rest = { x: Math.min(halfWidth - 112, motion.restX ?? 322), y: 550, tilt: -.23, scale };
+  const raised = { x: Math.min(halfWidth - 112, motion.restX ?? 322), y: 550, tilt: -.23, scale };
+  const low = knife ? { x: 266, y: 600, tilt: -.66, scale: 1.01 }
+    : kind === 'pipe' ? { x: 392, y: 617, tilt: -.93, scale: 1.13 }
+    : { x: 338, y: 565, tilt: -.77, scale: 1.1 };
+  low.x = Math.min(low.x, halfWidth - 86);
+  const rest = motion.trial ? blendGrip(raised, low, ease(motion.trial.fatigue)) : raised;
   // A blocked blow forces guard down immediately. Finish its recoil without
   // keeping the player in guard or delaying the next action.
   const dropped = !guarding && impact?.kind === 'block' && impact.timer > 0 && !remaining && !charge;
@@ -214,8 +240,9 @@ export function meleeGripPose(kind: Tool, halfWidth: number, motion: GripMotion)
   const sweep = Math.sin(angle * Math.PI/180) * Math.min(halfWidth,510);
   let contact: GripPose, follow: GripPose;
   if (knife) {
-    contact = { x: 82, y: heavy ? 414 : 431, tilt: -.29, scale: heavy ? .76 : .82 };
-    follow = { ...contact, x: 72, y: contact.y - 9, scale: contact.scale - .035 };
+    contact = motion.trial ? plantedKnife(heavy, motion.trial.crouchY)
+      : { x: 82, y: heavy ? 414 : 431, tilt: -.29, scale: heavy ? .76 : .82 };
+    follow = { ...contact, x: contact.x - 10, y: contact.y - 9, scale: contact.scale - .035 };
   } else if (kind === 'axe') {
     contact = { x: 195, y: heavy ? 462 : 485, tilt: -.6, scale: 1.05 };
     follow = { x: 170 - sweep, y: heavy ? 586 : 559, tilt: -1.16 - sweep/1600, scale: 1.11 };
@@ -228,6 +255,21 @@ export function meleeGripPose(kind: Tool, halfWidth: number, motion: GripMotion)
   // A wall stops the sweep and kicks the grip back. Empty swings overtravel.
   if (motion.contact === 'solid') {
     follow = { ...contact, x: contact.x + 39, y: contact.y + 26, tilt: contact.tilt + .21 };
+  } else if (motion.trial && motion.contact === 'enemy') {
+    if (knife) {
+      follow = { ...contact, x: contact.x + 16, y: contact.y + 12, tilt: contact.tilt + .055 };
+    } else if (kind === 'pipe') {
+      // Rebound off the blow before the arm carries the pipe across the body.
+      const recoil = reduced ? 0 : Math.sin(Math.PI * unit((1 - remaining) * 8));
+      follow.x += 62 + 52 * recoil;
+      follow.y -= 25 + 22 * recoil;
+      follow.tilt += .19 * recoil;
+    } else {
+      // The axe stays embedded a little longer, then pulls up and out.
+      follow.x = contact.x - sweep * .24;
+      follow.y = contact.y + 41;
+      follow.tilt = contact.tilt - .22;
+    }
   } else if (motion.contact === 'miss') {
     follow.x -= knife ? 16 : 58;
     follow.y += knife ? -18 : kind === 'axe' ? 45 : 12;
@@ -235,7 +277,12 @@ export function meleeGripPose(kind: Tool, halfWidth: number, motion: GripMotion)
   }
   const swing = blendGrip(contact, follow, reduced ? travel * .38 : travel);
   const t = unit(returnProgress);
-  const pose = blendGrip(swing, ready, knife ? 1 - (1 - t) ** 4 : t * (2 - t));
+  const pull = motion.trial && !reduced ? ease(t) : knife ? 1 - (1 - t) ** 4 : t * (2 - t);
+  const pose = blendGrip(swing, ready, pull);
+  if (motion.trial && knife && !reduced) {
+    pose.y += 34 * Math.sin(Math.PI * t);
+    pose.tilt -= .19 * Math.sin(Math.PI * t);
+  }
   if (!reduced && !knife) {
     const arc = Math.sin(Math.PI * t);
     pose.y += arc * (kind === 'axe' ? -69 : 45);
@@ -258,7 +305,11 @@ export function drawMeleeGrip(c:Ink,w:number,h:number,kind:Tool,motion:GripMotio
     c.translate(x, y);
     c.scale(scale, scale);
     c.rotate(tilt);
-    conditionPivot = drawGripLayers(c, layers, tilt, durability, motion.deferCondition, industrial);
+    const turn = kind === 'knife' ? 1.04 : kind === 'pipe' ? .22 : .91;
+    const grip = -.13 - turn * fatigueWeight(motion);
+    const visible = !motion.trial || motion.remaining <= 0 || motion.returnProgress >= .78;
+    conditionPivot = drawGripLayers(c, layers, tilt, visible ? durability : undefined,
+      visible && motion.deferCondition, industrial, grip);
   } else {
     arm(c,x,y,1,tilt,scale,undefined,kind,durability);
   }
@@ -273,12 +324,19 @@ export type FistMotion = {
   guarding: boolean;
   reduced: boolean;
   impact?: { kind: string; timer: number; side: string };
+  fatigue?: number;
 };
 
 // The hit is resolved on input. Only a miss extends past the contact plane.
 export function fistPose(side: -1 | 1, motion: FistMotion): GripPose {
   const { guarding, impact, hand, missed, reduced } = motion;
   const rest = { x: side * 248, y: 559 + side * 12, tilt: -.52, scale: 1.5 };
+  if (motion.fatigue) {
+    const f = ease(motion.fatigue);
+    rest.x += 49 * side * f;
+    rest.y += 71 * f;
+    rest.tilt -= .25 * f;
+  }
   const brace = { x: side * 114, y: 414 + side * 6, tilt: -.22, scale: 1.58 };
   const t = 1 - unit(motion.remaining);
   if (!guarding && t < 1) {
