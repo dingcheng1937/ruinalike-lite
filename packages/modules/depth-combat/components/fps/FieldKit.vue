@@ -25,7 +25,7 @@ import {
   FPS_RUN_PRESETS,
   type FpsRunPresetId,
 } from '../../engine/fps-run-catalog';
-import { consumptionHint, outputName, recipeObstacle } from './supply-preview';
+import { consumptionHint, departureNotices, lastMaterialHint, outputName, recipeObstacle } from './supply-preview';
 import { BENCHMARK_SEEDS, type FpsRunController } from '../../engine/fps-run';
 import { CORRIDOR_MUTATORS } from '../../engine/fps-arena-engine';
 import {
@@ -172,6 +172,17 @@ const inventory = computed(() => board.value.tray.some((i) => i.uid === selected
 const ready = computed(() =>
   board.value.placed.some((i) => def(i).type === 'weapon' || i.id === 'combat_knife'),
 );
+const departureHints = computed(() =>
+  showSupplyHints ? departureNotices(board.value, locked.value) : [],
+);
+function inspectDepartureItem(item?: CaseInstance) {
+  if (!item) {
+    panel.value = 'recipes';
+    return;
+  }
+  if (board.value.tray.includes(item)) goPage(storagePage(board.value, item));
+  select(item);
+}
 const diag = computed(() => diagnoseCaseAttachments(board.value));
 const recipes = computed(() =>
   formulas(board.value, locked.value).filter(
@@ -198,9 +209,23 @@ const activeHoverRecipe = computed(() =>
     ? hoveredRecipe.value
     : undefined,
 );
-const footerRecipes = computed(() =>
-  current.value ? matches.value : focusRecipe.value ? [focusRecipe.value] : [],
-);
+// In the second room compare the actual, adjacent materials side by side.
+// A selected item still limits the shortcuts to its own recipes. If two stacks
+// could pay for the same recipe, let the player pick one on the board or in the book.
+const supplyChoices = computed(() => {
+  if (!showSupplyHints || run.stageIndex !== 1 || current.value) return [];
+  const options: Formula[] = [];
+  for (const id of ['craft_crossbow', 'craft_arrow', 'craft_bolt', 'craft_piercer']) {
+    const available = recipes.value.filter(f => f.id === id);
+    if (available.length === 1) options.push(available[0]);
+  }
+  return options;
+});
+const footerRecipes = computed(() => {
+  if (current.value) return matches.value;
+  if (supplyChoices.value.length) return supplyChoices.value;
+  return focusRecipe.value ? [focusRecipe.value] : [];
+});
 const activeRecipe = computed(() => activeHoverRecipe.value ?? focusRecipe.value);
 const relevant = computed(() => new Set(activeRecipe.value?.input.map((i) => i.uid)));
 const recipeIndex = kitRecipes(board.value);
@@ -300,9 +325,16 @@ const help = computed(() => {
   const i = current.value;
   if (!i && props.custom) return '选择物品查看用途，双击穿戴。合成需要同页材料共边。';
   if (!i && run.isExtractionMode && run.stageIndex === 0 && !ready.value) {
-    return '第 1 房白手起步：点击主背包相邻材料合成「简易小刀」「简易木弓」「木箭×4」，双击放入装备栏后即可出发。';
+    if (!board.value.bags.length) return '双击主背包里的基础包，展开装备栏的可用格，再放入武器和弹药。';
+    return canQuickCraftStarter.value
+      ? '点上方「一键制成并装备弓刀」，或打开「合成图鉴」自己制作。双击武器和木箭放入装备栏。'
+      : '双击武器和弹药放入装备栏。打开「合成图鉴」可查看材料和摆放要求。';
   }
   if (!i && run.milestoneNote) return run.milestoneNote;
+  if (!i && showSupplyHints && run.stageIndex === 1) {
+    const hint = lastMaterialHint(board.value, locked.value);
+    if (hint) return hint;
+  }
   if (!i) return '注意备弹与空间：高价值战利品（◆）占格无战力，撑到第 5 房撤离可高额变现，也可在房后黑市折价换救命物资。';
   const repair = currentRepairInfo.value;
   if (showSupplyHints && repair) {
@@ -666,7 +698,7 @@ defineExpose({
     <div class="station">
       <header :inert="carrying">
         <div class="index">
-          0{{ run.stageIndex + 1 }} <small>/ 0{{ run.totalStages }}</small>
+          {{ String(run.stageIndex + 1).padStart(2, '0') }} <small>/ {{ String(run.totalStages).padStart(2, '0') }}</small>
         </div>
         <div class="title">
           <h2>战间整备</h2>
@@ -949,7 +981,14 @@ defineExpose({
           </template>
         </div>
       </div>
-      <footer :inert="blocked">
+      <div v-if="departureHints.length" class="departure" data-testid="kit-departure" :inert="blocked || carrying">
+        <b>出发提醒</b>
+        <div v-for="hint in departureHints" :key="hint.target?.uid ?? hint.message">
+          <span>{{ hint.message }}</span>
+          <button @click="inspectDepartureItem(hint.target)">{{ hint.action }}</button>
+        </div>
+      </div>
+      <footer :inert="blocked" :class="{ 'supply-choices': supplyChoices.length }">
         <button v-if="drag?.following" @click="cancel">取消换位 <small>Esc</small></button>
         <button v-else :disabled="carrying || !board.history.canUndo()" @click="undo">
           撤销 <small>Ctrl Z</small>
@@ -970,6 +1009,7 @@ defineExpose({
           @click="craft(f)"
         >
           合成{{ showSupplyHints ? outputName(board, f.id, f.result) : def(f.result).name }}{{ formulaSuffix(f, footerRecipes) }}
+          <small v-if="supplyChoices.length">{{ f.zone === 'gear' ? '装备栏' : '主背包' }}</small>
         </button>
         <span class="msg" aria-live="polite">{{ carrying ? 'R / 右键旋转　·　Esc 取消' : message }}</span>
         <button

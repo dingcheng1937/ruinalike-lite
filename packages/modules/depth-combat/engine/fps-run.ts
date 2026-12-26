@@ -1662,7 +1662,7 @@ export class FpsRunController {
     const crafted: string[] = [];
     for (const rid of ['craft_simple_knife', 'craft_bow', 'craft_arrow']) {
       const res = this.craftRecipe(rid);
-      if (res.ok && res.resultId) crafted.push(this.board.getDef(res.resultId)?.name ?? res.resultId);
+      if (res.ok && res.resultId) crafted.push(res.resultId);
     }
     for (const id of ['simple_knife', 'bow', 'arrow', 'green_herb']) {
       const inst = this.board.tray.find((t) => t.id === id);
@@ -1672,9 +1672,13 @@ export class FpsRunController {
       }
     }
     if (isFieldKit(this.board)) organizeLoot(this.board);
-    return crafted.length > 0
-      ? { ok: true, note: `已合成并装入装备栏：${crafted.join('、')}` }
-      : { ok: false, note: '原料不足或已制成起步装备' };
+    if (!crafted.length) return { ok: false, note: '请检查材料是否足够、已解锁并贴边相邻' };
+    const name = (id: string) => this.board.getDef(id)?.name ?? id;
+    const stored = crafted.filter(id => !this.board.placed.some(item => item.id === id));
+    const note = stored.length
+      ? `装备栏空间不足，制成的${stored.map(name).join('、')}仍在主背包`
+      : `已合成并装入装备栏：${crafted.map(name).join('、')}`;
+    return { ok: true, note };
   }
 
   /** Repairs a damaged primitive/melee weapon using scrap or string in prep. */

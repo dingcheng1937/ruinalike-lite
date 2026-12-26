@@ -1,5 +1,5 @@
 import type { AttacheCaseBoard, CaseInstance } from '../../../../shared/case/engine/case-board.ts';
-import { kitRecipes, planCombineKit, storagePage, type Formula } from '../../engine/field-kit.ts';
+import { kitRecipes, planCombineKit, planKitRepair, storagePage, type Formula } from '../../engine/field-kit.ts';
 import { draftRewards, type FpsRunController, type RunDraftOption } from '../../engine/fps-run.ts';
 import { SURVIVAL_CRAFT_OUTPUTS, SURVIVAL_REPAIR_SPEC } from '../../engine/fps-run-catalog.ts';
 
@@ -16,6 +16,77 @@ function stock(board: AttacheCaseBoard, locked?: ReadonlySet<string>) {
 export function outputName(board: AttacheCaseBoard, recipeId: string, result: string) {
   const count = SURVIVAL_CRAFT_OUTPUTS[recipeId]?.count ?? 1;
   return board.getDef(result)!.name + (count > 1 ? ' ×' + count : '');
+}
+
+export interface DepartureNotice {
+  message: string;
+  action: string;
+  target?: CaseInstance;
+}
+
+/** Only the equipped grid supplies ammunition. Craft locks never prevent firing. */
+export function departureNotices(board: AttacheCaseBoard, locked: ReadonlySet<string>) {
+  const notices: DepartureNotice[] = [];
+  const seen = new Set<string>();
+  for (const item of board.placed) {
+    // In a regular run each weapon ID has one slot, bound to its first instance.
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    const name = board.getDef(item)!.name;
+    const repair = item.durability === 0 && planKitRepair(board, item, locked);
+    if (repair) {
+      const material = repair.material ? '可用' + repair.matName + '修理' : '需要未锁定的' + repair.matName;
+      notices.push({ message: name + '已损坏，' + material, action: '查看武器', target: item });
+      continue;
+    }
+    if (item.id !== 'bow' && item.id !== 'crossbow') continue;
+    const matches = (i: CaseInstance) =>
+      (i.count ?? 1) > 0 && (item.id === 'bow' ? i.id === 'arrow' : i.id === 'bolt' || i.id === 'piercer');
+    if (board.placed.some(matches)) continue;
+    const stored = board.tray.find(matches);
+    if (stored) {
+      notices.push({
+        message: board.getDef(stored)!.name + '在主背包，双击放入装备栏',
+        action: '定位弹药',
+        target: stored,
+      });
+    } else {
+      notices.push({
+        message: name + (item.id === 'bow' ? '缺木箭' : '缺弩矢'),
+        action: '查看配方',
+      });
+    }
+  }
+  return notices;
+}
+
+/** Describe competing uses. The recipe book still checks layout, adjacency and space. */
+export function lastMaterialHint(board: AttacheCaseBoard, locked: ReadonlySet<string>) {
+  const counts = stock(board, locked);
+  const sticks = counts.get('sticks');
+  const scrap = counts.get('scrap');
+  if (sticks !== 1 && scrap !== 1) return '';
+  const woodUses: string[] = [];
+  const ironUses = new Set<string>();
+  for (const r of kitRecipes(board)) {
+    if (!r.ingredients.includes('sticks') || !r.ingredients.every(id => counts.get(id))) continue;
+    const result = outputName(board, r.id, r.resultId);
+    if (!r.ingredients.includes('scrap')) woodUses.push('制' + result);
+    else if (scrap === 1) ironUses.add('配木条束制' + result);
+    else woodUses.push('加铁片制' + result);
+  }
+  if (scrap === 1) {
+    for (const item of [...board.placed, ...board.tray]) {
+      const repair = planKitRepair(board, item, locked);
+      if (repair?.mat === 'scrap' && repair.after > repair.cur) {
+        ironUses.add(`修${board.getDef(item)!.name}（耐久 +${repair.after - repair.cur}）`);
+      }
+    }
+  }
+  const hints: string[] = [];
+  if (sticks === 1 && woodUses.length) hints.push('可用木条束剩 1 份，' + woodUses.join(' / '));
+  if (ironUses.size) hints.push('可用铁片剩 1 份，' + [...ironUses].join(' / '));
+  return hints.join('　·　');
 }
 
 /** Only describe uses of this reward. Placement is checked later, after the player picks a route. */

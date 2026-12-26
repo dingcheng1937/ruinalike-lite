@@ -90,6 +90,25 @@ async function playExtraction(page, runDir, testCrossbow) {
     // Between rooms: repair damaged weapons, craft arrows/ammo, and equip milestone pistol & supplies
     if (room >= 1) {
       if (room === 1) {
+        const beforeChoices = await debug();
+        const quickRecipe = (id) => page.locator('footer [data-craft="' + id + '"]');
+        assert.match(await quickRecipe('craft_arrow').innerText(), /木箭 ×4/);
+        assert.match(await quickRecipe('craft_bolt').innerText(), /短弩矢 ×3/);
+        await quickRecipe('craft_bolt').hover();
+        assert.match(await page.getByTestId('kit-item-hint').innerText(), /木条束.*余/);
+        assert.deepEqual((await debug()).barterCandidates, beforeChoices.barterCandidates);
+        await shot('crossbow-choices');
+        if (testCrossbow) {
+          assert.match(await quickRecipe('craft_bolt').innerText(), /装备栏/);
+          await quickRecipe('craft_bolt').click();
+          assert.equal(await equipped('bolt').count(), 1);
+          assert.match(await equipped('bolt').innerText(), /×3/);
+          await page.keyboard.press('Control+z');
+          const undone = await debug();
+          assert.deepEqual(undone.layout, beforeChoices.layout);
+          assert.deepEqual(undone.barterCandidates, beforeChoices.barterCandidates);
+          assert.equal(await equipped('bolt').count(), 0);
+        }
         await click('kit-recipes');
         await page.getByTestId('run-craft-craft_bolt').hover();
         assert.match(await page.locator('.recipe-preview').innerText(), /短弩矢 ×3.*木条束/);

@@ -3,7 +3,9 @@ import test from 'node:test';
 import {
   barterPreview,
   consumptionHint,
+  departureNotices,
   draftPreview,
+  lastMaterialHint,
   recipeObstacle,
   restPreview,
   weaponCondition,
@@ -13,6 +15,7 @@ import {
   organizeLoot,
   planCombineKit,
   planKitRepair,
+  transferKit,
 } from '../packages/modules/depth-combat/engine/field-kit.ts';
 import { FpsRunController } from '../packages/modules/depth-combat/engine/fps-run.ts';
 
@@ -37,6 +40,50 @@ function quantity(run: FpsRunController, id: string) {
     .filter((i) => i.id === id)
     .reduce((n, i) => n + (i.count ?? 1), 0);
 }
+
+test('departure distinguishes stored arrows from a dry bow and leaves a knife-only start alone', () => {
+  const run = new FpsRunController(17, undefined, undefined, { mode: 'extraction' });
+  const { board, lockedIngredients } = run;
+  assert.ok(run.quickCraftStarterGear().ok);
+  const hints = () => departureNotices(board, lockedIngredients);
+  const arrows = board.placed.find(i => i.id === 'arrow')!;
+  const bow = board.placed.find(i => i.id === 'bow')!;
+  lockedIngredients.add(arrows.uid);
+  assert.deepEqual(hints(), [], 'craft locks are not ammo locks');
+  assert.equal(transferKit(board, arrows.uid), '');
+  const layout = board.snapshotLayout();
+  assert.match(hints()[0].message, /木箭在主背包/);
+  assert.equal(hints()[0].target?.uid, arrows.uid);
+  assert.deepEqual(board.snapshotLayout(), layout);
+  board.tray = board.tray.filter(i => i.uid !== arrows.uid);
+  assert.match(hints()[0].message, /缺木箭/);
+  assert.equal(hints()[0].target, undefined);
+  assert.equal(transferKit(board, bow.uid), '');
+  assert.deepEqual(hints(), []);
+});
+
+test('either equipped bolt type works, broken weapons take priority and respect repair locks', () => {
+  for (const ammo of ['piercer', 'bolt']) {
+    const { board, locks, iron, knife } = secondRoom();
+    const [crossbow] = board.addItemToTray('crossbow', 1);
+    const [stack] = board.addItemToTray(ammo, 2);
+    organizeLoot(board);
+    assert.equal(transferKit(board, crossbow.uid), '');
+    assert.equal(departureNotices(board, locks)[0].target?.uid, stack.uid);
+    assert.equal(transferKit(board, stack.uid), '');
+    assert.deepEqual(departureNotices(board, locks), []);
+    for (const item of board.placed) {
+      if (item.uid === knife.uid || item.id === 'crossbow') item.durability = 0;
+    }
+    locks.add(iron.uid);
+    const notices = departureNotices(board, locks);
+    assert.equal(notices.length, 2);
+    for (const hint of notices) assert.match(hint.message, /已损坏.*未锁定的铁片/);
+    locks.clear();
+    for (const hint of departureNotices(board, locks)) assert.match(hint.message, /可用铁片修理/);
+    assert.equal(board.tray.find(i => i.uid === iron.uid)?.count, iron.count);
+  }
+});
 
 test('draft previews use actual counts and next unlocks, without taking any route or reward', () => {
   const run = firstDraft();
@@ -239,6 +286,47 @@ function secondRoom(count = 1) {
   const find = (id: string) => formulas(board, locks).find((f) => f.id === id)!;
   return { run, board, locks, knife, wood, iron, find };
 }
+
+test('quick craft reports what stayed in storage when a starter bag was removed', () => {
+  for (const packs of [0, 1, 2]) {
+    const run = new FpsRunController(17, undefined, undefined, { mode: 'extraction' });
+    const { board } = run;
+    for (const bag of board.bags.slice(packs)) assert.equal(transferKit(board, bag.uid), '');
+    const { ok, note } = run.quickCraftStarterGear();
+    assert.ok(ok);
+    assert.equal(quantity(run, 'arrow'), 4);
+    assert.equal(quantity(run, 'bow'), 1);
+    assert.equal(quantity(run, 'simple_knife'), 1);
+    if (packs === 2) assert.match(note, /已合成并装入装备栏/);
+    else {
+      assert.doesNotMatch(note, /已合成并装入/);
+      assert.match(note, /简易木弓.*主背包/);
+      assert.equal(note.includes('简易小刀'), packs === 0);
+      assert.ok(board.tray.some(i => i.id === 'bow'));
+    }
+  }
+});
+
+test('room 2 compares the last unlocked ingredients with actual recipe yields and capped repairs', () => {
+  const { board, locks, knife, iron, wood } = secondRoom();
+  knife.durability = 35;
+  const layout = board.snapshotLayout();
+  const hint = lastMaterialHint(board, locks);
+  assert.match(hint, /木条束剩 1 份/);
+  assert.match(hint, /木箭 ×4/);
+  assert.match(hint, /短弩矢 ×3/);
+  assert.match(hint, /铁片剩 1 份.*破甲弩矢 ×2.*修简易小刀（耐久 \+1）/);
+  locks.add(iron.uid);
+  assert.doesNotMatch(lastMaterialHint(board, locks), /铁片|破甲|修/);
+  locks.add(wood.uid);
+  assert.equal(lastMaterialHint(board, locks), '');
+  locks.delete(iron.uid);
+  assert.match(lastMaterialHint(board, locks), /修简易小刀/);
+  assert.doesNotMatch(lastMaterialHint(board, locks), /木条束|破甲/);
+  assert.deepEqual(board.snapshotLayout(), layout);
+  const extra = secondRoom(2);
+  assert.equal(lastMaterialHint(extra.board, extra.locks), '');
+});
 
 test('room 2 crafting distinguishes the last repair material from a spare unit', () => {
   for (const [id, result, output] of [
