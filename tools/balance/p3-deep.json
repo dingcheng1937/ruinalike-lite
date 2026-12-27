@@ -1,0 +1,30 @@
+{
+  "search": [17, 8, 9],
+  "verify": [42, 91, 106],
+  "strategies": ["crossbow", "pistol_hybrid", "melee"],
+  "supplies": ["fixed", "refill"],
+  "choices": ["direct", "trade", "keep"],
+  "depth": 10,
+  "meta": {
+    "packTier": 1,
+    "barterTier": 1,
+    "bladeTier": 1,
+    "safePocketTier": 0
+  },
+  "studies": [
+    {
+      "id": "deep-warden-shield",
+      "label": "深层守关铁幕基础护盾上下限诊断（第 10 房缩放 ×1.22）",
+      "parameter": { "kind": "enemy", "id": "warden", "field": "maxShield" },
+      "values": [120, 160],
+      "choices": ["trade", "keep"]
+    },
+    {
+      "id": "deep-pistol-reload",
+      "label": "深层高压期手枪换弹时长敏感度诊断",
+      "parameter": { "kind": "weapon", "id": "sls_pistol", "field": "reloadTime" },
+      "values": [1.3, 1.7],
+      "choices": ["trade"]
+    }
+  ]
+}

@@ -11,7 +11,7 @@ import {
 import { FPS_JUICE_PRESETS } from '../../packages/modules/depth-combat/engine/fps-weapons.ts';
 import { LOOK_SENSITIVITY } from '../../packages/combat-core/corridor-movement.ts';
 
-export type Strategy = 'crossbow' | 'melee';
+export type Strategy = 'crossbow' | 'melee' | 'pistol_hybrid';
 const VIEW = { width: 1280, height: 720, worldW: 1280, worldH: 720, baseScale: 1 };
 const DT = 1 / 60;
 const INPUT = { mouseX: 640, mouseY: 360, mouseDown: false, rmbActive: true, shiftDown: false };
@@ -76,15 +76,45 @@ export function playBattle(
     breakHits: number | null = null;
   let guardUntil = 0;
   const near = a.slots.findIndex((s) => s.key === 'simple_knife');
-  // Save the special bolts until the courtyard. Both policies see the same supplies.
+  function pickHybridRangedSlot(): number {
+    const hasActiveShield = a.livingEnemies.some((e) => e.shieldHp > 0 && e.downMs <= 0);
+    const hasAmmo = (idx: number) => {
+      if (idx < 0) return false;
+      const slot = a.slots[idx];
+      const item = a.board.placed.find((i) => i.uid === slot.caseUid);
+      if (item?.durability === 0) return false;
+      const spec = a.activeSpecs[slot.key];
+      if (!spec || spec.resType !== 'ammo' || !spec.caseAmmoId) return false;
+      return a.board.placed.some((i) => i.id === spec.caseAmmoId && (i.count ?? 1) > 0);
+    };
+    const xbowIdx = a.slots.findIndex((s) => s.key === 'crossbow');
+    const pistolIdx = a.slots.findIndex((s) => s.key === 'sls_pistol');
+    const bowIdx = a.slots.findIndex((s) => s.key === 'bow');
+    if (
+      hasActiveShield &&
+      hasAmmo(xbowIdx) &&
+      a.activeSpecs.crossbow?.caseAmmoId === 'piercer'
+    ) {
+      return xbowIdx;
+    }
+    for (const idx of [pistolIdx, xbowIdx, bowIdx]) {
+      if (hasAmmo(idx)) return idx;
+    }
+    return -1;
+  }
+  // Save the special bolts until the courtyard. Both classic policies see the same supplies.
   const long =
-    strategy === 'melee' ? -1 : a.slots.findIndex((s) => s.key === (room < 3 ? 'bow' : 'crossbow'));
+    strategy === 'melee'
+      ? -1
+      : strategy === 'pistol_hybrid'
+        ? pickHybridRangedSlot()
+        : a.slots.findIndex((s) => s.key === (room < 3 ? 'bow' : 'crossbow'));
   let ranged = long >= 0;
   if (near < 0) throw new Error('简易小刀未装入装备盘');
   a.selectSlot(ranged ? long : near);
   // The trial switches to melee when its opening ammo type runs out. Players
   // can choose to reload ordinary bolts instead, a different input policy.
-  const openingAmmo = a.activeWeapon.caseAmmoId;
+  let openingAmmo = a.activeWeapon.caseAmmoId;
 
   function interruptReload() {
     if (aim.reloading) log?.canceled.push(ms(a));
@@ -153,8 +183,20 @@ export function playBattle(
       guardUntil = ms(a) + 300;
       return;
     }
+    if (strategy === 'pistol_hybrid' && ranged) {
+      const preferred = pickHybridRangedSlot();
+      if (preferred >= 0 && a.slots[preferred]?.key !== a.activeWeapon.id) {
+        interruptReload();
+        a.drawTime = 0;
+        a.selectSlot(preferred);
+        openingAmmo = a.activeWeapon.caseAmmoId;
+      }
+    }
     const ammo = a.activeAmmo;
-    const depleted = !ammo || (!ammo.mag && !ammo.reserve) || a.activeWeapon.caseAmmoId !== openingAmmo;
+    const depleted =
+      !ammo ||
+      (!ammo.mag && !ammo.reserve) ||
+      (strategy !== 'pistol_hybrid' && a.activeWeapon.caseAmmoId !== openingAmmo);
     // Same input rule in both arms. Leave the remaining ammo in the real kit.
     if (probe?.stopAfterTwo && room === 3 && ranged && shots.length >= 2) {
       probe.log.switchReason = '中庭射两箭后主动切刀';
@@ -165,13 +207,13 @@ export function playBattle(
       !ranged ||
       first.distance <= 2.2 ||
       depleted ||
-      !a.activeItem?.durability
+      a.activeItem?.durability === 0
     ) {
       if (log && ranged) {
         log.switchReason =
           depleted
             ? '当前弹种耗尽'
-            : !a.activeItem?.durability
+            : a.activeItem?.durability === 0
               ? '武器耐久耗尽'
               : '敌人贴近，切刀';
       }
@@ -179,7 +221,29 @@ export function playBattle(
       return;
     }
     const w = a.activeWeapon;
-    const target = guard?.hp && guard.shieldHp > 0 ? guard : first;
+    const target =
+      strategy === 'pistol_hybrid'
+        ? (() => {
+            if (w.id === 'crossbow' && w.caseAmmoId === 'piercer') {
+              const shielded = living.find((e) => e.shieldHp > 0 && p!.reachable(e));
+              if (shielded) return shielded;
+            }
+            if (w.id === 'sls_pistol') {
+              const backline = living.find(
+                (e) =>
+                  (e.spec.id === 'arcanist' || e.spec.id === 'thrower') &&
+                  e.shieldHp <= 0 &&
+                  p!.reachable(e),
+              );
+              if (backline) return backline;
+              const unshielded = living.find((e) => (e.shieldHp <= 0 || e.downMs > 0) && p!.reachable(e));
+              if (unshielded) return unshielded;
+            }
+            return guard?.hp && guard.shieldHp > 0 ? guard : first;
+          })()
+        : guard?.hp && guard.shieldHp > 0
+          ? guard
+          : first;
     if (!p!.reachable(target)) {
       p!.key('KeyW', true);
       return;
@@ -199,7 +263,15 @@ export function playBattle(
     )
       return;
     const before = { hp: target.hp, shield: target.shieldHp, fired: a.stats.shotsFired };
-    const part = target.spec.parts.includes('body') ? 'body' : target.spec.parts[0];
+    const part =
+      strategy === 'pistol_hybrid' &&
+      w.id === 'sls_pistol' &&
+      target.spec.id === 'brute' &&
+      target.spec.parts.includes('head')
+        ? 'head'
+        : target.spec.parts.includes('body')
+          ? 'body'
+          : target.spec.parts[0];
     a.fireWeapon(w, [{ enemyUid: target.uid, part }], { focused: aim.focusProgress >= 0.85 });
     if (a.stats.shotsFired === before.fired) return;
     aim.fireCooldown = 60 / w.rpm;

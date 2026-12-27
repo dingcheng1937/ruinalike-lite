@@ -1,5 +1,5 @@
 import { METRICS, sourceValue, type Experiment, type Metric, type Study } from './config.ts';
-import { CHOICES, quantity, runTrial, type Setup, type Trial } from './trial.ts';
+import { quantity, runTrial, type Setup, type Trial } from './trial.ts';
 
 export type Metrics = Record<Metric, number | null>;
 export type Observation = {
@@ -8,7 +8,10 @@ export type Observation = {
   metrics: Metrics;
   exposed: boolean;
 };
-export const keyOf = (s: Setup) => [s.seed, s.strategy, s.choice, s.supply].join('/');
+export const keyOf = (s: Setup) =>
+  s.depth === 10
+    ? [s.seed, s.strategy, s.choice, s.supply, 'd10'].join('/')
+    : [s.seed, s.strategy, s.choice, s.supply].join('/');
 
 export function metrics(t: Trial): Metrics {
   const mid = t.rooms[2];
@@ -30,13 +33,18 @@ export function metrics(t: Trial): Metrics {
     attacks: sum((r) => r.attacks.filter((a) => a.target === 'player').length),
     courtyardThreatMs: mid?.attacks.find((a) => a.target === 'player')?.ms ?? null,
     followupMs: bolts && bolts.length > 1 ? bolts[1].ms - bolts[0].ms : null,
+    pistolSpent: sum((r) => r.net.pistol_round ?? 0),
+    forfeited: sum((r) => r.rewards?.trade?.forfeited ?? 0),
   };
 }
 
 function observe(t: Trial, study: Study): Observation {
   const p = study.parameter;
   const exposed = t.rooms.some((r) => {
-    if (p.kind === 'box') return r.room === 1 && !!r.rewards?.trade;
+    if (p.kind === 'box')
+      return r.room === 1 && !!r.rewards?.trade && (r.rewards.trade.offerId ?? 'shop_piercer_bolts') === 'shop_piercer_bolts';
+    if (p.kind === 'shop_price')
+      return !!r.rewards?.trade && (r.rewards.trade.offerId ?? 'shop_piercer_bolts') === p.offerId;
     if (p.kind === 'weapon') {
       const actions = p.field === 'reloadTime' ? r.reloads : r.shots;
       return actions.some((action) => action.weapon === p.id);
@@ -66,7 +74,12 @@ export function compare(
   const seen = new Set<string>();
   const seeds = new Set<number>();
   const findings: Finding[] = [];
-  const byStrategy = { crossbow: { count: 0, gain: 0 }, melee: { count: 0, gain: 0 } };
+  const byStrategy = {
+    crossbow: { count: 0, gain: 0 },
+    melee: { count: 0, gain: 0 },
+    pistol_hybrid: { count: 0, gain: 0 },
+  };
+  const isWin = (st: Trial['status']) => st === 'extracted' || st === 'deep_extracted';
   let pairs = 0,
     total = 0,
     referenceTotal = 0,
@@ -80,12 +93,12 @@ export function compare(
     if (!before || seen.has(key)) throw new Error('对照条件缺失或重复 ' + key);
     seen.add(key);
     const flag = (reason: string) => findings.push({ key, reason });
-    if (sample.status === 'extracted') wins++;
+    if (isWin(sample.status)) wins++;
     if (sample.status === 'timeout' || before.status === 'timeout') {
       flag('战斗超时，不能据此推荐');
       continue;
     }
-    if (before.status === 'extracted' && sample.status !== 'extracted')
+    if (isWin(before.status) && !isWin(sample.status))
       flag('原本能撤离，本次阵亡');
     if (!before.exposed && !sample.exposed) continue;
     exposed++;
@@ -201,7 +214,15 @@ function plan(set: Experiment, seeds: number[]) {
   for (const seed of seeds)
     for (const strategy of set.strategies)
       for (const supply of set.supplies)
-        for (const choice of CHOICES) setups.push({ seed, strategy, supply, choice });
+        for (const choice of set.choices)
+          setups.push({
+            seed,
+            strategy,
+            supply,
+            choice,
+            ...(set.depth === 10 ? { depth: 10 as const } : {}),
+            ...(set.meta ? { meta: set.meta } : {}),
+          });
   return setups;
 }
 
@@ -210,7 +231,12 @@ function baseValue(study: Study, controls: Trial[]) {
   const current =
     p.kind === 'box'
       ? controls.find((t) => t.rooms[0].rewards?.boxCount)?.rooms[0].rewards?.boxCount
-      : sourceValue(p);
+      : p.kind === 'shop_price'
+        ? (controls
+            .flatMap((t) => t.rooms)
+            .find((r) => r.rewards?.trade && (r.rewards.trade.offerId ?? 'shop_piercer_bolts') === p.offerId)
+            ?.rewards?.trade?.price ?? sourceValue(p))
+        : sourceValue(p);
   if (current === undefined) throw new Error('未能读取现值 ' + study.id);
   return current;
 }

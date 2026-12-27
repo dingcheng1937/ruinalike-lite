@@ -1,11 +1,17 @@
 import { damageBand, type readCatalog } from './catalog.ts';
 import { METRICS, describe, type Metric, type Study } from './config.ts';
 import { keyOf, metrics, type Report } from './search.ts';
-import { CHOICES, quantity, type Trial, type Setup, type Choice } from './trial.ts';
+import { quantity, type Trial, type Setup, type Choice } from './trial.ts';
 
 type Cell = string | number | null | undefined;
-export const choices = { direct: '直接拿矢', trade: '军用盘换盒', keep: '留盘撤离' };
-export const styles = { crossbow: '弓弩优先', melee: '近战为主' };
+export const choices: Record<Choice, string> = {
+  direct: '直接拿矢',
+  direct_bundle: '直拿木绳',
+  trade: '军用盘换盒',
+  trade_kit: '军用盘换修补捆',
+  keep: '留盘撤离',
+};
+export const styles = { crossbow: '弓弩优先', melee: '近战为主', pistol_hybrid: '枪弩混装' };
 const supply = { fixed: '固定', refill: '补给' };
 export const outcome = {
   extracted: '安全撤离',
@@ -37,7 +43,15 @@ function average(trials: Trial[], metric: Metric) {
 export const ratio = (group: Trial[]) => group.filter((t) => t.won).length + '/' + group.length;
 const seconds = (ms: number | null) => (ms === null ? null : ms / 1000);
 const setupTitle = (s: Setup) =>
-  '#' + s.seed + ' · ' + styles[s.strategy] + ' · ' + choices[s.choice] + ' · ' + supply[s.supply];
+  '#' +
+  s.seed +
+  ' · ' +
+  styles[s.strategy] +
+  ' · ' +
+  choices[s.choice] +
+  ' · ' +
+  supply[s.supply] +
+  (s.depth === 10 ? ' · 十房深层' : '');
 
 export function formatCatalog(c: ReturnType<typeof readCatalog>) {
   const names = new Map(c.items.map((i) => [i.id, i.name]));
@@ -205,7 +219,7 @@ function baselineTables(r: Report) {
             '配给 +◆',
             '入仓',
           ],
-          CHOICES.map((choice) =>
+          r.cfg.choices.map((choice) =>
             groupRow(
               group.filter((t) => t.setup.choice === choice),
               choice,

@@ -42,6 +42,8 @@ const measurements: Metrics = {
   attacks: 10,
   courtyardThreatMs: 2000,
   followupMs: 2150,
+  pistolSpent: 0,
+  forfeited: 0,
 };
 function obs(
   seed: number,
@@ -127,6 +129,47 @@ test('experiment configs bound the grid, separate seeds and reject unrelated / u
     ].map((change) => ({ ...base, studies: [{ ...box, ...change }] })),
   ])
     assert.equal(experimentSchema.safeParse(invalid).success, false, JSON.stringify(invalid));
+
+  const p3 = experimentSchema.parse({
+    ...base,
+    strategies: ['crossbow', 'pistol_hybrid', 'melee'],
+    choices: ['direct', 'direct_bundle', 'trade', 'trade_kit', 'keep'],
+    depth: 10,
+    meta: { packTier: 1, barterTier: 1 },
+    studies: [
+      {
+        id: 'kit-price',
+        label: '首房修补捆要价复核',
+        parameter: { kind: 'shop_price', offerId: 'shop_survival_kit' },
+        values: [44, 48],
+        choices: ['trade_kit'],
+      },
+      {
+        id: 'pistol-dmg',
+        label: '银鹰手枪伤害对照',
+        parameter: { kind: 'weapon', id: 'sls_pistol', field: 'damage' },
+        values: [26, 28],
+        choices: ['trade', 'keep'],
+      },
+    ],
+  });
+  assert.equal(p3.depth, 10);
+  assert.equal(p3.meta?.packTier, 1);
+  assert.equal(
+    experimentSchema.safeParse({
+      ...base,
+      studies: [
+        {
+          id: 'unlisted-choice',
+          label: '未声明选择',
+          parameter: { kind: 'shop_price', offerId: 'shop_survival_kit' },
+          values: [48],
+          choices: ['trade_kit'],
+        },
+      ],
+    }).success,
+    false,
+  );
 });
 
 test('evaluate every paired constraint, prefer unchanged or closest feasible value', () => {

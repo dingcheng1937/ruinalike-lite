@@ -136,3 +136,53 @@ test('a death cannot contribute a zero leftover value and a time limit does not 
   assert.equal(run.completeCombat(), null);
   assert.equal(run.phase, 'combat');
 });
+
+test('first-room survival kit barter, pistol hybrid ammo accounting and ten-room deep extraction reconcile cleanly', () => {
+  const directBundle = runTrial({ ...setup, choice: 'direct_bundle' });
+  const tradeKit = runTrial({ ...setup, choice: 'trade_kit' });
+  const r1Bundle = directBundle.rooms[0].rewards!.beforeRoute;
+  const r1TradeKit = tradeKit.rooms[0].rewards!.beforeRoute;
+  // Direct bundle yields sticks+string (0 scrap); trading early drive (+1 scrap) for survival kit (+1 scrap/string/sticks) yields +2 scrap.
+  assert.equal(quantity(r1TradeKit, 'sticks'), quantity(r1Bundle, 'sticks'));
+  assert.equal(quantity(r1TradeKit, 'string'), quantity(r1Bundle, 'string'));
+  assert.equal(quantity(r1TradeKit, 'scrap') - quantity(r1Bundle, 'scrap'), 2);
+  assert.deepEqual(tradeKit.rooms[0].rewards?.trade, {
+    offerId: 'shop_survival_kit',
+    count: 3,
+    paid: 48,
+    price: 44,
+    forfeited: 4,
+  });
+
+  const hybrid = runTrial({ seed: 17, strategy: 'pistol_hybrid', choice: 'trade', supply: 'refill' });
+  assert.equal(hybrid.status, 'extracted');
+  assert.equal(hybrid.rooms.length, 5);
+  // Room 4 armory route grants ammo_parts, crafted into +3 9mm rounds before Room 4 combat.
+  assert.ok(hybrid.rooms[3].actions.includes('craft_pistol_ammo'));
+  for (const r of hybrid.rooms) {
+    assert.equal(
+      r.net.pistol_round ?? 0,
+      r.shots.filter((s) => s.ammo === 'pistol_round').length,
+    );
+  }
+  assert.ok(metrics(hybrid).pistolSpent! > 0);
+
+  const deep = runTrial({
+    seed: 17,
+    strategy: 'pistol_hybrid',
+    choice: 'trade',
+    supply: 'refill',
+    depth: 10,
+    meta: { packTier: 1, barterTier: 1 },
+  });
+  assert.equal(deep.rooms[0].rewards?.trade?.price, 32);
+  assert.ok(deep.rooms.length >= 6);
+  // Room 6 shield_guard scales with depthTier=1 (110 * 1.22 = 134 shield, 200 * 1.24 = 248 HP).
+  const r6Guard = deep.rooms[5].enemies.find((e) => e.id === 'shield_guard');
+  assert.equal(r6Guard?.shield, 134);
+  assert.equal(r6Guard?.hp, 248);
+  if (deep.status === 'deep_extracted') {
+    assert.equal(deep.won, true);
+    assert.equal(deep.rooms.length, 10);
+  }
+});

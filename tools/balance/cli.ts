@@ -6,7 +6,7 @@ import { damageBand, readCatalog, shieldEstimate } from './catalog.ts';
 import { experimentSchema } from './config.ts';
 import { formatCatalog, formatReplay, formatReport } from './report.ts';
 import { runExperiment } from './search.ts';
-import { runTrial, type Setup } from './trial.ts';
+import { ALL_CHOICES, runTrial, type Choice, type Setup } from './trial.ts';
 import { parseBackpack } from './backpack/config.ts';
 import { readReference } from './backpack/reference.ts';
 import { formatBackpack } from './backpack/report.ts';
@@ -30,7 +30,7 @@ const HELP = [
 ].join('\n');
 
 function replaySetup(input: string): Setup {
-  const [raw, strategy, choice, supply, ...extra] = input.split('/');
+  const [raw, strategy, choice, supply, depthFlag, ...extra] = input.split('/');
   const seed = Number(raw);
   if (
     !/^\d+$/.test(raw) ||
@@ -38,12 +38,19 @@ function replaySetup(input: string): Setup {
     seed < 1 ||
     seed > 0x7fffffff ||
     extra.length ||
-    (strategy !== 'crossbow' && strategy !== 'melee') ||
-    (choice !== 'direct' && choice !== 'trade' && choice !== 'keep') ||
+    (depthFlag !== undefined && depthFlag !== 'd10') ||
+    (strategy !== 'crossbow' && strategy !== 'melee' && strategy !== 'pistol_hybrid') ||
+    !ALL_CHOICES.includes(choice as Choice) ||
     (supply !== 'fixed' && supply !== 'refill')
   )
-    throw new Error('复跑参数无效。示例为 17/crossbow/trade/fixed');
-  return { seed, strategy, choice, supply };
+    throw new Error('复跑参数无效。示例为 17/crossbow/trade/fixed 或 17/pistol_hybrid/trade/refill/d10');
+  return {
+    seed,
+    strategy,
+    choice: choice as Choice,
+    supply,
+    ...(depthFlag === 'd10' ? { depth: 10 as const } : {}),
+  };
 }
 
 function backpack(config?: string, id?: string, replay?: string) {

@@ -1,0 +1,35 @@
+{
+  "search": [17, 8, 9],
+  "verify": [42, 91, 106],
+  "strategies": ["crossbow", "pistol_hybrid", "melee"],
+  "supplies": ["fixed", "refill"],
+  "choices": ["direct", "direct_bundle", "trade", "trade_kit", "keep"],
+  "depth": 5,
+  "studies": [
+    {
+      "id": "kit-markup",
+      "label": "首房求生修补捆涨至军用盘等值（◆48）诊断对照",
+      "parameter": { "kind": "shop_price", "offerId": "shop_survival_kit" },
+      "values": [48],
+      "choices": ["trade_kit"]
+    },
+    {
+      "id": "piercer-box-count",
+      "label": "首房破甲盒减至 3 支在三打法下的余矢与受伤边界",
+      "parameter": { "kind": "box" },
+      "values": [3, 2],
+      "choices": ["trade"],
+      "goal": { "metric": "unused", "range": [0, 2] },
+      "guards": [
+        { "metric": "damage", "direction": "increase", "tolerance": 0 }
+      ]
+    },
+    {
+      "id": "pistol-damage",
+      "label": "稀缺 9mm 银鹰手枪单发伤害微调对中后盘清场的影响",
+      "parameter": { "kind": "weapon", "id": "sls_pistol", "field": "damage" },
+      "values": [22, 28],
+      "choices": ["trade", "keep"]
+    }
+  ]
+}
