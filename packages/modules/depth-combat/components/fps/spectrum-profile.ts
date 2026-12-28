@@ -1,4 +1,10 @@
-import type { ExtractedItemRecord, FpsRunController, FpsRunMetaBonuses, RunSummary } from '../../engine/fps-run.ts';
+import type {
+  ExtractedItemRecord,
+  FpsRunController,
+  FpsRunMetaBonuses,
+  LockdownLevel,
+  RunSummary,
+} from '../../engine/fps-run.ts';
 import { loadSavedCorridorStyle, type CorridorStylePresetId } from '../hud/corridor-postfx.ts';
 
 export const STYLE_OPTIONS: readonly CorridorStylePresetId[] = ['realistic', 'comic_ink'];
@@ -31,6 +37,8 @@ export interface SpectrumMetaProfile {
   supplyPoints: number;
   extractions: number;
   deepExtractions: number;
+  maxLockdownUnlocked: LockdownLevel;
+  bestLockdownCleared: number;
   stash: StashItemEntry[];
   upgrades: Required<FpsRunMetaBonuses>;
 }
@@ -81,6 +89,8 @@ export function defaultMetaProfile(): SpectrumMetaProfile {
     supplyPoints: 60,
     extractions: 0,
     deepExtractions: 0,
+    maxLockdownUnlocked: 0,
+    bestLockdownCleared: -1,
     stash: [
       {
         stashUid: 'init_stash_1',
@@ -131,11 +141,31 @@ export function loadMetaProfile(): SpectrumMetaProfile {
     if (!raw) return defaultMetaProfile();
     const parsed = JSON.parse(raw) as Partial<SpectrumMetaProfile>;
     const up = (parsed.upgrades ?? {}) as Partial<Required<FpsRunMetaBonuses>>;
+    const extractions = Math.max(0, Math.floor(Number(parsed.extractions) || 0));
+    const maxLockdownUnlocked = Math.max(
+      0,
+      Math.min(
+        3,
+        typeof parsed.maxLockdownUnlocked === 'number'
+          ? Math.floor(parsed.maxLockdownUnlocked)
+          : extractions > 0
+            ? 1
+            : 0,
+      ),
+    ) as LockdownLevel;
+    const bestLockdownCleared =
+      typeof parsed.bestLockdownCleared === 'number'
+        ? Math.max(-1, Math.min(3, Math.floor(parsed.bestLockdownCleared)))
+        : extractions > 0
+          ? 0
+          : -1;
     const profile: SpectrumMetaProfile = {
       unlocked: parsed.unlocked === true,
       supplyPoints: Math.max(0, Math.floor(Number(parsed.supplyPoints) || 0)),
-      extractions: Math.max(0, Math.floor(Number(parsed.extractions) || 0)),
+      extractions,
       deepExtractions: Math.max(0, Math.floor(Number(parsed.deepExtractions) || 0)),
+      maxLockdownUnlocked,
+      bestLockdownCleared,
       stash: Array.isArray(parsed.stash) ? parsed.stash.slice(0, STASH_CAPACITY) : [],
       upgrades: {
         packTier: Math.max(0, Math.min(2, Math.floor(Number(up.packTier) || 0))),
@@ -273,6 +303,11 @@ export function settleRunExtractionToMeta(summary: RunSummary): MetaChange & Set
     profile.unlocked = true;
     profile.extractions += 1;
     if (summary.extractionStatus === 'deep_extracted') profile.deepExtractions += 1;
+    const clearedLevel = summary.lockdownLevel ?? 0;
+    if (clearedLevel > profile.bestLockdownCleared) profile.bestLockdownCleared = clearedLevel;
+    if (clearedLevel >= profile.maxLockdownUnlocked && profile.maxLockdownUnlocked < 3) {
+      profile.maxLockdownUnlocked = (profile.maxLockdownUnlocked + 1) as LockdownLevel;
+    }
   } else if (summary.outcome === 'defeated' && summary.extractionStatus === 'kia') {
     if (!profile.unlocked || !summary.rescuedItems.length) {
       return { ok: true, profile, pointsGained: 0, stashedItems: [] };

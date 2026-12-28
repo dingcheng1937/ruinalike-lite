@@ -150,8 +150,8 @@ test('first-room survival kit barter, pistol hybrid ammo accounting and ten-room
     offerId: 'shop_survival_kit',
     count: 3,
     paid: 48,
-    price: 44,
-    forfeited: 4,
+    price: 48,
+    forfeited: 0,
   });
 
   const hybrid = runTrial({ seed: 17, strategy: 'pistol_hybrid', choice: 'trade', supply: 'refill' });

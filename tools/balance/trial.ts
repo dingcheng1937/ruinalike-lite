@@ -597,18 +597,26 @@ function advance(
     room >= 3 &&
     room < targetRooms &&
     run.phase === 'shop' &&
-    setup.supply === 'refill' &&
+    (setup.supply === 'refill' || room >= 5) &&
     (setup.strategy === 'pistol_hybrid' || room >= 5)
   ) {
     const inv = inventory(run);
+    const knifeDur =
+      inv.condition.find((i) => i.id === 'simple_knife')?.durability ?? 36;
+    const needBlade = room >= 5 && knifeDur <= 16;
+    const needHeal =
+      run.hp <= (room >= 5 ? 70 : 55) &&
+      quantity(inv, 'spray') === 0 &&
+      quantity(inv, 'green_herb') === 0;
     const needPistol = setup.strategy === 'pistol_hybrid' && quantity(inv, 'pistol_round') < 4;
-    const needHeal = run.hp <= 55 && quantity(inv, 'spray') === 0 && quantity(inv, 'green_herb') === 0;
-    const targetOffer = needHeal
-      ? run.currentShopOffers.find((o) => o.id === 'shop_med_spray' && !o.purchased)
-      : needPistol
-        ? run.currentShopOffers.find((o) => o.id === 'shop_pistol_ammo' && !o.purchased) ??
-          run.currentShopOffers.find((o) => o.id === 'shop_extra_9mm' && !o.purchased)
-        : undefined;
+    const targetOffer = needBlade
+      ? run.currentShopOffers.find((o) => o.id === 'shop_blade_service' && !o.purchased)
+      : needHeal
+        ? run.currentShopOffers.find((o) => o.id === 'shop_med_spray' && !o.purchased)
+        : needPistol
+          ? run.currentShopOffers.find((o) => o.id === 'shop_pistol_ammo' && !o.purchased) ??
+            run.currentShopOffers.find((o) => o.id === 'shop_extra_9mm' && !o.purchased)
+          : undefined;
     if (targetOffer) {
       const contraband = run
         .listBarterCandidates()
