@@ -18,6 +18,12 @@ import {
   TRIAL_LOADOUT,
 } from '../../engine/melee-trial';
 import {
+  ACTION_MELEE_LOADOUT,
+  ACTION_MELEE_SINGLE_WAVE,
+  ACTION_MIXED_LOADOUT,
+  ACTION_MIXED_TRIO_WAVE,
+  ACTION_RANGED_LOADOUT,
+  ACTION_RANGED_SINGLE_WAVE,
   buildEconomyDemoRun,
   buildVisualDemoWave,
   RANGED_DEMO_LOADOUT,
@@ -25,6 +31,7 @@ import {
   VISUAL_DEMO_LOADOUT,
   type EconomyDemoStage,
 } from '../../engine/demo-presets';
+import ActionTimelinePanel, { type TimelinePanelData } from './ActionTimelinePanel.vue';
 import MeleeYardHud from './MeleeYardHud.vue';
 import MovementHud from './MovementHud.vue';
 import CorridorLookHud from './CorridorLookHud.vue';
@@ -112,10 +119,13 @@ import {
   type RunRouteChoice,
 } from '../../engine/fps-run';
 import {
+  attackWindupMs,
   CORRIDOR_MUTATORS,
   CORRIDOR_GRAB, GRAB,
   ENEMY_SPECS,
   PART_DRILL_THROWER,
+  type ActivePlayerAction,
+  type ArenaActionModel,
   type ArenaEvent,
   type FpsArenaEngine,
 } from '../../engine/fps-arena-engine';
@@ -270,11 +280,18 @@ const selectedRoom: CorridorRoomConfig | undefined = presentation?.room ?? props
 const rearCanvas = ref<HTMLCanvasElement>();
 const roomResult = ref('');
 
-const drillModes = ['1v1 博弈','快劈重劈','扑抓脱困','后排飞斧','三敌控场','最后一挡','部位拆解','四枪实战','双敌逼近','近战演武场','近战试验 · 单挑','近战试验 · 三敌','近战试验 · 群战','弓弩枪械靶场','画面与HUD检视'];
+const drillModes = ['1v1 博弈','快劈重劈','扑抓脱困','后排飞斧','三敌控场','最后一挡','部位拆解','四枪实战','双敌逼近','近战演武场','近战试验 · 单挑','近战试验 · 三敌','近战试验 · 群战','弓弩枪械靶场','画面与HUD检视','动作基准 · 单敌近战','动作基准 · 单敌远程','动作基准 · 三敌混合'];
 const YARD = 9;
 const RANGED_DRILL = 13;
 const VISUAL_DRILL = 14;
+const ACTION_MELEE_DRILL = 15;
+const ACTION_RANGED_DRILL = 16;
+const ACTION_MIXED_DRILL = 17;
 const rangedStationIdx = ref(0);
+const timelinePanelOpen = ref(false);
+const timelineData = shallowRef<TimelinePanelData | null>(null);
+let renderFpsSmooth = 60;
+let lastTimelineRefreshMs = 0;
 let yard: MeleeYard | undefined;
 let drillView: DrillView | undefined;
 watch(() => props.worldHeight, height => { if (height) drillView?.resize(height); });
@@ -332,6 +349,17 @@ const drillMode = ref(0);
 const DUEL_DRILL = 10;
 const COMBO_DRILL = 11;
 const CROWD_DRILL = 12;
+const isActionDrill = computed(() =>
+  props.drill &&
+  !presentation &&
+  (drillMode.value === ACTION_MELEE_DRILL ||
+    drillMode.value === ACTION_RANGED_DRILL ||
+    drillMode.value === ACTION_MIXED_DRILL),
+);
+const actionDrillModel = (): ArenaActionModel =>
+  typeof location !== 'undefined' && new URLSearchParams(location.search).get('model') === 'legacy'
+    ? 'legacy'
+    : 'unified';
 const trial = computed(() => props.drill && !presentation &&
   (drillMode.value === DUEL_DRILL || drillMode.value === COMBO_DRILL || drillMode.value === CROWD_DRILL));
 const crowdCount = (): 4 | 6 =>
@@ -340,11 +368,17 @@ const crowdFullLoadout = (): boolean =>
   typeof location !== 'undefined' && new URLSearchParams(location.search).get('loadout') === 'full';
 const practiceRoom = computed(() =>
   selectedRoom ??
-  (drillMode.value === CROWD_DRILL && crowdCount() === 6
-    ? CORRIDOR_ROOMS.junction
-    : trial.value
-      ? CORRIDOR_ROOMS.wide_hall
-      : undefined),
+  (drillMode.value === ACTION_MELEE_DRILL
+    ? CORRIDOR_ROOMS.wide_hall
+    : drillMode.value === ACTION_RANGED_DRILL
+      ? CORRIDOR_ROOMS.narrow_corridor
+      : drillMode.value === ACTION_MIXED_DRILL
+        ? CORRIDOR_ROOMS.junction
+        : drillMode.value === CROWD_DRILL && crowdCount() === 6
+          ? CORRIDOR_ROOMS.junction
+          : trial.value
+            ? CORRIDOR_ROOMS.wide_hall
+            : undefined),
 );
 const partsResult = ref('');
 const previousPartsResult = ref('');
@@ -476,6 +510,33 @@ const gun = new class extends FirearmMotion {
 }();
 let cycleRemaining = 0;
 
+/**
+ * Pure logical camera used for hit-testing & stab sampling in unified mode.
+ * Strictly excludes reducedMotion-gated pulse zoom, strike zoom, and visual shake
+ * so display preferences can never alter hit detection or spread.
+ */
+function getLogicCam(): FpsCamera {
+  const weapon = currentWeapon();
+  const zoom = computeZoom(weapon, aim.adsProgress);
+  const normal = Math.min(1.16, zoom);
+  const scope = weapon.id === 'm24_sniper' && !aim.reloading && aim.adsProgress > 0.58;
+  const viewZoom = scope ? zoom : normal;
+  const vp = getViewport();
+  const combat = currentCombat();
+  if (combat && vp.baseScale > 0) {
+    const drift = isFirearm(combat) ? gun.unclampedSight : getAimScreenPos({ mouseX, mouseY }, aim);
+    const scale = vp.baseScale * viewZoom;
+    return {
+      camX: aim.camX + (drift.x - mouseX) / scale,
+      camY: aim.camY + (drift.y - mouseY) / scale,
+      zoom: viewZoom,
+      shakeX: 0,
+      shakeY: 0,
+    };
+  }
+  return { camX: aim.camX, camY: aim.camY, zoom: viewZoom, shakeX: 0, shakeY: 0 };
+}
+
 function getCam(): FpsCamera {
   const motion = strikeMotion(currentCombat()?.interaction, reducedMotion.matches);
   const weapon = currentWeapon();
@@ -502,6 +563,48 @@ function getCam(): FpsCamera {
     shakeX: 0,
     shakeY: 0,
   };
+}
+
+function getHitCam(c: FpsArenaEngine): FpsCamera {
+  return c.isUnified ? getLogicCam() : getCam();
+}
+
+function buildTimelineData(c: FpsArenaEngine): TimelinePanelData {
+  return {
+    model: c.actionModel,
+    clock: c.clockSnapshot(),
+    renderFps: Math.round(renderFpsSmooth),
+    reducedMotion: reducedMotion.matches,
+    player: c.actionSnapshot(),
+    stamina: c.stamina,
+    maxStamina: c.maxStamina,
+    knife: c.knife,
+    enemies: c.livingEnemies.map((e) => ({
+      uid: e.uid,
+      name: e.spec.name,
+      hp: e.hp,
+      maxHp: e.spec.maxHp,
+      aiState: e.aiState ?? 'approach',
+      distance: e.distance,
+      chargeMs: e.chargeMs,
+      windupMs: attackWindupMs(e),
+      parryWindow: c.isEnemyInYellowWindow(e),
+      recoveryMs: e.recoveryMs ?? 0,
+      downMs: e.downMs,
+      proneMs: e.proneMs ?? 0,
+    })),
+    summary: c.timelineSummary(),
+    entries: c.timeline.recent(40),
+  };
+}
+
+function toggleTimelinePanel(): void {
+  timelinePanelOpen.value = !timelinePanelOpen.value;
+  const c = currentCombat();
+  if (c && timelinePanelOpen.value) {
+    c.timeline.enabled = true;
+    timelineData.value = buildTimelineData(c);
+  }
 }
 
 function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: number, fy: number, swing?: TrialSwing): void {
@@ -606,6 +709,24 @@ function startDrill(mode: number, station = 0, keep = false) {
     run.board.rebuildOccupancy();
     run.nextWave =
       mode === CROWD_DRILL ? meleeCrowdWave(crowdCount()) : meleeTrialWave(mode === COMBO_DRILL);
+    startRunCombat();
+    return;
+  }
+  if (mode === ACTION_MELEE_DRILL || mode === ACTION_RANGED_DRILL || mode === ACTION_MIXED_DRILL) {
+    const loadout =
+      mode === ACTION_MELEE_DRILL
+        ? ACTION_MELEE_LOADOUT
+        : mode === ACTION_RANGED_DRILL
+          ? ACTION_RANGED_LOADOUT
+          : ACTION_MIXED_LOADOUT;
+    for (const item of loadout) put(...item);
+    run.board.rebuildOccupancy();
+    run.nextWave =
+      mode === ACTION_MELEE_DRILL
+        ? ACTION_MELEE_SINGLE_WAVE
+        : mode === ACTION_RANGED_DRILL
+          ? ACTION_RANGED_SINGLE_WAVE
+          : ACTION_MIXED_TRIO_WAVE;
     startRunCombat();
     return;
   }
@@ -735,14 +856,25 @@ function startRunCombat(): void {
   lastShot = null;
   const magazines = lesson.value || inherited.value ? prologueMagazines(run.board) : undefined;
   const mode =
-    drillMode.value === CROWD_DRILL && trial.value
-      ? 'melee-crowd'
-      : trial.value
-        ? 'melee-trial'
-        : props.drill
-          ? 'practice'
-          : 'run';
-  const combat = run.startCombat(mode, yard?.room ?? practiceRoom.value, magazines);
+    isActionDrill.value
+      ? 'action-drill'
+      : drillMode.value === CROWD_DRILL && trial.value
+        ? 'melee-crowd'
+        : trial.value
+          ? 'melee-trial'
+          : props.drill
+            ? 'practice'
+            : 'run';
+  const combat = run.startCombat(
+    mode,
+    yard?.room ?? practiceRoom.value,
+    magazines,
+    isActionDrill.value
+      ? { actionModel: actionDrillModel(), recordTimeline: true }
+      : undefined,
+  );
+  if (timelinePanelOpen.value) combat.timeline.enabled = true;
+  timelineData.value = isActionDrill.value || timelinePanelOpen.value ? buildTimelineData(combat) : null;
   lesson.value?.selectWeapon(combat);
   inherited.value = false;
   yard?.install(combat);
@@ -918,6 +1050,11 @@ function exitToTitle(): void {
 // ---------- Combat Fire & Simulation ----------
 function interruptReload(){
   const c=currentCombat();
+  if (c?.isUnified) {
+    c.interruptReload('interrupt');
+    cancelReload(aim);
+    return;
+  }
   if(c && aim.reloading && c.activeWeapon.linkedPart==='ratchet' && aim.reloadTimer<=c.activeWeapon.reloadTime/2)c.halfReload.add(c.activeSlot.key);
   cancelReload(aim);
 }
@@ -934,6 +1071,16 @@ function startReload(): void {
   }
   if (w.resType === 'mana') {
     aim.mana = 100;
+    return;
+  }
+  if (c.isUnified) {
+    if (!c.requestReload()) return;
+    cancelTrigger();
+    const snap = c.actionSnapshot();
+    aim.reloading = snap.reloading;
+    aim.reloadDuration = snap.reloadDurationMs / 1000;
+    aim.reloadTimer = snap.reloadRemainingMs / 1000;
+    uiTick.value++;
     return;
   }
   if (aim.reloading || c.tactical?.guardHeld || c.grabbedByUid || !c.canReload()) return;
@@ -973,11 +1120,67 @@ function fireLockedMissiles(c: FpsArenaEngine): void {
 
 function stabAim(c: FpsArenaEngine, layouts: ReturnType<typeof computeWorldEnemies>) {
   if (!c.preciseStab) return;
-  const centre = screenToWorld(mouseX, mouseY, getViewport(), getCam());
+  const centre = screenToWorld(mouseX, mouseY, getViewport(), getHitCam(c));
   return sampleStab(c, spriteBank, centre, { layouts, reactions: meleeFeedback.reactions });
 }
 
-function performKnifeAttack(c: FpsArenaEngine, mode: 'light' | 'thrust'): void {
+function handleUnifiedMeleeSettled(
+  c: FpsArenaEngine,
+  action: ActivePlayerAction,
+  events: ArenaEvent[],
+  sample?: ReturnType<typeof stabAim>,
+): void {
+  if (!events.length) return;
+  const mode: 'light' | 'thrust' = action.swingKind === 'thrust' ? 'thrust' : 'light';
+  const punching = action.toolKind === 'fist';
+  const frames = c.meleeFeatures.preciseKnifeAim ? computeWorldEnemies(c, !juice.sway) : undefined;
+  const swing: TrialSwing | undefined = frames
+    ? { tool: punching ? 'fist' : c.meleeSpec.kind, heavy: mode === 'thrust', frames }
+    : undefined;
+  heavySwing = mode === 'thrust';
+  meleeResult = heavySwing
+    ? {
+        until: c.elapsedMs + 500,
+        text:
+          events[0].kind === 'safe'
+            ? '重击挥空'
+            : action.chargePower === 1
+              ? '满蓄重击'
+              : '重击命中',
+      }
+    : undefined;
+  swingUnarmed = punching;
+  swingContact = events.some((e) => e.enemyUid)
+    ? 'enemy'
+    : events[0].kind === 'safe'
+      ? 'miss'
+      : 'solid';
+  if (punching) fistHand = fistHand === 1 ? -1 : 1;
+  knifeSlashTimer = meleeDuration = punching ? 0.2 : Math.max(0.16, action.recoveryTotalMs / 1000);
+  aim.vmKick = Math.max(aim.vmKick, mode === 'thrust' ? 24 : 15);
+  emitFeedback(c, events, sample?.hit?.wx ?? FPS_WORLD_W / 2, sample?.hit?.wy ?? FPS_WORLD_H / 2, swing);
+  uiTick.value++;
+  checkCombatEnd(c);
+}
+
+function performKnifeAttack(c: FpsArenaEngine, mode: 'light' | 'thrust', isQuickV = false): void {
+  if (c.isUnified) {
+    const reqMode = isQuickV ? 'quick_knife' : mode;
+    const res = c.requestMeleeAttack(reqMode);
+    if (res.started) {
+      heavySwing = mode === 'thrust';
+      swingUnarmed = c.unarmed;
+      const act = c.playerAction.active;
+      if (act) {
+        knifeSlashTimer = meleeDuration = Math.max(
+          0.16,
+          (act.windupMs + act.recoveryTotalMs) / 1000,
+        );
+      }
+      uiTick.value++;
+    }
+    return;
+  }
   if (mode === 'light' && (c.meleeCharge || c.tactical?.guardHeld)) return;
   if (mode === 'light' && meleeFeedback.weaponMs > 0) {
     if (!c.meleeExhausted) meleeFeedback.queued ??= mode;
@@ -1008,6 +1211,24 @@ function performKnifeAttack(c: FpsArenaEngine, mode: 'light' | 'thrust'): void {
 }
 
 function canRaise(c: FpsArenaEngine): boolean {
+  if (c.isUnified) {
+    return (
+      rmbDown &&
+      !c.paused &&
+      !c.outcome &&
+      !c.playerAction.isReloading &&
+      !c.playerAction.isSwitching &&
+      c.playerAction.canRaiseWeapon &&
+      !c.grabbedByUid &&
+      !c.corridor?.dodging &&
+      !c.tactical?.dashRemaining &&
+      !c.tactical?.guardHeld &&
+      !c.meleeCharge &&
+      !c.interaction &&
+      c.activeSlot.kind !== 'heal' &&
+      c.activeWeapon.paradigm !== 'melee'
+    );
+  }
   return rmbDown && !c.paused && !c.outcome && !aim.reloading && !c.grabbedByUid &&
     !c.corridor?.dodging && !c.tactical?.dashRemaining && !c.tactical?.guardHeld && !c.meleeCharge &&
     !(c.meleeFeatures.manualHolsterOnly && c.recoveringMelee) &&
@@ -1016,6 +1237,9 @@ function canRaise(c: FpsArenaEngine): boolean {
 }
 
 function showFists(c: FpsArenaEngine): boolean {
+  if (c.isUnified && c.playerAction.active?.kind === 'melee') {
+    return c.playerAction.active.toolKind === 'fist';
+  }
   if (knifeSlashTimer > 0) return swingUnarmed;
   return c.unarmed && (c.activeWeapon.paradigm === 'melee' || !!c.tactical?.guardHeld);
 }
@@ -1052,6 +1276,15 @@ function resetWeaponInput(): void {
 function selectCombatSlot(index: number): void {
   const c = currentCombat();
   if (!c || c.interaction || c.outcome || !c.slots[index] || (index === c.activeSlotIndex && !c.holstered)) return;
+  if (c.isUnified) {
+    if (!c.requestSlotSwitch(index, waitingForMouse.value || c.paused)) return;
+    resetWeaponInput();
+    if (c.slots[index]?.weaponId && c.activeSpecs[c.slots[index].weaponId!]?.paradigm === 'melee') {
+      rmbDown = false;
+    }
+    uiTick.value++;
+    return;
+  }
   resetWeaponInput();
   c.selectSlot(index);
   // A held gun sight carries across guns, but must never become a melee charge.
@@ -1087,14 +1320,25 @@ function firePrimary(draw?:number): void {
   }
 
   const w = c.activeWeapon;
-  if (aim.reloading) return;
+  if (c.isUnified ? c.playerAction.isReloading || c.playerAction.isSwitching : aim.reloading) return;
   // A switched-in melee weapon uses its own recovery, just like V.
   if (w.paradigm === 'melee') {
     performKnifeAttack(c, 'light');
     return;
   }
-  if (aim.fireCooldown > 0 || (w.drawSeconds && draw === undefined)) return;
-  if (!weaponRaised(c) || w.paradigm === 'charge_pierce' || w.paradigm === 'beam') return;
+  if (c.isUnified) {
+    if (w.drawSeconds && draw === undefined) return;
+    if (!weaponRaised(c) || w.paradigm === 'charge_pierce' || w.paradigm === 'beam') return;
+    if (c.playerAction.fireCooldownMs > 0) {
+      if (!w.auto && c.playerAction.fireCooldownMs <= 120) {
+        c.playerAction.queueBuffer('ranged_fire', c.elapsedMs, undefined, 120);
+      }
+      return;
+    }
+  } else {
+    if (aim.fireCooldown > 0 || (w.drawSeconds && draw === undefined)) return;
+    if (!weaponRaised(c) || w.paradigm === 'charge_pierce' || w.paradigm === 'beam') return;
+  }
 
   if (w.resType === 'ammo') {
     const pool = c.activeAmmo;
@@ -1114,12 +1358,12 @@ function firePrimary(draw?:number): void {
     return;
   }
 
-  aim.fireCooldown = 60 / w.rpm;
+  if (!c.isUnified) aim.fireCooldown = 60 / w.rpm;
   const vp = getViewport();
-  const cam = getCam();
+  const cam = getHitCam(c);
   const screenAim = gun.sight;
   const worldAim = screenToWorld(screenAim.x, screenAim.y, vp, cam);
-  const noSway = !juice.sway;
+  const noSway = c.isUnified ? true : !juice.sway;
 
   if (w.optic === 'flashbang') {
     c.fireWeapon(w, [], { consumeResource: true });
@@ -1225,13 +1469,15 @@ function firePrimary(draw?:number): void {
   // The reticle at trigger time governs this shot. Recoil changes the next one.
   const focused = Boolean(c.tactical && aim.adsProgress > 0.55 && aim.focusProgress >= 0.85);
   const shared = isFirearm(c);
-  const pellets = shared ? gun.sampleShot(screenAim, () => c.shotRandom()) : spectrumShotPoints(screenAim, w, aim, juice);
+  const pellets = shared
+    ? gun.sampleShot(screenAim, () => c.shotRandom())
+    : spectrumShotPoints(screenAim, w, aim, juice, () => c.shotRandom(), c.isUnified);
   lastShot = { ...screenAim };
-  applyRecoilImpulse(aim, w, juice);
+  applyRecoilImpulse(aim, w, juice, () => c.shotRandom(), c.isUnified);
   if (shared) {
     gun.shotFired();
     aim.vmKick = Math.min(48, w.recoilPitch * 1.4);
-    cycleRemaining = manualCycleDelay(w.id);
+    if (!c.isUnified) cycleRemaining = manualCycleDelay(w.id);
   }
 
   const pelletInputs: Array<{ enemyUid: string; part: Part; lx?: number; ly?: number; wx?: number; wy?: number }> = [];
@@ -1252,11 +1498,23 @@ function firePrimary(draw?:number): void {
     }
   }
 
-  const shotsBefore = c.stats.shotsFired;
-  const events = c.fireWeapon(w, pelletInputs, {
-    consumeResource:true, damageMult:draw===undefined?1:.42+.58*draw, focused:draw===undefined?focused:draw>=1, hitObject: Boolean(crates.size || axes.size || propsHit.size),
-  });
-  if (c.stats.shotsFired === shotsBefore) return;
+  const fireOpts = {
+    consumeResource: true,
+    damageMult: draw === undefined ? 1 : 0.42 + 0.58 * draw,
+    focused: draw === undefined ? focused : draw >= 1,
+    hitObject: Boolean(crates.size || axes.size || propsHit.size),
+  };
+  let events: ArenaEvent[];
+  if (c.isUnified) {
+    const res = c.commitUnifiedRangedFire(w, pelletInputs, fireOpts);
+    if (!res.fired) return;
+    events = res.events;
+    aim.fireCooldown = c.playerAction.fireCooldownMs / 1000;
+  } else {
+    const shotsBefore = c.stats.shotsFired;
+    events = c.fireWeapon(w, pelletInputs, fireOpts);
+    if (c.stats.shotsFired === shotsBefore) return;
+  }
   for (const [bay,damage] of crates) events.push(c.strikeBox(bay,damage));
   if (shared) {
     aim.flashTimer = .055;
@@ -1392,6 +1650,7 @@ function lookSensitivity(w: FpsWeaponSpec) {
 
 function tickFrame(now: number): void {
   const frameDt = lastFrameTs > 0 ? Math.min(0.05, (now - lastFrameTs) / 1000) : 0.016;
+  if (frameDt > 0.001) renderFpsSmooth = renderFpsSmooth * 0.85 + (1 / frameDt) * 0.15;
   lastFrameTs = now;
   const locked = !!currentCombat()?.interaction;
   // Result screens release the mouse while the last hit and fall finish playing.
@@ -1403,7 +1662,7 @@ function tickFrame(now: number): void {
     const freeMs = meleeFeedback.advance(rawDt*1000);
     knifeSlashTimer = Math.max(0,knifeSlashTimer - freeMs/1000);
     const arena = currentCombat();
-    if (meleeFeedback.queued && !meleeFeedback.weaponMs && arena && !arena.recoveringMelee) {
+    if (!arena?.isUnified && meleeFeedback.queued && !meleeFeedback.weaponMs && arena && !arena.recoveringMelee) {
       const next = meleeFeedback.queued;
       meleeFeedback.queued = undefined;
       if (!arena.outcome && !locked && !arena.grabbedByUid && !arena.tactical?.guardHeld)
@@ -1419,237 +1678,480 @@ function tickFrame(now: number): void {
     }
     const priorHeat = Math.round(aim.heat);
     const priorMana = Math.round(aim.mana);
-    const noSway = !juice.sway;
-    const rmbActive = canRaise(c);
-    if (!weaponRaised(c)) cancelTrigger();
-    if (c.tactical) {
-      if (!c.corridor) c.tactical.direction = direction();
-      c.tactical.aiming = rmbActive;
-    }
-    const shifting = Boolean(c.corridor?.dodging || c.tactical?.dashRemaining);
-    aim.strafing = !shifting && (c.corridor?.moved ?? Boolean(c.tactical?.moving));
+    const noSway = c.isUnified ? true : !juice.sway;
 
-    const cooldown = aim.fireCooldown;
-    const aimStep = locked || waitingForMouse.value || pauseCaseOpen.value || c.outcome ? { dt: 0, frozenByHitstop: true, firedRailCharge: 0, firedMeteorCharge: 0, reloadCompleted: false, overheatedNow: false } : stepFpsAim(
-      aim,
-      w,
-      juice,
-      {
-        // Preserve flick and focus penalties even when the reticle stays centred.
-        mouseX: travelX, mouseY: travelY,
-        mouseDown, rmbActive, shiftDown: breathDown && rmbActive,
-        trigger: alternateDown ? 'alternate' : mouseDown ? 'primary' : 'released',
-      },
-      rawDt,
-      getViewport(),
-      {
-        allowAds: true,
-        aimActive: rmbActive,
-        suspendFocus: shifting,
-        allowPan: false,
-
-        canHoldBreath: w.optic === 'scope' || aim.adsProgress > 0.6,
-        crouchProgress: c.tactical?.crouchProgress ?? 0,
-        pauseReload: Boolean(c.tactical?.guardHeld || knifeSlashTimer > 0 || kickTimer > 0),
-      },
-    );
-
-    if (!aimStep.frozenByHitstop && aimStep.dt > 0) {
-      const dt = aimStep.dt;
-      if(w.drawSeconds||w.id==='crossbow')uiTick.value++;
-      if(w.drawSeconds&&mouseDown&&weaponRaised(c)&&aim.fireCooldown<=0&&c.activeAmmo?.mag&&(c.activeItem?.durability??1)>0)c.drawTime+=dt;
-      gun.clock += dt;
-      if (c.corridor) {
-        c.corridor.lookRelative(deltaX, deltaY, lookSensitivity(w));
-        deltaX = deltaY = 0;
-        if (c.corridor.shelter && c.tactical) {
-          // Lift the gaze a little when tucked directly against the front face.
-          const below = c.corridor.shelter.height - 1.56 + .47*c.tactical.crouchProgress;
-          c.corridor.pitch += Math.max(0,Math.min(1,below/.14))*19;
-        }
-        if (aim.adsProgress) {
-          gun.followRecoil(dt);
-        } else {
-          aim.camX = FPS_WORLD_W / 2;
-          aim.camY = FPS_WORLD_H / 2;
-        }
-      } else gun.followRecoil(dt);
-      if (isFirearm(c)) {
-        gun.stepMotion(dt, aim.strafing || shifting);
-        if (cycleRemaining > 0 && (cycleRemaining -= dt) <= 0) {
-          if (gun.model === 'm870') aim.vmPump = 1;
-          if (gun.model === 'm24') aim.vmBolt = 1;
-        }
-      } else {
-        gun.fatigue = Math.max(0, gun.fatigue - dt / 1.5);
-      }
-    }
-    if (aimStep.reloadCompleted) {
-      c.completeReload();
-      uiTick.value++;
-    }
-    if (weaponRaised(c) && aimStep.firedRailCharge >= 0.25) fireRailgun(c, aimStep.firedRailCharge);
-    if (weaponRaised(c) && aimStep.firedMeteorCharge > 0.15 && aim.mana >= 28 && aim.fireCooldown <= 0) {
-      const vp = getViewport();
-      const cam = getCam();
-      const sa = gun.sight;
-      const wp = screenToWorld(sa.x, sa.y, vp, cam);
-      const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
-      aim.mana -= 28;
-      aim.fireCooldown = 60 / w.rpm;
-      applyRecoilImpulse(aim, w, juice);
-      vfx.projectiles.push({
-        type: 'fireball',
-        x: startW.x,
-        y: startW.y,
-        vx: (wp.x - startW.x) / 0.42,
-        vy: (wp.y - startW.y) / 0.42,
-        g: 0,
-        life: 0.42,
-        maxLife: 0.42,
-        damage: 145,
-        radius: 26,
-        aoeRadius: 210,
-      });
-    }
-
-    if (locked && !pauseCaseOpen.value && !waitingForMouse.value) {
-      const events = c.step(frameDt);
-      if (events.length) emitFeedback(c,events,FPS_WORLD_W/2,FPS_WORLD_H/2);
-      uiTick.value++;
-      checkCombatEnd(c);
-    } else if (!pauseCaseOpen.value && !aimStep.frozenByHitstop) {
-      const dt = aimStep.dt;
-      aim.beamActive = false;
-
-      if (w.id === 'helios_laser' && weaponRaised(c) && mouseDown && !aim.overheated) {
-        aim.beamActive = true;
-        aim.heat += dt * (alternateDown ? 42 : w.heatPerShot ?? 25);
-        if (aim.heat >= 100) {
-          aim.heat = 100;
-          aim.overheated = true;
-        }
-        aim.beamTickTimer -= dt;
-        if (aim.beamTickTimer <= 0) {
-          aim.beamTickTimer = 0.085;
-          const sa = gun.sight;
-          const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
-          const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, false, noSway);
-          vfx.spawnSparks(wp.x, wp.y, 4, '#ffbc73');
-          emitFeedback(
-            c,
-            c.fireWeapon(
-              w,
-              q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y })),
-              { damageMult: alternateDown ? 1.6 : 1, apOverride: alternateDown },
-            ),
-            wp.x,
-            wp.y,
-          );
-          uiTick.value++;
-          checkCombatEnd(c);
-        }
-      }
-
-      if (w.id === 'frost_prism' && weaponRaised(c) && mouseDown && aim.mana > 3) {
-        aim.beamActive = true;
-        aim.mana = Math.max(0, aim.mana - dt * 14);
-        aim.beamTickTimer -= dt;
-        if (aim.beamTickTimer <= 0) {
-          aim.beamTickTimer = 0.09;
-          const sa = gun.sight;
-          const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
-          const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, false, noSway);
-          vfx.spawnSparks(wp.x, wp.y, 4, '#98eaff');
-          emitFeedback(
-            c,
-            c.fireWeapon(
-              w,
-              q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y })),
-              { chillAdd: 28 },
-            ),
-            wp.x,
-            wp.y,
-          );
-          uiTick.value++;
-          checkCombatEnd(c);
-        }
-      }
-
-      if (w.id === 'astral_wand' && weaponRaised(c)) {
-        if (lockedEnemyUids.length < 6) {
-          lockScanCooldown -= rawDt;
-          if (lockScanCooldown <= 0) {
-            const sa = gun.sight;
-            const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
-            const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, false, noSway);
-            if (q.hits[0]) {
-              lockedEnemyUids.push(q.hits[0].layout.enemy.uid);
-              lockScanCooldown = 0.16;
-            }
+    if (c.isUnified && !pauseCaseOpen.value && !waitingForMouse.value && !c.outcome) {
+      const stepFrameMs = locked ? frameDt * 1000 : rawDt * 1000;
+      const heldByBefore = c.grabbedByUid;
+      let lookConsumed = false;
+      const frameRes = c.advanceFrame(stepFrameMs, {
+        onBeforeTick: (_tick, dt) => {
+          const curW = c.activeWeapon;
+          const curLocked = !!c.interaction;
+          const rmbActive = canRaise(c);
+          if (!weaponRaised(c)) cancelTrigger();
+          if (c.tactical) {
+            if (!c.corridor) c.tactical.direction = direction();
+            c.tactical.aiming = rmbActive;
           }
-        }
-      }
-
-      if (mouseDown && w.auto && aim.fireCooldown <= 0 && !aim.reloading) {
-        firePrimary();
-        if (isFirearm(c) && cooldown > 0 && aim.fireCooldown > 0)
-          aim.fireCooldown = Math.max(0, aim.fireCooldown - (dt - cooldown));
-      }
-
-      const impacts = stepProjectiles(vfx.projectiles, dt, (id) => getWorldEnemyCenter(c, id, noSway));
-      for (const ev of impacts) {
-        const p = ev.projectile;
-        vfx.spawnSparks(ev.x, ev.y, 12, p.type === 'icelance' ? '#98eaff' :
-          p.type === 'missile' ? '#c4b5fd' : p.type === 'flashbang' ? '#fffad5' : '#ffbc73');
-        if (p.type === 'flashbang') {
-          emitFeedback(c, [c.triggerFlashbang()], ev.x, ev.y);
-        } else if (p.type === 'grenade') {
-          emitFeedback(c, c.triggerAoeDamage(p.damage, { labelPrefix: '高爆', color: '#fbbf24' }), ev.x, ev.y);
-        } else if (p.type === 'fireball') {
-          emitFeedback(c, c.triggerAoeDamage(p.damage, { burn: true, labelPrefix: '烈焰', color: '#fb923c' }), ev.x, ev.y);
-        } else if (p.type === 'icelance') {
-          const q = hitTestWorldAll(c, spriteBank, ev.x, ev.y, false, noSway);
-          emitFeedback(
-            c,
-            c.fireWeapon(
-              c.activeSpecs.frost_prism,
-              q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: ev.x, wy: ev.y })),
-              { damageMult: 4.5, apOverride: true, shatter: true, chillAdd: 40 },
-            ),
-            ev.x,
-            ev.y,
-          );
-        } else if (p.type === 'missile' && p.targetId) {
-          emitFeedback(c, c.resolveAstralSalvo([p.targetId], p.damage), ev.x, ev.y);
-        }
-        checkCombatEnd(c);
-        uiTick.value++;
-      }
-
-      if (props.drill && [1, 2, LAST_GUARD_DRILL].includes(drillMode.value) && c.enemies[0]) {
-        c.enemies[0].attackIndex = drillMode.value === 2 ? 3 : (c.enemies[0].attackIndex ?? 0) % 2;
-      }
-      const heldBy = c.grabbedByUid;
-      const simEvents = c.step(dt, rawDt);
-      if (practiceRoom.value && (c.outcome || c.corridor?.cleared)) checkCombatEnd(c);
+          const shifting = Boolean(c.corridor?.dodging || c.tactical?.dashRemaining);
+          aim.strafing = !shifting && (c.corridor?.moved ?? Boolean(c.tactical?.moving));
+          if (!curLocked) {
+            const aimStep = stepFpsAim(
+              aim,
+              curW,
+              juice,
+              {
+                mouseX: travelX,
+                mouseY: travelY,
+                mouseDown,
+                rmbActive,
+                shiftDown: breathDown && rmbActive,
+                trigger: alternateDown ? 'alternate' : mouseDown ? 'primary' : 'released',
+              },
+              dt,
+              getViewport(),
+              {
+                allowAds: true,
+                aimActive: rmbActive,
+                suspendFocus: shifting,
+                allowPan: false,
+                canHoldBreath: curW.optic === 'scope' || aim.adsProgress > 0.6,
+                crouchProgress: c.tactical?.crouchProgress ?? 0,
+                pauseReload: true,
+              },
+            );
+            if (!aimStep.frozenByHitstop && aimStep.dt > 0) {
+              if (curW.drawSeconds || curW.id === 'crossbow') uiTick.value++;
+              if (
+                curW.drawSeconds &&
+                mouseDown &&
+                weaponRaised(c) &&
+                c.playerAction.fireCooldownMs <= 0 &&
+                c.activeAmmo?.mag &&
+                (c.activeItem?.durability ?? 1) > 0
+              ) {
+                c.drawTime += dt;
+              }
+              gun.clock += dt;
+              if (c.corridor) {
+                if (!lookConsumed) {
+                  c.corridor.lookRelative(deltaX, deltaY, lookSensitivity(curW));
+                  deltaX = deltaY = 0;
+                  lookConsumed = true;
+                }
+                if (c.corridor.shelter && c.tactical) {
+                  const below = c.corridor.shelter.height - 1.56 + 0.47 * c.tactical.crouchProgress;
+                  c.corridor.pitch += Math.max(0, Math.min(1, below / 0.14)) * 19;
+                }
+                if (aim.adsProgress) gun.followRecoil(dt);
+                else {
+                  aim.camX = FPS_WORLD_W / 2;
+                  aim.camY = FPS_WORLD_H / 2;
+                }
+              } else gun.followRecoil(dt);
+              if (isFirearm(c)) gun.stepMotion(dt, aim.strafing || shifting);
+              else gun.fatigue = Math.max(0, gun.fatigue - dt / 1.5);
+            }
+            if (weaponRaised(c) && aimStep.firedRailCharge >= 0.25) fireRailgun(c, aimStep.firedRailCharge);
+            if (weaponRaised(c) && aimStep.firedMeteorCharge > 0.15 && aim.mana >= 28 && c.playerAction.fireCooldownMs <= 0) {
+              const vp = getViewport();
+              const lcam = getHitCam(c);
+              const sa = gun.sight;
+              const wp = screenToWorld(sa.x, sa.y, vp, lcam);
+              const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, lcam);
+              aim.mana -= 28;
+              c.playerAction.commitRangedShot({ weaponId: curW.id, fireIntervalMs: 60000 / curW.rpm, cycleDelayMs: 0, simTimeMs: c.elapsedMs });
+              applyRecoilImpulse(aim, curW, juice, () => c.shotRandom(), true);
+              vfx.projectiles.push({
+                type: 'fireball',
+                x: startW.x,
+                y: startW.y,
+                vx: (wp.x - startW.x) / 0.42,
+                vy: (wp.y - startW.y) / 0.42,
+                g: 0,
+                life: 0.42,
+                maxLife: 0.42,
+                damage: 145,
+                radius: 26,
+                aoeRadius: 210,
+              });
+            }
+            aim.beamActive = false;
+            if (curW.id === 'helios_laser' && weaponRaised(c) && mouseDown && !aim.overheated) {
+              aim.beamActive = true;
+              aim.heat += dt * (alternateDown ? 42 : curW.heatPerShot ?? 25);
+              if (aim.heat >= 100) {
+                aim.heat = 100;
+                aim.overheated = true;
+              }
+              aim.beamTickTimer -= dt;
+              if (aim.beamTickTimer <= 0) {
+                aim.beamTickTimer = 0.085;
+                const sa = gun.sight;
+                const wp = screenToWorld(sa.x, sa.y, getViewport(), getHitCam(c));
+                const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, false, true);
+                vfx.spawnSparks(wp.x, wp.y, 4, '#ffbc73');
+                emitFeedback(
+                  c,
+                  c.fireWeapon(
+                    curW,
+                    q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y })),
+                    { damageMult: alternateDown ? 1.6 : 1, apOverride: alternateDown },
+                  ),
+                  wp.x,
+                  wp.y,
+                );
+                uiTick.value++;
+                checkCombatEnd(c);
+              }
+            }
+            if (curW.id === 'frost_prism' && weaponRaised(c) && mouseDown && aim.mana > 3) {
+              aim.beamActive = true;
+              aim.mana = Math.max(0, aim.mana - dt * 14);
+              aim.beamTickTimer -= dt;
+              if (aim.beamTickTimer <= 0) {
+                aim.beamTickTimer = 0.09;
+                const sa = gun.sight;
+                const wp = screenToWorld(sa.x, sa.y, getViewport(), getHitCam(c));
+                const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, false, true);
+                vfx.spawnSparks(wp.x, wp.y, 4, '#98eaff');
+                emitFeedback(
+                  c,
+                  c.fireWeapon(
+                    curW,
+                    q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y })),
+                    { chillAdd: 28 },
+                  ),
+                  wp.x,
+                  wp.y,
+                );
+                uiTick.value++;
+                checkCombatEnd(c);
+              }
+            }
+            if (curW.id === 'astral_wand' && weaponRaised(c) && lockedEnemyUids.length < 6) {
+              lockScanCooldown -= dt;
+              if (lockScanCooldown <= 0) {
+                const sa = gun.sight;
+                const wp = screenToWorld(sa.x, sa.y, getViewport(), getHitCam(c));
+                const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, false, true);
+                if (q.hits[0]) {
+                  lockedEnemyUids.push(q.hits[0].layout.enemy.uid);
+                  lockScanCooldown = 0.16;
+                }
+              }
+            }
+            if (mouseDown && curW.auto && c.playerAction.fireCooldownMs <= 0 && !c.playerAction.isReloading && !c.playerAction.isSwitching) {
+              firePrimary();
+            }
+            const impacts = stepProjectiles(vfx.projectiles, dt, (id) => getWorldEnemyCenter(c, id, true));
+            for (const ev of impacts) {
+              const p = ev.projectile;
+              vfx.spawnSparks(ev.x, ev.y, 12, p.type === 'icelance' ? '#98eaff' :
+                p.type === 'missile' ? '#c4b5fd' : p.type === 'flashbang' ? '#fffad5' : '#ffbc73');
+              if (p.type === 'flashbang') emitFeedback(c, [c.triggerFlashbang()], ev.x, ev.y);
+              else if (p.type === 'grenade') emitFeedback(c, c.triggerAoeDamage(p.damage, { labelPrefix: '高爆', color: '#fbbf24' }), ev.x, ev.y);
+              else if (p.type === 'fireball') emitFeedback(c, c.triggerAoeDamage(p.damage, { burn: true, labelPrefix: '烈焰', color: '#fb923c' }), ev.x, ev.y);
+              else if (p.type === 'icelance') {
+                const q = hitTestWorldAll(c, spriteBank, ev.x, ev.y, false, true);
+                emitFeedback(c, c.fireWeapon(c.activeSpecs.frost_prism, q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: ev.x, wy: ev.y })), { damageMult: 4.5, apOverride: true, shatter: true, chillAdd: 40 }), ev.x, ev.y);
+              } else if (p.type === 'missile' && p.targetId) {
+                emitFeedback(c, c.resolveAstralSalvo([p.targetId], p.damage), ev.x, ev.y);
+              }
+              checkCombatEnd(c);
+              uiTick.value++;
+            }
+            if (props.drill && [1, 2, LAST_GUARD_DRILL].includes(drillMode.value) && c.enemies[0]) {
+              c.enemies[0].attackIndex = drillMode.value === 2 ? 3 : (c.enemies[0].attackIndex ?? 0) % 2;
+            }
+            vfx.step(dt, dt);
+          }
+        },
+        sampleMeleeAim: () => {
+          const frames = c.meleeFeatures.preciseKnifeAim ? computeWorldEnemies(c, true) : undefined;
+          return frames ? stabAim(c, frames) : undefined;
+        },
+        onMeleeStrikeSettled: (action, evs, sample) => {
+          handleUnifiedMeleeSettled(c, action, evs, sample);
+        },
+        onReloadCompleted: () => {
+          aim.reloading = false;
+          aim.reloadTimer = 0;
+          uiTick.value++;
+        },
+        onSlotSwapped: () => {
+          if (c.activeWeapon.paradigm === 'melee') rmbDown = false;
+          uiTick.value++;
+        },
+        onRangedCycleBeat: (weaponId) => {
+          if (weaponId === 'm870_shotgun') aim.vmPump = 1;
+          if (weaponId === 'm24_sniper') aim.vmBolt = 1;
+        },
+        onBufferedRangedFire: () => {
+          const before = c.stats.shotsFired;
+          firePrimary();
+          return c.stats.shotsFired > before;
+        },
+      });
+      const actSnap = c.actionSnapshot();
+      aim.reloading = actSnap.reloading;
+      aim.reloadDuration = actSnap.reloadDurationMs > 0 ? actSnap.reloadDurationMs / 1000 : aim.reloadDuration;
+      aim.reloadTimer = actSnap.reloadRemainingMs / 1000;
+      aim.fireCooldown = actSnap.fireCooldownMs / 1000;
+      if (c.outcome || c.corridor?.cleared) checkCombatEnd(c);
       if (c.interaction) {
         releaseCombatInputs();
         impact = undefined;
-      } else if (heldBy !== c.grabbedByUid) {
+      } else if (heldByBefore !== c.grabbedByUid) {
         releaseCombatInputs();
         interruptReload();
       }
-      if (heldBy || c.grabbedByUid) uiTick.value++;
-      if (simEvents.length > 0) {
-        emitFeedback(c, simEvents, FPS_WORLD_W / 2, FPS_WORLD_H / 2);
+      if (heldByBefore || c.grabbedByUid) uiTick.value++;
+      const nonMeleeEvs = frameRes.events.filter((e) => !e.isQuickKnife);
+      if (nonMeleeEvs.length > 0) {
+        emitFeedback(c, nonMeleeEvs, FPS_WORLD_W / 2, FPS_WORLD_H / 2);
         uiTick.value++;
         checkCombatEnd(c);
       }
       if (priorHeat !== Math.round(aim.heat) || priorMana !== Math.round(aim.mana)) uiTick.value++;
-      if (!c.interaction) vfx.step(dt, rawDt);
-    } else if (c.outcome && !pauseCaseOpen.value) {
-      vfx.step(rawDt, rawDt);
+    } else {
+      const rmbActive = canRaise(c);
+      if (!weaponRaised(c)) cancelTrigger();
+      if (c.tactical) {
+        if (!c.corridor) c.tactical.direction = direction();
+        c.tactical.aiming = rmbActive;
+      }
+      const shifting = Boolean(c.corridor?.dodging || c.tactical?.dashRemaining);
+      aim.strafing = !shifting && (c.corridor?.moved ?? Boolean(c.tactical?.moving));
+
+      const cooldown = aim.fireCooldown;
+      const aimStep = locked || waitingForMouse.value || pauseCaseOpen.value || c.outcome ? { dt: 0, frozenByHitstop: true, firedRailCharge: 0, firedMeteorCharge: 0, reloadCompleted: false, overheatedNow: false } : stepFpsAim(
+        aim,
+        w,
+        juice,
+        {
+          // Preserve flick and focus penalties even when the reticle stays centred.
+          mouseX: travelX, mouseY: travelY,
+          mouseDown, rmbActive, shiftDown: breathDown && rmbActive,
+          trigger: alternateDown ? 'alternate' : mouseDown ? 'primary' : 'released',
+        },
+        rawDt,
+        getViewport(),
+        {
+          allowAds: true,
+          aimActive: rmbActive,
+          suspendFocus: shifting,
+          allowPan: false,
+
+          canHoldBreath: w.optic === 'scope' || aim.adsProgress > 0.6,
+          crouchProgress: c.tactical?.crouchProgress ?? 0,
+          pauseReload: Boolean(c.tactical?.guardHeld || knifeSlashTimer > 0 || kickTimer > 0),
+        },
+      );
+
+      if (!aimStep.frozenByHitstop && aimStep.dt > 0) {
+        const dt = aimStep.dt;
+        if(w.drawSeconds||w.id==='crossbow')uiTick.value++;
+        if(w.drawSeconds&&mouseDown&&weaponRaised(c)&&aim.fireCooldown<=0&&c.activeAmmo?.mag&&(c.activeItem?.durability??1)>0)c.drawTime+=dt;
+        gun.clock += dt;
+        if (c.corridor) {
+          c.corridor.lookRelative(deltaX, deltaY, lookSensitivity(w));
+          deltaX = deltaY = 0;
+          if (c.corridor.shelter && c.tactical) {
+            // Lift the gaze a little when tucked directly against the front face.
+            const below = c.corridor.shelter.height - 1.56 + .47*c.tactical.crouchProgress;
+            c.corridor.pitch += Math.max(0,Math.min(1,below/.14))*19;
+          }
+          if (aim.adsProgress) {
+            gun.followRecoil(dt);
+          } else {
+            aim.camX = FPS_WORLD_W / 2;
+            aim.camY = FPS_WORLD_H / 2;
+          }
+        } else gun.followRecoil(dt);
+        if (isFirearm(c)) {
+          gun.stepMotion(dt, aim.strafing || shifting);
+          if (cycleRemaining > 0 && (cycleRemaining -= dt) <= 0) {
+            if (gun.model === 'm870') aim.vmPump = 1;
+            if (gun.model === 'm24') aim.vmBolt = 1;
+          }
+        } else {
+          gun.fatigue = Math.max(0, gun.fatigue - dt / 1.5);
+        }
+      }
+      if (aimStep.reloadCompleted) {
+        c.completeReload();
+        uiTick.value++;
+      }
+      if (weaponRaised(c) && aimStep.firedRailCharge >= 0.25) fireRailgun(c, aimStep.firedRailCharge);
+      if (weaponRaised(c) && aimStep.firedMeteorCharge > 0.15 && aim.mana >= 28 && aim.fireCooldown <= 0) {
+        const vp = getViewport();
+        const cam = getCam();
+        const sa = gun.sight;
+        const wp = screenToWorld(sa.x, sa.y, vp, cam);
+        const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
+        aim.mana -= 28;
+        aim.fireCooldown = 60 / w.rpm;
+        applyRecoilImpulse(aim, w, juice);
+        vfx.projectiles.push({
+          type: 'fireball',
+          x: startW.x,
+          y: startW.y,
+          vx: (wp.x - startW.x) / 0.42,
+          vy: (wp.y - startW.y) / 0.42,
+          g: 0,
+          life: 0.42,
+          maxLife: 0.42,
+          damage: 145,
+          radius: 26,
+          aoeRadius: 210,
+        });
+      }
+
+      if (locked && !pauseCaseOpen.value && !waitingForMouse.value) {
+        const events = c.step(frameDt);
+        if (events.length) emitFeedback(c,events,FPS_WORLD_W/2,FPS_WORLD_H/2);
+        uiTick.value++;
+        checkCombatEnd(c);
+      } else if (!pauseCaseOpen.value && !aimStep.frozenByHitstop) {
+        const dt = aimStep.dt;
+        aim.beamActive = false;
+
+        if (w.id === 'helios_laser' && weaponRaised(c) && mouseDown && !aim.overheated) {
+          aim.beamActive = true;
+          aim.heat += dt * (alternateDown ? 42 : w.heatPerShot ?? 25);
+          if (aim.heat >= 100) {
+            aim.heat = 100;
+            aim.overheated = true;
+          }
+          aim.beamTickTimer -= dt;
+          if (aim.beamTickTimer <= 0) {
+            aim.beamTickTimer = 0.085;
+            const sa = gun.sight;
+            const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
+            const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, false, noSway);
+            vfx.spawnSparks(wp.x, wp.y, 4, '#ffbc73');
+            emitFeedback(
+              c,
+              c.fireWeapon(
+                w,
+                q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y })),
+                { damageMult: alternateDown ? 1.6 : 1, apOverride: alternateDown },
+              ),
+              wp.x,
+              wp.y,
+            );
+            uiTick.value++;
+            checkCombatEnd(c);
+          }
+        }
+
+        if (w.id === 'frost_prism' && weaponRaised(c) && mouseDown && aim.mana > 3) {
+          aim.beamActive = true;
+          aim.mana = Math.max(0, aim.mana - dt * 14);
+          aim.beamTickTimer -= dt;
+          if (aim.beamTickTimer <= 0) {
+            aim.beamTickTimer = 0.09;
+            const sa = gun.sight;
+            const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
+            const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, false, noSway);
+            vfx.spawnSparks(wp.x, wp.y, 4, '#98eaff');
+            emitFeedback(
+              c,
+              c.fireWeapon(
+                w,
+                q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y })),
+                { chillAdd: 28 },
+              ),
+              wp.x,
+              wp.y,
+            );
+            uiTick.value++;
+            checkCombatEnd(c);
+          }
+        }
+
+        if (w.id === 'astral_wand' && weaponRaised(c)) {
+          if (lockedEnemyUids.length < 6) {
+            lockScanCooldown -= rawDt;
+            if (lockScanCooldown <= 0) {
+              const sa = gun.sight;
+              const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
+              const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, false, noSway);
+              if (q.hits[0]) {
+                lockedEnemyUids.push(q.hits[0].layout.enemy.uid);
+                lockScanCooldown = 0.16;
+              }
+            }
+          }
+        }
+
+        if (mouseDown && w.auto && aim.fireCooldown <= 0 && !aim.reloading) {
+          firePrimary();
+          if (isFirearm(c) && cooldown > 0 && aim.fireCooldown > 0)
+            aim.fireCooldown = Math.max(0, aim.fireCooldown - (dt - cooldown));
+        }
+
+        const impacts = stepProjectiles(vfx.projectiles, dt, (id) => getWorldEnemyCenter(c, id, noSway));
+        for (const ev of impacts) {
+          const p = ev.projectile;
+          vfx.spawnSparks(ev.x, ev.y, 12, p.type === 'icelance' ? '#98eaff' :
+            p.type === 'missile' ? '#c4b5fd' : p.type === 'flashbang' ? '#fffad5' : '#ffbc73');
+          if (p.type === 'flashbang') {
+            emitFeedback(c, [c.triggerFlashbang()], ev.x, ev.y);
+          } else if (p.type === 'grenade') {
+            emitFeedback(c, c.triggerAoeDamage(p.damage, { labelPrefix: '高爆', color: '#fbbf24' }), ev.x, ev.y);
+          } else if (p.type === 'fireball') {
+            emitFeedback(c, c.triggerAoeDamage(p.damage, { burn: true, labelPrefix: '烈焰', color: '#fb923c' }), ev.x, ev.y);
+          } else if (p.type === 'icelance') {
+            const q = hitTestWorldAll(c, spriteBank, ev.x, ev.y, false, noSway);
+            emitFeedback(
+              c,
+              c.fireWeapon(
+                c.activeSpecs.frost_prism,
+                q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: ev.x, wy: ev.y })),
+                { damageMult: 4.5, apOverride: true, shatter: true, chillAdd: 40 },
+              ),
+              ev.x,
+              ev.y,
+            );
+          } else if (p.type === 'missile' && p.targetId) {
+            emitFeedback(c, c.resolveAstralSalvo([p.targetId], p.damage), ev.x, ev.y);
+          }
+          checkCombatEnd(c);
+          uiTick.value++;
+        }
+
+        if (props.drill && [1, 2, LAST_GUARD_DRILL].includes(drillMode.value) && c.enemies[0]) {
+          c.enemies[0].attackIndex = drillMode.value === 2 ? 3 : (c.enemies[0].attackIndex ?? 0) % 2;
+        }
+        const heldBy = c.grabbedByUid;
+        const simEvents = c.step(dt, rawDt);
+        if (c.outcome || c.corridor?.cleared) checkCombatEnd(c);
+        if (c.interaction) {
+          releaseCombatInputs();
+          impact = undefined;
+        } else if (heldBy !== c.grabbedByUid) {
+          releaseCombatInputs();
+          interruptReload();
+        }
+        if (heldBy || c.grabbedByUid) uiTick.value++;
+        if (simEvents.length > 0) {
+          emitFeedback(c, simEvents, FPS_WORLD_W / 2, FPS_WORLD_H / 2);
+          uiTick.value++;
+          checkCombatEnd(c);
+        }
+        if (priorHeat !== Math.round(aim.heat) || priorMana !== Math.round(aim.mana)) uiTick.value++;
+        if (!c.interaction) vfx.step(dt, rawDt);
+      } else if (c.outcome && !pauseCaseOpen.value) {
+        vfx.step(rawDt, rawDt);
+      }
+    }
+
+    if (timelinePanelOpen.value && now - lastTimelineRefreshMs >= 50) {
+      lastTimelineRefreshMs = now;
+      timelineData.value = buildTimelineData(c);
     }
 
     if (!locked && !c.interaction && !pauseCaseOpen.value) {
@@ -1719,7 +2221,7 @@ function tickFrame(now: number): void {
         resource: c.corridor && c.activeSlot.kind === 'weapon' && !isFirearm(c) &&
           w.paradigm !== 'melee' ? activeAmmoReadout.value : undefined,
         firearm: isFirearm(c) && !c.tactical?.guardHeld && !c.grabbedByUid &&
-          knifeSlashTimer <= 0 && kickTimer <= 0 ? gun : undefined,
+          (!c.isUnified ? knifeSlashTimer <= 0 : !c.playerAction.isRecoveringMelee) && kickTimer <= 0 ? gun : undefined,
         worldAim,
         lastMuzzle,
         lockedEnemyUids,
@@ -1731,10 +2233,29 @@ function tickFrame(now: number): void {
         reactions: meleeFeedback.reactions,
         wounds: meleeFeedback.wounds,
         fragments: meleeFeedback.fragments,
-        meleePose: {
-          remaining: knifeSlashTimer / meleeDuration, contact: swingContact, fatigue: gripFatigue,
-          heavy: heavySwing, charging: !!c.meleeCharge,
-        },
+        meleePose: (() => {
+          const snap = c.isUnified ? c.actionSnapshot() : null;
+          const phase =
+            snap &&
+            (snap.phase === 'idle' ||
+              snap.phase === 'lower' ||
+              snap.phase === 'raise' ||
+              snap.phase === 'windup' ||
+              snap.phase === 'strike' ||
+              snap.phase === 'recovery_locked' ||
+              snap.phase === 'recovery_open')
+              ? snap.phase
+              : undefined;
+          return {
+            remaining: knifeSlashTimer / meleeDuration,
+            contact: swingContact,
+            fatigue: gripFatigue,
+            heavy: heavySwing,
+            charging: !!c.meleeCharge,
+            actionPhase: phase,
+            phaseProgress: snap?.phaseProgress,
+          };
+        })(),
         fists: showFists(c) ? { hand: fistHand, missed: swingContact === 'miss' } : undefined,
         knifeThrustProgress: c.meleeCharge?.progress ?? 0,
       });
@@ -1999,10 +2520,18 @@ function onMouseDown(e: MouseEvent): void {
   const c = currentCombat();
   if (!c || c.paused || c.outcome || c.grabbedByUid || c.interaction) return;
   if (e.button === 2) {
-    if (c.activeSlot.kind === 'weapon' && c.activeWeapon.paradigm === 'melee') {
-      meleeFeedback.queued = undefined;
-      meleeResult = undefined;
-      c.beginMeleeCharge();
+    const pendingIdx =
+      c.isUnified && c.playerAction.isSwitching
+        ? c.playerAction.active?.pendingSlotIndex
+        : undefined;
+    const targetSlot = pendingIdx !== undefined ? c.slots[pendingIdx] : c.activeSlot;
+    const targetSpec = targetSlot?.weaponId ? c.activeSpecs[targetSlot.weaponId] : c.activeWeapon;
+    if (targetSlot?.kind === 'weapon' && targetSpec?.paradigm === 'melee') {
+      if (!c.isUnified || !c.playerAction.isSwitching) {
+        meleeFeedback.queued = undefined;
+        meleeResult = undefined;
+        c.beginMeleeCharge();
+      }
       return;
     }
     rmbDown = true;
@@ -2078,8 +2607,13 @@ function onKeyDown(e: KeyboardEvent): void {
   const c = currentCombat();
   if (!c || (c.outcome && !props.drill)) return;
   if (e.repeat) return;
+  if (e.code === 'F3' && !pauseCaseOpen.value) {
+    e.preventDefault();
+    toggleTimelinePanel();
+    return;
+  }
   if (
-    (presentation || c.meleeTrial || drillMode.value === RANGED_DRILL || drillMode.value === VISUAL_DRILL) &&
+    (presentation || c.meleeTrial || isActionDrill.value || drillMode.value === RANGED_DRILL || drillMode.value === VISUAL_DRILL) &&
     e.code === 'KeyT' &&
     !pauseCaseOpen.value
   ) {
@@ -2159,7 +2693,7 @@ function onKeyDown(e: KeyboardEvent): void {
     } else {
       interruptReload();
       cancelTrigger();
-      performKnifeAttack(c, 'light');
+      performKnifeAttack(c, 'light', true);
     }
   } else if (e.code === 'KeyE') {
     if (c.toggleCrouch()) {
@@ -2172,12 +2706,14 @@ function onKeyDown(e: KeyboardEvent): void {
     startReload();
   } else if (e.code === 'Space') {
     e.preventDefault();
-    if (c.defenseLocked) return;
+    if (!c.isUnified && c.defenseLocked) return;
     cancelTrigger();
     // Interrupt immediately without resetting the weapon's mechanical fire interval.
-    interruptReload();
-    gun.resetStability();
-    const ev = c.triggerGuard();
+    if (!c.defenseLocked) {
+      interruptReload();
+      gun.resetStability();
+    }
+    const ev = c.isUnified ? c.requestGuard() : c.triggerGuard();
     meleeFeedback.queued = undefined;
     if (c.tactical?.guardHeld) {
       meleeFeedback.cancel();
@@ -2419,7 +2955,13 @@ onMounted(() => {
               kickTimer,
               knifeSlashTimer,
               meleeStopMs:meleeFeedback.weaponMs,
-              buffered:meleeFeedback.queued,
+              buffered: c.isUnified ? c.actionSnapshot().buffered : meleeFeedback.queued,
+              actionModel: c.actionModel,
+              action: c.actionSnapshot(),
+              clock: c.clockSnapshot(),
+              timelineSummary: c.timelineSummary(),
+              timelineEntries: c.timeline.entries.length,
+              timelinePanelOpen: timelinePanelOpen.value,
               reacting:[...meleeFeedback.reactions.keys()],
               wounds: [...meleeFeedback.wounds.keys()],
               fragments: meleeFeedback.fragments.map(f => f.tool),
@@ -2514,10 +3056,15 @@ onMounted(() => {
       };
     };
     debugHost.render_game_to_text = () => JSON.stringify((debugHost.__fpsRunDebug as () => unknown)());
-    debugHost.advanceTime = (ms: number) => {
+    debugHost.advanceTime = (ms: number, frameMs = 1000 / 60) => {
       cancelAnimationFrame(rafId);
-      const steps = Math.max(1, Math.round(ms / (1000 / 60)));
-      for (let i = 0; i < steps; i++) tickFrame(lastFrameTs + 1000 / 60);
+      const step = Math.max(1, frameMs);
+      let rem = Math.max(0, ms);
+      while (rem > 1e-6) {
+        const chunk = Math.min(step, rem);
+        tickFrame(lastFrameTs + chunk);
+        rem -= chunk;
+      }
     };
   }
   if (props.drill) {
@@ -2528,6 +3075,9 @@ onMounted(() => {
       ['axe', 3], ['squad', 4], ['yard', YARD],
       ['duel', DUEL_DRILL], ['combo', COMBO_DRILL], ['crowd', CROWD_DRILL],
       ['ranged', RANGED_DRILL], ['visual', VISUAL_DRILL],
+      ['action-melee', ACTION_MELEE_DRILL],
+      ['action-ranged', ACTION_RANGED_DRILL],
+      ['action-mixed', ACTION_MIXED_DRILL],
     ]);
     startDrill(location.pathname === '/melee-range' ? YARD : modes.get(drill ?? '') ?? 0);
   }
@@ -2663,6 +3213,17 @@ onUnmounted(() => {
             <p v-else>V 收起武器，左键出拳。按数字键重新装备。T 重练。</p>
           </div>
         </template>
+        <template v-else-if="isActionDrill" #briefing>
+          <div class="fr-briefing" data-testid="action-drill-briefing">
+            <small>
+              动作战斗验证 ·
+              {{ drillMode === ACTION_MELEE_DRILL ? '单敌近战' : drillMode === ACTION_RANGED_DRILL ? '单敌远程' : '三敌混合遭遇' }}
+            </small>
+            <h2>{{ runActiveCombat.corridor ? (drillMode === ACTION_MELEE_DRILL ? ACTION_MELEE_SINGLE_WAVE.label : drillMode === ACTION_RANGED_DRILL ? ACTION_RANGED_SINGLE_WAVE.label : ACTION_MIXED_TRIO_WAVE.label) : '' }}</h2>
+            <p>{{ drillMode === ACTION_MELEE_DRILL ? ACTION_MELEE_SINGLE_WAVE.desc : drillMode === ACTION_RANGED_DRILL ? ACTION_RANGED_SINGLE_WAVE.desc : ACTION_MIXED_TRIO_WAVE.desc }}</p>
+            <b>1–5 切武器 · 持枪 V 快击开线 · 空格格挡/精防 · F 反踢处决 · F3 时间线面板 · T 重开</b>
+          </div>
+        </template>
         <template v-else-if="props.drill && drillMode === RANGED_DRILL" #briefing>
           <div class="fr-briefing" data-testid="ranged-demo-briefing">
             <small>D3 远程射击检视 · {{ RANGED_DEMO_STATIONS[rangedStationIdx].label }}</small>
@@ -2695,6 +3256,20 @@ onUnmounted(() => {
         <strong>序章　0{{ lesson.index + 1 }}</strong>{{ lessonTip }}
       </div>
       <MeleeYardHud v-if="drillHud?.yard && !pauseCaseOpen" :state="drillHud.yard" />
+      <button
+        v-if="(isActionDrill || props.drill) && !pauseCaseOpen && !timelinePanelOpen"
+        type="button"
+        class="fr-timeline-toggle"
+        data-testid="timeline-toggle-btn"
+        @click.stop="toggleTimelinePanel"
+      >
+        F3 动作时间线
+      </button>
+      <ActionTimelinePanel
+        v-if="timelinePanelOpen && timelineData && !pauseCaseOpen"
+        :data="timelineData"
+        @close="timelinePanelOpen = false"
+      />
       <MovementHud v-if="!presentation && drillHud && !drillHud.yard && !pauseCaseOpen && !partsResult" v-bind="drillHud" combat :class="{ bounded: practiceRoom }" />
       <template v-if="!presentation && !drillHud?.yard && practiceRoom && (roomId || battle) && drillHud?.lines && !pauseCaseOpen && !partsResult">
         <aside class="room-plan" aria-label="房间俯视图">
@@ -3537,6 +4112,24 @@ onUnmounted(() => {
   pointer-events: none; border-bottom: 1px solid #e5b66d80;
 }
 .fr-lesson-tip strong { color: #ffc776; margin-right: 12px; }
+.fr-timeline-toggle {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 28;
+  background: rgba(7, 11, 18, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
+  border-radius: 5px;
+  padding: 4px 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  cursor: pointer;
+}
+.fr-timeline-toggle:hover {
+  border-color: #fbbf24;
+  color: #fde68a;
+}
 .fr-prep-head {
   display: flex;
   justify-content: space-between;

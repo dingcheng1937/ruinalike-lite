@@ -151,7 +151,15 @@ export interface FpsRenderCanvasContext {
   reactions?: MeleeFeedback['reactions'];
   wounds?: MeleeFeedback['wounds'];
   fragments?: MeleeFeedback['fragments'];
-  meleePose?: { remaining:number; fatigue?:number; heavy:boolean; charging:boolean; contact:'miss' | 'enemy' | 'solid' };
+  meleePose?: {
+    remaining: number;
+    fatigue?: number;
+    heavy: boolean;
+    charging: boolean;
+    contact: 'miss' | 'enemy' | 'solid';
+    actionPhase?: 'idle' | 'lower' | 'raise' | 'windup' | 'strike' | 'recovery_locked' | 'recovery_open';
+    phaseProgress?: number;
+  };
   fists?: { hand: -1 | 1; missed: boolean };
   firearm?: FirearmMotion;
   knifeThrustProgress?: number;
@@ -1095,6 +1103,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     wrist.y += dy;
     nextMuzzle = { x: width / 2, y: height };
   } else if (ctx.meleePose && (ctx.meleePose.charging || ctx.meleePose.remaining > 0 ||
+      ctx.meleePose.actionPhase === 'windup' ||
       engine.tactical?.guardHeld || w.paradigm==='melee')) {
     wrist = drawMeleeGrip(spriteCtx, width, height, engine.meleeSpec.kind, {
       guarding: !!engine.tactical?.guardHeld, charge: ctx.knifeThrustProgress ?? 0,
@@ -1104,6 +1113,8 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       halfAngle: engine.meleeSpec[ctx.meleePose.heavy ? 'heavy' : 'light'].coneHalfAngleDeg,
       remaining: ctx.meleePose.remaining, heavy: ctx.meleePose.heavy,
       contact: ctx.meleePose.contact,
+      actionPhase: ctx.meleePose.actionPhase,
+      phaseProgress: ctx.meleePose.phaseProgress,
       returnProgress: engine.meleeReturnProgress, reduced: !!ctx.reducedMotion, impact,
     }, engine.meleePercent, spriteBank.meleeGrip(engine.meleeSpec.kind), industrial);
     wrist.y += dy;

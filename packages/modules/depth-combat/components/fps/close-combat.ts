@@ -179,6 +179,9 @@ type GripMotion = {
   reduced: boolean;
   impact?: { kind: string; timer: number };
   trial?: { fatigue: number; crouchY: number };
+  /** Unified action phase from PlayerActionMachine (windup / lower / raise / strike / recovery). */
+  actionPhase?: 'idle' | 'lower' | 'raise' | 'windup' | 'strike' | 'recovery_locked' | 'recovery_open';
+  phaseProgress?: number;
 };
 
 function blendGrip(a: GripPose, b: GripPose, t: number): GripPose {
@@ -234,6 +237,27 @@ export function meleeGripPose(kind: Tool, halfWidth: number, motion: GripMotion)
   const drawn = { x: Math.min(halfWidth - 112, 388), y: knife ? 505 : kind === 'axe' ? 407 : 475,
     tilt: knife ? -.06 : kind === 'axe' ? .28 : .42, scale };
   const ready = blendGrip(rest, drawn, ease(charge));
+  if (motion.actionPhase === 'lower' || motion.actionPhase === 'raise') {
+    const p = unit(motion.phaseProgress ?? 0);
+    const drop = motion.actionPhase === 'lower' ? ease(p) : 1 - ease(p);
+    return {
+      x: ready.x + drop * 28,
+      y: ready.y + drop * (reduced ? 95 : 195),
+      tilt: ready.tilt - drop * 0.28,
+      scale: ready.scale,
+    };
+  }
+  if (motion.actionPhase === 'windup') {
+    // Beat 1 (Anticipation): distinct pull-back before the deterministic contact frame.
+    const w = ease(unit(motion.phaseProgress ?? 0));
+    const amp = reduced ? 0.55 : 1;
+    const cocked: GripPose = knife
+      ? { x: ready.x + 56 * amp, y: ready.y + 34 * amp, tilt: ready.tilt + 0.34 * amp, scale: ready.scale }
+      : kind === 'axe'
+        ? { x: ready.x + 48 * amp, y: ready.y - 108 * amp, tilt: ready.tilt + 0.58 * amp, scale: ready.scale }
+        : { x: ready.x + 76 * amp, y: ready.y - 36 * amp, tilt: ready.tilt + 0.62 * amp, scale: ready.scale };
+    return blendGrip(ready, cocked, w);
+  }
   if (remaining <= 0 || returnProgress >= 1) return ready;
 
   const angle = motion.halfAngle ?? (kind === 'axe' ? 42 : 27);

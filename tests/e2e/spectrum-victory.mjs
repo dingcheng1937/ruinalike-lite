@@ -363,12 +363,12 @@ async function playExtraction(page, runDir, testCrossbow) {
         } else if (guardSteps > 0) {
           if (!--guardSteps) await page.keyboard.up('Space');
         } else if (!snap.defenseLocked && !snap.guardRecoveryMs && (snap.parryWindow || snap.incomingAxe)) {
-          await page.mouse.up({ button: 'right' });
           await page.keyboard.down('Space');
+          await page.mouse.up({ button: 'right' });
           guardSteps = 6;
         } else if (snap.executable) {
-          await page.mouse.up({ button: 'right' });
           await page.keyboard.press('f');
+          await page.mouse.up({ button: 'right' });
         } else if (!snap.recoveringMelee) {
           if (snap.meleeCharge) {
             if (snap.meleeCharge.power >= 0.9 && (snap.meleeTargets > 0 || snap.meleeObstacles > 0)) {

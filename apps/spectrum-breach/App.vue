@@ -166,6 +166,7 @@ function openDemoHub(): void {
   url.searchParams.delete('scenario');
   url.searchParams.delete('stage');
   url.searchParams.delete('enemies');
+  url.searchParams.delete('model');
   url.searchParams.delete('from');
   url.searchParams.set('demos', '1');
   history.replaceState(null, '', url);
@@ -186,6 +187,7 @@ function launchDemoTarget(target: DemoLaunchTarget): void {
   url.searchParams.delete('scenario');
   url.searchParams.delete('stage');
   url.searchParams.delete('enemies');
+  url.searchParams.delete('model');
   url.searchParams.delete('classic');
   url.searchParams.set('from', 'demos');
   movement.value = false;
@@ -234,6 +236,7 @@ function exitToTitle(): void {
     url.searchParams.delete('scenario');
     url.searchParams.delete('stage');
     url.searchParams.delete('enemies');
+    url.searchParams.delete('model');
     url.searchParams.delete('from');
     if (returnToHub) url.searchParams.set('demos', '1');
     else url.searchParams.delete('demos');

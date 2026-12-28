@@ -25,9 +25,17 @@ interface DemoCard {
 
 const CARDS: DemoCard[] = [
   {
-    code: 'D2',
-    title: '近战攻防与节奏（优先首检）',
+    code: 'A1',
+    title: '统一动作基础 · 三敌混合遭遇（推荐试玩）',
     priority: true,
+    focus: '固定 100Hz 逻辑时钟 + 统一动作状态机 + 持枪 V 快击开线 + 格挡精防反踢 + F3 实时时间线面板。',
+    actions: [
+      { label: '进入三敌混合遭遇', testid: 'demo-launch-action-mixed', target: { kind: 'drill', drill: 'action-mixed' } },
+    ],
+  },
+  {
+    code: 'D2',
+    title: '近战攻防与节奏（历史专项）',
     focus: '只看挥砍/蓄力重击、双刃准星、空格格挡与精防、E 躲扑抓、F 反踢处决及持枪 V 快击开线。',
     actions: [
       { label: '单挑校准 (1v1)', testid: 'demo-launch-duel', target: { kind: 'drill', drill: 'duel' } },
