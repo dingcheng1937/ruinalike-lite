@@ -17,6 +17,14 @@ import {
   STARTER_CROWD_LOADOUT,
   TRIAL_LOADOUT,
 } from '../../engine/melee-trial';
+import {
+  buildEconomyDemoRun,
+  buildVisualDemoWave,
+  RANGED_DEMO_LOADOUT,
+  RANGED_DEMO_STATIONS,
+  VISUAL_DEMO_LOADOUT,
+  type EconomyDemoStage,
+} from '../../engine/demo-presets';
 import MeleeYardHud from './MeleeYardHud.vue';
 import MovementHud from './MovementHud.vue';
 import CorridorLookHud from './CorridorLookHud.vue';
@@ -134,6 +142,8 @@ const props = withDefaults(
     lockdownLevel?: LockdownLevel;
     contractId?: AgentContractId;
     prologue?: PrologueMode;
+    demoStage?: EconomyDemoStage;
+    fromDemoHub?: boolean;
     standalone?: boolean;
     industrial?: boolean;
     drill?: boolean;
@@ -174,12 +184,35 @@ const selectedBarterPayments = ref<string[]>([]);
 const shopFeedback = ref('');
 
 const teaching = props.prologue === 'first' || props.prologue === 'replay';
-const run = new FpsRunController(teaching ? PROLOGUE_SEED : props.initialSeed, runCatalog, props.battle, {
-  mode: !props.drill && !props.battle && !classicModeParam ? 'extraction' : 'classic',
-  meta: teaching ? undefined : metaState.value.upgrades,
-  lockdownLevel: teaching ? 0 : props.lockdownLevel,
-  contractId: teaching ? 'standard' : props.contractId,
-});
+const activeDemoStage = ref<EconomyDemoStage | undefined>(props.demoStage);
+const run = props.demoStage
+  ? buildEconomyDemoRun(props.demoStage, props.initialSeed)
+  : new FpsRunController(teaching ? PROLOGUE_SEED : props.initialSeed, runCatalog, props.battle, {
+      mode: !props.drill && !props.battle && !classicModeParam ? 'extraction' : 'classic',
+      meta: teaching ? undefined : metaState.value.upgrades,
+      lockdownLevel: teaching ? 0 : props.lockdownLevel,
+      contractId: teaching ? 'standard' : props.contractId,
+    });
+if (props.demoStage) {
+  for (const item of Object.values(run.catalog.items)) {
+    item.icon = resolveSpectrumItemArt(item.id, item.name);
+  }
+}
+function switchDemoEconomyStage(next: EconomyDemoStage) {
+  activeDemoStage.value = next;
+  const fresh = buildEconomyDemoRun(next, props.initialSeed);
+  for (const item of Object.values(fresh.catalog.items)) {
+    item.icon = resolveSpectrumItemArt(item.id, item.name);
+  }
+  Object.assign(run, fresh);
+  selectedShopOffers.value = [];
+  selectedBarterPayments.value = [];
+  shopFeedback.value = '';
+  extractionSettlement.value = null;
+  packKey.value++;
+  caseRev.value++;
+  uiTick.value++;
+}
 const lesson = shallowRef(teaching ? new FpsPrologue(run) : undefined);
 const inherited = ref(props.prologue === 'pending' && restorePrologueKit(run.board, run.lockedIngredients));
 const atExit = ref(false);
@@ -237,8 +270,11 @@ const selectedRoom: CorridorRoomConfig | undefined = presentation?.room ?? props
 const rearCanvas = ref<HTMLCanvasElement>();
 const roomResult = ref('');
 
-const drillModes = ['1v1 博弈','快劈重劈','扑抓脱困','后排飞斧','三敌控场','最后一挡','部位拆解','四枪实战','双敌逼近','近战演武场','近战试验 · 单挑','近战试验 · 三敌','近战试验 · 群战'];
+const drillModes = ['1v1 博弈','快劈重劈','扑抓脱困','后排飞斧','三敌控场','最后一挡','部位拆解','四枪实战','双敌逼近','近战演武场','近战试验 · 单挑','近战试验 · 三敌','近战试验 · 群战','弓弩枪械靶场','画面与HUD检视'];
 const YARD = 9;
+const RANGED_DRILL = 13;
+const VISUAL_DRILL = 14;
+const rangedStationIdx = ref(0);
 let yard: MeleeYard | undefined;
 let drillView: DrillView | undefined;
 watch(() => props.worldHeight, height => { if (height) drillView?.resize(height); });
@@ -570,6 +606,21 @@ function startDrill(mode: number, station = 0, keep = false) {
     run.board.rebuildOccupancy();
     run.nextWave =
       mode === CROWD_DRILL ? meleeCrowdWave(crowdCount()) : meleeTrialWave(mode === COMBO_DRILL);
+    startRunCombat();
+    return;
+  }
+  if (mode === RANGED_DRILL) {
+    rangedStationIdx.value = ((station % RANGED_DEMO_STATIONS.length) + RANGED_DEMO_STATIONS.length) % RANGED_DEMO_STATIONS.length;
+    for (const item of RANGED_DEMO_LOADOUT) put(...item);
+    run.board.rebuildOccupancy();
+    run.nextWave = RANGED_DEMO_STATIONS[rangedStationIdx.value].wave;
+    startRunCombat();
+    return;
+  }
+  if (mode === VISUAL_DRILL) {
+    for (const item of VISUAL_DEMO_LOADOUT) put(...item);
+    run.board.rebuildOccupancy();
+    run.nextWave = buildVisualDemoWave();
     startRunCombat();
     return;
   }
@@ -2027,8 +2078,23 @@ function onKeyDown(e: KeyboardEvent): void {
   const c = currentCombat();
   if (!c || (c.outcome && !props.drill)) return;
   if (e.repeat) return;
-  if ((presentation || c.meleeTrial) && e.code === 'KeyT' && !pauseCaseOpen.value) {
-    startDrill(drillMode.value);
+  if (
+    (presentation || c.meleeTrial || drillMode.value === RANGED_DRILL || drillMode.value === VISUAL_DRILL) &&
+    e.code === 'KeyT' &&
+    !pauseCaseOpen.value
+  ) {
+    startDrill(drillMode.value, drillMode.value === RANGED_DRILL ? rangedStationIdx.value : 0);
+    return;
+  }
+  if (props.drill && drillMode.value === VISUAL_DRILL && e.code === 'KeyG' && !pauseCaseOpen.value) {
+    const nextStyle = renderStyle.value === 'realistic' ? 'comic_ink' : 'realistic';
+    setRenderStyle(nextStyle);
+    return;
+  }
+  if (props.drill && drillMode.value === RANGED_DRILL && (e.code === 'KeyZ' || e.code === 'KeyX') && !pauseCaseOpen.value) {
+    e.preventDefault();
+    const step = e.code === 'KeyZ' ? -1 : 1;
+    startDrill(RANGED_DRILL, rangedStationIdx.value + step);
     return;
   }
   if (e.code === 'Tab' || e.code === 'Escape') {
@@ -2461,6 +2527,7 @@ onMounted(() => {
       ['parts', PARTS_DRILL], ['last-guard', LAST_GUARD_DRILL],
       ['axe', 3], ['squad', 4], ['yard', YARD],
       ['duel', DUEL_DRILL], ['combo', COMBO_DRILL], ['crowd', CROWD_DRILL],
+      ['ranged', RANGED_DRILL], ['visual', VISUAL_DRILL],
     ]);
     startDrill(location.pathname === '/melee-range' ? YARD : modes.get(drill ?? '') ?? 0);
   }
@@ -2502,6 +2569,38 @@ onUnmounted(() => {
     :style="{ '--foam-bg': `url(${FOAM_BG})` }"
     data-testid="fps-run-lab"
   >
+    <div v-if="activeDemoStage" class="fr-demo-bar" data-testid="demo-economy-bar">
+      <button type="button" class="fr-style-chip" data-testid="demo-back-hub" @click="exitToTitle">← 返回 DEMO 检视台</button>
+      <span class="fr-demo-sep">D5 经济与抉择检视：</span>
+      <button
+        type="button"
+        class="fr-style-chip"
+        :class="{ 'is-active': activeDemoStage === 'shop' }"
+        data-testid="demo-eco-shop"
+        @click="switchDemoEconomyStage('shop')"
+      >
+        黑市易物
+      </button>
+      <button
+        type="button"
+        class="fr-style-chip"
+        :class="{ 'is-active': activeDemoStage === 'route' }"
+        data-testid="demo-eco-route"
+        @click="switchDemoEconomyStage('route')"
+      >
+        三路线与风险事件
+      </button>
+      <button
+        type="button"
+        class="fr-style-chip"
+        :class="{ 'is-active': activeDemoStage === 'extract' }"
+        data-testid="demo-eco-extract"
+        @click="switchDemoEconomyStage('extract')"
+      >
+        五房撤离结算
+      </button>
+      <button type="button" class="fr-style-chip" @click="switchDemoEconomyStage(activeDemoStage)">重置本页</button>
+    </div>
     <!-- ==================== PHASE 1: PREP ==================== -->
     <PrologueCheckpoint v-if="lesson && (atExit || runPhase === 'report' || runPhase === 'ended')"
       :lesson="lesson" :run="run" :replay="props.prologue === 'replay'"
@@ -2562,6 +2661,22 @@ onUnmounted(() => {
             <b><span v-for="(item, i) in trialBelt" :key="i">{{ i + 1 }} {{ item.label }}</span></b>
             <p v-if="drillMode === CROWD_DRILL">保留正式 V 近战快击与 36 耐久初期小刀。T 重练。</p>
             <p v-else>V 收起武器，左键出拳。按数字键重新装备。T 重练。</p>
+          </div>
+        </template>
+        <template v-else-if="props.drill && drillMode === RANGED_DRILL" #briefing>
+          <div class="fr-briefing" data-testid="ranged-demo-briefing">
+            <small>D3 远程射击检视 · {{ RANGED_DEMO_STATIONS[rangedStationIdx].label }}</small>
+            <h2>{{ RANGED_DEMO_STATIONS[rangedStationIdx].wave.label }}</h2>
+            <p>{{ RANGED_DEMO_STATIONS[rangedStationIdx].tip }}</p>
+            <b>数字键 1–5 切木弓 / 简易弩 / 手枪 / 霰弹 / 小刀 · Z/X 切靶 · T 重置 · Tab 返回检视台</b>
+          </div>
+        </template>
+        <template v-else-if="props.drill && drillMode === VISUAL_DRILL" #briefing>
+          <div class="fr-briefing" data-testid="visual-demo-briefing">
+            <small>D6 画面与 HUD 检视 · {{ CORRIDOR_STYLE_LABELS[renderStyle] }}</small>
+            <h2>工业走廊画风、姿态与预警可读性</h2>
+            <p>按数字键 1–6 切全武器姿态，按 G 实时切换「工业写实 / 美漫描边」，观察武器遮挡、敌人预警与 HUD 排布。</p>
+            <b>G 切画风 · 1–6 切武器 · T 重置 · Tab 暂停或返回检视台</b>
           </div>
         </template>
         <template v-else-if="lesson" #briefing>
@@ -2747,7 +2862,7 @@ onUnmounted(() => {
               <button v-for="(name,i) in (presentation ? ['重新开始'] : drillModes)" :key="name" type="button" class="fr-style-chip"
                 :data-testid="'drill-'+i" :class="{ 'is-active':drillMode===i, 'fr-trial-chip': trial && i >= DUEL_DRILL }"
                 @click="startDrill(i)">{{ name }}</button>
-              <button v-if="!trial || !props.standalone" class="fr-style-chip" @click="exitToTitle">退出</button>
+              <button v-if="!trial || !props.standalone || props.fromDemoHub" class="fr-style-chip" @click="exitToTitle">{{ props.fromDemoHub ? '← 返回 DEMO 检视台' : '退出' }}</button>
             </div>
             <div v-else class="fr-style-pills">
               <button
@@ -3602,6 +3717,8 @@ onUnmounted(() => {
 .fr-report-wrap { width: min(920px, 100%); display: flex; flex-direction: column; gap: 12px; }
 .fr-report-wrap h2 { margin: 0; color: #fbbf24; font-size: 20px; }
 .fr-report-grid, .fr-route-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.fr-demo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 14px; background: rgba(15, 23, 42, 0.94); border-bottom: 1px solid rgba(251, 191, 36, 0.35); z-index: 40; }
+.fr-demo-sep { font-size: 12px; color: #fbbf24; font-weight: 600; margin-left: 4px; }
 .fr-route-grid.is-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .fr-route-card.has-event { border-color: rgba(251, 191, 36, 0.55); box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.18); }
 .fr-risk-badge { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 6px; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(251, 191, 36, 0.45); color: #fde68a; font-size: 11px; line-height: 1.35; }

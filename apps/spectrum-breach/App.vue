@@ -38,17 +38,43 @@ import {
   type LockdownLevel,
 } from '../../packages/modules/depth-combat/engine/fps-run';
 import { SPECTRUM_ROUTE_ART } from '../../packages/modules/depth-combat/components/hud/combat-art/spectrum';
+import type {
+  EconomyDemoStage,
+  PackDemoScenario,
+} from '../../packages/modules/depth-combat/engine/demo-presets';
+import type { DemoLaunchTarget } from './DemoHub.vue';
 
 const savedStyle = loadSpectrumStyle();
 const InkDrill = defineAsyncComponent(() => import('./ink/InkDrill.vue'));
 const MovementDrill = defineAsyncComponent(() => import('./MovementDrill.vue'));
+const DemoHub = defineAsyncComponent(() => import('./DemoHub.vue'));
+const DemoPackSandbox = defineAsyncComponent(() => import('./DemoPackSandbox.vue'));
 const urlParams = new URLSearchParams(location.search);
 const urlSeed = Number(urlParams.get('seed'));
+const demoParam = urlParams.get('demo');
+const demosHubParam = urlParams.has('demos');
 const ink = ref(urlParams.get('drill') === 'ink');
 const movement = ref(urlParams.get('drill') === 'movement');
 const drill = ref(urlParams.has('drill'));
+const demoPack = ref<PackDemoScenario | null>(
+  demoParam === 'pack'
+    ? ((urlParams.get('scenario') as PackDemoScenario | null) ?? 'overflow')
+    : null,
+);
+const demoEconomy = ref<EconomyDemoStage | null>(
+  demoParam === 'economy'
+    ? ((urlParams.get('stage') as EconomyDemoStage | null) ?? 'shop')
+    : null,
+);
+const fromDemoHub = ref(urlParams.get('from') === 'demos');
 const classicMode = ref(urlParams.has('classic'));
-const mode = ref<'title' | 'run'>(drill.value || urlParams.has('kit') ? 'run' : 'title');
+const mode = ref<'title' | 'demos' | 'run'>(
+  demosHubParam
+    ? 'demos'
+    : drill.value || urlParams.has('kit') || demoPack.value || demoEconomy.value
+      ? 'run'
+      : 'title',
+);
 const prologue = ref<PrologueMode | undefined>(mode.value === 'title' ? prologueEntry() : undefined);
 const runInstanceKey = ref(0);
 const selectedPreset = ref<FpsRunPresetId>('precision_exec');
@@ -133,21 +159,91 @@ function startDrillRun(): void {
   startRun();
 }
 
-function exitToTitle(): void {
+function openDemoHub(): void {
+  const url = new URL(location.href);
+  url.searchParams.delete('drill');
+  url.searchParams.delete('demo');
+  url.searchParams.delete('scenario');
+  url.searchParams.delete('stage');
+  url.searchParams.delete('enemies');
+  url.searchParams.delete('from');
+  url.searchParams.set('demos', '1');
+  history.replaceState(null, '', url);
   movement.value = false;
   ink.value = false;
-  if (drill.value || new URLSearchParams(location.search).has('kit')) {
+  drill.value = false;
+  demoPack.value = null;
+  demoEconomy.value = null;
+  fromDemoHub.value = false;
+  mode.value = 'demos';
+}
+
+function launchDemoTarget(target: DemoLaunchTarget): void {
+  const url = new URL(location.href);
+  url.searchParams.delete('demos');
+  url.searchParams.delete('drill');
+  url.searchParams.delete('demo');
+  url.searchParams.delete('scenario');
+  url.searchParams.delete('stage');
+  url.searchParams.delete('enemies');
+  url.searchParams.delete('classic');
+  url.searchParams.set('from', 'demos');
+  movement.value = false;
+  ink.value = false;
+  drill.value = false;
+  demoPack.value = null;
+  demoEconomy.value = null;
+  fromDemoHub.value = true;
+  if (target.kind === 'movement') {
+    url.searchParams.set('drill', 'movement');
+    movement.value = true;
+    drill.value = true;
+  } else if (target.kind === 'drill') {
+    url.searchParams.set('drill', target.drill);
+    if (target.extra) {
+      for (const [k, v] of Object.entries(target.extra)) url.searchParams.set(k, v);
+    }
+    drill.value = true;
+  } else if (target.kind === 'pack') {
+    url.searchParams.set('demo', 'pack');
+    url.searchParams.set('scenario', target.scenario);
+    demoPack.value = target.scenario;
+  } else if (target.kind === 'economy') {
+    url.searchParams.set('demo', 'economy');
+    url.searchParams.set('stage', target.stage);
+    demoEconomy.value = target.stage;
+  }
+  history.replaceState(null, '', url);
+  runInstanceKey.value++;
+  mode.value = 'run';
+}
+
+function exitToTitle(): void {
+  const returnToHub = fromDemoHub.value;
+  movement.value = false;
+  ink.value = false;
+  demoPack.value = null;
+  demoEconomy.value = null;
+  const url = new URL(location.href);
+  if (drill.value || url.searchParams.has('kit') || url.searchParams.has('demo') || url.searchParams.has('demos')) {
     drill.value = false;
-    const url = new URL(location.href);
     if (url.searchParams.get('drill') === 'ink') url.searchParams.delete('res');
     url.searchParams.delete('drill');
     url.searchParams.delete('kit');
+    url.searchParams.delete('demo');
+    url.searchParams.delete('scenario');
+    url.searchParams.delete('stage');
+    url.searchParams.delete('enemies');
+    url.searchParams.delete('from');
+    if (returnToHub) url.searchParams.set('demos', '1');
+    else url.searchParams.delete('demos');
     history.replaceState(null, '', url);
   }
   localRecord.value = loadRecord();
   metaProfile.value = loadMetaProfile();
   prologue.value = prologueEntry();
-  mode.value = 'title';
+  fromDemoHub.value = false;
+  mode.value = returnToHub ? 'demos' : 'title';
 }
 </script>
 
@@ -313,6 +409,14 @@ function exitToTitle(): void {
                 @click="startDrillRun"
               >
                 走廊战斗练习
+              </button>
+              <button
+                type="button"
+                class="sb-btn-secondary"
+                data-testid="spectrum-open-demos"
+                @click="openDemoHub"
+              >
+                分项 DEMO 检视台
               </button>
               <button
                 v-if="metaProfile.unlocked"
@@ -506,6 +610,13 @@ function exitToTitle(): void {
       </div>
     </section>
 
+    <DemoHub v-else-if="mode === 'demos'" @launch="launchDemoTarget" @exit="exitToTitle" />
+    <DemoPackSandbox
+      v-else-if="demoPack"
+      :key="runInstanceKey"
+      :initial-scenario="demoPack"
+      @exit="exitToTitle"
+    />
     <InkDrill v-else-if="ink" @exit="exitToTitle" />
     <MovementDrill v-else-if="movement" @exit="exitToTitle" />
     <SpectrumRunView
@@ -515,6 +626,8 @@ function exitToTitle(): void {
       :standalone="true"
       :drill="drill"
       :prologue="prologue"
+      :demo-stage="demoEconomy ?? undefined"
+      :from-demo-hub="fromDemoHub"
       :initial-preset="selectedPreset"
       :initial-seed="selectedSeed"
       :lockdown-level="metaProfile.unlocked ? selectedLockdown : 0"
