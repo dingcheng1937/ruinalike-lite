@@ -51,6 +51,7 @@ const setupTitle = (s: Setup) =>
   choices[s.choice] +
   ' · ' +
   supply[s.supply] +
+  (s.start === 'prologue' ? ' · 序章继承' : '') +
   (s.depth === 10 ? ' · 十房深层' : '');
 
 export function formatCatalog(c: ReturnType<typeof readCatalog>) {

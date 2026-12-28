@@ -8,10 +8,13 @@ export type Observation = {
   metrics: Metrics;
   exposed: boolean;
 };
-export const keyOf = (s: Setup) =>
-  s.depth === 10
-    ? [s.seed, s.strategy, s.choice, s.supply, 'd10'].join('/')
-    : [s.seed, s.strategy, s.choice, s.supply].join('/');
+export const keyOf = (s: Setup) => {
+  const parts: (string | number)[] = [s.seed, s.strategy, s.choice, s.supply];
+  if (s.start === 'prologue') parts.push('prologue');
+  if (s.finiteCarry) parts.push('fc16');
+  if (s.depth === 10) parts.push('d10');
+  return parts.join('/');
+};
 
 export function metrics(t: Trial): Metrics {
   const mid = t.rooms[2];
@@ -220,6 +223,8 @@ function plan(set: Experiment, seeds: number[]) {
             strategy,
             supply,
             choice,
+            ...(set.start === 'prologue' ? { start: 'prologue' as const } : {}),
+            ...(set.finiteCarry ? { finiteCarry: true } : {}),
             ...(set.depth === 10 ? { depth: 10 as const } : {}),
             ...(set.meta ? { meta: set.meta } : {}),
           });

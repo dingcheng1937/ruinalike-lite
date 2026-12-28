@@ -87,6 +87,7 @@ export function runBackpack(cfg: BackpackConfig, replay?: Setup) {
       cfg.cases.length !== 1 ||
       !(cfg.strategies as readonly string[]).includes(replay.strategy) ||
       replay.depth !== undefined ||
+      replay.start !== undefined ||
       replay.supply !== 'fixed' ||
       replay.choice !== c.choice
     )

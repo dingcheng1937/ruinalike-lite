@@ -188,6 +188,8 @@ export const experimentSchema = z
       .min(1)
       .refine(unique)
       .default(['direct', 'trade', 'keep']),
+    start: z.enum(['standard', 'prologue']).default('standard'),
+    finiteCarry: z.boolean().default(false),
     depth: z.union([z.literal(5), z.literal(10)]).default(5),
     meta: metaSchema.optional(),
     studies: z.array(study).min(1).max(16),

@@ -1,0 +1,26 @@
+{
+  "search": [17, 8, 9],
+  "verify": [42, 91, 106],
+  "strategies": ["crossbow", "pistol_hybrid", "melee"],
+  "supplies": ["fixed", "refill"],
+  "choices": ["direct", "direct_bundle", "trade", "trade_kit", "keep"],
+  "start": "prologue",
+  "finiteCarry": true,
+  "depth": 5,
+  "studies": [
+    {
+      "id": "prologue-kit-markup",
+      "label": "序章继承首局下求生修补捆涨至 ◆48 的五房诊断对照",
+      "parameter": { "kind": "shop_price", "offerId": "shop_survival_kit" },
+      "values": [48],
+      "choices": ["trade_kit"]
+    },
+    {
+      "id": "prologue-pistol-dmg",
+      "label": "序章继承首局（首房持枪、二房补 4 发）下手枪伤害敏感度诊断",
+      "parameter": { "kind": "weapon", "id": "sls_pistol", "field": "damage" },
+      "values": [22, 28],
+      "choices": ["trade", "keep"]
+    }
+  ]
+}

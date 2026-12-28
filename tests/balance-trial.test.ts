@@ -185,4 +185,59 @@ test('first-room survival kit barter, pistol hybrid ammo accounting and ten-room
     assert.equal(deep.won, true);
     assert.equal(deep.rooms.length, 10);
   }
+
+  // P0 regression: deep enemy candidate values must pass through scaleEnemyForDepth (x1.22 shield at depthTier=1)
+  const deepWarden120 = runTrial(
+    {
+      seed: 17,
+      strategy: 'pistol_hybrid',
+      choice: 'trade',
+      supply: 'refill',
+      depth: 10,
+      meta: { packTier: 1, barterTier: 1, bladeTier: 1 },
+    },
+    { parameter: { kind: 'enemy', id: 'warden', field: 'maxShield' }, value: 120 },
+  );
+  const deepWarden160 = runTrial(
+    {
+      seed: 17,
+      strategy: 'pistol_hybrid',
+      choice: 'trade',
+      supply: 'refill',
+      depth: 10,
+      meta: { packTier: 1, barterTier: 1, bladeTier: 1 },
+    },
+    { parameter: { kind: 'enemy', id: 'warden', field: 'maxShield' }, value: 160 },
+  );
+  assert.equal(deepWarden120.rooms[4].enemies.find((e) => e.id === 'warden')?.shield, 120);
+  assert.equal(deepWarden160.rooms[4].enemies.find((e) => e.id === 'warden')?.shield, 160);
+  if (deepWarden120.rooms[9]) {
+    assert.equal(deepWarden120.rooms[9].enemies.find((e) => e.id === 'warden')?.shield, 146);
+  }
+  if (deepWarden160.rooms[9]) {
+    assert.equal(deepWarden160.rooms[9].enemies.find((e) => e.id === 'warden')?.shield, 195);
+  }
+
+  // Real 4-encounter prologue carryover snapshot + finite 4x4 carry bag into 5-room extraction
+  const firstRun = runTrial({
+    seed: 17,
+    strategy: 'pistol_hybrid',
+    choice: 'trade',
+    supply: 'refill',
+    start: 'prologue',
+    finiteCarry: true,
+  });
+  assert.equal(firstRun.status, 'extracted');
+  // Enters Room 1 already owning prologue pistol, crossbow, bow, knife, and laser sight
+  for (const id of ['sls_pistol', 'crossbow', 'bow', 'simple_knife', 'laser_sight']) {
+    assert.equal(quantity(firstRun.rooms[0].before, id), 1, 'missing prologue ' + id);
+  }
+  // Room 2 already owns pistol -> grants +4 9mm resupply without duplicating sls_pistol
+  const r2After = firstRun.rooms[1].after;
+  const r2PostReward = firstRun.rooms[1].rewards!.after;
+  assert.equal(quantity(r2PostReward, 'sls_pistol'), 1);
+  assert.equal(
+    quantity(r2PostReward, 'pistol_round') - quantity(r2After, 'pistol_round'),
+    4,
+  );
 });

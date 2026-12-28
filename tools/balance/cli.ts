@@ -30,26 +30,31 @@ const HELP = [
 ].join('\n');
 
 function replaySetup(input: string): Setup {
-  const [raw, strategy, choice, supply, depthFlag, ...extra] = input.split('/');
+  const [raw, strategy, choice, supply, ...flags] = input.split('/');
   const seed = Number(raw);
+  const validFlags = new Set(['d10', 'prologue']);
   if (
     !/^\d+$/.test(raw) ||
     !Number.isInteger(seed) ||
     seed < 1 ||
     seed > 0x7fffffff ||
-    extra.length ||
-    (depthFlag !== undefined && depthFlag !== 'd10') ||
+    flags.length > 2 ||
+    new Set(flags).size !== flags.length ||
+    flags.some((f) => !validFlags.has(f)) ||
     (strategy !== 'crossbow' && strategy !== 'melee' && strategy !== 'pistol_hybrid') ||
     !ALL_CHOICES.includes(choice as Choice) ||
     (supply !== 'fixed' && supply !== 'refill')
   )
-    throw new Error('复跑参数无效。示例为 17/crossbow/trade/fixed 或 17/pistol_hybrid/trade/refill/d10');
+    throw new Error(
+      '复跑参数无效。示例为 17/crossbow/trade/fixed 或 17/pistol_hybrid/trade/fixed/prologue',
+    );
   return {
     seed,
     strategy,
     choice: choice as Choice,
     supply,
-    ...(depthFlag === 'd10' ? { depth: 10 as const } : {}),
+    ...(flags.includes('prologue') ? { start: 'prologue' as const } : {}),
+    ...(flags.includes('d10') ? { depth: 10 as const } : {}),
   };
 }
 

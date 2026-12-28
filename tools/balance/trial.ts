@@ -1,11 +1,25 @@
 import {
   FpsRunController,
+  scaleEnemyForDepth,
   type FpsRunMetaBonuses,
   type ShopOffer,
 } from '../../packages/modules/depth-combat/engine/fps-run.ts';
+import {
+  FpsPrologue,
+  prologueMagazines,
+  prologueTask,
+  rememberPrologueMagazines,
+} from '../../packages/modules/depth-combat/engine/fps-prologue.ts';
+import { ROGUELITE_ENEMY_SPECS } from '../../packages/modules/depth-combat/engine/fps-arena-types.ts';
+import { NO_MELEE_FLAGS } from '../../packages/modules/depth-combat/engine/drill-corridor.ts';
 import { SPECTRUM_RUN_WEAPONS } from '../../packages/modules/depth-combat/engine/fps-weapons.ts';
 import {
+  carriedTray,
   checkKitLayout,
+  discardToGround,
+  groundTray,
+  isFiniteCarry,
+  pickupFromGround,
   storagePages,
   transferKit,
 } from '../../packages/modules/depth-combat/engine/field-kit.ts';
@@ -17,7 +31,10 @@ import {
   defaultMetaProfile,
   planExtractionSettlement,
 } from '../../packages/modules/depth-combat/components/fps/spectrum-profile.ts';
-import { SURVIVAL_REPAIR_SPEC } from '../../packages/modules/depth-combat/engine/fps-run-catalog.ts';
+import {
+  estimateCaseInstanceValue,
+  SURVIVAL_REPAIR_SPEC,
+} from '../../packages/modules/depth-combat/engine/fps-run-catalog.ts';
 import type { CaseInstance } from '../../packages/shared/case/engine/case-board.ts';
 import type { Variant } from './config.ts';
 import { playBattle, type ActionLog, type Strategy } from './combat.ts';
@@ -32,6 +49,8 @@ export interface Setup {
   strategy: Strategy;
   choice: Choice;
   supply: 'fixed' | 'refill';
+  start?: 'standard' | 'prologue';
+  finiteCarry?: boolean;
   depth?: 5 | 10;
   meta?: FpsRunMetaBonuses;
 }
@@ -47,7 +66,8 @@ function counts(items: readonly CaseInstance[]) {
   return out;
 }
 function inventory(run: FpsRunController) {
-  const { placed, tray } = run.board;
+  const { placed } = run.board;
+  const tray = carriedTray(run.board);
   const all = [...placed, ...tray];
   return {
     gear: counts(placed),
@@ -139,7 +159,12 @@ function equip(run: FpsRunController, id: string) {
 }
 function tryEquipAll(run: FpsRunController, id: string) {
   for (const item of run.board.tray.filter((i) => i.id === id)) {
-    if (!transferKit(run.board, item.uid)) continue;
+    if (!transferKit(run.board, item.uid)) {
+      if (run.board.placed.some((p) => p.uid === item.uid)) continue;
+      if (!transferKit(run.board, item.uid) && run.board.placed.some((p) => p.uid === item.uid)) {
+        continue;
+      }
+    }
     // Try direct swap onto any currently equipped item not matching id if transfer alone has no hole
     if (id === 'sls_pistol' || id === 'crossbow') {
       const targetId = id === 'sls_pistol' ? 'crossbow' : 'sls_pistol';
@@ -156,6 +181,123 @@ function craft(run: FpsRunController, recipe: string) {
   if (!result.ok) throw new Error(recipe + ' 合成失败 ' + result.reason);
 }
 
+type PrologueCarryover = {
+  layout: ReturnType<FpsRunController['board']['snapshotLayout']>;
+  uidCounter: number;
+  magazines: Record<string, number>;
+};
+
+function simulatePrologueCarryover(seed: number): PrologueCarryover {
+  const run = new FpsRunController(seed, undefined, undefined, { mode: 'extraction' });
+  const lesson = new FpsPrologue(run);
+  for (let enc = 0; enc < 4; enc++) {
+    if (enc >= 1) {
+      for (let step = 0; step < 20; step++) {
+        const task = prologueTask(run.board, lesson.index);
+        if (!task) break;
+        if (task.recipe) {
+          const crafted = run.craftRecipe(task.recipe);
+          if (!crafted.ok) throw new Error('序章合成失败 ' + task.recipe + ': ' + crafted.reason);
+        } else if (task.item) {
+          const moved = transferKit(run.board, task.item.uid);
+          if (moved) throw new Error('序章整备失败 ' + task.item.id + ': ' + moved);
+        } else {
+          throw new Error('序章无法完成整备：' + task.text);
+        }
+      }
+    }
+    const arena = run.startCombat('run', undefined, prologueMagazines(run.board));
+    lesson.selectWeapon(arena);
+    if (enc === 0) {
+      // Encounter 0 is unarmed fists before receiving the starter bags.
+      const p = arena.corridor!;
+      for (let tick = 0; tick < 60 * 60 && !arena.outcome && !p.cleared; tick++) {
+        if (tick % 3 === 0) {
+          const foe = arena.livingEnemies[0];
+          if (foe) {
+            const { targets } = arena.meleePreview();
+            p.key('KeyW', !targets.length);
+            if (!arena.defenseLocked && !arena.guardRecoveryMs && arena.isEnemyInYellowWindow(foe)) {
+              arena.triggerGuard();
+            } else if (!arena.recoveringMelee && targets.length) {
+              arena.releaseGuard();
+              arena.triggerQuickKnife();
+            }
+          }
+        }
+        arena.step(1 / 60);
+      }
+    } else {
+      playBattle(arena, enc === 3 ? 'pistol_hybrid' : 'crossbow', enc === 2 ? 3 : 1);
+    }
+    if (!arena.corridor?.cleared && arena.outcome !== 'victory') {
+      throw new Error('序章第 ' + (enc + 1) + ' 场未能取胜');
+    }
+    rememberPrologueMagazines(arena);
+    if (!run.completeCombat()) throw new Error('序章战斗未能结算');
+    lesson.advance();
+  }
+  run.skipDraftForRest();
+  lesson.leaveShop();
+  if (!lesson.atLift) throw new Error('序章未能抵达升降梯');
+  return {
+    layout: run.board.snapshotLayout(),
+    uidCounter: run.board.uidCounter,
+    magazines: prologueMagazines(run.board),
+  };
+}
+
+function carryItemScore(run: FpsRunController, item: CaseInstance, strategy: Strategy): number {
+  const b = run.board;
+  const cells = Math.max(1, b.cells(item).length);
+  const val = estimateCaseInstanceValue(b, item);
+  const def = b.getDef(item);
+  // Active strategy survival ammo, repairs, and heals have top priority.
+  if (item.id === 'piercer' || item.id === 'bolt' || item.id === 'sticks' || item.id === 'scrap') {
+    return 240 + val / cells;
+  }
+  if (strategy === 'pistol_hybrid' && (item.id === 'sls_pistol' || item.id === 'pistol_round' || item.id === 'ammo_parts')) {
+    return 230 + val / cells;
+  }
+  if (def?.type === 'medical') return 180 + val / cells;
+  if (def?.lootTier === 'contraband') return 120 + val / cells;
+  // Off-strategy stored weapons (e.g. unused bow or sls_pistol in pure crossbow runs) yield to contraband/supplies.
+  return val / cells;
+}
+
+function prioritizeCarryBag(run: FpsRunController, strategy: Strategy) {
+  const b = run.board;
+  if (!isFiniteCarry(b) || !groundTray(b).length) return;
+  for (let guard = 0; guard < 12; guard++) {
+    const ground = groundTray(b).sort(
+      (a, c) => carryItemScore(run, c, strategy) - carryItemScore(run, a, strategy),
+    );
+    if (!ground.length) break;
+    let moved = false;
+    for (const want of ground) {
+      if (!pickupFromGround(b, want.uid)) {
+        moved = true;
+        break;
+      }
+      const wantScore = carryItemScore(run, want, strategy);
+      const lowCarried = carriedTray(b)
+        .filter((i) => carryItemScore(run, i, strategy) + 0.5 < wantScore)
+        .sort((a, c) => carryItemScore(run, a, strategy) - carryItemScore(run, c, strategy));
+      if (!lowCarried.length) continue;
+      const snap = b.snapshotLayout();
+      for (const drop of lowCarried) {
+        discardToGround(b, drop.uid, run.lockedIngredients);
+        if (!pickupFromGround(b, want.uid)) {
+          moved = true;
+          break;
+        }
+      }
+      if (!moved) b.restoreLayout(snap);
+      else break;
+    }
+    if (!moved) break;
+  }
+}
 type Repair = { id: string; material: string; gain: number; capacity: number };
 function prepare(run: FpsRunController, setup: Setup, room: number, plan?: Plan) {
   const b = run.board;
@@ -163,12 +305,27 @@ function prepare(run: FpsRunController, setup: Setup, room: number, plan?: Plan)
   const repairs: Repair[] = [];
   let space: ReturnType<typeof stageLayout> | undefined;
   if (room === 1) {
+    if (setup.start === 'prologue') {
+      const order =
+        setup.strategy === 'melee'
+          ? ['simple_knife', 'green_herb']
+          : setup.strategy === 'pistol_hybrid'
+            ? ['simple_knife', 'sls_pistol', 'pistol_round', 'bow', 'arrow', 'laser_sight', 'green_herb']
+            : ['simple_knife', 'crossbow', 'bolt', 'green_herb'];
+      const keep = new Set(order);
+      for (const i of b.placed.slice()) {
+        if (!keep.has(i.id)) tryUnequip(run, i);
+      }
+      for (const id of order) tryEquipAll(run, id);
+      actions.push('prologue_carryover');
+      return { actions, repairs, space };
+    }
     const starter = run.quickCraftStarterGear();
     if (!starter.ok) throw new Error(starter.note);
     return { actions: [starter.note], repairs, space };
   }
 
-  if (room === 2) {
+  if (room === 2 && !setup.start) {
     // Use real transfers so the trigger and plank touch and the result fits in one bag.
     for (const i of b.placed) move(run, i);
     equip(run, 'trigger');
@@ -185,6 +342,31 @@ function prepare(run: FpsRunController, setup: Setup, room: number, plan?: Plan)
     craft(run, recipe);
     actions.push(recipe);
     for (const id of ['simple_knife', 'green_herb']) equip(run, id);
+  } else if (room === 2) {
+    const ownsCrossbow = quantity(inventory(run), 'crossbow') > 0;
+    for (const i of b.placed.slice()) tryUnequip(run, i);
+    if (!ownsCrossbow) {
+      equip(run, 'trigger');
+      equip(run, 'plank');
+      craft(run, 'craft_crossbow');
+      actions.push('craft_crossbow');
+    }
+    if (quantity(inventory(run), 'sticks') > 0) {
+      equip(run, 'sticks');
+      const extra =
+        setup.supply === 'refill' &&
+        quantity(inventory(run), 'piercer') === 1 &&
+        quantity(inventory(run), 'scrap') > 0;
+      if (extra) equip(run, 'scrap');
+      const recipe = extra ? 'craft_piercer' : 'craft_bolt';
+      craft(run, recipe);
+      actions.push(recipe);
+    }
+    const r2Order =
+      setup.strategy === 'pistol_hybrid' && quantity(inventory(run), 'pistol_round') > 0
+        ? ['simple_knife', 'sls_pistol', 'pistol_round', 'bow', 'arrow', 'laser_sight', 'green_herb']
+        : ['crossbow', 'simple_knife', 'piercer', 'bolt', 'green_herb'];
+    for (const id of r2Order) tryEquipAll(run, id);
   }
   if (plan && room >= 3 && usesLoader(plan)) {
     space = stageLayout(run, plan, room, actions);
@@ -290,6 +472,7 @@ function prepare(run: FpsRunController, setup: Setup, room: number, plan?: Plan)
     });
     break;
   }
+  prioritizeCarryBag(run, setup.strategy);
   const error = checkKitLayout(b, b.snapshotLayout());
   if (error) throw new Error(error);
   return { actions, repairs, space };
@@ -453,19 +636,32 @@ function advance(
   return { ...balance, drives: held, beforeRoute, after: inventory(run) };
 }
 
-function fight(run: FpsRunController, setup: Setup, room: number, variant?: Variant, plan?: Plan) {
+function fight(
+  run: FpsRunController,
+  setup: Setup,
+  room: number,
+  variant?: Variant,
+  plan?: Plan,
+  initialMagazines?: Record<string, number>,
+) {
   const { actions, repairs, space } = prepare(run, setup, room, plan);
   const p = variant?.parameter;
   if (p?.kind === 'enemy' && variant) {
-    // Early room specs can be shared references. Replace only the local wave's matching entries.
+    // Apply the candidate onto the unscaled enemy template first, then pass through
+    // scaleEnemyForDepth so Room 6-10 multipliers (e.g. shield x1.22) remain authentic.
+    const depthTier = Math.floor((room - 1) / run.extractionInterval);
     run.nextWave = {
       ...run.nextWave,
-      enemies: run.nextWave.enemies.map((e) =>
-        e.spec.id !== p.id ? e : { ...e, spec: { ...e.spec, [p.field]: variant.value } },
-      ),
+      enemies: run.nextWave.enemies.map((e) => {
+        if (e.spec.id !== p.id) return e;
+        const base =
+          ROGUELITE_ENEMY_SPECS[p.id as keyof typeof ROGUELITE_ENEMY_SPECS] ?? e.spec;
+        const patched = scaleEnemyForDepth({ ...base, [p.field]: variant.value }, depthTier);
+        return { ...e, spec: { ...patched, hidden: e.spec.hidden } };
+      }),
     };
   }
-  const arena = run.startCombat('run');
+  const arena = run.startCombat('run', undefined, initialMagazines);
   const before = inventory(run);
   const startHp = arena.hp;
   const enemies = arena.enemies.map((e) => ({
@@ -536,11 +732,29 @@ export function runTrial(setup: Setup, variant?: Variant, plan?: Plan) {
     maxRooms: Math.max(10, targetRooms),
     meta,
     weaponBases,
+    meleeFeatures: NO_MELEE_FLAGS,
+    finiteCarry: Boolean(setup.finiteCarry),
+    directCraft: Boolean(setup.finiteCarry || setup.start === 'prologue'),
   });
+  let carryoverMagazines: Record<string, number> | undefined;
+  if (setup.start === 'prologue') {
+    const carryover = simulatePrologueCarryover(setup.seed);
+    run.board.restoreLayout(carryover.layout);
+    run.board.uidCounter = Math.max(run.board.uidCounter, carryover.uidCounter);
+    run.board.history.clear();
+    carryoverMagazines = carryover.magazines;
+  }
   const rooms: ReturnType<typeof fight>[] = [];
   const origins = new Map<string, string>();
   for (let room = 1; room <= targetRooms; room++) {
-    const trace = fight(run, setup, room, variant, plan);
+    const trace = fight(
+      run,
+      setup,
+      room,
+      variant,
+      plan,
+      room === 1 ? carryoverMagazines : undefined,
+    );
     rooms.push(trace);
     if (trace.status !== 'victory') break;
     trace.rewards = advance(run, setup, room, variant, origins);
