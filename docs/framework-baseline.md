@@ -43,7 +43,9 @@
 
 ### 局外仓与整备
 
-《封锁异域》搜打撤沿用 `FpsRunController`、`FieldKit` 与 `AttacheCaseBoard`。首次安全或深层撤离后解锁局外仓与养成。旧档已有撤离、升级、配给或库存变动时保留权限。仅阵亡且资产仍为初始状态的档案继续等待首次撤离。
+《封锁异域》搜打撤沿用 `FpsRunController`、`FieldKit` 与 `AttacheCaseBoard`。正式搜打撤与固定序章默认开启 **`4×4`（16 格）单页有限携行主背包**（`carryCols = 4`，连同初始双基础包 12 格装备栏共 28 格随身容量）与**跨区直接合成**（`directCraft = true`，材料齐备且未锁定时可跨装备栏、主背包与地面一键合成，无需手动挪动贴边；配件星标加成与包具增幅仍走装备栏空间摆放）。超出 16 格的战利品或手动「丢到地面」的物品进入**地面暂存区**（`groundTray`），整备期可随时装回、参与合成或 `Ctrl+Z` 撤销，但**不计入黑市抵扣与撤离折算，且按下出发进入战斗/升降梯时永久舍弃**。经典三战（`?classic=1`）与独立整备练习（`?kit`）保持 `7×4` 多页储存与贴边合成不变，回归见[有限携行与直合单测](../tests/finite-pack-and-craft.test.ts)。
+
+首次安全或深层撤离后解锁局外仓与养成。旧档已有撤离、升级、配给或库存变动时保留权限。仅阵亡且资产仍为初始状态的档案继续等待首次撤离。
 
 首房取出物资时，整备界面先从可用库存扣除，正式出发时再写入档案。返回标题、换种子或刷新会取消未出发的取用，已完成的变现和升级仍然保留。回存仅限本轮取出的原物，修理过的装备需撤离带出。经典预设与免费物资不参与回存。
 
@@ -57,7 +59,7 @@
 - 水平转角绝对值不超过 45° 时，W 沿走廊推进。超过 45° 时 WASD 随视角转向 90°，面向左侧时 D 推进，面向右侧时 A 推进。按住的方向键立即生效，闪避保持起步方向。箭头始终指向走廊前方。
 - 暂停、失焦和可操作的结算界面释放鼠标。失锁清空输入并暂停，主动恢复后继续。练习自动重开时保留锁定。整备、探索和菜单沿用可见光标。
 - 自动化验证不得锁定用户的系统鼠标。在隔离的无头浏览器中使用[虚拟鼠标锁定](../tests/e2e/corridor-controls.mjs)，未注入模拟器时走拖动输入。原生锁定手感仅由玩家手动验证。
-- 《封锁异域》练习中的 `?drill=duel` 和 `?drill=combo` 通过 `startCombat('melee-trial')` 进入同一条 `startArena → FpsArenaEngine → SpectrumRunView` 调用链。仅这两项开启[试验配装](../packages/modules/depth-combat/engine/melee-trial.ts)、匕首部位刺击、低体力握姿和前排受击后延迟补位。V 只收起，左键出拳，数字键重新装备。正式行动、序章和原练习保留原操作、耐久及存档。回归见[近战与三敌实射](../tests/e2e/spectrum-melee-trial.mjs)。
+- 《封锁异域》将近战试验能力解耦为细粒度 `MeleeFeatureFlags`：`?drill=duel` 和 `?drill=combo` 开启完整 `FULL_MELEE_TRIAL_FLAGS`（试验配装、V 只收起武器、左键出拳）；`?drill=crowd`（4 / 6 人群战与 36 耐久初期小刀 + 4 发手枪稀缺配装）与正式五房搜打撤（`mode: 'extraction'`）开启 `EXTRACTION_MELEE_FLAGS`（双刃准星、匕首部位刺击、低体力压腕握姿、受击方向反馈与前排受击延迟补位开线），**保留正式版持枪 `V` 近战快击**（`manualHolsterOnly: false`，无额外收刀切刀负担）；经典三战（`?classic=1`）与原练习保持 `NO_MELEE_FLAGS` 零改动隔离（种子 17 纯近战三战剩 81 HP）。回归见[群战与合流单测](../tests/melee-trial.test.ts)及[近战实射与群战快击](../tests/e2e/spectrum-melee-trial.mjs)。
 - 回归覆盖[统一瞄准与失锁恢复](../tests/e2e/spectrum-center-aim.mjs)、[分区移动与闪避](../tests/corridor-movement.test.ts)和[正式三战](../tests/e2e/spectrum-victory.mjs)。
 
 ### 《封锁异域》走廊画风

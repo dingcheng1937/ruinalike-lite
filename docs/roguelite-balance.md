@@ -15,8 +15,9 @@
 | 单独比较首房破甲盒 | `pnpm balance -- --case box` |
 | 单独观察简易弩或盾卫 | `pnpm balance -- --case crossbow` 或 `pnpm balance -- --case shield` |
 | P3 五房三打法与首房五路对账 | `pnpm balance -- --config tools/balance/p3-matrix.json` |
+| 序章真实继承 + 4×4 有限背包五房对照 | `pnpm balance -- --config tools/balance/p2r-prologue-compare.json` |
 | P3 十房深层与一阶养成压测 | `pnpm balance -- --config tools/balance/p3-deep.json` |
-| 复跑一局现值（五房 / 十房） | `pnpm balance -- --replay 17/crossbow/trade/fixed` 或 `17/pistol_hybrid/trade/refill/d10` |
+| 复跑一局现值（五房 / 序章 / 十房） | `pnpm balance -- --replay 17/crossbow/trade/fixed`、`17/pistol_hybrid/trade/refill/prologue` 或 `17/pistol_hybrid/trade/refill/d10` |
 | 对照原盒与 3 支装 | `pnpm balance -- --case box --replay 9/crossbow/trade/fixed --value 3` |
 
 [试算报告](../artifacts/reports/roguelite-balance/report.md)先列出结论与代价，再按首房选择、打法和补给策略拆开。旁边的 [数值目录](../artifacts/reports/roguelite-balance/catalog.md)标明来源。[明细](../artifacts/reports/roguelite-balance/details.json)包含本次参数、种子、现值试验和候选试验。生成文件在本机保存。初次拉取后执行上表命令即可生成。
@@ -55,11 +56,11 @@
 
 | 字段 | 填法 |
 | --- | --- |
-| `parameter` | `box` 只改首房破甲盒数量。`shop_price` 可改 `shop_survival_kit`、`shop_piercer_bolts` 或 `shop_pistol_ammo` 的黑市要价。武器用 `weapon`，可试木弓、简易弩和银鹰手枪（`sls_pistol`）的 `damage`、弩与手枪的 `reloadTime`（秒）。敌人用 `enemy`，可试当前路线已有敌人的 `maxHp`、`maxShield`、`speed`、`damage`、`windupScale` 或 `restMs` |
+| `parameter` | `box` 只改首房破甲盒数量。`shop_price` 可改 `shop_survival_kit`、`shop_piercer_bolts` 或 `shop_pistol_ammo` 的黑市要价。武器用 `weapon`，可试木弓、简易弩和银鹰手枪（`sls_pistol`）的 `damage`、弩与手枪的 `reloadTime`（秒）。敌人用 `enemy`，可试当前路线已有敌人的 `maxHp`、`maxShield`、`speed`、`damage`、`windupScale` 或 `restMs`（候选值先写入未缩放基础模板，再经正式 `scaleEnemyForDepth` 按深层倍率缩放，如第 10 房铁幕基础盾 `120 / 160` 实算为 `146 / 195`） |
 | `values` | 数组如 `[2,3]`，或等距范围如 `{"from":30,"to":40,"step":2}`。自动带上现值。每个案例最多 32 个输入值，破甲盒限制在一堆以内 |
 | `breakpoint` | 仅用于简易弩基础伤害或盾卫护盾，配合 `breakHits` 和单一整数目标。在可行区间里找离现值最近的边界，连同相邻值试算。目标箭数不超过单堆上限 |
 | `choices` | 案例默认只比较 `trade`，试验顶层默认运行 `direct`、`trade`、`keep`，也可显式加入 `direct_bundle`（直拿木条束+弦绳）和 `trade_kit`（军用盘换求生修补捆） |
-| `depth`、`meta` | 顶层可选 `depth`（默认 `5`，设 `10` 时第 5 房自动 `continueDeeper()` 进入第 6–10 房深层结算）与 `meta`（注入 `packTier` / `barterTier` / `bladeTier` / `safePocketTier` 局外养成档位） |
+| `start`、`finiteCarry`、`depth`、`meta` | 顶层可选 `start`（默认 `standard` 白手起步，设 `prologue` 时先跑完四场真实 `FpsPrologue` 战斗继承剩余武器弹药进第 1 房）、`finiteCarry`（设 `true` 时启用正式 `4×4` 16 格携行主背包与价值优先级取舍）、`depth`（默认 `5`，设 `10` 时第 5 房自动 `continueDeeper()` 进入第 6–10 房深层结算）与 `meta`（注入 `packTier` / `barterTier` / `bladeTier` / `safePocketTier` 局外养成档位） |
 | `goal` | 一个主指标和闭区间。省略时只展示差异 |
 | `guards` | `increase` 限制增加量，`decrease` 限制减少量。相对同一条件下的现值逐局检查，单位与指标一致 |
 

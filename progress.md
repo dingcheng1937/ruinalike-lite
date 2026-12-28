@@ -3,27 +3,30 @@ Original prompt: 用 TODO / DONE / GOAL 清单管理任务。继续开发，使�
 ## 当前阶段看板（顶部 ≤80 行）
 
 ### 已锁定与已否决决策
-- **已定 · 唯一主线**：只开发《封锁异域》（`apps/spectrum-breach`），采用 5 房一撤离周期 + 房后高溢价不找零黑市 + 首次撤离解锁 24 格局外仓与永久养成；暂停全项目大厅与多应用合服。
+- **已定 · 唯一主线**：只开发《封锁异域》（`apps/spectrum-breach`），采用 5 房一撤离周期 + 房后高溢价不找零黑市 + 首次撤离解锁 24 格局外仓与永久养成；暂不扩充关卡或长线养成。
 - **已定 · 真实调用链**：走廊战斗共用 `startArena → FpsArenaEngine → SpectrumRunView`，整备共用 `AttacheCaseBoard → FieldKit → FpsRunController`，锁定中央准星 + Pointer Lock / 拖动回退 + 45° 分区移动。
-- **已定 · 阶段门禁**：P1 已冻结（种子 17 纯近战三战剩 81 HP）；P2R 真人试玩放行前不改正式数值或存档；探索合流 **G2–G4 挂起至 P4 结束后**（压测期 `packages/` 零改动）；零音频投入。
-- **已定 · 首局与画风**：新档首次行动先走固定序章「失守的装卸区」并一次性继承剩余物资（重温不带出）；走廊采用工业写实手绘 + 局部美漫接触笔触（保留美漫描边档切换，水墨 `?drill=ink` 仅作独立视觉试验）。
-- **已定 · 近战试验隔离**：`?drill=duel` 与 `?drill=combo` 开启双刃准星、匕首部位刺击、疲劳压腕握姿、前排受击延迟补位与 V 收刀出拳；正式行动、序章与旧练习沿用原规则。
-- **已否决**：另写平行战斗或背包、恢复自由准星或固定 WASD、用自动化试算替代真人手感拍板、自动写回正式数值。
+- **已定 · 阶段门禁**：P1 已冻结（种子 17 纯近战三战剩 81 HP）；P2R 暂缓进入 P3 正式调参，保留全部正式数值待真人试玩拍板；探索合流 **G2–G4 挂起至 P4 结束后**；零音频投入。
+- **已定 · 首局与画风**：新档首次行动先走固定序章「失守的装卸区」并一次性继承实际剩余物资（重温不带出）；走廊采用工业写实手绘 + 局部美漫接触笔触。
+- **已定 · 近战合流边界**：`MeleeFeatureFlags` 细粒度解耦；`?drill=crowd`（4/6 敌 + 36 耐久小刀 + 4 发手枪）与正式五房 `extraction` 开启轻刺开线、双刃准星、压腕握姿与受击反馈，**保留正式持枪 `V` 近战快击**；`?drill=duel|combo` 保留 `V` 收刀试验，`?classic=1` 零改动隔离。
+- **已定 · 有限携行与直合**：正式搜打撤与序章主背包限制为单页 **`4×4`（16 格）**（加 12 格装备栏共 28 格），溢出或丢弃入地面暂存（不可易物/撤离折算，出发永久舍弃）；开启跨区免贴边直接合成（`directCraft`），保留材料锁定与竞争预览。
+- **已否决**：另写平行战斗或背包、增加新教程关卡、强制正式版按 V 收刀切刀、用未缩放深层试算或旧白手基线直接改正式数值。
 
-### GOAL 1 · P2R 五房撤离 MVP 与近战远近配合收口（当前人工闸门 A）
-- **DONE · 近战试验**　[单挑与三敌实射](artifacts/reports/melee-trial/gate.md)接入暗眼/双刃准星、低体力握姿、局部卡肉与侧移换枪窗口，13 项定向测试与全门禁通过。
-- **DONE · 固定序章与五房 MVP**　[失守的装卸区](artifacts/reports/spectrum-prologue/gate.md)、[工业走廊画面](artifacts/reports/industrial-corridor/gate.md)与[首局再战闭环](artifacts/reports/five-room-mvp/gate.md)全部就绪（种子 17 五房 A 级撤离 ◆156、+◆18 配给、入仓 11 件）。
-- **DONE · P3 预试算扩建**　[`pnpm balance`](docs/roguelite-balance.md) 扩展 `pistol_hybrid` 枪弩混装打法、首房五路选择（含 `direct_bundle` 与 `trade_kit`）、`shop_price` 黑市要价与 `depth: 10` 十房深层 + 养成试算配置（`tools/balance/p3-matrix.json`、`p3-deep.json`），原 336 局五房与背包输出零漂移，正式数值未改。
-- **TODO · 真人试玩（当前阻塞闸门 A）**　按[一页合并试玩单](artifacts/reports/p2r-playtest-checklist/gate.md)在原生锁鼠下花约 20 分钟体验：[新档序章→五房](http://127.0.0.1:5176/?seed=17)与[近战单挑](http://127.0.0.1:5176/?drill=duel) / [三敌配合](http://127.0.0.1:5176/?drill=combo)（可选抽查[水墨泵房](http://127.0.0.1:5176/?drill=ink)）。
+### GOAL 1 · 独立评审三项定向修正与统一试玩交付（当前人工闸门 A）
+- **DONE · P0 深层护盾试算修复与序章真实继承对照**　修正 `tools/balance/trial.ts` 敌人候选值绕过 `scaleEnemyForDepth` 的缺陷（第 10 房铁幕基础盾 `120/160` 正确缩放为 `146/195`），新增 `start: 'prologue'` 四场真实序章继承 + `4×4` 有限背包 270 局对照（`tools/balance/p2r-prologue-compare.json`）。
+- **DONE · P1 近战阶段 1 群战对照与主线合流**　上线 `?drill=crowd`（4/6 人群战补位与 36 耐久小刀磨损对照），验证持枪按 `V` 快击开线 → 侧移点杀后排，并将战术开线与双刃准星合流正式五房主线（经典近战种子 17 仍剩 `100/100/81 HP`）。
+- **DONE · P1 有限携行空间与合成去繁琐**　上线 `4×4`（16 格）主背包上限 + 地面暂存出发舍弃 + 免挪动一键合成，序章四场继承物资 100% 装入零溢出，第 2–5 房触发保命物资与高价战利品真实取舍；[一页验收单](artifacts/reports/p2r-review-fixes/gate.md)（488 项单测、168 步走查与全生产 E2E 通过，正式数值未改）。
+- **TODO · 真人试玩（当前阻塞闸门 A）**　直接体验统一版本：[新档序章→五房主线](http://127.0.0.1:5176/?seed=17)与[四敌/六敌快击群战](http://127.0.0.1:5176/?drill=crowd)（六敌加 `&enemies=6`），只需判断三件事：① 群敌下是否主动用 `V` 快击/精防改变打法；② `4×4` 背包下整备是否真舍不得放弃某件物品；③ 失败或撤离后是否想再玩一局。
 
-### 下一步待派发任务（待闸门 A 人工反馈后按序推进）
-- **TODO · 阶段 1（Codex 高推理档 + Gemini 代表帧审查）**　复盘近战反馈，将 `meleeTrial` 解耦为细粒度开关，扩展 `?drill=crowd` **4–6 人群战补位压力与初期小刀（36 耐久）磨损对照**，并按拍板范围定向合流至搜打撤主线（保持经典近战种子 17 剩 81 HP 不变）。
-- **TODO · 阶段 2B / P3（CodeBuddy 跑数 → Codex 高推理审定）**　放行 P2R 后，基于 `p3-matrix.json` 与 `p3-deep.json` 闭环[首房军用盘黑市欠债](docs/core-gameplay-plan.md#p3-调优欠债表b-级)、枪弩弹药松紧与第 6–10 房深层护盾/经济曲线，人工确认候选值后落入正式目录并出 `p3-balance/gate.md`。
-- **TODO · 阶段 3 / P4 → 阶段 4（Codex 高推理档）**　P3 定标后实施 **P4 封锁等级（0–3）词条叠加与局内风险事件**；P4 收口后解挂 **G2–G4**（冻结 `corridor-fps` Schema → `games/ward-stress-test` 零改 `packages/` 探索合流压测）。
+### 下一步待派发任务（待闸门 A 人工试玩拍板后推进）
+- **TODO · 阶段 2B / P3（CodeBuddy 跑数 → Codex 高推理审定）**　真人确认核心循环成立后，基于修复后的 `p2r-prologue-compare.json`、`p3-matrix.json` 与 `p3-deep.json` 复核第 2 房弹药/修刀/合成取舍、首房黑市要价与第 6–10 房深层曲线，人工拍板候选值后落入正式表。
+- **TODO · 阶段 3 / P4 → 阶段 4（Codex 高推理档）**　P3 定标后实施 **P4 封锁等级（0–3）词条叠加与局内风险事件**；P4 收口后解挂 **G2–G4** 探索合流压测。
 
 ---
 
 ## 历史记录 · P2R 分步构建、走廊视觉升级与正式战斗五批回迁
+
+- **DONE · P3 预试算扩建**　[`pnpm balance`](docs/roguelite-balance.md) 扩展 `pistol_hybrid` 枪弩混装打法、首房五路选择（含 `direct_bundle` 与 `trade_kit`）、`shop_price` 黑市要价与 `depth: 10` 十房深层 + 养成试算配置（`tools/balance/p3-matrix.json`、`p3-deep.json`），原 336 局五房与背包输出零漂移。
+- **DONE · 近战单挑与三敌试验**　[单挑与三敌实射](artifacts/reports/melee-trial/gate.md)接入暗眼/双刃准星、低体力握姿、局部卡肉与侧移换枪窗口；[固定序章](artifacts/reports/spectrum-prologue/gate.md)、[工业走廊](artifacts/reports/industrial-corridor/gate.md)与[五房 MVP](artifacts/reports/five-room-mvp/gate.md)就绪。
 
 - **DONE · 序章机制**　复用正式战斗、装备盘、配方和黑市。段落可重试，首局出发时核销背包，保留物品锁定和实际弹匣。序章及交接 13 项单测通过，覆盖低血重试、旧档、经典先行，以及手枪已装备、放在主背包和缺枪三种第二房发奖路径。
 - **DONE · 走廊材质**　正式写实档沿用 DrillView 和墙地贴图烘焙，增加冷光反射、磨损与格栅。种子 42 抽查举刀、三敌遮挡，旧档位、自定义主题和出口标记像素对照一致。
