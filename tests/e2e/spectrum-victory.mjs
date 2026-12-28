@@ -32,7 +32,7 @@ async function playExtraction(page, runDir, testCrossbow) {
     if (testCrossbow && !name.startsWith('crossbow')) return;
     if (name.startsWith('draft') || name.startsWith('route')) {
       const images = page.locator('.fr-draft-art, .fr-route-img');
-      assert.equal(await images.count(), name.startsWith('draft') ? 3 : 2);
+      assert.equal(await images.count(), 3);
       await images.evaluateAll((nodes) => Promise.all(nodes.map((image) => image.decode())));
     }
     await page.screenshot({ path: path.join(runDir, name + '.png') });
@@ -482,7 +482,8 @@ async function playExtraction(page, runDir, testCrossbow) {
     await click('run-shop-leave');
 
     const route = await debug();
-    assert.equal(route.routes.length, 2);
+    assert.equal(route.routes.length, room === 3 ? 2 : 3);
+    if (room < 3) assert.equal(route.routes[2].id, 'wild');
     if (room === 0) await shot('route-0');
     // Pick Room 4 safehouse route before Boss (flare + scrap + string + heal) for reliable survival play
     await click(room === 3 ? 'run-route-1' : 'run-route-0');
@@ -511,6 +512,9 @@ async function playExtraction(page, runDir, testCrossbow) {
   assert.equal(fresh.stagesCleared, 0);
   assert.equal(fresh.latestReport, null);
   await page.reload({ waitUntil: 'networkidle' });
+  await page.getByTestId('spectrum-replay-controls').waitFor({ state: 'visible', timeout: 3000 });
+  assert.equal(await page.getByTestId('title-lockdown-1').isEnabled(), true);
+  assert.equal(await page.getByTestId('title-lockdown-2').isEnabled(), false);
   await click('spectrum-open-meta');
   await page.getByTestId('spectrum-meta-modal').waitFor({ state: 'visible', timeout: 3000 });
   await shot('title-meta');

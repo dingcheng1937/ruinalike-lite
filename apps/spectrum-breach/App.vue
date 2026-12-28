@@ -28,7 +28,15 @@ import {
   FPS_RUN_PRESETS,
   type FpsRunPresetId,
 } from '../../packages/modules/depth-combat/engine/fps-run-catalog';
-import { BENCHMARK_SEEDS } from '../../packages/modules/depth-combat/engine/fps-run';
+import {
+  AGENT_CONTRACT_DEFS,
+  BENCHMARK_SEEDS,
+  getAgentContractDef,
+  getLockdownDef,
+  LOCKDOWN_LEVEL_DEFS,
+  type AgentContractId,
+  type LockdownLevel,
+} from '../../packages/modules/depth-combat/engine/fps-run';
 import { SPECTRUM_ROUTE_ART } from '../../packages/modules/depth-combat/components/hud/combat-art/spectrum';
 
 const savedStyle = loadSpectrumStyle();
@@ -45,6 +53,8 @@ const prologue = ref<PrologueMode | undefined>(mode.value === 'title' ? prologue
 const runInstanceKey = ref(0);
 const selectedPreset = ref<FpsRunPresetId>('precision_exec');
 const selectedSeed = ref<number>(Number.isInteger(urlSeed) && urlSeed > 0 ? urlSeed : BENCHMARK_SEEDS[0]);
+const selectedLockdown = ref<LockdownLevel>(0);
+const selectedContract = ref<AgentContractId>('standard');
 const renderStyle = ref<CorridorStylePresetId>(savedStyle.preset);
 const ps1Tier = ref<Ps1ResolutionTier>(savedStyle.ps1Tier);
 const settingsOpen = ref(false);
@@ -246,6 +256,45 @@ function exitToTitle(): void {
                 #{{ s }}
               </button>
               <button type="button" class="sb-chip" @click="pickRandomSeed">随机 (#{{ selectedSeed }})</button>
+            </div>
+
+            <div
+              v-if="!classicMode && metaProfile.unlocked && prologue !== 'first' && prologue !== 'pending'"
+              class="sb-replay-controls"
+              data-testid="spectrum-replay-controls"
+            >
+              <div class="sb-seed-row">
+                <span class="sb-seed-label">封锁等级</span>
+                <button
+                  v-for="ld in LOCKDOWN_LEVEL_DEFS"
+                  :key="ld.level"
+                  type="button"
+                  class="sb-chip"
+                  :class="{ 'is-active': selectedLockdown === ld.level }"
+                  :disabled="ld.level > metaProfile.maxLockdownUnlocked"
+                  :data-testid="`title-lockdown-${ld.level}`"
+                  @click="selectedLockdown = ld.level"
+                >
+                  {{ ld.level > metaProfile.maxLockdownUnlocked ? `🔒 Lv.${ld.level}` : ld.shortTag }}
+                </button>
+              </div>
+              <div class="sb-seed-row">
+                <span class="sb-seed-label">特勤契约</span>
+                <button
+                  v-for="ct in AGENT_CONTRACT_DEFS"
+                  :key="ct.id"
+                  type="button"
+                  class="sb-chip"
+                  :class="{ 'is-active': selectedContract === ct.id }"
+                  :data-testid="`title-contract-${ct.id}`"
+                  @click="selectedContract = ct.id"
+                >
+                  {{ ct.name }}
+                </button>
+              </div>
+              <p class="sb-replay-desc">
+                {{ getLockdownDef(selectedLockdown).desc }} ｜ {{ getAgentContractDef(selectedContract).desc }}
+              </p>
             </div>
 
             <div class="sb-actions">
@@ -468,6 +517,8 @@ function exitToTitle(): void {
       :prologue="prologue"
       :initial-preset="selectedPreset"
       :initial-seed="selectedSeed"
+      :lockdown-level="metaProfile.unlocked ? selectedLockdown : 0"
+      :contract-id="metaProfile.unlocked ? selectedContract : 'standard'"
       :render-style="renderStyle"
       :ps1-tier="ps1Tier"
       @exit-title="exitToTitle"
@@ -758,6 +809,28 @@ function exitToTitle(): void {
   border-color: #fbbf24;
   color: #fde68a;
   background: rgba(251, 191, 36, 0.15);
+}
+
+.sb-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sb-replay-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(10, 15, 26, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.sb-replay-desc {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #94a3b8;
 }
 
 .sb-actions {

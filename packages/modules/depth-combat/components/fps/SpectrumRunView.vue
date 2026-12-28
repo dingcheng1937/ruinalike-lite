@@ -96,7 +96,11 @@ import {
 } from '../../engine/fps-run-catalog';
 import {
   FpsRunController,
+  getAgentContractDef,
+  getLockdownDef,
   loadingBayWave,
+  type AgentContractId,
+  type LockdownLevel,
   type RunRouteChoice,
 } from '../../engine/fps-run';
 import {
@@ -127,6 +131,8 @@ const props = withDefaults(
     battle?: {arena:FpsArenaEngine; wave:import('../../engine/fps-arena-types').ArenaWaveDef; more:boolean; notices:string[]};
     initialPreset?: FpsRunPresetId;
     initialSeed?: number;
+    lockdownLevel?: LockdownLevel;
+    contractId?: AgentContractId;
     prologue?: PrologueMode;
     standalone?: boolean;
     industrial?: boolean;
@@ -139,6 +145,8 @@ const props = withDefaults(
   {
     initialPreset: 'precision_exec',
     initialSeed: 42,
+    lockdownLevel: 0,
+    contractId: 'standard',
     standalone: false,
     renderStyle: undefined,
     ps1Tier: undefined,
@@ -169,6 +177,8 @@ const teaching = props.prologue === 'first' || props.prologue === 'replay';
 const run = new FpsRunController(teaching ? PROLOGUE_SEED : props.initialSeed, runCatalog, props.battle, {
   mode: !props.drill && !props.battle && !classicModeParam ? 'extraction' : 'classic',
   meta: teaching ? undefined : metaState.value.upgrades,
+  lockdownLevel: teaching ? 0 : props.lockdownLevel,
+  contractId: teaching ? 'standard' : props.contractId,
 });
 const lesson = shallowRef(teaching ? new FpsPrologue(run) : undefined);
 const inherited = ref(props.prologue === 'pending' && restorePrologueKit(run.board, run.lockedIngredients));
@@ -3125,12 +3135,16 @@ onUnmounted(() => {
           }}
         </h2>
         <p class="fr-sub">生命 {{ runHp }}<template v-if="heldCondition"> · {{ heldCondition }}</template>　/　{{ latestRep?.draftTitle }}　/　选定后立即领取，进入下一战整备。</p>
-        <div class="fr-route-grid">
-          <div v-for="(rt, idx) in runRoutes" :key="rt.id" class="fr-card fr-route-card">
+        <div class="fr-route-grid" :class="{ 'is-three': runRoutes.length >= 3 }">
+          <div v-for="(rt, idx) in runRoutes" :key="rt.id + '-' + idx" class="fr-card fr-route-card" :class="{ 'has-event': Boolean(rt.riskEvent) }">
             <img class="fr-route-img" :src="SPECTRUM_ROUTE_ART[rt.sceneKey]" alt="" />
             <div class="fr-draft-meta">
               <span class="fr-tag">{{ rt.tag }}</span>
               <small v-if="rt.mutator" class="fr-mutator-mini">{{ CORRIDOR_MUTATORS[rt.mutator].name }}</small>
+            </div>
+            <div v-if="rt.riskEvent" class="fr-risk-badge" :data-testid="`run-route-event-${idx}`">
+              <strong>{{ rt.riskEvent.badge }}</strong>
+              <span>{{ rt.riskEvent.desc }}</span>
             </div>
             <h3>{{ rt.title }}</h3>
             <p class="fr-desc">{{ rt.desc }}</p>
@@ -3140,6 +3154,7 @@ onUnmounted(() => {
                 <span>奖励</span><b>{{ rw.label }}</b>
               </li>
               <li v-if="rt.repairKnife"><span>修制式刀</span><b>+{{ rt.repairKnife }} 耐久</b></li>
+              <li v-if="rt.repairMelee"><span>整修冷兵器</span><b>+{{ rt.repairMelee }} 耐久</b></li>
               <li v-if="rt.healHp"><span>休整</span><b>+{{ rt.healHp }} HP</b></li>
             </ul>
             <button
@@ -3172,7 +3187,9 @@ onUnmounted(() => {
               }}
             </h2>
             <p class="fr-desc">
-              种子 #{{ runSummary.seed }} · 已肃清 {{ runSummary.stagesCleared }} 房 · 最终 HP {{ runSummary.finalHp }}<template v-if="heldCondition"> · {{ heldCondition }}</template>
+              种子 #{{ runSummary.seed }}
+              <template v-if="run.isExtractionMode"> · {{ getLockdownDef(runSummary.lockdownLevel).label }} · {{ getAgentContractDef(runSummary.contractId).name }}</template>
+              · 已肃清 {{ runSummary.stagesCleared }} 房 · 最终 HP {{ runSummary.finalHp }}<template v-if="heldCondition"> · {{ heldCondition }}</template>
             </p>
           </div>
           <div class="fr-grade-badge" :class="`grade-${runSummary.grade}`">{{ runSummary.grade }}</div>
@@ -3585,6 +3602,10 @@ onUnmounted(() => {
 .fr-report-wrap { width: min(920px, 100%); display: flex; flex-direction: column; gap: 12px; }
 .fr-report-wrap h2 { margin: 0; color: #fbbf24; font-size: 20px; }
 .fr-report-grid, .fr-route-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.fr-route-grid.is-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fr-route-card.has-event { border-color: rgba(251, 191, 36, 0.55); box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.18); }
+.fr-risk-badge { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 6px; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(251, 191, 36, 0.45); color: #fde68a; font-size: 11px; line-height: 1.35; }
+.fr-risk-badge strong { color: #fbbf24; font-size: 11px; }
 .fr-draft-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .fr-draft-card { display: flex; flex-direction: column; gap: 7px; }
 .fr-draft-stock {
