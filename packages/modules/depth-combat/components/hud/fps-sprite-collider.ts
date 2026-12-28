@@ -113,6 +113,8 @@ type SpriteAssetKey =
   | 'knife'
   | 'axe'
   | 'pipe'
+  | 'bow'
+  | 'crossbow'
   | 'corridor'
   | 'barrel'
   | 'electricBox'
@@ -187,6 +189,13 @@ export class SpriteAssetBank {
       arm: this.images.meleeArm!,
       weapon: this.images[kind]!,
       fingers: this.images.meleeFingers!,
+    };
+  }
+
+  get archeryImages(): { bow: HTMLImageElement | null; crossbow: HTMLImageElement | null } {
+    return {
+      bow: this.loaded.has('bow') ? (this.images.bow ?? null) : null,
+      crossbow: this.loaded.has('crossbow') ? (this.images.crossbow ?? null) : null,
     };
   }
 

@@ -1,7 +1,7 @@
 import type { FpsArenaEngine } from '../../engine/fps-arena-engine.ts';
 import { EXECUTION_CONTACT_MS } from '../../engine/melee.ts';
 
-import { drawCondition, drawWrist } from './combat-instruments.ts';
+import { drawCondition, drawLeftWristHealth, drawRightWristStamina } from './combat-instruments.ts';
 import { drawIndustrialBoot, litGear } from './industrial-gear.ts';
 import { drawContactInk } from './contact-ink.ts';
 
@@ -182,6 +182,8 @@ type GripMotion = {
   /** Unified action phase from PlayerActionMachine (windup / lower / raise / strike / recovery). */
   actionPhase?: 'idle' | 'lower' | 'raise' | 'windup' | 'strike' | 'recovery_locked' | 'recovery_open';
   phaseProgress?: number;
+  now?: number;
+  staminaRatio?: number;
 };
 
 function blendGrip(a: GripPose, b: GripPose, t: number): GripPose {
@@ -234,9 +236,28 @@ export function meleeGripPose(kind: Tool, halfWidth: number, motion: GripMotion)
       tilt: -1.15 + recoil * (parry ? .26 : -.09), scale };
     return dropped && impact ? blendGrip(brace, rest, reduced ? 1 : ease(1 - impact.timer / .32)) : brace;
   }
-  const drawn = { x: Math.min(halfWidth - 112, 388), y: knife ? 505 : kind === 'axe' ? 407 : 475,
-    tilt: knife ? -.06 : kind === 'axe' ? .28 : .42, scale };
+  const drawn = {
+    x: Math.min(halfWidth - 88, knife ? 404 : kind === 'axe' ? 426 : 434),
+    y: knife ? 526 : kind === 'axe' ? 372 : 464,
+    tilt: knife ? 0.14 : kind === 'axe' ? 0.52 : 0.64,
+    scale: scale * (knife ? 1.03 : 1.08),
+  };
   const ready = blendGrip(rest, drawn, ease(charge));
+  // Charge tension tremor & low-stamina fatigue tremor on the right hand
+  if (!reduced) {
+    const tNow = motion.now ?? 0;
+    if (charge > 0.6) {
+      const strain = ((charge - 0.6) / 0.4) ** 1.4;
+      ready.x += Math.sin(tNow * 0.058) * strain * 6.5;
+      ready.y += Math.cos(tNow * 0.071) * strain * 4.5;
+      ready.tilt += Math.sin(tNow * 0.064) * strain * 0.035;
+    } else if ((motion.staminaRatio ?? 1) < 0.25 && remaining <= 0) {
+      const tired = 1 - (motion.staminaRatio ?? 0) / 0.25;
+      ready.y += tired * 32;
+      ready.x += Math.sin(tNow * 0.041) * tired * 4.2;
+      ready.tilt -= tired * 0.12;
+    }
+  }
   if (motion.actionPhase === 'lower' || motion.actionPhase === 'raise') {
     const p = unit(motion.phaseProgress ?? 0);
     const drop = motion.actionPhase === 'lower' ? ease(p) : 1 - ease(p);
@@ -248,14 +269,14 @@ export function meleeGripPose(kind: Tool, halfWidth: number, motion: GripMotion)
     };
   }
   if (motion.actionPhase === 'windup') {
-    // Beat 1 (Anticipation): distinct pull-back before the deterministic contact frame.
+    // Beat 1 (Anticipation): exaggerated Dark Messiah / Vermintide coil before the single contact frame.
     const w = ease(unit(motion.phaseProgress ?? 0));
     const amp = reduced ? 0.55 : 1;
     const cocked: GripPose = knife
-      ? { x: ready.x + 56 * amp, y: ready.y + 34 * amp, tilt: ready.tilt + 0.34 * amp, scale: ready.scale }
+      ? { x: ready.x + 74 * amp, y: ready.y + 46 * amp, tilt: ready.tilt + 0.46 * amp, scale: ready.scale * 1.04 }
       : kind === 'axe'
-        ? { x: ready.x + 48 * amp, y: ready.y - 108 * amp, tilt: ready.tilt + 0.58 * amp, scale: ready.scale }
-        : { x: ready.x + 76 * amp, y: ready.y - 36 * amp, tilt: ready.tilt + 0.62 * amp, scale: ready.scale };
+        ? { x: ready.x + 68 * amp, y: ready.y - 144 * amp, tilt: ready.tilt + 0.72 * amp, scale: ready.scale * 1.07 }
+        : { x: ready.x + 96 * amp, y: ready.y - 44 * amp, tilt: ready.tilt + 0.78 * amp, scale: ready.scale * 1.06 };
     return blendGrip(ready, cocked, w);
   }
   if (remaining <= 0 || returnProgress >= 1) return ready;
@@ -315,6 +336,63 @@ export function meleeGripPose(kind: Tool, halfWidth: number, motion: GripMotion)
   return pose;
 }
 
+function drawMeleeSmear(
+  c: Ink,
+  kind: Tool,
+  remaining: number,
+  heavy: boolean,
+  reduced: boolean,
+): void {
+  if (reduced || remaining < 0.45) return;
+  const alpha = unit((remaining - 0.45) / 0.45) ** 1.3;
+  c.save();
+  c.globalAlpha = alpha * (heavy ? 0.72 : 0.48);
+  const core = heavy ? '#fde68a' : '#e2e8f0';
+  const rim = heavy ? 'rgba(251, 146, 60, 0.55)' : 'rgba(148, 163, 184, 0.45)';
+  if (kind === 'knife') {
+    // Razor-sharp thrust smear streak toward center
+    const grad = c.createLinearGradient(150, 470, -40, 320);
+    grad.addColorStop(0, 'rgba(255,255,255,0)');
+    grad.addColorStop(0.55, rim);
+    grad.addColorStop(1, core);
+    c.fillStyle = grad;
+    c.beginPath();
+    c.moveTo(-48, 326);
+    c.quadraticCurveTo(58, 385, 190, 488);
+    c.lineTo(152, 514);
+    c.quadraticCurveTo(38, 422, -48, 326);
+    c.closePath();
+    c.fill();
+  } else if (kind === 'axe') {
+    // Wide diagonal crescent chop smear
+    const grad = c.createLinearGradient(340, 210, -240, 520);
+    grad.addColorStop(0, 'rgba(255,255,255,0)');
+    grad.addColorStop(0.45, rim);
+    grad.addColorStop(1, core);
+    c.fillStyle = grad;
+    c.beginPath();
+    c.moveTo(310, 210);
+    c.quadraticCurveTo(105, 315, -245, 515);
+    c.quadraticCurveTo(52, 398, 260, 265);
+    c.closePath();
+    c.fill();
+  } else {
+    // Broad horizontal steel-pipe sweep smear
+    const grad = c.createLinearGradient(350, 415, -270, 455);
+    grad.addColorStop(0, 'rgba(255,255,255,0)');
+    grad.addColorStop(0.45, rim);
+    grad.addColorStop(1, core);
+    c.fillStyle = grad;
+    c.beginPath();
+    c.moveTo(335, 392);
+    c.quadraticCurveTo(45, 385, -275, 442);
+    c.quadraticCurveTo(45, 450, 315, 446);
+    c.closePath();
+    c.fill();
+  }
+  c.restore();
+}
+
 export function drawMeleeGrip(c:Ink,w:number,h:number,kind:Tool,motion:GripMotion,
   durability:number,layers: GripLayers | null = null, industrial = false): {
     x: number; y: number; tilt: number; conditionPivot?: DOMMatrix;
@@ -325,6 +403,9 @@ export function drawMeleeGrip(c:Ink,w:number,h:number,kind:Tool,motion:GripMotio
   c.save();
   c.translate(w/2,0);
   c.scale(ratio,ratio);
+  if (!motion.guarding && motion.actionPhase !== 'windup' && motion.remaining > 0.45) {
+    drawMeleeSmear(c, kind, motion.remaining, motion.heavy, motion.reduced);
+  }
   if (layers) {
     c.translate(x, y);
     c.scale(scale, scale);
@@ -334,11 +415,136 @@ export function drawMeleeGrip(c:Ink,w:number,h:number,kind:Tool,motion:GripMotio
     const visible = !motion.trial || motion.remaining <= 0 || motion.returnProgress >= .78;
     conditionPivot = drawGripLayers(c, layers, tilt, visible ? durability : undefined,
       visible && motion.deferCondition, industrial, grip);
+    // Full-charge golden-white steel glint at weapon tip
+    if (motion.charge >= 0.94 && !motion.reduced) {
+      c.save();
+      c.translate(kind === 'axe' ? -45 : -6, kind === 'knife' ? -215 : -240);
+      c.strokeStyle = 'rgba(254, 240, 138, 0.9)';
+      c.lineWidth = 3;
+      const r = 16 + Math.sin((motion.now ?? 0) * 0.03) * 4;
+      c.beginPath();
+      c.moveTo(-r, 0);
+      c.lineTo(r, 0);
+      c.moveTo(0, -r);
+      c.lineTo(0, r);
+      c.stroke();
+      c.restore();
+    }
   } else {
     arm(c,x,y,1,tilt,scale,undefined,kind,durability);
   }
   c.restore();
   return {x:w/2+(x-Math.sin(tilt)*107*scale)*ratio,y:(y+Math.cos(tilt)*107*scale)*ratio,tilt,conditionPivot};
+}
+
+export interface LeftHandMotion {
+  guarding: boolean;
+  hpRatio: number;
+  now: number;
+  reduced: boolean;
+  meleeActive?: boolean;
+  meleeWindup?: boolean;
+  aiming?: boolean;
+  impact?: { kind: string; timer: number; side: string };
+}
+
+/**
+ * Always-present tactical LEFT hand (左手) for melee/firearm stances.
+ * Expresses player damage / hit-flinch animation and anchors the Left-Wrist Health monitor.
+ */
+export function drawLeftSupportHand(
+  c: Ink,
+  w: number,
+  h: number,
+  motion: LeftHandMotion,
+  industrial = false,
+  bank?: GearBank,
+): { x: number; y: number; tilt: number } {
+  const ratio = h / 720;
+  const halfW = (w * 0.5) / ratio;
+  const { guarding, hpRatio, now, reduced, meleeActive, meleeWindup, aiming, impact } = motion;
+
+  const baseX = -Math.min(halfW - 102, aiming ? 345 : 302);
+  const baseY = aiming ? 612 : 572;
+  let x = baseX;
+  let y = baseY + (reduced ? 0 : Math.sin(now * 0.0029) * 5);
+  let tilt = aiming ? -0.34 : -0.28;
+  let scale = aiming ? 0.96 : 1.04;
+
+  // Dual-hand defensive brace during Space guard
+  if (guarding) {
+    x = -Math.min(halfW - 110, 198);
+    y = 486;
+    tilt = -0.58;
+    scale = 1.08;
+  } else if (meleeWindup) {
+    // Counter-balance left arm forward slightly during right-arm anticipation
+    x += 26;
+    y -= 18;
+    tilt -= 0.14;
+  } else if (meleeActive) {
+    // Pull left shoulder back cleanly during right-arm slash follow-through
+    x -= 32;
+    y += 16;
+    tilt += 0.16;
+  }
+
+  // Low-HP injured tremor & protective raise
+  if (!reduced && hpRatio < 0.35) {
+    const hurtBias = 1 - hpRatio / 0.35;
+    y -= hurtBias * 28;
+    x += hurtBias * 24 + Math.sin(now * 0.043) * hurtBias * 5.5;
+    tilt -= hurtBias * 0.14;
+  }
+
+  // Visceral LEFT-HAND hit-flinch animation when taking damage
+  let hitFlash = 0;
+  if (impact && impact.timer > 0) {
+    const t = 1 - unit(impact.timer / 0.32);
+    const punch = Math.sin(Math.PI * Math.sqrt(t));
+    if (impact.kind === 'hurt') {
+      hitFlash = unit(impact.timer / 0.32);
+      const dir = impact.side === 'right' ? 1 : -1;
+      if (!reduced) {
+        x += (118 + dir * 24) * punch;
+        y -= 168 * punch;
+        tilt -= 0.56 * punch;
+        scale += 0.12 * punch;
+      } else {
+        x += 42 * punch;
+        y -= 54 * punch;
+      }
+    } else if (impact.kind === 'parry' || impact.kind === 'block') {
+      const parry = impact.kind === 'parry';
+      if (!reduced) {
+        x += (parry ? -34 : 18) * punch;
+        y += (parry ? -38 : 26) * punch;
+        tilt += (parry ? 0.24 : -0.1) * punch;
+      }
+    }
+  }
+
+  c.save();
+  c.translate(w / 2, 0);
+  c.scale(ratio, ratio);
+  arm(c, x, y, -1, tilt, scale, industrial ? bank : undefined);
+  if (hitFlash > 0.05) {
+    c.save();
+    c.globalAlpha = hitFlash * 0.38;
+    c.fillStyle = '#ef4444';
+    c.beginPath();
+    c.ellipse(x + 12, y + 60, 74 * scale, 118 * scale, -tilt, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+  }
+  c.restore();
+
+  const offset = 108 * scale;
+  return {
+    x: w / 2 + (x + Math.sin(tilt) * offset) * ratio,
+    y: (y + Math.cos(tilt) * offset) * ratio,
+    tilt: -tilt,
+  };
 }
 
 export type FistMotion = {
@@ -393,18 +599,24 @@ export function drawFists(c: Ink, w: number, h: number, motion: FistMotion, indu
   c.save();
   c.translate(w / 2, 0);
   c.scale(ratio, ratio);
+  const left = fistPose(-1, motion);
   const right = fistPose(1, motion);
-  for (const side of [-1, 1] as const) {
-    const p = side === 1 ? right : fistPose(side, motion);
-    arm(c, p.x, p.y, side, p.tilt, p.scale, industrial ? bank : undefined);
-  }
+  arm(c, left.x, left.y, -1, left.tilt, left.scale, industrial ? bank : undefined);
+  arm(c, right.x, right.y, 1, right.tilt, right.scale, industrial ? bank : undefined);
   c.restore();
-  const offset = 108 * right.scale;
-  return {
-    x: w / 2 + (right.x - Math.sin(right.tilt) * offset) * ratio,
-    y: (right.y + Math.cos(right.tilt) * offset) * ratio,
+  const rOff = 108 * right.scale;
+  const lOff = 108 * left.scale;
+  const rightWrist = {
+    x: w / 2 + (right.x - Math.sin(right.tilt) * rOff) * ratio,
+    y: (right.y + Math.cos(right.tilt) * rOff) * ratio,
     tilt: right.tilt,
   };
+  const leftWrist = {
+    x: w / 2 + (left.x + Math.sin(left.tilt) * lOff) * ratio,
+    y: (left.y + Math.cos(left.tilt) * lOff) * ratio,
+    tilt: -left.tilt,
+  };
+  return { ...rightWrist, left: leftWrist, right: rightWrist };
 }
 
 function boot(c: Ink, x: number, y: number, k: number, industrial: boolean) {
@@ -489,62 +701,139 @@ export function drawInteraction(
   }
   const originX = (anchor?.x ?? w / 2) - motion.x * .35;
   const originY = motion.y * .45;
-  let cuff: { x: number; y: number; tilt: number } | undefined;
+  let cuffRight: { x: number; y: number; tilt: number } | undefined;
+  let cuffLeft: { x: number; y: number; tilt: number } | undefined;
   c.translate(originX, originY);
   c.scale(h / 720, h / 720);
   if (a.kind === 'kick') {
-    const k = ease(t / 0.4) * (1 - ease((t - 0.43) / 0.57));
-    boot(c, 180 - 108 * k, 850 - 458 * k + Math.sin(Math.PI * k) * -48, k, industrial);
-    arm(c, -290 - 82 * k, 755 - 200 * k, -1, 0.54, 1, bank);
+    // Two-beat explosive Dark Messiah kick: rapid knee chamber -> thrust extension + contact shockwave ring
+    const contact = EXECUTION_CONTACT_MS.kick;
+    const chamber = ease(a.ms / (contact * 0.65));
+    const thrust = ease((a.ms - contact * 0.45) / (contact * 0.55)) * (1 - ease((a.ms - contact - 40) / (a.duration - contact - 40)));
+    const k = Math.max(chamber * 0.35, thrust);
+    const bootX = 215 - 155 * thrust - 20 * chamber;
+    const bootY = 890 - 525 * thrust - 95 * chamber + Math.sin(Math.PI * k) * -36;
+    if (!reduced && a.ms >= contact - 35 && a.ms <= contact + 180) {
+      const p = unit((a.ms - (contact - 35)) / 215);
+      c.save();
+      c.strokeStyle = `rgba(255, 240, 200, ${(1 - p) * 0.72})`;
+      c.lineWidth = 7 * (1 - p) + 1.5;
+      c.beginPath();
+      c.arc(bootX - 18, bootY - 36, 48 + p * 185, 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
+    }
+    boot(c, bootX, bootY, k, industrial);
+    const lx = -275 - 118 * k;
+    const ly = 755 - 235 * k;
+    arm(c, lx, ly, -1, 0.62, 1.04, bank);
+    cuffLeft = { x: lx + Math.sin(0.62) * 114, y: ly + Math.cos(0.62) * 114, tilt: -0.62 };
   } else if (a.kind === 'finish') {
     const kind = (a.finish ?? engine.proneFinish).kind;
     const contact = EXECUTION_CONTACT_MS.finish;
     const targetY = Math.max(255, Math.min(655, (anchor?.y ?? h * .68) * 720 / h));
-    const lift = ease(a.ms / 250) * (1 - ease((a.ms - 585) / (a.duration - 585)));
-    const drive = ease((a.ms - 250) / (contact - 250)) * (1 - ease((a.ms - contact - 60) / 230));
+    const lift = ease(a.ms / 240) * (1 - ease((a.ms - 590) / (a.duration - 590)));
+    const drive = ease((a.ms - 255) / (contact - 255)) * (1 - ease((a.ms - contact - 55) / 230));
+    const postContact = a.ms >= contact ? unit((a.ms - contact) / 220) : -1;
+    // Impact shockwave ring & downward smear on contact beat
+    if (!reduced && postContact >= 0 && postContact < 1) {
+      c.save();
+      c.strokeStyle = `rgba(255, 224, 150, ${(1 - postContact) * 0.8})`;
+      c.lineWidth = 6 * (1 - postContact) + 1.5;
+      c.beginPath();
+      c.ellipse(0, targetY + 12, 36 + postContact * 168, 18 + postContact * 72, 0, 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
+    }
     if (kind === 'stomp') {
-      // Raise the knee first, then drive the boot down onto the prone sprite.
-      const raisedY = targetY - (reduced ? 90 : 185);
-      const y = 860 + (raisedY - 860) * lift + (targetY + 44 - raisedY) * drive;
-      boot(c, 204 - 135 * lift - 62 * drive, y, lift - .38 * drive, industrial);
-      arm(c, -285 - 74 * drive, 825 - 270 * lift, -1, .38, 1, bank);
+      const raisedY = targetY - (reduced ? 105 : 220);
+      const y = 875 + (raisedY - 875) * lift + (targetY + 48 - raisedY) * drive;
+      boot(c, 210 - 142 * lift - 66 * drive, y, lift - .42 * drive, industrial);
+      const lx = -280 - 84 * drive;
+      const ly = 825 - 285 * lift;
+      arm(c, lx, ly, -1, .42, 1.02, bank);
+      cuffLeft = { x: lx + Math.sin(0.42) * 112, y: ly + Math.cos(0.42) * 112, tilt: -0.42 };
     } else {
       const knife = kind === 'knife';
-      const down = knife ? ease(t / 0.3) * (1 - ease((t - 0.72) / 0.28)) : lift;
-      arm(c, -280 + (knife ? 184 : 42) * down, 820 - 318 * down, -1, -0.61, 1, bank);
+      const down = knife ? ease(t / 0.28) * (1 - ease((t - 0.72) / 0.28)) : lift;
+      const lx = -280 + (knife ? 190 : 54) * down;
+      const ly = 820 - 332 * down;
+      arm(c, lx, ly, -1, -0.61, 1.02, bank);
+      cuffLeft = { x: lx + Math.sin(-0.61) * 112, y: ly + Math.cos(-0.61) * 112, tilt: 0.61 };
       let x: number, y: number, tilt: number;
       if (knife) {
-        const thrust = ease((t - 0.29) / 0.19) * (1 - ease((t - 0.57) / 0.21));
-        x = 448 - 161 * down - 83 * thrust;
-        y = 896 - 780 * down + (targetY - 360) * thrust;
-        tilt = -.75 + .61 * thrust;
-        arm(c, x, y, 1, tilt, 1.09, bank, true);
+        const thrust = ease((t - 0.28) / 0.17) * (1 - ease((t - 0.56) / 0.22));
+        if (!reduced && thrust > 0.25 && postContact < 0.35) {
+          c.save();
+          c.globalAlpha = 0.55;
+          c.fillStyle = '#fde68a';
+          c.beginPath();
+          c.moveTo(220, 120);
+          c.lineTo(255, 130);
+          c.lineTo(130, targetY + 40);
+          c.lineTo(100, targetY + 30);
+          c.closePath();
+          c.fill();
+          c.restore();
+        }
+        x = 468 - 178 * down - 92 * thrust;
+        y = 890 - 805 * down + (targetY - 340) * thrust;
+        tilt = -.82 + .72 * thrust;
+        arm(c, x, y, 1, tilt, 1.12, bank, true);
       } else {
-        // Rotate the tool in the grip. The axe edge and pipe end have different offsets.
         const axe = kind === 'axe';
-        const swing = -.38 - (axe ? 1.44 : 1.8) * drive;
-        x = 410 - 102 * lift - (axe ? 104 : 16) * drive;
-        y = 1100 - 867 * lift + (targetY - (axe ? 385 : 415)) * drive;
-        tilt = -.45 - .33 * lift + .23 * drive;
-        arm(c, x, y, 1, tilt, 1.09, bank, kind, undefined, swing - tilt);
+        const swing = -.36 - (axe ? 1.58 : 1.92) * drive;
+        if (!reduced && drive > 0.3 && postContact < 0.35) {
+          c.save();
+          c.globalAlpha = 0.52;
+          c.fillStyle = axe ? '#fbbf24' : '#e2e8f0';
+          c.beginPath();
+          c.moveTo(310, 135);
+          c.quadraticCurveTo(185, 290, 45, targetY + 20);
+          c.quadraticCurveTo(140, 315, 260, 175);
+          c.closePath();
+          c.fill();
+          c.restore();
+        }
+        x = 425 - 110 * lift - (axe ? 116 : 24) * drive;
+        y = 1120 - 910 * lift + (targetY - (axe ? 370 : 405)) * drive;
+        tilt = -.48 - .38 * lift + .28 * drive;
+        arm(c, x, y, 1, tilt, 1.12, bank, kind, undefined, swing - tilt);
       }
-      cuff = { x: x - Math.sin(tilt)*117, y: y + Math.cos(tilt)*117, tilt };
+      cuffRight = { x: x - Math.sin(tilt)*117, y: y + Math.cos(tilt)*117, tilt };
     }
   } else {
     const pull = a.kind === 'grab' ? ease(t) : 1 - ease(t);
     const fight = a.kind === 'grab' ? Math.sin(a.ms * 0.043) * 5 + engine.struggleProgress * .48 : 0;
-    // Brace the player's hands against the projected chest as the grab closes.
     const chest = Math.max(340, Math.min(510, (anchor?.y ?? h * .62) * 720 / h + 65));
     const handX = 300 - 224 * pull + fight;
     const handY = 876 + (chest - 876) * pull;
     for (const side of [-1, 1]) arm(c, side * handX, handY, side, -0.58, 1.1, bank);
-    cuff = { x: handX + Math.sin(.58)*118, y: handY + Math.cos(.58)*118, tilt: -.58 };
+    cuffRight = { x: handX + Math.sin(.58)*118, y: handY + Math.cos(.58)*118, tilt: -.58 };
+    cuffLeft = { x: -handX - Math.sin(.58)*118, y: handY + Math.cos(.58)*118, tilt: .58 };
   }
   c.restore();
-  if (cuff && cuff.y < 750 && engine.corridor) {
-    drawWrist(c, engine, {
-      x: originX + cuff.x * h / 720, y: originY + cuff.y * h / 720, tilt: cuff.tilt,
-    }, w, h);
+  if (engine.corridor) {
+    if (cuffLeft && cuffLeft.y < 760) {
+      drawLeftWristHealth(
+        c,
+        engine,
+        { x: originX + cuffLeft.x * h / 720, y: originY + cuffLeft.y * h / 720, tilt: cuffLeft.tilt },
+        w,
+        h,
+        a.kind === 'grab' ? 0.45 : 0,
+        a.ms,
+      );
+    }
+    if (cuffRight && cuffRight.y < 760) {
+      drawRightWristStamina(
+        c,
+        engine,
+        { x: originX + cuffRight.x * h / 720, y: originY + cuffRight.y * h / 720, tilt: cuffRight.tilt },
+        w,
+        h,
+      );
+    }
   }
 }
 
@@ -585,10 +874,6 @@ export function drawStrike(
   c.globalAlpha = life;
   c.translate(w / 2, h / 2);
   c.scale((sign * h) / 720, h / 720);
-  if (hurt) {
-    const recoil = Math.sin(Math.PI * t) ** 0.65;
-    arm(c, -305 - 100 * t, 534 - 318 * recoil, -1, -0.35 - 0.6 * recoil, 0.92, industrial ? bank : undefined);
-  }
   if (source === 'axe') {
     // A normal hit ends the world projectile. Only a real deflection changes its path.
     if (guard) {

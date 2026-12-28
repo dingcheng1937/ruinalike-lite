@@ -7,6 +7,8 @@ import meleeFingers from './spectrum/melee/fingers.webp?url';
 import knife from './spectrum/melee/knife.webp?url';
 import axe from './spectrum/melee/axe.webp?url';
 import pipe from './spectrum/melee/pipe.webp?url';
+import bow from './spectrum/melee/bow.webp?url';
+import crossbow from './spectrum/melee/crossbow.webp?url';
 import latcherSheet from './spectrum/latcher_sheet_5poses.webp?url';
 
 import barrelExplosive from './spectrum/props/barrel_explosive.webp?url';
@@ -44,7 +46,7 @@ export const SPECTRUM_HANDS_ART = {
   arcane: handsArcane,
 } as const;
 
-export const SPECTRUM_MELEE_ART = { meleeArm, meleeFingers, knife, axe, pipe } as const;
+export const SPECTRUM_MELEE_ART = { meleeArm, meleeFingers, knife, axe, pipe, bow, crossbow } as const;
 
 export const SPECTRUM_ENEMY_ART = {
   latcher: latcherSheet,

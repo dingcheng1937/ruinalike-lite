@@ -28,7 +28,7 @@ const CARDS: DemoCard[] = [
     code: 'A1',
     title: '统一动作基础 · 三敌混合遭遇（推荐试玩）',
     priority: true,
-    focus: '固定 100Hz 逻辑时钟 + 统一动作状态机 + 持枪 V 快击开线 + 格挡精防反踢 + F3 实时时间线面板。',
+    focus: '100Hz 固定动作状态机 + 双手血条/体力表现 + 弓弩高清材质与自动上弦 + V 切换空手 + 精防反踢处决。',
     actions: [
       { label: '进入三敌混合遭遇', testid: 'demo-launch-action-mixed', target: { kind: 'drill', drill: 'action-mixed' } },
     ],

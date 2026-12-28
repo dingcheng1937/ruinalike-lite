@@ -3,12 +3,25 @@ import { legY } from '../hud/fps-sprite-collider';
 import type { FirearmMotion } from '../../engine/firearm-motion';
 import type { MeleeAim } from '../../engine/melee';
 import { drawTrainingTarget, drawWoodBarrel } from './yard-art';
-import { drawMeleeGrip, drawMeleeTool, drawFists, drawInteraction, drawStrike } from './close-combat';
+import {
+  drawMeleeGrip,
+  drawMeleeTool,
+  drawFists,
+  drawLeftSupportHand,
+  drawInteraction,
+  drawStrike,
+} from './close-combat';
 import type { MeleeFeedback } from './melee-feedback';
 import { contactStroke, drawContactInk, drawStrikeMark } from './contact-ink';
-import { bowOffset, crossbowTension } from '../../engine/firearm-motion';
+import { drawArcheryViewmodel } from './archery-view';
 import { axePoint } from '../../engine/drill-corridor';
-import { drawWrist, drawMeleeSight, drawResource, drawCondition } from './combat-instruments';
+import {
+  drawLeftWristHealth,
+  drawRightWristStamina,
+  drawMeleeSight,
+  drawResource,
+  drawCondition,
+} from './combat-instruments';
 import { drawFirearm } from '../hud/firearm-view';
 import { CUT_HANDOFF_MS, enemyMotion, FALL_SECONDS, liftedWeaponPoint } from './enemy-motion';
 import { rotateAnchor, sceneFor, type DrillView } from './drill-view';
@@ -902,7 +915,8 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
           e.burnTimer > 0 ? '#ff822e' :
           e.enraged ? '#ef3630' :
           e.spec.regenPerSec && e.hp < e.spec.maxHp ? '#57e3a3' :
-          e.chill > 15 ? '#70cfff' : undefined,
+          e.chill > 15 ? '#70cfff' :
+          e.spec.ranged ? (e.chargeMs > 0 ? '#fde047' : '#f59e0b') : undefined,
         localFlash: Boolean(engine.tactical),
         flashPoint: engine.tactical && !stroke && !wound ? e.decals.at(-1) : undefined,
         nowMs: now,
@@ -1075,8 +1089,9 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   }
 
   let nextMuzzle = ctx.lastMuzzle;
-  let grip = { x: width*.66, y: height*.80 };
+  let grip = { x: width * 0.66, y: height * 0.80 };
   let wrist: ReturnType<typeof drawMeleeGrip> | undefined;
+  let leftWrist: { x: number; y: number; tilt: number } | undefined;
   const inScope = !aim.reloading && !engine.tactical?.guardHeld && w.optic === 'scope' && aim.adsProgress > 0.58;
   const handsImg = spriteBank.handsImage;
   const specQuad = SPECTRUM_HAND_QUAD[w.id];
@@ -1086,6 +1101,15 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       : spriteBank.handsScifiImage
     : null;
   const impact = ctx.impact;
+  const hpRatio = engine.hp / Math.max(1, engine.maxHp);
+  const staminaRatio = engine.stamina / Math.max(1, engine.maxStamina);
+  const hurtPulse = impact?.kind === 'hurt' && impact.timer > 0 ? Math.min(1, impact.timer / 0.32) : 0;
+  const staminaDrainPulse =
+    ctx.meleePose && (ctx.meleePose.charging || ctx.meleePose.remaining > 0.45 || ctx.meleePose.actionPhase === 'windup')
+      ? 0.8
+      : staminaRatio < 0.25
+        ? 0.45
+        : 0;
   const dy = (engine.tactical?.crouchProgress ?? 0) * height * 0.035;
   if (engine.tactical) {
     spriteCtx.save();
@@ -1095,16 +1119,35 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     // Both hands are pinned. Do not fall back to a different weapon sheet.
     nextMuzzle = { x: width / 2, y: height };
   } else if (ctx.fists) {
-    wrist = drawFists(spriteCtx, width, height, {
+    const fistRes = drawFists(spriteCtx, width, height, {
       ...ctx.fists, guarding: !!engine.tactical?.guardHeld,
       fatigue: ctx.meleePose?.fatigue,
       remaining: ctx.meleePose?.remaining ?? 0, reduced: !!ctx.reducedMotion, impact,
     }, industrial, spriteBank);
-    wrist.y += dy;
+    wrist = { x: fistRes.right.x, y: fistRes.right.y + dy, tilt: fistRes.right.tilt };
+    leftWrist = { x: fistRes.left.x, y: fistRes.left.y + dy, tilt: fistRes.left.tilt };
     nextMuzzle = { x: width / 2, y: height };
   } else if (ctx.meleePose && (ctx.meleePose.charging || ctx.meleePose.remaining > 0 ||
       ctx.meleePose.actionPhase === 'windup' ||
-      engine.tactical?.guardHeld || w.paradigm==='melee')) {
+      engine.tactical?.guardHeld || w.paradigm === 'melee')) {
+    // Always draw the LEFT hand in foreground for hit-flinch animation & diegetic HP wrist
+    const lw = drawLeftSupportHand(
+      spriteCtx,
+      width,
+      height,
+      {
+        guarding: !!engine.tactical?.guardHeld,
+        hpRatio,
+        now,
+        reduced: !!ctx.reducedMotion,
+        meleeActive: ctx.meleePose.remaining > 0,
+        meleeWindup: ctx.meleePose.actionPhase === 'windup' || ctx.meleePose.charging,
+        impact,
+      },
+      industrial,
+      spriteBank,
+    );
+    leftWrist = { x: lw.x, y: lw.y + dy, tilt: lw.tilt };
     wrist = drawMeleeGrip(spriteCtx, width, height, engine.meleeSpec.kind, {
       guarding: !!engine.tactical?.guardHeld, charge: ctx.knifeThrustProgress ?? 0,
       restX: ctx.restX,
@@ -1115,71 +1158,74 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       contact: ctx.meleePose.contact,
       actionPhase: ctx.meleePose.actionPhase,
       phaseProgress: ctx.meleePose.phaseProgress,
+      now,
+      staminaRatio,
       returnProgress: engine.meleeReturnProgress, reduced: !!ctx.reducedMotion, impact,
     }, engine.meleePercent, spriteBank.meleeGrip(engine.meleeSpec.kind), industrial);
     wrist.y += dy;
-    nextMuzzle = { x: width/2, y: height };
-  } else if (w.drawSeconds || w.id==='crossbow') {
-    const g=spriteCtx, draw=engine.drawFraction, bow=!!w.drawSeconds;
-    const loaded = !!engine.activeAmmo?.mag;
-    const tension = bow ? draw : crossbowTension(loaded, aim);
-    const kick = ctx.reducedMotion ? 0 : aim.vmKick;
-    const crank = !bow && aim.reloading && !ctx.reducedMotion ? Math.sin(Math.PI * tension) : 0;
-    const offset = bowOffset(bow, aim);
-    const x = screenAim.x + height * offset.x;
-    const y = screenAim.y + height * (offset.y + .018 * crank + kick * .0014);
-    g.save();g.translate(x,y);g.scale(height/710,height/710);
-    g.rotate(bow ? .17 - kick * .003 : -.13 * crank);
-    const stroke=(path:string,color:string,size:number)=>{
-      g.lineWidth=size;g.strokeStyle=color;g.lineCap='round';g.stroke(new Path2D(path));
-    };
-    const limbs=bow?'M-38 -285 Q70 -180 0 0 Q60 185 -38 286':'M-216 62 Q-160 4 0 40 Q160 4 216 62';
-    stroke(limbs,'#161413',20);stroke(limbs,'#815331',15);stroke(limbs,'#ce9562',3);
-    if (!bow) {
-      const stock = g.createLinearGradient(-52, 0, 52, 0);
-      ['#302523','#a16d43','#54321f','#71472d','#261d1a'].forEach((color,i) => stock.addColorStop(i/4,color));
-      g.fillStyle = stock;
-      g.fill(new Path2D('M-30 15H30L65 370H-65Z'));
-      stroke('M-18 23H18L24 326H-24Z','#161d21',13);
-      stroke('M-14 23H14L20 326H-20Z','#515456',5);
-      stroke('M-9 24H9L13 326H-13Z','#111619',10);
-      for (const side of [-1, 1]) {
-        g.save();
-        g.scale(side, 1);
-        stroke('M26 36L75 27L78 46L30 53Z','#17191b',7);
-        stroke('M28 40L73 32','#757878',4);
-        stroke('M32 60L44 199','#ce9054',2);
-        for (const d of [38,66]) {
-          g.fillStyle = '#dab47b';
-          g.beginPath(); g.arc(d, 46-d*.14, 3, 0, Math.PI*2); g.fill();
-        }
-        stroke('M193 44L183 59M201 49L191 64M209 54L199 69','#292528',6);
-        g.restore();
-      }
-    }
-    else {stroke('M0 -9L0 43','#2b2a27',24);stroke('M0 28L110 310','#262d33',62)}
-    const stringX = -48 - 148 * draw + (bow ? kick * 1.8 : 0);
-    stroke(bow?'M-38 -285L'+stringX+' 65L-38 286':'M-216 62L0 '+(70+102*tension)+'L216 62','#dbcaa8',2);
-    if (!bow) {
-      g.save();
-      g.translate(0, 70 + 102 * tension);
-      stroke('M-24 -4V7H24V-4','#181c21',12);
-      stroke('M-24 -4V4H24V-4','#a99a82',4);
-      g.restore();
-    }
-    if(loaded && (!bow || aim.fireCooldown <= 0)){
-      const shaft=bow?'M-26 -50L'+(-48-148*draw)+' 65':'M0 -6L0 172';
-      stroke(shaft,'#2c231b',10);stroke(shaft,'#cea36d',6);
-      stroke(bow?'M-29 -38L-23 -57L-43 -47':'M-8 11L0 -12L8 11',w.ap?'#f8bb64':'#94acb1',5);
-    }
-    g.restore();nextMuzzle={x,y};
-    grip = bow ? { x, y: y + height*.12 } : { x: x - height*.25, y: y + height*.22 };
+    nextMuzzle = { x: width / 2, y: height };
+  } else if (w.drawSeconds || w.id === 'crossbow') {
+    const archeryImg = spriteBank.archeryImages;
+    const handLayers = spriteBank.meleeGrip('knife');
+    const archRes = drawArcheryViewmodel(spriteCtx, {
+      weapon: w,
+      aim,
+      screenAim,
+      width,
+      height,
+      drawFraction: engine.drawFraction,
+      loaded: !!engine.activeAmmo?.mag,
+      fireCooldown: aim.fireCooldown,
+      reducedMotion: !!ctx.reducedMotion,
+      now,
+      hpRatio,
+      staminaRatio,
+      hurtTimer: impact?.kind === 'hurt' ? impact.timer : 0,
+      hurtSide: impact?.side ?? 'center',
+      bowImage: archeryImg.bow,
+      crossbowImage: archeryImg.crossbow,
+      handLayers: handLayers ? { arm: handLayers.arm, fingers: handLayers.fingers } : null,
+      industrial,
+    });
+    nextMuzzle = archRes.muzzle;
+    grip = archRes.grip;
+    leftWrist = { x: archRes.leftWrist.x, y: archRes.leftWrist.y + dy, tilt: archRes.leftWrist.tilt };
+    wrist = { x: archRes.rightWrist.x, y: archRes.rightWrist.y + dy, tilt: archRes.rightWrist.tilt };
   } else if (ctx.firearm) {
+    if (engine.corridor && !inScope) {
+      const lw = drawLeftSupportHand(
+        spriteCtx,
+        width,
+        height,
+        {
+          guarding: false,
+          hpRatio,
+          now,
+          reduced: !!ctx.reducedMotion,
+          aiming: aim.adsProgress > 0.35,
+          impact,
+        },
+        industrial,
+        spriteBank,
+      );
+      leftWrist = { x: lw.x, y: lw.y + dy, tilt: lw.tilt };
+    }
     const { x, y } = ctx.firearm.gunPose;
     nextMuzzle = { x, y: y - dy };
   } else if (inScope) {
     nextMuzzle = { x: width * 0.55, y: height * 0.8 };
   } else if (specQuad && specSheetImg) {
+    if (engine.corridor) {
+      const lw = drawLeftSupportHand(
+        spriteCtx,
+        width,
+        height,
+        { guarding: false, hpRatio, now, reduced: !!ctx.reducedMotion, aiming: aim.adsProgress > 0.35, impact },
+        industrial,
+        spriteBank,
+      );
+      leftWrist = { x: lw.x, y: lw.y + dy, tilt: lw.tilt };
+    }
     const m = drawSpectrumHandsViewmodel(
       spriteCtx,
       specSheetImg,
@@ -1195,6 +1241,17 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     grip = m.grip;
     nextMuzzle = { x: m.muzzleX, y: m.muzzleY };
   } else if (handsImg && w.re4HandKind) {
+    if (engine.corridor) {
+      const lw = drawLeftSupportHand(
+        spriteCtx,
+        width,
+        height,
+        { guarding: false, hpRatio, now, reduced: !!ctx.reducedMotion, aiming: aim.adsProgress > 0.35, impact },
+        industrial,
+        spriteBank,
+      );
+      leftWrist = { x: lw.x, y: lw.y + dy, tilt: lw.tilt };
+    }
     const m = drawHandsViewmodel(
       spriteCtx,
       handsImg,
@@ -1240,6 +1297,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       return nextMuzzle;
     }
     const sleeve = industrial && !wrist ? spriteBank.meleeGrip('knife') ?? true : true;
+    const leftFallback = { x: width * 0.17, y: height * 0.91, tilt: 0.1 };
     if (ctx.firearm) {
       overlayCtx.save();
       if (!ctx.showReticle && engine.corridor && impact?.timer && ['hurt','block','parry'].includes(impact.kind)) {
@@ -1251,11 +1309,20 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       drawFirearm(overlayCtx, ctx.firearm, scoped => {
         if (!engine.corridor) return;
         const scale = Math.max(.78, Math.min(height / 720, 1.35));
-        drawWrist(overlayCtx, engine, {
+        drawLeftWristHealth(
+          overlayCtx,
+          engine,
+          scoped ? { x: width / 2 - 158 * scale, y: height * 0.92, tilt: 0.08 } : (leftWrist ?? leftFallback),
+          width,
+          height,
+          hurtPulse,
+          now,
+        );
+        drawRightWristStamina(overlayCtx, engine, {
           x: scoped ? width / 2 + 158 * scale : pose.x + 145 * scale - 80 * Math.sin(pose.angle),
           y: scoped ? height * .92 : pose.y + 158,
           tilt: pose.angle - .09,
-        }, width, height, sleeve);
+        }, width, height, sleeve, staminaDrainPulse);
       });
       overlayCtx.restore();
     } else if (engine.corridor) {
@@ -1264,8 +1331,25 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
         y: height * .92,
         tilt: -.09,
       };
-      drawWrist(overlayCtx, engine, wrist ?? fallback, width, height, !wrist && sleeve);
-      if (!wrist && ctx.resource)
+      drawLeftWristHealth(
+        overlayCtx,
+        engine,
+        leftWrist ?? leftFallback,
+        width,
+        height,
+        hurtPulse,
+        now,
+      );
+      drawRightWristStamina(
+        overlayCtx,
+        engine,
+        wrist ?? fallback,
+        width,
+        height,
+        !wrist && sleeve,
+        staminaDrainPulse,
+      );
+      if (ctx.resource && (w.drawSeconds || w.id === 'crossbow' || !wrist))
         drawResource(overlayCtx, ctx.resource, grip.x, grip.y + dy, width, height);
     }
 

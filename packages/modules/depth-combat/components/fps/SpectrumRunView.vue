@@ -1862,7 +1862,20 @@ function tickFrame(now: number): void {
               checkCombatEnd(c);
               uiTick.value++;
             }
-            if (props.drill && [1, 2, LAST_GUARD_DRILL].includes(drillMode.value) && c.enemies[0]) {
+            if (
+          !c.holstered &&
+          w.id === 'crossbow' &&
+          (c.activeAmmo?.mag ?? 0) === 0 &&
+          c.canReload() &&
+          !aim.reloading &&
+          aim.fireCooldown <= 0.38 &&
+          !c.tactical?.guardHeld &&
+          !c.interaction &&
+          !c.grabbedByUid
+        ) {
+          startReload();
+        }
+        if (props.drill && [1, 2, LAST_GUARD_DRILL].includes(drillMode.value) && c.enemies[0]) {
               c.enemies[0].attackIndex = drillMode.value === 2 ? 3 : (c.enemies[0].attackIndex ?? 0) % 2;
             }
             vfx.step(dt, dt);
@@ -2123,6 +2136,19 @@ function tickFrame(now: number): void {
           uiTick.value++;
         }
 
+        if (
+          !c.holstered &&
+          w.id === 'crossbow' &&
+          (c.activeAmmo?.mag ?? 0) === 0 &&
+          c.canReload() &&
+          !aim.reloading &&
+          aim.fireCooldown <= 0.38 &&
+          !c.tactical?.guardHeld &&
+          !c.interaction &&
+          !c.grabbedByUid
+        ) {
+          startReload();
+        }
         if (props.drill && [1, 2, LAST_GUARD_DRILL].includes(drillMode.value) && c.enemies[0]) {
           c.enemies[0].attackIndex = drillMode.value === 2 ? 3 : (c.enemies[0].attackIndex ?? 0) % 2;
         }
@@ -2290,7 +2316,7 @@ const archeryGuide = computed(() => {
   }
   const ammo = c.activeAmmo;
   if (!ammo?.mag) {
-    if (!bow && ammo?.reserve) return { label: '按 R 上弦' };
+    if (!bow && ammo?.reserve) return { label: '自动上弦中' };
     return;
   }
   if (aim.fireCooldown > 0) return;
@@ -2325,10 +2351,10 @@ const activeAmmoReadout = computed(() => {
         ? c.meleeFeatures.manualHolsterOnly ? '无木箭 · 1–3 换近战' : '无木箭 · 按 V 近战'
         : `耐 ${durability ?? 0} · 可射 ${arrows} · 蓄力 ${percent}%`;
     } else if (w.id === 'crossbow') {
-      const empty = c.meleeFeatures.manualHolsterOnly ? '无弩矢 · 1–3 换近战' : showFieldGuide ? '无弩矢 · 按 V 近战' : 'R 上弦';
+      const empty = c.meleeFeatures.manualHolsterOnly ? '无弩矢 · 切武器或 V 空手' : showFieldGuide ? '无弩矢 · 切武器' : '自动上弦';
       const status = aim.reloading
-        ? `上弦 ${Math.round((1 - aim.reloadTimer / aim.reloadDuration) * 100)}%`
-        : pool?.mag ? '已上弦' : pool?.reserve ? 'R 上弦' : empty;
+        ? `自动上弦 ${Math.round((1 - aim.reloadTimer / aim.reloadDuration) * 100)}%`
+        : pool?.mag ? '已上弦' : pool?.reserve ? '准备自动上弦' : empty;
       sub = `${w.ap ? '破甲 · ' : ''}${status} · 耐 ${durability}`;
     }
     return {
@@ -2448,9 +2474,9 @@ const lessonTip = computed(() => {
     return '左键轻击，右键蓄力后松开重击。空格格挡，破势后按 F。';
   }
   if (aim.reloading) return '装填中，留出后退的空间。';
-  if (!c.activeAmmo?.mag) return c.activeAmmo?.reserve ? '按 R 装填，再按住右键瞄准。' : '弹药用尽，按 V 近战，或用数字键换武器。';
+  if (!c.activeAmmo?.mag) return c.activeAmmo?.reserve ? (c.activeWeapon.id === 'crossbow' ? '正在自动上弦，可按空格格挡或切武器。' : '按 R 装填，再按住右键瞄准。') : '弹药用尽，数字键切近战，或按 V 切换空手。';
   if (c.activeWeapon.id === 'sls_pistol') return '右键举枪，准星收紧后左键点射。按 E 躲开扑抓。';
-  return c.activeWeapon.id === 'crossbow' ? '右键瞄准，左键发射。按 R 上弦，按 E 躲飞斧。' : '右键瞄准，按住左键拉弓，松手射腿。近身按 V。';
+  return c.activeWeapon.id === 'crossbow' ? '右键瞄准，左键发射（自动上弦）。空格格挡或 E 躲飞斧。' : '右键瞄准，按住左键拉弓，松手放箭。近身按空格精防。';
 });
 const grabHud = computed(() => {
   void uiTick.value;
@@ -2685,7 +2711,7 @@ function onKeyDown(e: KeyboardEvent): void {
   } else if (e.code === 'KeyV') {
     e.preventDefault();
     if (c.meleeFeatures.manualHolsterOnly) {
-      if (c.holsterWeapon()) {
+      if (c.toggleHolster()) {
         resetWeaponInput();
         rmbDown = false;
         uiTick.value++;
@@ -3221,7 +3247,7 @@ onUnmounted(() => {
             </small>
             <h2>{{ runActiveCombat.corridor ? (drillMode === ACTION_MELEE_DRILL ? ACTION_MELEE_SINGLE_WAVE.label : drillMode === ACTION_RANGED_DRILL ? ACTION_RANGED_SINGLE_WAVE.label : ACTION_MIXED_TRIO_WAVE.label) : '' }}</h2>
             <p>{{ drillMode === ACTION_MELEE_DRILL ? ACTION_MELEE_SINGLE_WAVE.desc : drillMode === ACTION_RANGED_DRILL ? ACTION_RANGED_SINGLE_WAVE.desc : ACTION_MIXED_TRIO_WAVE.desc }}</p>
-            <b>1–5 切武器 · 持枪 V 快击开线 · 空格格挡/精防 · F 反踢处决 · F3 时间线面板 · T 重开</b>
+            <b>1–5 切武器 · V 切换空手 · 弩自动上弦 · 空格格挡/精防 · F 反踢处决 · 左手血条 / 右手体力 · T 重开</b>
           </div>
         </template>
         <template v-else-if="props.drill && drillMode === RANGED_DRILL" #briefing>
@@ -3390,10 +3416,12 @@ onUnmounted(() => {
       </div>
       <footer v-else-if="!trial && !pauseCaseOpen && !runActiveCombat.outcome" class="fr-bottom">
         <span><template v-if="!drillHud">生命 {{ runActiveCombat.hp }}</template>
-          <span v-if="runActiveCombat.unarmed" class="fr-unarmed">{{ runActiveCombat.blade ? '武器已损坏' : '赤手空拳' }} · 徒手防御会扣血</span>
+          <span v-if="runActiveCombat.unarmed" class="fr-unarmed">{{ runActiveCombat.holstered ? '已收起武器（空手）' : runActiveCombat.blade ? '武器已损坏' : '赤手空拳' }} · 徒手防御会扣血</span>
           <template v-else-if="!drillHud && runActiveCombat.activeWeapon.paradigm !== 'melee'">{{ runActiveCombat.meleeName }} {{ runActiveCombat.knife }}</template>
         </span>
-        <span v-if="runActiveCombat.unarmed && runActiveCombat.activeWeapon.paradigm === 'melee'">左键 / V 出拳 · 空格防御</span>
+        <span v-if="runActiveCombat.unarmed && runActiveCombat.activeWeapon.paradigm === 'melee'">
+          {{ runActiveCombat.meleeFeatures.manualHolsterOnly ? '左键出拳 · V 切换持械 · 空格防御' : '左键 / V 出拳 · 空格防御' }}
+        </span>
         <span v-else-if="!isFirearm(runActiveCombat) && (!drillHud || runActiveCombat.activeSlot.kind === 'heal')" class="fr-ammo-num" :class="{ 'is-empty': activeAmmoReadout.empty }">
           {{ runActiveCombat.activeSlot.label }}
           <strong>{{ activeAmmoReadout.main }}</strong><span>{{ activeAmmoReadout.sub }}</span>
@@ -3410,7 +3438,7 @@ onUnmounted(() => {
             WASD 移动，Shift + WASD 闪避。扑抓时按 E 蹲避，被抓后连按 F 挣脱。精防后按 F 反踢，靠近倒地敌人再按 F 处决。
           </p>
           <p v-if="trial" class="fr-essentials">
-            {{ drillMode === CROWD_DRILL ? '持枪按 V 近战快击 · 左键开火/轻击 · 右键举枪/蓄力 · 空格精防接 F 反踢 · T 重练' : '左键轻击 · 右键蓄力 · 空格精防后按 F 反踢 · V 收起武器 · 数字键取出 · T 重练' }}
+            {{ drillMode === CROWD_DRILL ? '1–5 切武器 · V 切换空手 · 左键开火/轻击 · 右键瞄准/蓄力 · 空格精防接 F 反踢 · T 重练' : '左键轻击 · 右键蓄力 · 空格精防后按 F 反踢 · V 切换空手 · 数字键取出 · T 重练' }}
           </p>
           <component :is="showFieldGuide || trial ? 'details' : 'div'" :class="showFieldGuide || trial ? 'fr-field-help' : 'fr-inline-help'">
             <summary v-if="showFieldGuide || trial">查看完整操作说明</summary>
@@ -3418,11 +3446,11 @@ onUnmounted(() => {
             <p v-else class="fr-desc">移动鼠标转头，准星固定在中央。举枪降低灵敏度，松开右键保持朝向。Q 回正，Esc 释放鼠标。超过 45° 时 WASD 随视角转向，已起步的闪避保持原方向。</p>
             <template v-if="trial">
               <p class="fr-desc">左键轻击，右键蓄力后松开重击。匕首只刺准星所指的部位，钢管与短斧最多扫中 2 人和 3 人。金色双刃表示能命中，橙色表示挡刀。</p>
-              <p class="fr-desc">V 收起武器，左键出拳。徒手防御仍会受伤。按数字键取出指定武器，T 重新练习。弩按 R 上弦，木弓瞄准后按住左键拉弓，松开发射。</p>
+              <p class="fr-desc">V 切换空手/持械，左键出拳。徒手防御仍会受伤。按数字键取出指定武器，T 重新练习。弩射击后自动上弦，木弓瞄准后按住左键拉弓，松开发射。</p>
               <p class="fr-desc">轻击需要 14、18、24 体力。手腕放低时先等体力恢复。空格可取消蓄力并防御，普通格挡需 20 体力，精防只需 5。</p>
             </template>
             <p v-else-if="runActiveCombat.unarmed" class="fr-desc">左键或 V 交替出拳，每拳消耗 12 体力。空格格挡消耗 20，精防消耗 5。徒手防御仍会受伤，精防后可靠近按 F 反踢。</p>
-            <p v-if="runActiveCombat.fieldEquipment" class="fr-desc">弓按住左键蓄力，松开发射。弩按 R 上弦。匕首精防后左键反刺。数字键按本页顺序换装备。</p>
+            <p v-if="runActiveCombat.fieldEquipment" class="fr-desc">弓按住左键蓄力，松开发射。弩射击后自动上弦。V 切换空手，空格格挡精防。数字键按本页顺序换装备。</p>
             <p v-if="!presentation" class="fr-desc">按住右键举枪，准星出现后按左键射击。松开右键取消。R 换弹，C 屏息，数字键切换装备。</p>
             <p v-if="!trial && !runActiveCombat.unarmed" class="fr-desc">左键或 V 轻击，右键蓄力松开重击。匕首、钢管、短斧分别可打 1、2、3 人，轻击耗 14、18、24，重击耗 24–36、30–45、36–54。金色刻度表示目标，橙色挡线表示障碍，断线表示暂不能出手。收招前段不能防闪，后段可举防或闪避。空格取消蓄力并举防，接招消耗 20，精防只需 5。体力每秒恢复 10。</p>
             <p class="fr-desc">WASD 行走，Shift + WASD 闪避，撞箱后按住方向绕行。E 蹲伏，F 踢开失衡敌人。靠近倒地目标再按 F 用近战武器处决{{ trial ? '，主动收起后需先取出武器' : '，徒手时踩踏' }}。红线标记最前排活敌，击退后可追击。</p>
