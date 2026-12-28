@@ -3,7 +3,12 @@ import test from 'node:test';
 import { CORRIDOR_ROOMS } from '../packages/combat-core/corridor-rooms.ts';
 import { FpsRunController } from '../packages/modules/depth-combat/engine/fps-run.ts';
 import type { PelletHitInput } from '../packages/modules/depth-combat/engine/fps-arena-types.ts';
-import { meleeTrialWave, TRIAL_LOADOUT } from '../packages/modules/depth-combat/engine/melee-trial.ts';
+import {
+  meleeCrowdWave,
+  meleeTrialWave,
+  STARTER_CROWD_LOADOUT,
+  TRIAL_LOADOUT,
+} from '../packages/modules/depth-combat/engine/melee-trial.ts';
 import { TRIAL_MELEE, chargedStrike } from '../packages/modules/depth-combat/engine/melee.ts';
 
 function startEncounter(mixed: boolean, trial: boolean) {
@@ -318,4 +323,118 @@ test('an empty stab checks a single line and cannot clip a wall beside it', () =
   const hit = a.triggerQuickKnife('light', {});
   assert.deepEqual(hit[0].meleeObstacle, { angle: 0, material: 'wall' });
   assert.equal(a.knife, 36);
+});
+
+test('4-6 enemy crowd and extraction main run preserve formal V quick-melee while opening backline firing lanes and conserving starter 36-durability knife', () => {
+  function startCrowd(count: 4 | 6) {
+    const run = new FpsRunController(42);
+    run.board.placed = [];
+    run.board.tray = [];
+    run.board.rebuildOccupancy();
+    for (const [id, x, y, qty = 1] of STARTER_CROWD_LOADOUT) {
+      const [item] = run.board.addItemToTray(id, qty);
+      run.board.placeFromTray(item.uid, x, y, 0);
+    }
+    run.nextWave = meleeCrowdWave(count);
+    const arena = run.startCombat(
+      'melee-crowd',
+      count === 6 ? CORRIDOR_ROOMS.junction : CORRIDOR_ROOMS.wide_hall,
+    );
+    return { run, arena, room: arena.corridor! };
+  }
+
+  for (const count of [4, 6] as const) {
+    const { arena, room } = startCrowd(count);
+    assert.equal(arena.enemies.length, count);
+    assert.equal(arena.meleeFeatures.staggerFiringLane, true);
+    assert.equal(arena.meleeFeatures.manualHolsterOnly, false);
+    assert.equal(arena.holsterWeapon(), false, 'crowd & extraction preserve formal V quick-melee');
+
+    // Select pistol (slot 1) and use formal quick-melee WITHOUT switching away from the firearm!
+    const pistolSlot = arena.slots.findIndex((s) => s.key === 'sls_pistol');
+    arena.selectSlot(pistolSlot);
+    assert.equal(arena.activeWeapon.id, 'sls_pistol');
+    assert.equal(arena.knife, 36);
+
+    // Advance until a front melee enemy is within Euclidean knife reach and face them
+    for (let i = 0; i < 160; i++) {
+      const target = arena.livingEnemies.find((e) => !e.spec.ranged && room.reachable(e));
+      if (!target) break;
+      const dx = (target.lanePosition ?? 0) - room.x;
+      if (Math.hypot(dx, target.distance) <= 1.56) break;
+      room.key('KeyW', target.distance > 1.56);
+      room.key('KeyA', dx < -0.18);
+      room.key('KeyD', dx > 0.18);
+      arena.step(1 / 60);
+    }
+    room.key('KeyW', false);
+    room.key('KeyA', false);
+    room.key('KeyD', false);
+    const front = arena.livingEnemies
+      .filter((e) => !e.spec.ranged && room.reachable(e))
+      .sort(
+        (l, r) =>
+          Math.hypot((l.lanePosition ?? 0) - room.x, l.distance) -
+          Math.hypot((r.lanePosition ?? 0) - room.x, r.distance),
+      )[0];
+    room.yaw = (Math.atan2((front.lanePosition ?? 0) - room.x, front.distance) * 180) / Math.PI;
+
+    // Fire V quick-knife while still holding sls_pistol: costs 2 durability (36 -> 34) and opens lane
+    const slash = arena.triggerQuickKnife('light');
+    assert.ok(slash.some((ev) => ev.enemyUid), `V quick-melee must connect in ${count}-enemy crowd`);
+    assert.equal(arena.activeWeapon.id, 'sls_pistol', 'pistol stays active after V quick-melee');
+    assert.equal(arena.knife, 34);
+
+    // Sidestep to the unobstructed left flank (wide_hall right flank has a cover crate at seed 42)
+    room.key('KeyA', true);
+    for (let i = 0; i < 54; i++) arena.step(1 / 60);
+    room.key('KeyA', false);
+    assert.ok(room.x < -1.1);
+    const backline = arena.livingEnemies.find((e) => e.spec.ranged && room.reachable(e))
+      ?? arena.livingEnemies.find((e) => e.spec.ranged)!;
+    assert.ok(room.reachable(backline), `opened unobstructed sightline to ${backline.spec.id} in ${count}-enemy crowd`);
+    room.yaw = (Math.atan2((backline.lanePosition ?? 0) - room.x, backline.distance) * 180) / Math.PI;
+    assert.ok(
+      arena.livingEnemies
+        .filter((e) => !e.spec.ranged)
+        .every((e) => Math.abs((e.lanePosition ?? 0) - room.x) > 0.5),
+      `melee crowd stayed anchored away from sidestep lane in ${count}-enemy fight`,
+    );
+    const beforeRearHp = backline.hp;
+    arena.fireWeapon(arena.activeWeapon, [{ enemyUid: backline.uid, part: 'head' }], { focused: true });
+    assert.ok(backline.hp < beforeRearHp, `backline ${backline.spec.id} hit after V lane-open in ${count}-enemy crowd`);
+  }
+
+  // Compare starter 36-durability knife wear: pure knife attrition vs V lane-open + scarce ranged picks
+  const pureMelee = startCrowd(4).arena;
+  pureMelee.selectSlot(0);
+  let pureSwings = 0;
+  while (pureMelee.livingEnemies.length > 0 && pureMelee.knife >= 2 && pureSwings < 40) {
+    if (pureMelee.stamina < pureMelee.attackCost.light) {
+      pureMelee.stamina = pureMelee.attackCost.light;
+    }
+    const first = pureMelee.livingEnemies[0];
+    first.distance = 1.4;
+    first.lanePosition = pureMelee.corridor!.x;
+    pureMelee.corridor!.yaw = 0;
+    pureMelee.triggerQuickKnife('light');
+    pureMelee.elapsedMs += 350;
+    pureSwings++;
+  }
+  assert.equal(pureMelee.knife, 0, 'pure 36-durability knife spam breaks against 4-enemy crowd (595 total HP)');
+  assert.ok(pureMelee.livingEnemies.length > 0, 'broken knife forces unarmed fallback if player never uses ranged tools');
+
+  // Extraction main run activates lane-opening & blade-eye while classic 3-stage stays isolated
+  const extRun = new FpsRunController(17, undefined, undefined, { mode: 'extraction' });
+  extRun.quickCraftStarterGear();
+  const extCombat = extRun.startCombat('run');
+  assert.equal(extCombat.meleeFeatures.staggerFiringLane, true);
+  assert.equal(extCombat.meleeFeatures.preciseKnifeAim, true);
+  assert.equal(extCombat.meleeFeatures.manualHolsterOnly, false);
+  assert.equal(extCombat.meleeTrial, false);
+
+  const classicRun = new FpsRunController(17, undefined, undefined, { mode: 'classic' });
+  const classicCombat = classicRun.startCombat('run');
+  assert.equal(classicCombat.meleeFeatures.staggerFiringLane, undefined);
+  assert.equal(classicCombat.meleeFeatures.preciseKnifeAim, undefined);
 });

@@ -3,13 +3,21 @@ import { AttacheCaseBoard, type CaseInstance } from '../../../shared/case/engine
 import { removeUnits } from '../../../shared/case/engine/stack.ts';
 import { CORRIDOR_ROOMS, type CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
 import { startArena, makeSeededRng } from './corridor-adapter.ts';
+import {
+  EXTRACTION_MELEE_FLAGS,
+  FULL_MELEE_TRIAL_FLAGS,
+  NO_MELEE_FLAGS,
+} from './drill-corridor.ts';
 import { AXE, PIPE } from './melee.ts';
 import {
+  carriedTray,
+  clearGroundLoot,
   combineKit,
   equipKit,
   equipSurvivalStarterKit,
   formulas,
   isFieldKit,
+  isFiniteCarry,
   kitRecipes,
   organizeLoot,
   planKitRepair,
@@ -60,6 +68,9 @@ export interface FpsRunOptions {
   maxRooms?: number;
   extractionInterval?: number;
   meta?: FpsRunMetaBonuses;
+  meleeFeatures?: Readonly<import('./drill-corridor.ts').MeleeFeatureFlags>;
+  finiteCarry?: boolean;
+  directCraft?: boolean;
 }
 
 export interface ExtractedItemRecord {
@@ -460,7 +471,7 @@ const LATE_TIER_WEAPON_IDS = new Set([
 
 const MUTATOR_KEYS = Object.keys(CORRIDOR_MUTATORS) as CorridorMutatorId[];
 
-function scaleEnemyForDepth(spec: ArenaEnemySpec, depthTier: number): ArenaEnemySpec {
+export function scaleEnemyForDepth(spec: ArenaEnemySpec, depthTier: number): ArenaEnemySpec {
   if (depthTier <= 0) return spec;
   return {
     ...spec,
@@ -509,6 +520,9 @@ export class FpsRunController {
   private draftPickedIds = new Set<string>();
   private readonly allRecipes: NonNullable<GridCaseCatalog['recipes']>;
   private readonly weaponBases?: FpsArenaOptions['weaponBases'];
+  private readonly customMeleeFeatures?: Readonly<import('./drill-corridor.ts').MeleeFeatureFlags>;
+  private readonly finiteCarryOpt: boolean;
+  private readonly directCraftOpt: boolean;
   readonly lockedIngredients = new Set<string>();
   // Keep the full withdrawal reserved through crafting/undo. Only an explicit return releases it.
   readonly pendingWithdrawals = new Map<string, { id: string; count: number; value: number }>();
@@ -521,7 +535,10 @@ export class FpsRunController {
   ) {
     this.seed = seed;
     this.weaponBases = options?.weaponBases;
+    this.customMeleeFeatures = options?.meleeFeatures;
     this.mode = options?.mode ?? 'classic';
+    this.finiteCarryOpt = options?.finiteCarry ?? this.mode === 'extraction';
+    this.directCraftOpt = options?.directCraft ?? this.mode === 'extraction';
     this.extractionInterval = Math.max(2, options?.extractionInterval ?? 5);
     this.meta = {
       packTier: Math.max(0, Math.min(2, options?.meta?.packTier ?? 0)),
@@ -547,7 +564,12 @@ export class FpsRunController {
     this.board = new AttacheCaseBoard(this.catalog);
     if (this.isExtractionMode) {
       this.activePreset = null;
-      equipSurvivalStarterKit(this.board, this.meta.packTier);
+      equipSurvivalStarterKit(
+        this.board,
+        this.meta.packTier,
+        this.finiteCarryOpt,
+        this.directCraftOpt,
+      );
       this.syncExtractionRecipes();
     } else {
       applyFpsRunPresetToBoard(this.board, 'precision_exec');
@@ -1289,7 +1311,7 @@ export class FpsRunController {
 
   listBarterCandidates(board = this.board): BarterCandidate[] {
     const allItems: Array<{ inst: CaseInstance; zone: 'gear' | 'store' }> = [
-      ...board.tray.map((inst) => ({ inst, zone: 'store' as const })),
+      ...carriedTray(board).map((inst) => ({ inst, zone: 'store' as const })),
       ...board.placed.map((inst) => ({ inst, zone: 'gear' as const })),
     ];
     const weaponInstances = allItems.filter(({ inst }) => {
@@ -1326,7 +1348,7 @@ export class FpsRunController {
     effect: Pick<ShopOffer, 'healHp' | 'repairKnife' | 'repairMelee'>,
     payments: readonly BarterCandidate[] = [],
   ) {
-    const retained = [...this.board.placed, ...this.board.tray].filter(
+    const retained = [...this.board.placed, ...carriedTray(this.board)].filter(
       (item) => !payments.some((p) => p.uid === item.uid),
     );
     const hasKnife = !this.isExtractionMode || retained.some((i) => i.id === 'combat_knife');
@@ -1372,7 +1394,7 @@ export class FpsRunController {
     const uniquePayments = [...new Set(paymentUids)];
     if (uniquePayments.length === 0) return { ok: false, reason: '请从背包勾选用于抵扣的物品' };
 
-    const totalWeapons = [...this.board.placed, ...this.board.tray].filter((inst) => {
+    const totalWeapons = [...this.board.placed, ...carriedTray(this.board)].filter((inst) => {
       const def = this.board.getDef(inst);
       return def?.type === 'weapon' || inst.id === 'combat_knife';
     });
@@ -1647,7 +1669,12 @@ export class FpsRunController {
     if (starter) this.activePreset = null;
     this.lockedIngredients.clear();
     if (this.isExtractionMode && !this.activePreset) {
-      equipSurvivalStarterKit(this.board, this.meta.packTier);
+      equipSurvivalStarterKit(
+        this.board,
+        this.meta.packTier,
+        this.finiteCarryOpt,
+        this.directCraftOpt,
+      );
       this.syncExtractionRecipes();
       return;
     }
@@ -1815,7 +1842,12 @@ export class FpsRunController {
       const recipe = kitRecipes(this.board).find((r) => r.id === recipeId);
       if (!recipe) return { ok: false, reason: '未知配方' };
       const match = formulas(this.board, this.lockedIngredients).find((f) => f.id === recipeId);
-      if (!match) return { ok: false, reason: '材料不足、已锁定或未同页贴边' };
+      if (!match) {
+        return {
+          ok: false,
+          reason: this.board.directCraft ? '材料不足或已锁定' : '材料不足、已锁定或未同页贴边',
+        };
+      }
       const error = combineKit(this.board, match, this.lockedIngredients);
       return error ? { ok: false, reason: error } : { ok: true, resultId: recipe.resultId };
     }
@@ -1912,16 +1944,31 @@ export class FpsRunController {
   }
 
   startCombat(
-    mode: 'run' | 'practice' | 'melee-trial' = 'run',
+    mode: 'run' | 'practice' | 'melee-trial' | 'melee-crowd' = 'run',
     practiceRoom?: CorridorRoomConfig,
     magazines?: Record<string, number>,
   ): FpsArenaEngine {
     if (this.phase !== 'prep') throw new Error('必须先整备才能开战');
+    if (mode === 'run' && isFiniteCarry(this.board)) {
+      clearGroundLoot(this.board);
+      const validUids = new Set([...this.board.bags, ...this.board.placed, ...this.board.tray].map((i) => i.uid));
+      for (const uid of this.lockedIngredients) {
+        if (!validUids.has(uid)) this.lockedIngredients.delete(uid);
+      }
+    }
     this.ensurePlayableReserve();
     const extractionRoom =
       mode === 'run' && this.isExtractionMode && this.nextWave.corridorRoom
         ? { ...CORRIDOR_ROOMS[this.nextWave.corridorRoom], canEvacuate: false }
         : undefined;
+    const meleeFeatures =
+      mode === 'melee-trial'
+        ? FULL_MELEE_TRIAL_FLAGS
+        : mode === 'melee-crowd'
+          ? EXTRACTION_MELEE_FLAGS
+          : mode === 'run' && this.isExtractionMode
+            ? (this.customMeleeFeatures ?? EXTRACTION_MELEE_FLAGS)
+            : NO_MELEE_FLAGS;
     const combat = startArena({
       grid: this.catalog,
       magazines,
@@ -1935,6 +1982,7 @@ export class FpsRunController {
       corridorSeed: mode === 'run' ? this.seed + this.stageIndex * 10007 : 42,
       practice: mode !== 'run',
       meleeTrial: mode === 'melee-trial',
+      meleeFeatures: meleeFeatures === NO_MELEE_FLAGS ? undefined : meleeFeatures,
       restrainedTorsoPush: mode === 'run' && this.isExtractionMode,
       room: mode === 'run' ? extractionRoom : practiceRoom,
     });
@@ -2060,7 +2108,7 @@ export class FpsRunController {
   }
 
   collectBoardInventoryRecords(): ExtractedItemRecord[] {
-    const all = [...this.board.placed, ...this.board.tray];
+    const all = [...this.board.placed, ...carriedTray(this.board)];
     return all.map((inst) => {
       const def = this.board.getDef(inst);
       return {
@@ -2145,7 +2193,8 @@ export class FpsRunController {
       else if (this.isExtractionMode) medals.push('安全撤离');
     } else if (this.isExtractionMode) {
       const safeSlots = this.meta.safePocketTier;
-      const sorted = [...this.board.placed, ...this.board.tray].sort((a, b) => {
+      const carried = [...this.board.placed, ...carriedTray(this.board)];
+      const sorted = [...carried].sort((a, b) => {
         const lockA = this.lockedIngredients.has(a.uid) ? 1 : 0;
         const lockB = this.lockedIngredients.has(b.uid) ? 1 : 0;
         if (lockA !== lockB) return lockB - lockA;
@@ -2153,7 +2202,7 @@ export class FpsRunController {
       });
       const nonWeapons = sorted.filter((i) => this.board.getDef(i)?.type !== 'weapon');
       const rescuedSet = new Set(nonWeapons.slice(0, safeSlots).map((i) => i.uid));
-      for (const inst of [...this.board.placed, ...this.board.tray]) {
+      for (const inst of carried) {
         const def = this.board.getDef(inst);
         const val = estimateCaseInstanceValue(this.board, inst);
         const rec: ExtractedItemRecord = {
@@ -2205,6 +2254,9 @@ export class FpsRunController {
         maxRooms: this.totalStages,
         extractionInterval: this.extractionInterval,
         meta: nextMeta ?? this.meta,
+        meleeFeatures: this.customMeleeFeatures,
+        finiteCarry: this.finiteCarryOpt,
+        directCraft: this.directCraftOpt,
       }),
     );
   }

@@ -10,6 +10,39 @@ import {
   LEAVE_MS, PURSUIT_LINGER_MS, PURSUIT_MS, RETREAT_MS, type CorridorRoomConfig,
 } from '../../../combat-core/corridor-rooms.ts';
 
+export interface MeleeFeatureFlags {
+  /** Lock enemy rank centre briefly after melee hit or parry-kick to open a sidestep firing lane */
+  staggerFiringLane?: boolean;
+  /** Pixel-part knife stab aim & dual-blade eye distance/cover reticle when holding melee weapon */
+  preciseKnifeAim?: boolean;
+  /** Lower wrist pose & heavy-charge stamina warning when stamina falls below threshold */
+  fatigueGripPose?: boolean;
+  /** Directional strike sway, limb stagger decal & wood/wall obstacle fragments */
+  directionalImpact?: boolean;
+  /** V holsters weapon to fists instead of formal V quick-melee (only true in legacy duel/combo trials) */
+  manualHolsterOnly?: boolean;
+  /** Use experimental TRIAL_MELEE push/recovery table (only true in legacy duel/combo trials) */
+  useTrialSpecs?: boolean;
+}
+
+export const NO_MELEE_FLAGS: Readonly<MeleeFeatureFlags> = Object.freeze({});
+export const FULL_MELEE_TRIAL_FLAGS: Readonly<MeleeFeatureFlags> = Object.freeze({
+  staggerFiringLane: true,
+  preciseKnifeAim: true,
+  fatigueGripPose: true,
+  directionalImpact: true,
+  manualHolsterOnly: true,
+  useTrialSpecs: true,
+});
+export const EXTRACTION_MELEE_FLAGS: Readonly<MeleeFeatureFlags> = Object.freeze({
+  staggerFiringLane: true,
+  preciseKnifeAim: true,
+  fatigueGripPose: true,
+  directionalImpact: true,
+  manualHolsterOnly: false,
+  useTrialSpecs: false,
+});
+
 /** The player and boxes use world metres. Arena distances stay relative to the player. */
 export class DrillCorridor extends CorridorMovement {
   yard?: MeleeYard;
@@ -141,10 +174,27 @@ export class DrillCorridor extends CorridorMovement {
   }
 
   readonly meleeTrial: boolean;
+  readonly meleeFeatures: Readonly<MeleeFeatureFlags>;
 
-  constructor(seed: number, room?: CorridorRoomConfig, allowDodge = () => true, meleeTrial = false) {
+  constructor(
+    seed: number,
+    room?: CorridorRoomConfig,
+    allowDodge = () => true,
+    meleeTrial: boolean | Readonly<MeleeFeatureFlags> = false,
+    practiceTrial = false,
+  ) {
     super(seed, room);
-    this.meleeTrial = meleeTrial;
+    this.meleeFeatures =
+      typeof meleeTrial === 'boolean'
+        ? meleeTrial
+          ? FULL_MELEE_TRIAL_FLAGS
+          : NO_MELEE_FLAGS
+        : meleeTrial;
+    this.meleeTrial =
+      typeof meleeTrial === 'boolean'
+        ? meleeTrial
+        : practiceTrial &&
+          !!(this.meleeFeatures.staggerFiringLane || this.meleeFeatures.manualHolsterOnly);
     this.allowDodge = allowDodge;
     this.refresh();
   }
@@ -259,7 +309,7 @@ export class DrillCorridor extends CorridorMovement {
   private followThroughMs = 0;
 
   openFiringLane(kind: 'light' | 'thrust' | 'kick', recoveryMs = 0) {
-    if (!this.meleeTrial) return;
+    if (!this.meleeFeatures.staggerFiringLane) return;
     if (kind !== 'kick' && this.followThroughMs > 0) return;
     this.rankCentre = this.x;
     this.regroupMs = kind === 'kick' ? 2250 : recoveryMs + (kind === 'thrust' ? 1100 : 820);
@@ -272,6 +322,7 @@ export class DrillCorridor extends CorridorMovement {
   private counterDelayMs = 0;
   private front = new Set<ArenaEnemy>();
   private rows = new Map<ArenaEnemy, number>();
+  private rowDepth = new Map<ArenaEnemy, number>();
 
   // The next attack may wind up during recovery. Space the contacts, not the animations.
   canStartMelee(windup: number, defenseInterval: number) {
@@ -301,13 +352,18 @@ export class DrillCorridor extends CorridorMovement {
       e.distance > 0).sort((a, b) => a.distance - b.distance);
     this.front = new Set(melee.slice(0, 3));
     this.rows.clear();
+    this.rowDepth.clear();
     for (let start = 0; start < melee.length; start += 3) {
+      const rankIdx = Math.floor(start / 3);
       const row = melee.slice(start, start + 3).sort((a, b) => (a.lanePosition ?? 0) - (b.lanePosition ?? 0));
       const half = (row.length - 1) * .33;
       const limit = this.limit;
       const anchor = this.regroupMs > 0 ? this.rankCentre : this.x;
       const center = Math.max(-limit + half, Math.min(limit - half, anchor));
-      row.forEach((e, i) => this.rows.set(e, center - half + .66 * i));
+      row.forEach((e, i) => {
+        this.rows.set(e, center - half + .66 * i);
+        this.rowDepth.set(e, rankIdx);
+      });
     }
   }
 
@@ -410,7 +466,12 @@ export class DrillCorridor extends CorridorMovement {
         this.push(e, e.distance + 0.65);
         e.retreated = true;
       } else if (e.waiting && !ranged && e.restMs <= 0) {
-        const rank = this.front.has(e) && this.regroupMs <= 0 ? 1.65 : 2.95;
+        const sidestepped = this.regroupMs > 0 && Math.abs(this.x - this.rankCentre) >= 0.35;
+        const baseRank = this.front.has(e) && !sidestepped ? 1.65 : 2.95;
+        const extraRows = this.meleeFeatures.staggerFiringLane
+          ? Math.max(0, (this.rowDepth.get(e) ?? 0) - (sidestepped ? 0 : 1))
+          : 0;
+        const rank = baseRank + extraRows * 1.15;
         if (e.distance > rank || !this.front.has(e)) {
           const limping = e.limbHits && e.limbHits.legs === e.spec.limbBreakHits;
           const pace = this.pursuing && !limping && !e.slowMs && !e.frozenTimer ? 3.6 : e.spec.speed;

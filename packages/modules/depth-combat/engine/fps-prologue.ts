@@ -1,6 +1,6 @@
 import { ROGUELITE_ENEMY_SPECS as foes, type ArenaWaveDef, type FpsArenaEngine } from './fps-arena-engine.ts';
 import type { FpsRunController } from './fps-run.ts';
-import { organizeLoot, transferKit } from './field-kit.ts';
+import { groundTray, organizeLoot, pickupFromGround, transferKit } from './field-kit.ts';
 import type { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
 
 // A rehearsal never draws from the player's encounter RNG. The actual run
@@ -164,8 +164,8 @@ const essentials = [
   ['sls_pistol', 'pistol_round'],
 ];
 const recipes: Record<string, [string, string]> = {
-  simple_knife: ['craft_simple_knife', '把铁片和布条并排放好，做一把能格挡的小刀。'],
-  bow: ['craft_bow', '把木板和绳子并排放好，做一张木弓。'],
+  simple_knife: ['craft_simple_knife', '用铁片和布条做一把能格挡的小刀。'],
+  bow: ['craft_bow', '用木板和绳子做一张木弓。'],
   arrow: ['craft_arrow', '把木条束削成四支箭，放在装备栏才能射击。'],
 };
 
@@ -195,5 +195,15 @@ export function prologueTask(board: AttacheCaseBoard, index: number) {
       item: stored, label: '装备' + name,
       text: '双击'+ name + '放进装备栏。拖动时按 R 旋转，Esc 取消。',
     };
+  }
+  for (const spilled of groundTray(board)) {
+    if (!pickupFromGround(board.fork(), spilled.uid)) {
+      const name = board.itemsById[spilled.id].name;
+      return {
+        item: spilled,
+        label: '装回' + name,
+        text: '主背包已腾出空间，把地面暂存的' + name + '装回主背包带走。',
+      };
+    }
   }
 }

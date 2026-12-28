@@ -76,6 +76,25 @@ export function kitBonus(board: AttacheCaseBoard, item: CaseInstance) {
 export function isFieldKit(board: AttacheCaseBoard) {
   return !!board.itemsById.field_pack;
 }
+export const EXTRACTION_CARRY_COLS = 4;
+export function isFiniteCarry(board: AttacheCaseBoard): boolean {
+  return board.carryCols !== undefined && board.carryCols < board.cols;
+}
+export function storeColsForPage(b: AttacheCaseBoard, pageIndex: number): number {
+  return isFiniteCarry(b) && pageIndex <= 0 ? b.carryCols! : b.cols;
+}
+export function carriedTray(b: AttacheCaseBoard): CaseInstance[] {
+  return isFiniteCarry(b) ? b.tray.filter((i) => i.y < b.rows) : b.tray;
+}
+export function groundTray(b: AttacheCaseBoard): CaseInstance[] {
+  return isFiniteCarry(b) ? b.tray.filter((i) => i.y >= b.rows) : [];
+}
+export function carryCellsUsed(b: AttacheCaseBoard): number {
+  return carriedTray(b).reduce((sum, i) => sum + b.cells(i).length, 0);
+}
+export function carryCellsMax(b: AttacheCaseBoard): number {
+  return (b.carryCols ?? b.cols) * b.rows;
+}
 function make(board: AttacheCaseBoard, id: string, x: number, y: number, count = 1): CaseInstance {
   return { id, uid: board.nextUid('kit'), x, y, rotation: 0, count };
 }
@@ -89,29 +108,75 @@ export function storagePages(b: AttacheCaseBoard) {
 }
 function fits(b: AttacheCaseBoard, i: CaseInstance, others: CaseInstance[], store = false) {
   const blocked = new Set(others.flatMap((j) => b.cells(j).map(key)));
+  const page = store ? storagePage(b, i) : 0;
+  const maxCols = store ? storeColsForPage(b, page) : b.cols;
   return b
     .cells(i)
     .every(
       (c) =>
         c.x >= 0 &&
-        c.x < b.cols &&
+        c.x < maxCols &&
         c.y >= 0 &&
-        (store ? Math.floor(c.y / b.rows) === storagePage(b, i) : c.y < b.rows) &&
+        (store ? Math.floor(c.y / b.rows) === page : c.y < b.rows) &&
         !blocked.has(key(c)),
     );
 }
-function firstSpace(b: AttacheCaseBoard, others: CaseInstance[], i: CaseInstance, pages: number) {
-  for (let y = 0; y < pages * b.rows; y++)
-    for (let x = 0; x < b.cols; x++) {
-      const spot = { ...i, x, y };
-      if (fits(b, spot, others, true)) return spot;
+function firstSpace(
+  b: AttacheCaseBoard,
+  others: CaseInstance[],
+  i: CaseInstance,
+  pages: number,
+  startPage = 0,
+) {
+  for (let p = startPage; p < pages; p++) {
+    const maxCols = storeColsForPage(b, p);
+    for (let r = 0; r < 4; r++) {
+      const rotation = (i.rotation + r) % 4;
+      for (let y = p * b.rows; y < (p + 1) * b.rows; y++) {
+        for (let x = 0; x < maxCols; x++) {
+          const spot = { ...i, x, y, rotation };
+          if (fits(b, spot, others, true)) return spot;
+        }
+      }
     }
+  }
 }
+function repackPageZero(b: AttacheCaseBoard, items: CaseInstance[]): Map<string, CaseInstance> | undefined {
+  const ordered = items
+    .map((item, index) => ({ item, index, area: b.cells(item).length }))
+    .sort((a, c) => c.area - a.area || a.index - c.index);
+  const packed: CaseInstance[] = [];
+  const result = new Map<string, CaseInstance>();
+  for (const { item } of ordered) {
+    const spot = firstSpace(b, packed, { ...item, y: item.y % b.rows }, 1, 0);
+    if (!spot) return undefined;
+    packed.push(spot);
+    result.set(item.uid, spot);
+  }
+  return result;
+}
+
 export function organizeLoot(b: AttacheCaseBoard) {
   const placed: CaseInstance[] = [];
+  const finite = isFiniteCarry(b);
   for (const i of b.tray) {
+    const wasGround = finite && storagePage(b, i) >= 1;
     if (!fits(b, i, placed, true)) {
-      const spot = firstSpace(b, placed, i, storagePages(b) + 1);
+      let spot = firstSpace(
+        b,
+        placed,
+        i,
+        Math.max(2, storagePages(b) + 2),
+        wasGround ? 1 : 0,
+      );
+      if (finite && !wasGround && spot && storagePage(b, spot) >= 1) {
+        const carryPlaced = placed.filter((p) => storagePage(b, p) === 0);
+        const repacked = repackPageZero(b, [...carryPlaced, i]);
+        if (repacked) {
+          for (const p of carryPlaced) Object.assign(p, repacked.get(p.uid)!);
+          spot = repacked.get(i.uid)!;
+        }
+      }
       if (!spot) throw new Error('物品超出主背包尺寸 ' + i.id);
       Object.assign(i, spot);
     }
@@ -120,8 +185,15 @@ export function organizeLoot(b: AttacheCaseBoard) {
   b.history.clear();
 }
 
-export function equipSurvivalStarterKit(b: AttacheCaseBoard, packTier = 0) {
+export function equipSurvivalStarterKit(
+  b: AttacheCaseBoard,
+  packTier = 0,
+  finiteCarry = true,
+  directCraft = true,
+) {
   Object.assign(b.itemsById, packs);
+  b.carryCols = finiteCarry ? EXTRACTION_CARRY_COLS : undefined;
+  b.directCraft = directCraft;
   if (b.itemsById.precision_parts) {
     b.itemsById.precision_parts = {
       ...b.itemsById.precision_parts,
@@ -199,20 +271,23 @@ export function checkKitLayout(b: AttacheCaseBoard, l: Layout) {
   const covered = new Set(l.bags.flatMap((i) => b.cells(i).map(key)));
   for (const list of [l.bags, l.placed, l.tray]) {
     const occupied = new Set<string>();
-    for (const i of list)
+    for (const i of list) {
+      const page = list === l.tray ? storagePage(b, i) : 0;
+      const maxCols = list === l.tray ? storeColsForPage(b, page) : b.cols;
       for (const c of b.cells(i)) {
         const k = key(c);
         if (
           c.x < 0 ||
-          c.x >= b.cols ||
+          c.x >= maxCols ||
           c.y < 0 ||
-          (list === l.tray ? Math.floor(c.y / b.rows) !== storagePage(b, i) : c.y >= b.rows)
+          (list === l.tray ? Math.floor(c.y / b.rows) !== page : c.y >= b.rows)
         )
           return '超出网格边界';
         if (occupied.has(k)) return '位置已占用';
         if (list === l.placed && !covered.has(k)) return '需要先在这里铺设装备包';
         occupied.add(k);
       }
+    }
   }
   return '';
 }
@@ -270,15 +345,117 @@ export function moveKit(
   }
   return error;
 }
+export function discardToGround(
+  b: AttacheCaseBoard,
+  uid: string,
+  locked?: ReadonlySet<string>,
+): string {
+  if (!isFiniteCarry(b)) return '当前模式不支持丢到地面';
+  if (locked?.has(uid)) return '已锁定保护，请先解除锁定';
+  const l = b.snapshotLayout();
+  const src = [l.bags, l.placed, l.tray].find((a) => a.some((i) => i.uid === uid));
+  const item = src?.find((i) => i.uid === uid);
+  if (!src || !item) return '请选择随身物品';
+  if (src === l.bags && b.contents(item).length > 0) return '请先取出包内装备';
+  if (src === l.tray && storagePage(b, item) >= 1) return '物品已在地面暂存区';
+  src.splice(src.indexOf(item), 1);
+  const spot = firstSpace(b, l.tray, item, Math.max(2, storagePages(b) + 1), 1);
+  if (!spot) return '地面暂存区空间不足';
+  l.tray.push(spot);
+  const error = checkKitLayout(b, l);
+  if (error) return error;
+  b.history.push(b.snapshotLayout());
+  b.restoreLayout(l);
+  return '';
+}
+
+export function pickupFromGround(b: AttacheCaseBoard, uid: string): string {
+  const item = b.tray.find((i) => i.uid === uid && storagePage(b, i) >= 1);
+  if (!item) return '请选择地面物品';
+  const limit = b.getDef(item)?.stackLimit ?? 1;
+  if (limit > 1) {
+    const l = b.snapshotLayout();
+    const src = l.tray.find((i) => i.uid === uid)!;
+    let left = src.count ?? 1;
+    for (const dst of [...l.tray.filter((i) => i.uid !== uid && storagePage(b, i) === 0), ...l.placed]) {
+      if (dst.id !== src.id) continue;
+      const room = limit - (dst.count ?? 1);
+      if (room <= 0) continue;
+      const take = Math.min(room, left);
+      removeUnits(src, take, dst);
+      left -= take;
+      if (left <= 0) break;
+    }
+    if (left <= 0) {
+      l.tray.splice(l.tray.indexOf(src), 1);
+      if (!checkKitLayout(b, l)) {
+        b.history.push(b.snapshotLayout());
+        b.restoreLayout(l);
+        return '';
+      }
+    }
+  }
+  // Try placing into Carry Bag Page 0 (4x4) first, compacting Page 0 if fragmented, then equipped gear bags.
+  for (let r = 0; r < 4; r++) {
+    const rot = (item.rotation + r) % 4;
+    for (let y = 0; y < b.rows; y++) {
+      for (let x = 0; x < storeColsForPage(b, 0); x++) {
+        if (!moveKit(b, uid, 'store', x, y, rot, true)) {
+          return moveKit(b, uid, 'store', x, y, rot);
+        }
+      }
+    }
+  }
+  if (isFiniteCarry(b)) {
+    const l = b.snapshotLayout();
+    const carry = l.tray.filter((i) => i.uid !== uid && storagePage(b, i) === 0);
+    const target = l.tray.find((i) => i.uid === uid)!;
+    const repacked = repackPageZero(b, [...carry, target]);
+    if (repacked) {
+      for (const entry of [...carry, target]) Object.assign(entry, repacked.get(entry.uid)!);
+      if (!checkKitLayout(b, l)) {
+        b.history.push(b.snapshotLayout());
+        b.restoreLayout(l);
+        return '';
+      }
+    }
+  }
+  for (let r = 0; r < 4; r++) {
+    const rot = (item.rotation + r) % 4;
+    for (let y = 0; y < b.rows; y++) {
+      for (let x = 0; x < b.cols; x++) {
+        if (!moveKit(b, uid, 'gear', x, y, rot, true)) {
+          return moveKit(b, uid, 'gear', x, y, rot);
+        }
+      }
+    }
+  }
+  return '携行背包已满，请先丢弃或消耗其他物品';
+}
+
+export function clearGroundLoot(b: AttacheCaseBoard): number {
+  if (!isFiniteCarry(b)) return 0;
+  const before = b.tray.length;
+  const kept = b.tray.filter((i) => i.y < b.rows);
+  if (kept.length === before) return 0;
+  b.tray = kept;
+  b.history.clear();
+  return before - kept.length;
+}
+
 export function transferKit(b: AttacheCaseBoard, uid: string) {
   const item = [...b.bags, ...b.placed, ...b.tray].find((i) => i.uid === uid);
   if (!item) return '请选择物品';
+  if (isFiniteCarry(b) && b.tray.includes(item) && storagePage(b, item) >= 1) {
+    return pickupFromGround(b, uid);
+  }
   const dest = b.tray.includes(item) ? 'gear' : 'store';
-  const pages = dest === 'gear' ? 1 : storagePages(b);
+  const pages = dest === 'gear' ? 1 : isFiniteCarry(b) ? 1 : storagePages(b);
   let fallback: number[] | undefined;
   for (let r = 0; r < 4; r++)
-    for (let y = 0; y < b.rows * pages; y++)
-      for (let x = 0; x < b.cols; x++) {
+    for (let y = 0; y < b.rows * pages; y++) {
+      const maxCols = dest === 'store' ? storeColsForPage(b, Math.floor(y / b.rows)) : b.cols;
+      for (let x = 0; x < maxCols; x++) {
         const rot = (item.rotation + r) % 4;
         if (moveKit(b, uid, dest, x, y, rot, true)) continue;
         if (
@@ -294,9 +471,33 @@ export function transferKit(b: AttacheCaseBoard, uid: string) {
         }
         return moveKit(b, uid, dest, x, y, rot);
       }
-  return fallback
-    ? moveKit(b, uid, dest, fallback[0], fallback[1], fallback[2])
-    : '没有合适的连续空格，请先调整摆放';
+    }
+  if (fallback) return moveKit(b, uid, dest, fallback[0], fallback[1], fallback[2]);
+  if (dest === 'store' && isFiniteCarry(b)) {
+    const isBagItem = b.getDef(item)?.type === 'bag';
+    if (!isBagItem || b.contents(item).length === 0) {
+      const l = b.snapshotLayout();
+      const src = isBagItem ? l.bags : l.placed;
+      const target = src.find((i) => i.uid === uid);
+      if (target) {
+        src.splice(src.indexOf(target), 1);
+        const carry = l.tray.filter((i) => storagePage(b, i) === 0);
+        const repacked = repackPageZero(b, [...carry, target]);
+        if (repacked) {
+          l.tray.push(target);
+          for (const entry of [...carry, target]) Object.assign(entry, repacked.get(entry.uid)!);
+          if (!checkKitLayout(b, l)) {
+            b.history.push(b.snapshotLayout());
+            b.restoreLayout(l);
+            return '';
+          }
+        }
+      }
+      const spilled = discardToGround(b, uid);
+      if (!spilled) return '';
+    }
+  }
+  return '没有合适的连续空格，请先调整摆放';
 }
 export function kitRecipes(b: AttacheCaseBoard) {
   if (!b.itemsById.reload_pack) return b.recipes;
@@ -322,6 +523,39 @@ export function planKitRepair(b: AttacheCaseBoard, target: CaseInstance, locked:
 export function formulas(b: AttacheCaseBoard, locked: ReadonlySet<string>) {
   const out: Formula[] = [];
   const recipes = kitRecipes(b);
+  if (b.directCraft) {
+    const gearPool = kitEntries(b, 'gear').filter((i) => !locked.has(i.uid));
+    const storePool = [...carriedTray(b), ...groundTray(b)].filter((i) => !locked.has(i.uid));
+    const allPool = [...gearPool, ...storePool];
+    const pickPair = (
+      pool: CaseInstance[],
+      first: string,
+      second?: string,
+    ): CaseInstance[] | undefined => {
+      const a = pool.find((i) => i.id === first);
+      if (!a) return;
+      if (!second) return [a];
+      const c = pool.find((i) => i.id === second && i.uid !== a.uid);
+      if (c) return [a, c];
+      if (first === second && (a.count ?? 1) >= 2) return [a, a];
+    };
+    for (const r of recipes) {
+      if (r.ingredients.length < 1 || r.ingredients.length > 2) continue;
+      const [first, second] = r.ingredients;
+      const inGear = pickPair(gearPool, first, second);
+      const inStore = pickPair(storePool, first, second);
+      if (inGear) out.push({ id: r.id, input: inGear, result: r.resultId, zone: 'gear' });
+      if (inStore) out.push({ id: r.id, input: inStore, result: r.resultId, zone: 'store' });
+      if (!inGear && !inStore) {
+        const across = pickPair(allPool, first, second);
+        if (across) {
+          const zone: Zone = gearPool.includes(across[0]) ? 'gear' : 'store';
+          out.push({ id: r.id, input: across, result: r.resultId, zone });
+        }
+      }
+    }
+    return out;
+  }
   for (const zone of ['gear', 'store'] as const) {
     const pool = kitEntries(b, zone).filter((i) => !locked.has(i.uid));
     for (const r of recipes) {
@@ -391,10 +625,11 @@ export function tradeKit(
       };
       if (durability !== undefined) item.durability = durability;
       dest.push(item);
+      const maxCols = zone === 'store' ? storeColsForPage(b, page) : b.cols;
       let fits = false;
       find: for (let r = 0; r < 4; r++)
         for (let y = page * b.rows; y < (page + 1) * b.rows; y++)
-          for (let x = 0; x < b.cols; x++) {
+          for (let x = 0; x < maxCols; x++) {
             Object.assign(item, { x, y, rotation: r });
             if (!checkKitLayout(b, l)) {
               fits = true;
@@ -468,9 +703,10 @@ export function planCombineKit(
   const batch = SURVIVAL_CRAFT_OUTPUTS[f.id];
   if (batch) {
     let plan: CombinePlan | undefined;
+    const targetPage = f.zone === 'gear' || isFiniteCarry(b) ? 0 : storagePage(b, fresh.input[0]);
     const error = tradeKit(
-      b, locked, [...consumed],
-      { id: f.result, ...batch, zone: f.zone, page: storagePage(b, fresh.input[0]) },
+      b, locked, fresh.input.map((i) => i.uid),
+      { id: f.result, ...batch, zone: f.zone, page: targetPage },
       undefined,
       (layout, output) => {
         if (output) plan = {
@@ -482,7 +718,8 @@ export function planCombineKit(
   }
 
   const l = b.snapshotLayout();
-  for (const uid of consumed) {
+  for (const inputItem of fresh.input) {
+    const uid = inputItem.uid;
     const list = [l.bags, l.placed, l.tray].find((a) => a.some((i) => i.uid === uid));
     const inst = list?.find((i) => i.uid === uid);
     if (!list || !inst) {
@@ -494,13 +731,16 @@ export function planCombineKit(
 
   const origin = fresh.input[0];
   const needsUid = [l.bags, l.placed, l.tray].some((a) => a.some((i) => i.uid === origin.uid));
-  const dst = f.zone === 'store' ? l.tray : b.getDef(f.result)?.type === 'bag' ? l.bags : l.placed;
-  const startY = f.zone === 'gear' ? 0 : storagePage(b, origin) * b.rows;
+  const isResultBag = b.getDef(f.result)?.type === 'bag';
+  const targetStorePage = isFiniteCarry(b) ? 0 : storagePage(b, origin);
+  const dst = f.zone === 'store' ? l.tray : isResultBag ? l.bags : l.placed;
+  const startY = f.zone === 'gear' ? 0 : targetStorePage * b.rows;
+  const maxZoneCols = f.zone === 'gear' ? b.cols : storeColsForPage(b, targetStorePage);
   const next: CaseInstance = {
     id: f.result,
     uid: needsUid ? 'pending' : origin.uid,
-    x: origin.x,
-    y: origin.y,
+    x: Math.min(origin.x, maxZoneCols - 1),
+    y: f.zone === 'gear' ? origin.y % b.rows : startY + (origin.y % b.rows),
     rotation: origin.rotation,
     count: 1,
   };
@@ -529,7 +769,7 @@ export function planCombineKit(
   let fallback: [number, number, number] | undefined;
   for (let r = 0; r < 4; r++)
     for (let y = startY; y < startY + b.rows; y++)
-      for (let x = 0; x < b.cols; x++) {
+      for (let x = 0; x < maxZoneCols; x++) {
         Object.assign(next, { x, y, rotation: r });
         if (checkKitLayout(b, l)) continue;
         if (aimStar && !hasLayoutStarLink(b, l, next)) {
@@ -541,6 +781,22 @@ export function planCombineKit(
   if (fallback) {
     Object.assign(next, { x: fallback[0], y: fallback[1], rotation: fallback[2] });
     return { ok: true, layout: l, output: next, consumed: fresh.input, alternatives, needsUid };
+  }
+  // In directCraft mode, if the preferred zone had no room (e.g., 3x2 crossbow while bow is equipped),
+  // automatically try the other carry zone (Carry Bag Page 0 <-> Gear) before reporting full.
+  if (b.directCraft && !isResultBag) {
+    dst.pop();
+    const altDst = f.zone === 'store' ? l.placed : l.tray;
+    const altCols = f.zone === 'store' ? b.cols : storeColsForPage(b, 0);
+    altDst.push(next);
+    for (let r = 0; r < 4; r++)
+      for (let y = 0; y < b.rows; y++)
+        for (let x = 0; x < altCols; x++) {
+          Object.assign(next, { x, y, rotation: r });
+          if (!checkKitLayout(b, l)) {
+            return { ok: true, layout: l, output: next, consumed: fresh.input, alternatives, needsUid };
+          }
+        }
   }
   return { ok: false, error: '成品放不下，请先腾出空间', consumed: fresh.input, alternatives };
 }
@@ -557,6 +813,7 @@ export function combineKit(
       (r) => r.id === f.id && r.zone === f.zone && r.input.every((i, k) => i.uid === f.input[k]?.uid),
     );
     if (!fresh || fresh.result !== f.result) return '配方条件已改变';
+    const targetPage = f.zone === 'gear' || isFiniteCarry(b) ? 0 : storagePage(b, fresh.input[0]);
     return tradeKit(
       b,
       locked,
@@ -566,7 +823,7 @@ export function combineKit(
         count: effectiveBatch.count,
         durability: effectiveBatch.durability,
         zone: f.zone,
-        page: storagePage(b, fresh.input[0]),
+        page: targetPage,
       },
       undefined,
       batch?.preview,

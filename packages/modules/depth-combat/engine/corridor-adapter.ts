@@ -2,6 +2,7 @@ import type { CorridorFpsCatalog, CorridorEncounter } from '../../../schema/corr
 import type { CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
 import type { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
 import { FpsArenaEngine, type ArenaWaveDef, type FpsArenaOptions } from './fps-arena-engine.ts';
+import { FULL_MELEE_TRIAL_FLAGS, NO_MELEE_FLAGS, type MeleeFeatureFlags } from './drill-corridor.ts';
 
 export function makeSeededRng(seed: number): () => number {
   let s = (Math.floor(seed) || 1) >>> 0;
@@ -43,6 +44,7 @@ export interface ArenaStart {
   corridorSeed?: number;
   practice?: boolean;
   meleeTrial?: boolean;
+  meleeFeatures?: Readonly<MeleeFeatureFlags>;
   restrainedTorsoPush?: boolean;
   hp: number;
   maxHp: number;
@@ -74,7 +76,15 @@ export function startArena(input: ArenaStart) {
     }
     combat.syncFromBoard();
   }
-  combat.enableCorridor(input.corridorSeed ?? input.seed, input.room, !!input.practice && !!input.meleeTrial);
+  const features =
+    input.meleeFeatures ??
+    (input.practice && input.meleeTrial ? FULL_MELEE_TRIAL_FLAGS : NO_MELEE_FLAGS);
+  combat.enableCorridor(
+    input.corridorSeed ?? input.seed,
+    input.room,
+    features,
+    !!input.practice && !!(input.meleeTrial || input.meleeFeatures),
+  );
   return combat;
 }
 

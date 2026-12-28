@@ -79,6 +79,8 @@ export class AttacheCaseBoard {
   syncedExploreCounts: Record<string, number>;
   occupancy: Occupancy;
   bags: CaseInstance[] = [];
+  carryCols?: number;
+  directCraft?: boolean;
   history: LayoutHistory<{ bags: CaseInstance[]; placed: CaseInstance[]; tray: CaseInstance[] }>;
   craftTx: CraftTransaction;
 
@@ -364,6 +366,8 @@ export class AttacheCaseBoard {
       initialLoadout: { placed: [], tray: [] },
     });
     copy.itemsById.__base = this.itemsById.__base;
+    copy.carryCols = this.carryCols;
+    copy.directCraft = this.directCraft;
     copy.uidCounter = this.uidCounter;
     copy.restoreLayout(layout);
     return copy;
