@@ -2,6 +2,23 @@ import {
   ATTACK_COST, AXE, DEFENSE_LOCK, EXECUTION_CONTACT_MS, FIST, KNIFE, MELEE,
   TRIAL_MELEE, chargedStrike, meleeCharge, sweepMelee, type MeleeAim, type ProneFinish, type Strike,
 } from './melee.ts';
+import {
+  CombatClock, FIXED_STEP_MS, FIXED_STEP_SEC, type ClockSnapshot,
+} from './combat-clock.ts';
+import { CombatTimelineRecorder, type TimelineSummary } from './combat-timeline.ts';
+import {
+  PlayerActionMachine,
+  type ActivePlayerAction,
+  type BufferedCommand,
+  type MeleeSwingKind,
+  type PlayerActionSnapshot,
+} from './action-state-machine.ts';
+import {
+  beginEnemyAttackWindup,
+  transitionEnemyState,
+  trySettleEnemyAttack,
+} from './enemy-action-state.ts';
+import { manualCycleDelay } from './firearm-motion.ts';
 import { projectTacticalEnemy, TACTICAL_LANE_WIDTH, TACTICAL_ROOMS, type TacticalRoom } from '../../../combat-space/tactical-projection.ts';
 import { RETREAT_MS, type CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
 import {
@@ -37,6 +54,7 @@ import {
   ARENA_WAVES,
   ENEMY_SPECS,
   CORRIDOR_MUTATORS,
+  type ArenaActionModel,
   type ArenaAmmoMode,
   type ArenaAmmoPool,
   type ArenaBattleReport,
@@ -61,6 +79,37 @@ import {
 
 export * from './fps-arena-types.ts';
 export { buildArenaBattleReport, createEmptyArenaStats, resolveEnemyLaneSide };
+export type { ClockSnapshot } from './combat-clock.ts';
+export type { TimelineEntry, TimelineSummary } from './combat-timeline.ts';
+export type {
+  ActivePlayerAction,
+  BufferedInputKind,
+  MeleeSwingKind,
+  PlayerActionPhase,
+  PlayerActionSnapshot,
+} from './action-state-machine.ts';
+
+export interface ArenaFrameCallbacks {
+  onBeforeTick?: (tickIndex: number, stepSec: number, simTimeMs: number) => void;
+  sampleMeleeAim?: () => MeleeAim | undefined;
+  onMeleeStrikeSettled?: (
+    action: ActivePlayerAction,
+    events: ArenaEvent[],
+    sample?: MeleeAim,
+  ) => void;
+  onReloadCompleted?: (loaded: number) => void;
+  onSlotSwapped?: (slotIndex: number) => void;
+  onRangedCycleBeat?: (weaponId: string) => void;
+  onBufferedRangedFire?: () => boolean;
+}
+
+export interface ArenaFrameResult {
+  steps: number;
+  alpha: number;
+  simTimeMs: number;
+  tickIndex: number;
+  events: ArenaEvent[];
+}
 
 const KNOWN_SPECTRUM_WEAPON_IDS = new Set([
   'sls_pistol',
@@ -106,13 +155,33 @@ export function attackWindupMs(e: ArenaEnemy): number {
 
 // A cancelled tell cannot retain its target, parry mark or obstacle. Projectiles
 // already in flight own a separate attack and keep their original trajectory.
-function cancelEnemyWindup(foe: ArenaEnemy) {
+function cancelEnemyWindup(
+  foe: ArenaEnemy,
+  timeline?: CombatTimelineRecorder,
+  simTimeMs = 0,
+  reason = 'cancelled',
+) {
+  const hadAttack = foe.chargeMs > 0 || !!foe.tacticalAttack;
+  const interruptedId = foe.attackActionId;
   foe.chargeMs = 0;
   foe.tacticalAttack = undefined;
   foe.smashBay = undefined;
   foe.defended = null;
   foe.glintFired = false;
+  foe.attackSettled = true;
   if (foe.aiState === 'windup' || foe.aiState === 'lunge') foe.aiState = 'approach';
+  if (hadAttack && timeline?.enabled) {
+    timeline.record({
+      tick: Math.round(simTimeMs / FIXED_STEP_MS),
+      timeMs: simTimeMs,
+      actor: foe.uid,
+      channel: 'interrupt',
+      phase: foe.aiState ?? 'approach',
+      actionId: interruptedId,
+      hp: foe.hp,
+      detail: `cancel windup (${reason})`,
+    });
+  }
 }
 
 // Tactical depth is measured along the corridor, not in range metres.
@@ -296,9 +365,36 @@ export class FpsArenaEngine {
 
   readonly fieldEquipment:boolean;
   readonly restrainedTorsoPush: boolean;
+  readonly actionModel: ArenaActionModel;
+  readonly clock = new CombatClock();
+  readonly timeline: CombatTimelineRecorder;
+  readonly playerAction: PlayerActionMachine;
+  private pendingMeleeAim?: MeleeAim;
+  private pendingFrameEvents: ArenaEvent[] = [];
+  private inFixedAdvance = false;
+
+  get isUnified(): boolean {
+    return this.actionModel === 'unified';
+  }
+
+  actionSnapshot(): PlayerActionSnapshot {
+    return this.playerAction.snapshot();
+  }
+
+  clockSnapshot(): ClockSnapshot {
+    return this.clock.snapshot();
+  }
+
+  timelineSummary(): TimelineSummary {
+    return this.timeline.exportSummary();
+  }
+
   constructor(catalog: GridCaseCatalog, opts?: FpsArenaOptions) {
     this.fieldEquipment=!!opts?.fieldEquipment;
     this.restrainedTorsoPush = Boolean(opts?.restrainedTorsoPush);
+    this.actionModel = opts?.actionModel ?? 'legacy';
+    this.timeline = new CombatTimelineRecorder(Boolean(opts?.recordTimeline));
+    this.playerAction = new PlayerActionMachine(this.timeline);
     this.catalog = opts?.catalog;
     this.weaponBases = opts?.weaponBases;
     this.weaponIds = this.catalog
@@ -463,6 +559,18 @@ export class FpsArenaEngine {
     this.guardBrokenMs = 800;
     this.guardNeedsRelease = true;
     this.stats.guardBreaks++;
+    if (this.isUnified) {
+      this.playerAction.exitGuard(this.elapsedMs, 'guard_break');
+      this.timeline.record({
+        tick: Math.round(this.elapsedMs / FIXED_STEP_MS),
+        timeMs: this.elapsedMs,
+        actor: 'player',
+        channel: 'defense',
+        phase: 'guard_broken',
+        stamina: Math.round(this.stamina),
+        detail: 'guard broken (800ms)',
+      });
+    }
     // A queued perfect defense cannot survive a block that forced the guard down.
     for (const foe of this.enemies) foe.defended = null;
     for (const axe of this.incomingAxes) axe.defended = null;
@@ -473,6 +581,9 @@ export class FpsArenaEngine {
     if (this.tactical) {
       this.tactical.guardHeld = false;
       this.guardRemainingMs = 0;
+    }
+    if (this.isUnified && this.playerAction.phase === 'guard') {
+      this.playerAction.exitGuard(this.elapsedMs, 'release');
     }
   }
 
@@ -1105,6 +1216,11 @@ export class FpsArenaEngine {
     this.meleeNotice = undefined;
     this.elapsedMs = 0;
     this.outcome = null;
+    this.clock.reset();
+    this.playerAction.reset();
+    this.timeline.clear();
+    this.pendingMeleeAim = undefined;
+    this.pendingFrameEvents = [];
     this.guardRemainingMs = 0;
     this.guardRecoveryMs = 0;
     this.defenseReadyMs = 0;
@@ -1264,6 +1380,7 @@ export class FpsArenaEngine {
     if (this.paused || this.outcome || this.interaction || this.grabbedByUid ||
         !this.tactical || this.tactical.guardHeld || this.activeSlot.kind !== 'weapon' ||
         this.activeWeapon.paradigm !== 'melee' || this.holstered) return;
+    if (this.isUnified && (this.playerAction.defenseLocked || this.playerAction.isSwitching)) return;
     if (this.meleeFeatures.fatigueGripPose && this.stamina < this.attackCost.heavy) {
       this.warnMelee('体力不足 · 重击需 ' + this.attackCost.heavy);
       return;
@@ -1276,9 +1393,17 @@ export class FpsArenaEngine {
     }
     this.meleeNotice = undefined;
     this.chargeStartMs ??= this.elapsedMs;
+    if (this.isUnified && this.playerAction.phase !== 'melee_charge') {
+      this.playerAction.beginMeleeCharge(this.meleeSpec.kind, this.elapsedMs);
+    }
   }
 
-  cancelMeleeCharge() { this.chargeStartMs = undefined }
+  cancelMeleeCharge() {
+    this.chargeStartMs = undefined;
+    if (this.isUnified && this.playerAction.phase === 'melee_charge') {
+      this.playerAction.interruptToIdle('charge_cancelled', this.elapsedMs);
+    }
+  }
 
   releaseMeleeCharge(aim?: MeleeAim): ArenaEvent[] {
     const charge = this.meleeCharge;
@@ -1288,12 +1413,464 @@ export class FpsArenaEngine {
       if (this.stamina < this.attackCost.heavy) this.warnMelee(`体力不足 · 重击需 ${this.attackCost.heavy}`);
       return [];
     }
+    if (this.isUnified) {
+      this.beginUnifiedMelee('thrust', charge, aim);
+      return [];
+    }
     return this.strikeMelee('thrust', charge, aim);
   }
 
   triggerQuickKnife(mode: 'light' | 'thrust' = 'light', aim?: MeleeAim): ArenaEvent[] {
     if (this.chargeStartMs !== undefined) return [];
+    if (this.isUnified) {
+      this.beginUnifiedMelee(mode, undefined, aim);
+      return [];
+    }
     return this.strikeMelee(mode, undefined, aim);
+  }
+
+  /**
+   * Unified player melee command entry (light / charged thrust / formal V quick-knife).
+   * Handles pure-logic input buffering (identical across normal & reduced-motion modes)
+   * and starts deterministic windup -> single strike frame -> locked/open recovery.
+   */
+  requestMeleeAttack(
+    mode: MeleeSwingKind,
+    aim?: MeleeAim,
+  ): { started: boolean; buffered: boolean; events: ArenaEvent[] } {
+    if (!this.isUnified) {
+      const evs =
+        mode === 'thrust'
+          ? this.releaseMeleeCharge(aim)
+          : this.triggerQuickKnife('light', aim);
+      return { started: evs.length > 0, buffered: false, events: evs };
+    }
+    if (this.paused || this.outcome || !this.tactical || this.grabbedByUid || this.interaction) {
+      return { started: false, buffered: false, events: [] };
+    }
+    if (mode === 'thrust') {
+      const charge = this.meleeCharge;
+      this.cancelMeleeCharge();
+      if (!charge) return { started: false, buffered: false, events: [] };
+      if (!charge.ready) {
+        if (this.stamina < this.attackCost.heavy) this.warnMelee(`体力不足 · 重击需 ${this.attackCost.heavy}`);
+        return { started: false, buffered: false, events: [] };
+      }
+      const started = this.beginUnifiedMelee('thrust', charge, aim);
+      return { started, buffered: false, events: [] };
+    }
+    if (mode === 'light' && (this.chargeStartMs !== undefined || this.tactical.guardHeld)) {
+      return { started: false, buffered: false, events: [] };
+    }
+    if (mode === 'quick_knife' && this.tactical.guardHeld) {
+      this.releaseGuard();
+    }
+    if (this.playerAction.isRecoveringMelee || this.playerAction.isSwitching) {
+      const base = this.meleeAction('light');
+      const cost = base === FIST ? MELEE.fist : this.attackCost.light;
+      if (this.stamina >= cost && this.knife >= base.hitCost) {
+        this.playerAction.queueBuffer(mode === 'quick_knife' ? 'quick_knife' : 'melee_light', this.elapsedMs);
+        return { started: false, buffered: true, events: [] };
+      }
+      return { started: false, buffered: false, events: [] };
+    }
+    if (mode === 'quick_knife') {
+      if (this.playerAction.isReloading) this.interruptReload('quick_knife');
+      else if (this.playerAction.phase === 'cycle') {
+        this.playerAction.interruptToIdle('quick_knife', this.elapsedMs);
+      }
+    } else if (this.playerAction.isReloading) {
+      return { started: false, buffered: false, events: [] };
+    }
+    const started = this.beginUnifiedMelee(mode, undefined, aim);
+    return { started, buffered: false, events: [] };
+  }
+
+  private beginUnifiedMelee(
+    swingKind: MeleeSwingKind,
+    charge?: ReturnType<typeof meleeCharge>,
+    aim?: MeleeAim,
+  ): boolean {
+    if (this.paused || this.outcome || !this.tactical) return false;
+    const mode: 'light' | 'thrust' = swingKind === 'thrust' ? 'thrust' : 'light';
+    if (
+      this.meleeFeatures.manualHolsterOnly &&
+      (this.activeWeapon.paradigm !== 'melee' || (this.holstered && mode !== 'light'))
+    ) {
+      return false;
+    }
+    if (this.grabbedByUid || this.interaction) return false;
+    if (this.playerAction.isRecoveringMelee) return false;
+    const base = this.meleeAction(mode);
+    const weak = base === FIST;
+    if (this.knife < base.hitCost) {
+      this.warnMelee('耐久不足');
+      return false;
+    }
+    const staminaCost = weak
+      ? MELEE.fist
+      : (charge?.cost ?? (mode === 'light' ? this.attackCost.light : this.attackCost.heavy));
+    if (this.stamina < staminaCost) {
+      this.warnMelee(`体力不足 · 需 ${staminaCost}`);
+      return false;
+    }
+    this.meleeNotice = undefined;
+    // Commit stamina once when entering windup; strike frame will not double-charge stamina.
+    this.stamina -= staminaCost;
+    if (this.fieldEquipment && !this.firstAction) {
+      this.firstAction = this.knife
+        ? this.meleeSpec.kind === 'knife'
+          ? '突刺'
+          : '挥砍'
+        : '拳击';
+    }
+    const toolKind = weak ? 'fist' : this.meleeSpec.kind;
+    const action = this.playerAction.beginMeleeSwing({
+      swingKind,
+      toolKind,
+      simTimeMs: this.elapsedMs,
+      chargePower: charge?.power,
+      chargeCost: charge?.cost,
+      staminaPaid: staminaCost,
+      returnSlotIndex: swingKind === 'quick_knife' ? this.activeSlotIndex : undefined,
+    });
+    this.pendingMeleeAim = aim;
+    this.meleeReadyMs = this.elapsedMs + action.windupMs + action.recoveryTotalMs;
+    this.defenseReadyMs =
+      this.elapsedMs + action.windupMs + Math.min(action.recoveryTotalMs, action.defenseLockMs);
+    this.timeline.record({
+      tick: Math.round(this.elapsedMs / FIXED_STEP_MS),
+      timeMs: this.elapsedMs,
+      actor: 'player',
+      channel: 'resource',
+      phase: 'stamina_commit',
+      actionId: action.actionId,
+      stamina: Math.round(this.stamina),
+      durability: this.knife,
+      detail: `${swingKind} (${toolKind}) -${staminaCost} stam`,
+    });
+    return true;
+  }
+
+  private settleUnifiedMeleeStrike(act: ActivePlayerAction, aim?: MeleeAim): ArenaEvent[] {
+    if (this.paused || this.outcome || !this.tactical || this.grabbedByUid || this.interaction) {
+      return [];
+    }
+    const mode: 'light' | 'thrust' = act.swingKind === 'thrust' ? 'thrust' : 'light';
+    const base = act.toolKind === 'fist' ? FIST : this.meleeAction(mode);
+    const action =
+      act.chargePower !== undefined
+        ? chargedStrike(base, this.meleeSpec.light.push, act.chargePower)
+        : base;
+    const weak = action === FIST;
+    const staminaCost = act.staminaPaid ?? (weak ? MELEE.fist : this.attackCost.light);
+    const { targets, box, obstacles } = this.sweep(action, aim);
+    const precise = this.preciseStab;
+    const point = precise ? aim?.hit : undefined;
+    if (targets.length && !weak) this.corridor?.openFiringLane(mode, act.recoveryTotalMs);
+    const cost = targets.length || box ? action.hitCost : action.missCost;
+    this.knife = Math.max(0, this.knife - cost);
+    const p = this.corridor;
+    const yard = p?.yard;
+    const strike = yard?.beginStrike(staminaCost, cost);
+    const flights = new Map<number, number>();
+    if (p && yard) {
+      for (const hit of obstacles) {
+        const barrel = hit.box && yard.barrels.get(hit.box.bay);
+        if (barrel) flights.set(barrel.box.bay, yard.launch(p, barrel, this.livingEnemies, action.damage));
+      }
+    }
+    const events: ArenaEvent[] = targets.map(({ foe, distance }, i) => {
+      if (!i) return this.primaryStrike(foe, mode, action, distance, point);
+      const dealt = Math.min(
+        foe.hp,
+        this.healthDamage(Math.round(action.damage * action.pierceFalloff[i - 1]), foe),
+      );
+      foe.hp -= dealt;
+      foe.hitFlash = 1;
+      foe.recentHitMs = 240;
+      if (this.meleeFeatures.directionalImpact) {
+        foe.recentHitPart = 'body';
+        this.reactToStrike(foe, mode, action, action.pierceFalloff[i - 1]);
+      }
+      this.stats.damageDealt += dealt;
+      return {
+        kind: 'hit' as const,
+        enemyUid: foe.uid,
+        dmg: dealt,
+        label: '扫击 −' + dealt,
+        color: '#cbd5e1',
+        isQuickKnife: true,
+        meleeStopMs: action.hitstopMs,
+      };
+    });
+    if (strike) {
+      strike.hits = events.map((ev, i) => ({ name: targets[i].foe.spec.name, damage: ev.dmg ?? 0 }));
+    }
+    if (p) {
+      for (const { box: cover, angle } of obstacles) {
+        const metres = cover && flights.get(cover.bay);
+        let event: ArenaEvent;
+        if (cover && metres === undefined) {
+          const before = p.integrity(cover.bay);
+          event = this.strikeBox(cover.bay, weak ? 12 : mode === 'thrust' ? 65 : 40);
+          strike?.contacts.push({
+            name: p.solid(cover) ? '木箱' : '木箱破碎',
+            damage: before - p.integrity(cover.bay),
+          });
+        } else {
+          const label = cover ? '木桶' : '触墙';
+          event = { kind: 'hit', hitSource: 'wood', label, color: '#ffa362' };
+          strike?.contacts.push({ name: label, metres });
+        }
+        if (this.meleeFeatures.directionalImpact) {
+          event.meleeObstacle = { material: cover ? 'wood' : 'wall', angle: precise ? 0 : angle };
+        }
+        events.push({
+          ...event,
+          isQuickKnife: true,
+          meleeStopMs: this.meleeFeatures.useTrialSpecs ? 32 : action.hitstopMs,
+        });
+      }
+    }
+    if (!events.length) {
+      events.push({
+        kind: 'safe',
+        label: weak ? '挥空' : mode === 'thrust' ? '空刺' : '挥刀',
+        color: '#cbd5e1',
+        isQuickKnife: true,
+        sfx: mode === 'thrust' ? 'stab' : 'slash',
+      });
+    }
+    this.checkVictory();
+    return events;
+  }
+
+  requestReload(): boolean {
+    if (!this.isUnified) return this.canReload();
+    if (
+      this.paused ||
+      this.outcome ||
+      this.interaction ||
+      this.grabbedByUid ||
+      this.tactical?.guardHeld ||
+      this.playerAction.isReloading ||
+      this.playerAction.defenseLocked ||
+      this.playerAction.isSwitching ||
+      !this.canReload()
+    ) {
+      return false;
+    }
+    const w = this.activeWeapon;
+    const durationSec = this.halfReload.delete(this.activeSlot.key)
+      ? w.reloadTime / 2
+      : w.reloadTime;
+    this.playerAction.beginReload(w.id, Math.round(durationSec * 1000), this.elapsedMs);
+    return true;
+  }
+
+  interruptReload(reason = 'interrupt'): boolean {
+    if (!this.isUnified || !this.playerAction.isReloading) return false;
+    const snap = this.playerAction.snapshot();
+    if (
+      this.activeWeapon.linkedPart === 'ratchet' &&
+      snap.reloadDurationMs > 0 &&
+      snap.reloadRemainingMs <= snap.reloadDurationMs / 2
+    ) {
+      this.halfReload.add(this.activeSlot.key);
+    }
+    this.playerAction.interruptToIdle(reason, this.elapsedMs);
+    return true;
+  }
+
+  requestSlotSwitch(index: number, instant = false): boolean {
+    if (
+      this.interaction ||
+      this.outcome ||
+      index < 0 ||
+      index >= this.slots.length ||
+      (index === this.activeSlotIndex && !this.holstered)
+    ) {
+      return false;
+    }
+    if (!this.isUnified) {
+      return this.selectSlot(index) !== null;
+    }
+    if (this.playerAction.defenseLocked) {
+      this.playerAction.queueBuffer('slot_switch', this.elapsedMs, index);
+      return true;
+    }
+    this.cancelMeleeCharge();
+    if (this.playerAction.isReloading) this.interruptReload('slot_switch');
+    if (this.tactical?.guardHeld) this.releaseGuard();
+    this.playerAction.beginSlotSwitch(index, this.elapsedMs, instant);
+    if (instant) this.selectSlot(index);
+    return true;
+  }
+
+  commitUnifiedRangedFire(
+    weapon: FpsWeaponSpec,
+    pelletHits: readonly PelletHitInput[],
+    opts?: {
+      consumeResource?: boolean;
+      damageMult?: number;
+      apOverride?: boolean;
+      chillAdd?: number;
+      burn?: boolean;
+      shatter?: boolean;
+      focused?: boolean;
+      hitObject?: boolean;
+      allowBuffer?: boolean;
+    },
+  ): { fired: boolean; buffered: boolean; events: ArenaEvent[] } {
+    if (!this.isUnified) {
+      const before = this.stats.shotsFired;
+      const evs = this.fireWeapon(weapon, pelletHits, opts);
+      return { fired: this.stats.shotsFired !== before || opts?.consumeResource === false, buffered: false, events: evs };
+    }
+    if (this.paused || this.outcome || this.interaction || this.grabbedByUid) {
+      return { fired: false, buffered: false, events: [] };
+    }
+    if (this.playerAction.isReloading || this.playerAction.isSwitching || this.playerAction.defenseLocked) {
+      return { fired: false, buffered: false, events: [] };
+    }
+    if (this.playerAction.fireCooldownMs > 0) {
+      if (opts?.allowBuffer && !weapon.auto && this.playerAction.fireCooldownMs <= 120) {
+        this.playerAction.queueBuffer('ranged_fire', this.elapsedMs, undefined, 120);
+        return { fired: false, buffered: true, events: [] };
+      }
+      return { fired: false, buffered: false, events: [] };
+    }
+    const before = this.stats.shotsFired;
+    const evs = this.fireWeapon(weapon, pelletHits, opts);
+    const consumed = opts?.consumeResource ?? true;
+    const fired = consumed ? this.stats.shotsFired !== before : evs.length > 0;
+    if (fired) {
+      this.playerAction.commitRangedShot({
+        weaponId: weapon.id,
+        fireIntervalMs: 60000 / Math.max(1, weapon.rpm),
+        cycleDelayMs: Math.round(manualCycleDelay(weapon.id) * 1000),
+        simTimeMs: this.elapsedMs,
+      });
+    }
+    return { fired, buffered: false, events: evs };
+  }
+
+  requestGuard(): ArenaEvent | null {
+    if (!this.isUnified) return this.triggerGuard();
+    if (this.paused || this.outcome || this.grabbedByUid || this.interaction) return null;
+    if (this.defenseLocked) {
+      this.playerAction.queueBuffer('guard', this.elapsedMs, undefined, 80);
+      return null;
+    }
+    if (this.playerAction.isReloading) this.interruptReload('guard');
+    else if (
+      this.playerAction.phase === 'recovery_open' ||
+      this.playerAction.phase === 'cycle' ||
+      this.playerAction.phase === 'lower' ||
+      this.playerAction.phase === 'raise'
+    ) {
+      this.playerAction.interruptToIdle('guard', this.elapsedMs);
+    }
+    const ev = this.triggerGuard();
+    if (ev && (this.tactical?.guardHeld || this.guardRemainingMs > 0)) {
+      this.playerAction.enterGuard(this.elapsedMs);
+      this.timeline.record({
+        tick: Math.round(this.elapsedMs / FIXED_STEP_MS),
+        timeMs: this.elapsedMs,
+        actor: 'player',
+        channel: 'defense',
+        phase: 'guard',
+        stamina: Math.round(this.stamina),
+        detail: ev.label,
+      });
+    }
+    return ev;
+  }
+
+  private stepPlayerActionTick(stepMs: number, callbacks?: ArenaFrameCallbacks): void {
+    if (!this.isUnified) return;
+    this.playerAction.stepTick(stepMs, this.elapsedMs, {
+      onMeleeStrike: (act) => {
+        const sample = this.pendingMeleeAim ?? callbacks?.sampleMeleeAim?.();
+        this.pendingMeleeAim = undefined;
+        const evs = this.settleUnifiedMeleeStrike(act, sample);
+        if (evs.length) this.pendingFrameEvents.push(...evs);
+        callbacks?.onMeleeStrikeSettled?.(act, evs, sample);
+      },
+      onReloadComplete: () => {
+        const loaded = this.completeReload();
+        callbacks?.onReloadCompleted?.(loaded);
+      },
+      onSlotSwap: (slotIndex) => {
+        this.selectSlot(slotIndex);
+        callbacks?.onSlotSwapped?.(slotIndex);
+      },
+      onRangedCycleBeat: () => {
+        callbacks?.onRangedCycleBeat?.(this.activeWeapon.id);
+      },
+      onConsumeBuffer: (cmd: BufferedCommand) => {
+        if (cmd.kind === 'melee_light') {
+          return this.beginUnifiedMelee('light');
+        }
+        if (cmd.kind === 'quick_knife') {
+          return this.beginUnifiedMelee('quick_knife');
+        }
+        if (cmd.kind === 'guard') {
+          const ev = this.requestGuard();
+          if (ev) this.pendingFrameEvents.push(ev);
+          return !!ev;
+        }
+        if (cmd.kind === 'slot_switch' && cmd.slotIndex !== undefined) {
+          return this.requestSlotSwitch(cmd.slotIndex);
+        }
+        if (cmd.kind === 'reload') {
+          return this.requestReload();
+        }
+        if (cmd.kind === 'ranged_fire') {
+          return callbacks?.onBufferedRangedFire?.() ?? false;
+        }
+        return false;
+      },
+    });
+  }
+
+  /**
+   * Fixed-timestep frame driver (Glenn Fiedler accumulator, 10 ms ticks).
+   * Guarantees identical combat simulation across 30/60/120/144 FPS or jittery frames.
+   */
+  advanceFrame(rawFrameMs: number, callbacks?: ArenaFrameCallbacks): ArenaFrameResult {
+    if (this.paused || this.outcome) {
+      return {
+        steps: 0,
+        alpha: this.clock.alpha,
+        simTimeMs: this.clock.simTimeMs,
+        tickIndex: this.clock.tickIndex,
+        events: [],
+      };
+    }
+    const collected: ArenaEvent[] = [];
+    this.inFixedAdvance = true;
+    try {
+      const res = this.clock.advance(rawFrameMs, (tickIndex, stepMs, simTimeMs) => {
+        if (this.paused || this.outcome) return;
+        callbacks?.onBeforeTick?.(tickIndex, FIXED_STEP_SEC, simTimeMs);
+        this.stepPlayerActionTick(stepMs, callbacks);
+        if (this.pendingFrameEvents.length) {
+          collected.push(...this.pendingFrameEvents);
+          this.pendingFrameEvents.length = 0;
+        }
+        const stepEvs = this.step(FIXED_STEP_SEC, FIXED_STEP_SEC);
+        if (stepEvs.length) collected.push(...stepEvs);
+        if (this.pendingFrameEvents.length) {
+          collected.push(...this.pendingFrameEvents);
+          this.pendingFrameEvents.length = 0;
+        }
+      });
+      return { ...res, events: collected };
+    } finally {
+      this.inFixedAdvance = false;
+    }
   }
 
   get preciseStab() {
@@ -1383,10 +1960,13 @@ export class FpsArenaEngine {
   }
 
   private meleeReadyMs = 0;
-  get defenseLocked() { return this.elapsedMs < this.defenseReadyMs }
+  get defenseLocked() {
+    return this.isUnified ? this.playerAction.defenseLocked : this.elapsedMs < this.defenseReadyMs;
+  }
 
   // The cancellable part of recovery runs on arena time, even during local hitstop.
   get meleeReturnProgress() {
+    if (this.isUnified) return this.playerAction.meleeReturnProgress;
     if (this.defenseLocked) return 0;
     if (!this.recoveringMelee) return 1;
     return (this.elapsedMs - this.defenseReadyMs) / (this.meleeReadyMs - this.defenseReadyMs);
@@ -1404,7 +1984,9 @@ export class FpsArenaEngine {
     const part = this.preciseStab && sweep.targets.length ? aim?.hit?.part : undefined;
     return { action, ready, part, ...sweep };
   }
-  get recoveringMelee() { return this.elapsedMs < this.meleeReadyMs }
+  get recoveringMelee() {
+    return this.isUnified ? this.playerAction.isRecoveringMelee : this.elapsedMs < this.meleeReadyMs;
+  }
 
   private reactToStrike(target: ArenaEnemy, mode: 'light' | 'thrust', action: Strike, force = 1) {
     if (this.meleeFeatures.directionalImpact) {
@@ -1417,11 +1999,15 @@ export class FpsArenaEngine {
     const interrupted = target.chargeMs > 0 && !inLunge &&
       (mode === 'thrust' || (!target.spec.elite && (!this.meleeFeatures.useTrialSpecs || !target.winceGuardMs)));
     if (interrupted) {
-      target.chargeMs = 0;
-      target.defended = null;
-      target.tacticalAttack = undefined;
+      if (this.isUnified) {
+        transitionEnemyState(target, 'recovery', `melee_${mode}_interrupt`, this.timeline, this.elapsedMs, 520);
+      } else {
+        target.chargeMs = 0;
+        target.defended = null;
+        target.tacticalAttack = undefined;
+        target.aiState = 'recovery';
+      }
       target.recoveryMs = Math.max(target.recoveryMs ?? 0, 520);
-      target.aiState = 'recovery';
       this.stats.interrupts++;
     }
     if (target.hp > 0) {
@@ -1433,15 +2019,23 @@ export class FpsArenaEngine {
       if (target.stance <= 0 && target.downMs <= 0 && (target.proneMs ?? 0) <= 0) {
         target.downMs = 2800;
         target.staggerKind = 'face';
-        target.aiState = 'stagger';
+        if (this.isUnified) {
+          transitionEnemyState(target, 'stagger', 'melee_stance_break', this.timeline, this.elapsedMs, 2800);
+        } else {
+          target.aiState = 'stagger';
+          target.chargeMs = 0;
+          target.defended = null;
+        }
         if (!this.corridor) target.distance = Math.max(target.distance, 2.25);
         target.stance = target.spec.maxStance;
-        target.chargeMs = 0;
-        target.defended = null;
       } else if ((target.winceGuardMs ?? 0) <= 0 && !inLunge && (target.proneMs ?? 0) <= 0 && (target.getupMs ?? 0) <= 0 && target.downMs <= 0) {
         target.winceMs = 360;
         target.winceGuardMs = 950;
-        if (!interrupted) target.aiState = 'wince';
+        if (!interrupted) {
+          if (this.isUnified) {
+            transitionEnemyState(target, 'wince', 'melee_wince', this.timeline, this.elapsedMs, 360);
+          } else target.aiState = 'wince';
+        }
       }
     }
     return interrupted;
@@ -1538,6 +2132,9 @@ export class FpsArenaEngine {
     } else if (this.struggleCount < GRAB.presses) return null;
     if (this.interaction) {
       this.interaction = { kind: 'escape', foe, ms: 0, duration: 340, start: foe.visualDistance };
+      if (this.isUnified) this.playerAction.enterInteraction('escape', 340, this.elapsedMs);
+    } else if (this.isUnified) {
+      this.playerAction.exitInteraction(this.elapsedMs);
     }
     this.pushGrabber(foe);
     return { kind: 'safe', enemyUid: foe.uid, label: '挣脱', color: '#b5e7eb', strikeHeight: 'mid' };
@@ -1761,8 +2358,11 @@ export class FpsArenaEngine {
     }
     if (this.corridor && target) {
       // Keep the starting tool through recovery even if the hit consumes its last durability.
-      this.interaction = {kind: foe ? 'kick' : 'finish', foe: target, start: target.distance,
-        ms: 0, duration: foe ? 550 : 850, finish};
+      const kind = foe ? 'kick' : 'finish';
+      const duration = foe ? 550 : 850;
+      this.interaction = {kind, foe: target, start: target.distance,
+        ms: 0, duration, finish};
+      if (this.isUnified) this.playerAction.enterInteraction(kind, duration, this.elapsedMs);
       return null;
     }
     return this.applyExecution(foe, prone, finish);
@@ -2360,7 +2960,7 @@ export class FpsArenaEngine {
         foe.chill = Math.min(100, foe.chill + chillGain * (this.mutator?.chillAddMult ?? 1));
         if (foe.chill >= 100 && foe.frozenTimer <= 0) {
           foe.frozenTimer = 4.0;
-          cancelEnemyWindup(foe);
+          cancelEnemyWindup(foe, this.timeline, this.elapsedMs, 'frozen');
           events.push({
             kind: 'hit',
             enemyUid: foe.uid,
@@ -2382,10 +2982,14 @@ export class FpsArenaEngine {
       }
       const stoppedAttack = agg.interrupted && foe.chargeMs > 0;
       if (stoppedAttack) {
-        foe.chargeMs = 0;
-        foe.defended = null;
-        foe.tacticalAttack = undefined;
-        foe.glintFired = false;
+        if (this.isUnified) {
+          transitionEnemyState(foe, 'wince', 'ranged_interrupt', this.timeline, this.elapsedMs, 360);
+        } else {
+          foe.chargeMs = 0;
+          foe.defended = null;
+          foe.tacticalAttack = undefined;
+          foe.glintFired = false;
+        }
         foe.restMs = Math.max(foe.restMs, hasDisrupt ? 4600 : 2600);
         this.stats.interrupts++;
         if (hasDisrupt) {
@@ -2525,7 +3129,7 @@ export class FpsArenaEngine {
         triggeredWince = (foe.winceMs ?? 0) > 0;
       }
       if (this.tactical && (foe.downMs > 0 || foe.hp <= 0)) {
-        cancelEnemyWindup(foe);
+        cancelEnemyWindup(foe, this.timeline, this.elapsedMs, foe.hp <= 0 ? 'dead' : 'stagger');
         foe.winceMs = 0;
         foe.recoveryMs = 0;
         if (foe.hp > 0) foe.aiState = 'stagger';
@@ -2601,7 +3205,7 @@ export class FpsArenaEngine {
   triggerFlashbang(): ArenaEvent {
     this.blindMs = 3500;
     for (const foe of this.livingEnemies) {
-      cancelEnemyWindup(foe);
+      cancelEnemyWindup(foe, this.timeline, this.elapsedMs, 'flashbang');
       foe.restMs = Math.max(foe.restMs, 3500);
       foe.hp = Math.max(1, foe.hp - 10);
       foe.hitFlash = 1;
@@ -2871,6 +3475,19 @@ export class FpsArenaEngine {
     a.ms = Math.min(a.duration, a.ms + dtMs);
     const contact = a.kind === 'kick' ? EXECUTION_CONTACT_MS.kick : EXECUTION_CONTACT_MS.finish;
     if ((a.kind === 'kick' || a.kind === 'finish') && before < contact && a.ms >= contact) {
+      if (this.isUnified && this.playerAction.active?.kind === 'interaction' && !this.playerAction.active.settled) {
+        this.playerAction.active.settled = true;
+        this.timeline.record({
+          tick: Math.round(this.elapsedMs / FIXED_STEP_MS),
+          timeMs: this.elapsedMs,
+          actor: 'player',
+          channel: 'strike',
+          phase: 'interaction_contact',
+          actionId: this.playerAction.active.actionId,
+          settled: true,
+          detail: `${a.kind} contact`,
+        });
+      }
       const hit = this.applyExecution(a.kind === 'kick' ? a.foe : null, a.foe, a.finish);
       if (hit) events.push(hit);
     }
@@ -2883,6 +3500,7 @@ export class FpsArenaEngine {
     }
     if (a.ms >= a.duration) {
       this.interaction = undefined;
+      if (this.isUnified) this.playerAction.exitInteraction(this.elapsedMs);
       if (this.hp <= 0) this.outcome = 'defeated';
       this.checkVictory();
     }
@@ -2891,19 +3509,32 @@ export class FpsArenaEngine {
 
   step(dtSec: number, clockSec = dtSec): ArenaEvent[] {
     if (this.paused || this.outcome || dtSec <= 0) return [];
+    const preEvents: ArenaEvent[] = [];
+    if (this.isUnified && !this.inFixedAdvance) {
+      this.stepPlayerActionTick(dtSec * 1000);
+      if (this.pendingFrameEvents.length) {
+        preEvents.push(...this.pendingFrameEvents);
+        this.pendingFrameEvents.length = 0;
+      }
+      if (this.outcome) return preEvents;
+    }
     const p = this.corridor;
-    if (!p?.room) return this.stepCombat(dtSec);
+    if (!p?.room) {
+      const evs = this.stepCombat(dtSec);
+      return preEvents.length ? [...preEvents, ...evs] : evs;
+    }
     const from = p.z;
     const wasClear = p.cleared;
     const events = this.stepCombat(dtSec, clockSec * 1000);
+    const merged = preEvents.length ? [...preEvents, ...events] : events;
     // Damage, death and the last kill take precedence over both exit clocks.
-    if (p.yard || this.outcome || p.cleared !== wasClear || this.grabbedByUid) return events;
+    if (p.yard || this.outcome || p.cleared !== wasClear || this.grabbedByUid) return merged;
     const outcome = p.updateExit(from, clockSec * 1000);
     if (outcome) {
       this.outcome = outcome;
       this.pushLog(outcome === 'victory' ? '已通过房间' : '成功撤离走廊');
     }
-    return events;
+    return merged;
   }
 
   private stepCombat(dtSec: number, clockMs = dtSec * 1000): ArenaEvent[] {
@@ -3140,8 +3771,17 @@ export class FpsArenaEngine {
         }
         foe.chargeMs += dtMs;
         if (foe.chargeMs >= effWindupMs) {
+          const canSettle =
+            !this.isUnified ||
+            trySettleEnemyAttack(
+              foe,
+              this.timeline,
+              this.elapsedMs,
+              foe.spec.ranged ? 'axe_throw' : (foe.tacticalAttack?.name ?? 'melee_contact'),
+            );
           foe.chargeMs = 0;
           foe.glintFired = false;
+          if (!canSettle) continue;
           foe.restMs =
             foe.spec.restMs *
             (foe.spec.ranged ? (this.mutator?.throwerRestMult ?? 1) : 1) *
@@ -3269,15 +3909,35 @@ export class FpsArenaEngine {
         foe.defended = null;
         foe.glintFired = false;
         const chance = pursuit ? GRAB.retreatChance : GRAB.lateralChance;
-        if (grab && this.rng() < chance) {
-          if (pursuit) grab.pursuit = true;
-          foe.tacticalAttack = grab;
-        } else foe.tacticalAttack = planned;
+        const chosenAttack = grab && this.rng() < chance ? (pursuit ? { ...grab, pursuit: true } : grab) : planned;
         if (corridor) foe.turns = (foe.turns ?? 0) + 1;
         foe.attackIndex = (foe.attackIndex ?? 0) + 1;
+        if (this.isUnified) {
+          beginEnemyAttackWindup(
+            foe,
+            chosenAttack,
+            chosenAttack.windupMs ?? foe.spec.windupMs * (foe.enraged ? 0.72 : 1),
+            this.playerAction.allocateActionId(),
+            this.timeline,
+            this.elapsedMs,
+          );
+          continue;
+        }
+        foe.tacticalAttack = chosenAttack;
         foe.aiState = 'windup';
       }
-      foe.chargeMs = 10;
+      if (this.isUnified) {
+        beginEnemyAttackWindup(
+          foe,
+          undefined,
+          foe.spec.windupMs * (foe.enraged ? 0.72 : 1),
+          this.playerAction.allocateActionId(),
+          this.timeline,
+          this.elapsedMs,
+        );
+      } else {
+        foe.chargeMs = 10;
+      }
     }
 
     if (corridor && priorDepths) {
@@ -3629,6 +4289,7 @@ export class FpsArenaEngine {
     // A successful grab pins both hands until the struggle bar is full.
     if (this.tactical && attack?.isGrab) {
       if (this.corridor) this.interaction = {kind:'grab', foe, start:foe.distance, ms:0, duration:GRAB.latchMs};
+      if (this.isUnified) this.playerAction.enterInteraction('grab', GRAB.latchMs, this.elapsedMs);
       this.grabbedByUid = foe.uid;
       this.cancelMeleeCharge();
       this.grabTickMs = 0;
@@ -3705,7 +4366,9 @@ export class FpsArenaEngine {
 
   private checkVictory(): void {
     for (const foe of this.enemies) {
-      if (foe.hp <= 0 && (foe.chargeMs || foe.tacticalAttack)) cancelEnemyWindup(foe);
+      if (foe.hp <= 0 && (foe.chargeMs || foe.tacticalAttack)) {
+        cancelEnemyWindup(foe, this.timeline, this.elapsedMs, 'dead');
+      }
     }
     if (this.corridor?.yard || this.interaction) return;
     if (this.grabbedByUid && !this.enemies.some(e => e.uid === this.grabbedByUid && e.hp > 0)) this.clearGrab();

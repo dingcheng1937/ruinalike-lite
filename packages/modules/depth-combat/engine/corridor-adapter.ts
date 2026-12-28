@@ -46,6 +46,8 @@ export interface ArenaStart {
   meleeTrial?: boolean;
   meleeFeatures?: Readonly<MeleeFeatureFlags>;
   restrainedTorsoPush?: boolean;
+  actionModel?: import('./fps-arena-types.ts').ArenaActionModel;
+  recordTimeline?: boolean;
   hp: number;
   maxHp: number;
   knife: number;
@@ -61,6 +63,8 @@ export function startArena(input: ArenaStart) {
     usePlacedWeaponsOnly: true,
     tacticalMovement: true,
     restrainedTorsoPush: input.restrainedTorsoPush,
+    actionModel: input.actionModel,
+    recordTimeline: input.recordTimeline,
     initialHp: input.hp,
     maxHp: input.maxHp,
     initialKnife: input.knife,

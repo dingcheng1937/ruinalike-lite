@@ -6,6 +6,7 @@ import type { TacticalAttack, TacticalLane } from '../../../combat-core/tactical
 export type ArenaWaveKey = 'mixed' | 'near' | 'elite' | 'gauntlet';
 export type ArenaWeaponPack = 'rpd_case' | 're4_expanded' | 'v2_experimental' | 'grid_loadout';
 export type ArenaAmmoMode = 'pool' | 'grid';
+export type ArenaActionModel = 'legacy' | 'unified';
 
 export type CorridorMutatorId =
   | 'blackout'
@@ -194,6 +195,10 @@ export interface ArenaEnemy extends TargetStatusState {
   walkWeight?: number;
   burstTimerMs?: number;
   glintFired?: boolean;
+  actionStateMs?: number;
+  actionStateDurationMs?: number;
+  attackActionId?: number;
+  attackSettled?: boolean;
 }
 
 export interface ArenaEvent {
@@ -712,5 +717,7 @@ export interface FpsArenaOptions {
   usePlacedWeaponsOnly?: boolean;
   tacticalMovement?: boolean;
   restrainedTorsoPush?: boolean;
+  actionModel?: ArenaActionModel;
+  recordTimeline?: boolean;
   rng?: () => number;
 }

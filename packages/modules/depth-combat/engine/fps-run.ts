@@ -803,9 +803,13 @@ export class FpsRunController {
   }
 
   startCombat(
-    mode: 'run' | 'practice' | 'melee-trial' | 'melee-crowd' = 'run',
+    mode: 'run' | 'practice' | 'melee-trial' | 'melee-crowd' | 'action-drill' = 'run',
     practiceRoom?: CorridorRoomConfig,
     magazines?: Record<string, number>,
+    combatOpts?: {
+      actionModel?: import('./fps-arena-types.ts').ArenaActionModel;
+      recordTimeline?: boolean;
+    },
   ): FpsArenaEngine {
     if (this.phase !== 'prep') throw new Error('必须先整备才能开战');
     if (mode === 'run' && isFiniteCarry(this.board)) {
@@ -825,11 +829,17 @@ export class FpsRunController {
     const meleeFeatures =
       mode === 'melee-trial'
         ? FULL_MELEE_TRIAL_FLAGS
-        : mode === 'melee-crowd'
+        : mode === 'melee-crowd' || mode === 'action-drill'
           ? EXTRACTION_MELEE_FLAGS
           : mode === 'run' && this.isExtractionMode
             ? (this.customMeleeFeatures ?? EXTRACTION_MELEE_FLAGS)
             : NO_MELEE_FLAGS;
+    const actionModel =
+      combatOpts?.actionModel ??
+      (mode === 'action-drill' || (mode === 'run' && this.isExtractionMode)
+        ? 'unified'
+        : 'legacy');
+    const recordTimeline = combatOpts?.recordTimeline ?? mode === 'action-drill';
     const combat = startArena({
       grid: this.catalog,
       magazines,
@@ -845,6 +855,8 @@ export class FpsRunController {
       meleeTrial: mode === 'melee-trial',
       meleeFeatures: meleeFeatures === NO_MELEE_FLAGS ? undefined : meleeFeatures,
       restrainedTorsoPush: mode === 'run' && this.isExtractionMode,
+      actionModel,
+      recordTimeline,
       room: mode === 'run' ? extractionRoom : practiceRoom,
     });
     this.activeCombat = combat;

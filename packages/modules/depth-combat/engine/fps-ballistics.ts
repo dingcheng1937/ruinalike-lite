@@ -171,6 +171,22 @@ export function screenToWorld(
 }
 
 /**
+ * Pure logical spread radius (px), strictly independent of visual juice / reduced-motion options.
+ * Used by the unified action model so display settings can never alter hit distribution.
+ */
+export function computeLogicalSpread(
+  weapon: Pick<FpsWeaponSpec, 'hipSpread' | 'adsSpread' | 'hasLaser'>,
+  state: Pick<FpsAimState, 'adsProgress' | 'focusProgress' | 'bloom'> &
+    Partial<Pick<FpsAimState, 'focusSuspended' | 'strafing' | 'crouchProgress'>>,
+): number {
+  const focus = weapon.hasLaser ? Math.max(0.85, state.focusProgress) : state.focusProgress;
+  const adsBlend = state.focusSuspended ? 0 : state.adsProgress * (0.38 + 0.62 * easeOutCubic(focus));
+  const crouchMult = 1 - 0.25 * (state.crouchProgress ?? 0);
+  const baseSpread = (weapon.hipSpread * (1 - adsBlend) + weapon.adsSpread * adsBlend) * crouchMult;
+  return Math.max(0.2, baseSpread + (state.strafing ? 1.5 : 0) + state.bloom);
+}
+
+/**
  * Computes effective screen-space spread radius (px).
  * Incorporates RE4R dynamic focus: ADS starts wider and tightens to `adsSpread`
  * over `weapon.focusDuration` (laser sight accelerates focus dramatically).
@@ -179,7 +195,9 @@ export function computeEffectiveSpread(
   weapon: Pick<FpsWeaponSpec, 'hipSpread' | 'adsSpread' | 'hasLaser'>,
   state: Pick<FpsAimState, 'adsProgress' | 'focusProgress' | 'bloom'> & Partial<Pick<FpsAimState, 'focusSuspended' | 'strafing' | 'crouchProgress'>>,
   juice: Pick<FpsJuiceConfig, 'shakeScale'>,
+  logicOnly = false,
 ): number {
+  if (logicOnly) return computeLogicalSpread(weapon, state);
   const focus = weapon.hasLaser ? Math.max(0.85, state.focusProgress) : state.focusProgress;
   const adsBlend = state.focusSuspended ? 0 : state.adsProgress * (0.38 + 0.62 * easeOutCubic(focus));
   const crouchMult = 1 - 0.25 * (state.crouchProgress ?? 0);
@@ -402,9 +420,10 @@ export function applyRecoilImpulse(
   weapon: FpsWeaponSpec,
   juice: FpsJuiceConfig,
   rng: () => number = Math.random,
+  logicOnly = false,
 ): void {
   const crouchRecoilMult = 1 - 0.2 * (state.crouchProgress ?? 0);
-  const rScale = juice.shakeScale * (1 - state.adsProgress * 0.25) * crouchRecoilMult;
+  const rScale = (logicOnly ? 1 : juice.shakeScale) * (1 - state.adsProgress * 0.25) * crouchRecoilMult;
   state.recoilPitch -= weapon.recoilPitch * rScale;
   state.recoilYaw += (rng() - 0.5) * 2 * weapon.recoilYaw * rScale;
   state.bloom = Math.min(weapon.maxBloom, state.bloom + weapon.bloomPerShot * (1 - state.adsProgress * 0.35));
@@ -427,9 +446,11 @@ export function spectrumShotPoints(
   weapon: FpsWeaponSpec,
   state: FpsAimState,
   juice: FpsJuiceConfig,
+  rng: () => number = Math.random,
+  logicOnly = false,
 ): Array<{ sx: number; sy: number }> {
   return weapon.pellets > 1
-    ? samplePelletPoints(center, weapon, state, juice)
+    ? samplePelletPoints(center, weapon, state, juice, rng, logicOnly)
     : [{ sx: center.x, sy: center.y }];
 }
 
@@ -439,8 +460,9 @@ export function samplePelletPoints(
   state: Pick<FpsAimState, 'adsProgress' | 'focusProgress' | 'bloom'>,
   juice: Pick<FpsJuiceConfig, 'shakeScale'>,
   rng: () => number = Math.random,
+  logicOnly = false,
 ): Array<{ sx: number; sy: number }> {
-  const spread = computeEffectiveSpread(weapon, state, juice);
+  const spread = computeEffectiveSpread(weapon, state, juice, logicOnly);
   const count = Math.max(1, weapon.pellets);
   const out: Array<{ sx: number; sy: number }> = [];
   for (let i = 0; i < count; i++) {

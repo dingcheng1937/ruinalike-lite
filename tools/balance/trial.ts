@@ -206,7 +206,10 @@ function simulatePrologueCarryover(seed: number): PrologueCarryover {
         }
       }
     }
-    const arena = run.startCombat('run', undefined, prologueMagazines(run.board));
+    // The balance harness drives combat via legacy 60 Hz direct step().
+    const arena = run.startCombat('run', undefined, prologueMagazines(run.board), {
+      actionModel: 'legacy',
+    });
     lesson.selectWeapon(arena);
     if (enc === 0) {
       // Encounter 0 is unarmed fists before receiving the starter bags.
@@ -669,7 +672,10 @@ function fight(
       }),
     };
   }
-  const arena = run.startCombat('run', undefined, initialMagazines);
+  // The balance harness drives combat via legacy 60 Hz direct step().
+  const arena = run.startCombat('run', undefined, initialMagazines, {
+    actionModel: 'legacy',
+  });
   const before = inventory(run);
   const startHp = arena.hp;
   const enemies = arena.enemies.map((e) => ({

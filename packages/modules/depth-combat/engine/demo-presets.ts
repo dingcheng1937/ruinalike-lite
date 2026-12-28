@@ -16,6 +16,81 @@ export interface RangedDemoStation {
   wave: ArenaWaveDef;
 }
 
+/** Standardized Action-Overhaul Training Loadouts & Waves (shared across tests, comparison, and playtest). */
+export const ACTION_MELEE_LOADOUT: ReadonlyArray<
+  readonly [id: string, x: number, y: number, count?: number]
+> = [
+  ['combat_knife', 0, 0, 1],
+  ['steel_pipe', 1, 0, 1],
+  ['hand_axe', 4, 0, 1],
+  ['green_herb', 6, 0, 1],
+];
+
+export const ACTION_MELEE_SINGLE_WAVE: ArenaWaveDef = {
+  key: 'action_melee_single',
+  room: 'loading',
+  corridorRoom: 'wide_hall',
+  label: '单敌近战 · 距离、前摇与防反基准',
+  desc: '验证前摇→唯一接触帧→锁防/可取消后摇、蓄力重击、空格格挡精防与 F 反踢处决。',
+  props: [],
+  enemies: [{ spec: ROGUELITE_ENEMY_SPECS.infected, distance: 3.8 }],
+};
+
+export const ACTION_RANGED_LOADOUT: ReadonlyArray<
+  readonly [id: string, x: number, y: number, count?: number]
+> = [
+  ['sls_pistol', 0, 0, 1],
+  ['m870_shotgun', 2, 0, 1],
+  ['crossbow', 0, 2, 1],
+  ['bow', 3, 2, 1],
+  ['combat_knife', 5, 0, 1],
+  ['pistol_round', 6, 0, 10],
+  ['pistol_round', 6, 1, 10],
+  ['shell_round', 3, 3, 6],
+  ['bolt', 6, 2, 6],
+  ['arrow', 4, 3, 8],
+];
+
+export const ACTION_RANGED_SINGLE_WAVE: ArenaWaveDef = {
+  key: 'action_ranged_single',
+  room: 'corridor',
+  corridorRoom: 'narrow_corridor',
+  label: '单敌远程 · 瞄准、切枪、换弹与断斧基准',
+  desc: '验证单次输入、弹药守恒、切枪过渡、换弹及中断、凌空断斧与持枪 V 快击。',
+  props: [],
+  enemies: [{ spec: ROGUELITE_ENEMY_SPECS.thrower, distance: 7.4 }],
+};
+
+export const ACTION_MIXED_LOADOUT: ReadonlyArray<
+  readonly [id: string, x: number, y: number, count?: number]
+> = [
+  ['sls_pistol', 0, 0, 1],
+  ['crossbow', 2, 0, 1],
+  ['bow', 0, 2, 1],
+  ['hand_axe', 3, 2, 1],
+  ['combat_knife', 5, 0, 1],
+  ['pistol_round', 6, 0, 10],
+  ['pistol_round', 6, 1, 8],
+  ['bolt', 5, 2, 5],
+  ['piercer', 6, 2, 3],
+  ['arrow', 5, 3, 8],
+  ['green_herb', 6, 3, 1],
+];
+
+export const ACTION_MIXED_TRIO_WAVE: ArenaWaveDef = {
+  key: 'action_mixed_trio',
+  room: 'junction',
+  corridorRoom: 'junction',
+  label: '三敌混合遭遇 · 统一动作战斗验收',
+  desc: '2 名近战（感染者 + 猎杀者）与 1 名后排投掷手：检验持枪 V 快击开线、近远切枪、精防反踢与换弹打断。按 F3 开关实时动作时间线面板，按 T 重开。',
+  props: [],
+  enemies: [
+    { spec: ROGUELITE_ENEMY_SPECS.infected, distance: 4.2 },
+    { spec: ROGUELITE_ENEMY_SPECS.hunter, distance: 5.6 },
+    { spec: ROGUELITE_ENEMY_SPECS.thrower, distance: 8.6 },
+  ],
+};
+
 /** D3 弓、弩与枪械专项靶场配装（真实装备盘物品，跳过序章直接检视远程手感）。 */
 export const RANGED_DEMO_LOADOUT: ReadonlyArray<
   readonly [id: string, x: number, y: number, count?: number]
