@@ -467,7 +467,7 @@ export function spawnArenaEventFeedback(
   const noSway = !juice.sway;
 
   for (const ev of events) {
-    if (engine.meleeTrial && ev.dmg && ev.kind === 'parry') {
+    if (engine.meleeFeatures.directionalImpact && ev.dmg && ev.kind === 'parry') {
       opts.onDamageArc?.(ev.laneSide ?? 'center');
     } else if (ev.dmg && ev.kind !== 'hurt' && ev.kind !== 'block') {
       opts.onDamageDealt?.(ev.dmg);
@@ -887,8 +887,8 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
         industrial,
         // Keep tactical status feedback on the moving sprite, clear of the sight line.
         statusTint: !engine.corridor || e.hp <= 0 ? undefined :
-          engine.meleeTrial && e.chargeMs > 0 && e.smashBay === undefined ? '#ff8938' :
-          engine.meleeTrial && (e.downMs || e.stunMs) ? '#75c4c2' :
+          engine.meleeFeatures.directionalImpact && e.chargeMs > 0 && e.smashBay === undefined ? '#ff8938' :
+          engine.meleeFeatures.directionalImpact && (e.downMs || e.stunMs) ? '#75c4c2' :
           e.frozenTimer > 0 ? '#8fe8ff' :
           e.shieldHp > 0 && engine.blindMs <= 0 ? '#26afff' :
           e.burnTimer > 0 ? '#ff822e' :
@@ -1099,7 +1099,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     wrist = drawMeleeGrip(spriteCtx, width, height, engine.meleeSpec.kind, {
       guarding: !!engine.tactical?.guardHeld, charge: ctx.knifeThrustProgress ?? 0,
       restX: ctx.restX,
-      trial: engine.meleeTrial ? { fatigue: ctx.meleePose.fatigue ?? 0, crouchY: dy * 720 / height } : undefined,
+      trial: engine.meleeFeatures.fatigueGripPose ? { fatigue: ctx.meleePose.fatigue ?? 0, crouchY: dy * 720 / height } : undefined,
       deferCondition: !!ctx.worldHeight && spriteCtx !== overlayCtx,
       halfAngle: engine.meleeSpec[ctx.meleePose.heavy ? 'heavy' : 'light'].coneHalfAngleDeg,
       remaining: ctx.meleePose.remaining, heavy: ctx.meleePose.heavy,

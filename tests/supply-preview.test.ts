@@ -368,19 +368,30 @@ test('repair previews track the first unlocked unit across pages and cap the act
   assert.ok(board.tray.includes(iron) && !board.tray.includes(other));
 });
 
-test('the recipe book distinguishes locks, different pages, adjacency and missing ingredients', () => {
+test('the recipe book distinguishes locks and missing ingredients in directCraft, and page/adjacency in classic mode', () => {
   const { board, locks, iron } = secondRoom();
   const recipe = board.recipes.find((r) => r.id === 'craft_piercer')!;
   const reason = () => recipeObstacle(board, locks, recipe, formulas(board, locks), 0);
+  assert.equal(board.directCraft, true);
   assert.equal(reason(), '');
   locks.add(iron.uid);
   assert.match(reason(), /锁定/);
   locks.clear();
+  // In directCraft mode, separated positions and ground overflow items remain directly craftable.
+  iron.y = board.rows;
+  assert.equal(reason(), '');
+  iron.y = 0;
+  iron.x = 3;
+  assert.equal(reason(), '');
+  // Classic non-directCraft mode preserves page and edge-adjacency checks.
+  board.directCraft = false;
+  board.carryCols = undefined;
   iron.y = board.rows;
   assert.match(reason(), /同一页/);
   iron.y = 0;
   iron.x = 4;
   assert.match(reason(), /相邻/);
+  board.directCraft = true;
   board.tray.pop();
   assert.match(reason(), /缺少铁片/);
 });

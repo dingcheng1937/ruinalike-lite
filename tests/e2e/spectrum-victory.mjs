@@ -78,9 +78,20 @@ async function playExtraction(page, runDir, testCrossbow) {
     while ((await prevBtn.count()) > 0 && (await prevBtn.isEnabled())) {
       await prevBtn.click();
     }
-    const item = page.getByTestId('storage-grid').locator(`[data-item="${itemId}"]`).first();
+    let item = page.getByTestId('storage-grid').locator(`[data-item="${itemId}"]`).first();
     while (!(await item.count()) && (await nextBtn.count()) && (await nextBtn.isEnabled())) {
       await nextBtn.click();
+    }
+    if (!(await item.count())) {
+      const groundItem = page.getByTestId('kit-ground-tray').locator(`[data-item="${itemId}"]`).first();
+      assert.ok(await groundItem.count(), `missing stored ${itemId}`);
+      const uid = await groundItem.getAttribute('data-uid');
+      await groundItem.click();
+      await click('kit-pickup-ground');
+      if ((await page.getByTestId('grid-case-canvas').locator(`[data-uid="${uid}"]`).count()) === 1) {
+        return true;
+      }
+      item = page.getByTestId('storage-grid').locator(`[data-uid="${uid}"]`).first();
     }
     assert.ok(await item.count(), `missing stored ${itemId}`);
     const uid = await item.getAttribute('data-uid');

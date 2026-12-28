@@ -11,7 +11,12 @@ import { CORRIDOR_ROOMS, LEAVE_MS, RETREAT_MS, type CorridorRoomConfig, type Cor
 import { LOOK_SENSITIVITY, movementSnapshot } from '../../../../combat-core/corridor-movement';
 import { DrillView } from './drill-view';
 import { MeleeYard, STATIONS } from '../../engine/melee-yard';
-import { meleeTrialWave, TRIAL_LOADOUT } from '../../engine/melee-trial';
+import {
+  meleeCrowdWave,
+  meleeTrialWave,
+  STARTER_CROWD_LOADOUT,
+  TRIAL_LOADOUT,
+} from '../../engine/melee-trial';
 import MeleeYardHud from './MeleeYardHud.vue';
 import MovementHud from './MovementHud.vue';
 import CorridorLookHud from './CorridorLookHud.vue';
@@ -34,6 +39,12 @@ import {
 } from './spectrum-profile';
 import art from '@combat-art';
 import FieldKit from './FieldKit.vue';
+import {
+  carryCellsMax,
+  carryCellsUsed,
+  clearGroundLoot,
+  groundTray,
+} from '../../engine/field-kit';
 import PrologueCheckpoint from './PrologueCheckpoint.vue';
 import { FpsPrologue, PROLOGUE_SEED, prologueMagazines, rememberPrologueMagazines } from '../../engine/fps-prologue';
 import { consumePrologueKit, rememberUnplayedPrologue, restorePrologueKit, savePrologueKit, type PrologueMode } from './prologue-save';
@@ -216,7 +227,7 @@ const selectedRoom: CorridorRoomConfig | undefined = presentation?.room ?? props
 const rearCanvas = ref<HTMLCanvasElement>();
 const roomResult = ref('');
 
-const drillModes = ['1v1 博弈','快劈重劈','扑抓脱困','后排飞斧','三敌控场','最后一挡','部位拆解','四枪实战','双敌逼近','近战演武场','近战试验 · 单挑','近战试验 · 三敌'];
+const drillModes = ['1v1 博弈','快劈重劈','扑抓脱困','后排飞斧','三敌控场','最后一挡','部位拆解','四枪实战','双敌逼近','近战演武场','近战试验 · 单挑','近战试验 · 三敌','近战试验 · 群战'];
 const YARD = 9;
 let yard: MeleeYard | undefined;
 let drillView: DrillView | undefined;
@@ -233,7 +244,7 @@ function drillSnapshot(c: FpsArenaEngine) {
     yard: player.yard?.snapshot(c),
     melee: {
       stamina: c.stamina, max: c.maxStamina, charge: c.meleeCharge,
-      trial: c.meleeTrial && c.activeWeapon.paradigm === 'melee', exhausted: c.meleeExhausted,
+      trial: !!c.meleeFeatures.preciseKnifeAim && c.activeWeapon.paradigm === 'melee', exhausted: c.meleeExhausted,
       warning: c.meleeWarning, guard: !!c.tactical?.guardHeld,
       result: meleeResult && c.elapsedMs < meleeResult.until ? meleeResult.text : '',
     },
@@ -274,9 +285,21 @@ const FIREARMS_DRILL = 7;
 const drillMode = ref(0);
 const DUEL_DRILL = 10;
 const COMBO_DRILL = 11;
+const CROWD_DRILL = 12;
 const trial = computed(() => props.drill && !presentation &&
-  (drillMode.value === DUEL_DRILL || drillMode.value === COMBO_DRILL));
-const practiceRoom = computed(() => selectedRoom ?? (trial.value ? CORRIDOR_ROOMS.wide_hall : undefined));
+  (drillMode.value === DUEL_DRILL || drillMode.value === COMBO_DRILL || drillMode.value === CROWD_DRILL));
+const crowdCount = (): 4 | 6 =>
+  typeof location !== 'undefined' && new URLSearchParams(location.search).get('enemies') === '6' ? 6 : 4;
+const crowdFullLoadout = (): boolean =>
+  typeof location !== 'undefined' && new URLSearchParams(location.search).get('loadout') === 'full';
+const practiceRoom = computed(() =>
+  selectedRoom ??
+  (drillMode.value === CROWD_DRILL && crowdCount() === 6
+    ? CORRIDOR_ROOMS.junction
+    : trial.value
+      ? CORRIDOR_ROOMS.wide_hall
+      : undefined),
+);
 const partsResult = ref('');
 const previousPartsResult = ref('');
 
@@ -440,7 +463,7 @@ function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: numb
   if (!reducedMotion.matches) impactCamera.contact(events, swing);
   for (const ev of events) {
     if (ev.enemyUid && (ev.kind === 'parry' || ev.kind === 'block')) {
-      const label = c.meleeTrial && ev.dmg && c.unarmed ? ev.label : ev.kind === 'parry' ? '精防成功' : '格挡成功';
+      const label = c.meleeFeatures.directionalImpact && ev.dmg && c.unarmed ? ev.label : ev.kind === 'parry' ? '精防成功' : '格挡成功';
       meleeResult = { until: c.elapsedMs + 650, text: label };
     }
     if (ev.sfx) sfx.play(ev.sfx);
@@ -531,9 +554,12 @@ function startDrill(mode: number, station = 0, keep = false) {
     if (inst) run.board.placeFromTray(inst.uid, x, y, 0);
   };
   if (trial.value) {
-    for (const item of TRIAL_LOADOUT) put(...item);
+    const loadout =
+      mode === CROWD_DRILL && !crowdFullLoadout() ? STARTER_CROWD_LOADOUT : TRIAL_LOADOUT;
+    for (const item of loadout) put(...item);
     run.board.rebuildOccupancy();
-    run.nextWave = meleeTrialWave(mode === COMBO_DRILL);
+    run.nextWave =
+      mode === CROWD_DRILL ? meleeCrowdWave(crowdCount()) : meleeTrialWave(mode === COMBO_DRILL);
     startRunCombat();
     return;
   }
@@ -616,6 +642,7 @@ function finishLesson() {
 
 function startRunCombat(): void {
   if (lesson.value?.atLift) {
+    clearGroundLoot(run.board);
     atExit.value = true;
     return;
   }
@@ -646,7 +673,14 @@ function startRunCombat(): void {
   releaseCombatInputs();
   lastShot = null;
   const magazines = lesson.value || inherited.value ? prologueMagazines(run.board) : undefined;
-  const mode = trial.value ? 'melee-trial' : props.drill ? 'practice' : 'run';
+  const mode =
+    drillMode.value === CROWD_DRILL && trial.value
+      ? 'melee-crowd'
+      : trial.value
+        ? 'melee-trial'
+        : props.drill
+          ? 'practice'
+          : 'run';
   const combat = run.startCombat(mode, yard?.room ?? practiceRoom.value, magazines);
   lesson.value?.selectWeapon(combat);
   inherited.value = false;
@@ -891,7 +925,7 @@ function performKnifeAttack(c: FpsArenaEngine, mode: 'light' | 'thrust'): void {
   const action = c.meleeAction(mode);
   const punching = c.unarmed;
   const charge = c.meleeCharge;
-  const frames = c.meleeTrial ? computeWorldEnemies(c, !juice.sway) : undefined;
+  const frames = c.meleeFeatures.preciseKnifeAim ? computeWorldEnemies(c, !juice.sway) : undefined;
   const swing: TrialSwing | undefined = frames ? {
     tool: punching ? 'fist' : c.meleeSpec.kind, heavy: mode === 'thrust', frames,
   } : undefined;
@@ -915,7 +949,7 @@ function performKnifeAttack(c: FpsArenaEngine, mode: 'light' | 'thrust'): void {
 function canRaise(c: FpsArenaEngine): boolean {
   return rmbDown && !c.paused && !c.outcome && !aim.reloading && !c.grabbedByUid &&
     !c.corridor?.dodging && !c.tactical?.dashRemaining && !c.tactical?.guardHeld && !c.meleeCharge &&
-    !(c.meleeTrial && c.recoveringMelee) &&
+    !(c.meleeFeatures.manualHolsterOnly && c.recoveringMelee) &&
     knifeSlashTimer <= 0 && kickTimer <= 0 && c.activeSlot.kind !== 'heal' &&
     c.activeWeapon.paradigm !== 'melee';
 }
@@ -1565,7 +1599,7 @@ function tickFrame(now: number): void {
     const usePostFx = renderStyle.value !== 'realistic';
 
     const cv = fpsCanvasEl.value;
-    if (c.meleeTrial) {
+    if (c.meleeFeatures.fatigueGripPose) {
       const goal = c.meleeExhausted ? 1 : 0;
       const speed = rawDt / (goal ? .16 : .22);
       gripFatigue = reducedMotion.matches ? goal
@@ -1577,7 +1611,7 @@ function tickFrame(now: number): void {
       const rotation = impactCamera.step(frameDt, now,
         reducedMotion.matches || rmbDown || weaponRaised(c) || pauseCaseOpen.value);
       const {yaw,pitch,roll} = rotation;
-      const margin = c.meleeTrial ? Math.min(.09, .018 * Math.abs(yaw) + .012 * Math.abs(pitch) + .034 * Math.abs(roll)) : 0;
+      const margin = c.meleeFeatures.directionalImpact ? Math.min(.09, .018 * Math.abs(yaw) + .012 * Math.abs(pitch) + .034 * Math.abs(roll)) : 0;
       cv.style.transform = impactCamera.trauma > 0
         ? (margin ? 'scale(' + (1 + margin) + ') ' : '') +
           'perspective(100vh) rotateX('+pitch+'deg) rotateY('+yaw+'deg) rotateZ('+roll+'deg)'
@@ -1701,15 +1735,15 @@ const activeAmmoReadout = computed(() => {
     const durability = c.activeItem?.durability;
     let sub = pool ? `/ ${pool.reserve}` : '';
     if (durability === 0) {
-      sub = c.meleeTrial ? '数字键换武器 · V 徒手' : showFieldGuide ? '换武器 · 战后修理' : '换武器或撤退修理';
+      sub = c.meleeFeatures.manualHolsterOnly ? '数字键换武器 · V 徒手' : showFieldGuide ? '换武器 · 战后修理' : '换武器或撤退修理';
     } else if (w.drawSeconds) {
       const arrows = Math.min(durability ?? 0, (pool?.mag ?? 0) + (pool?.reserve ?? 0));
       const percent = showFieldGuide ? Math.floor(c.drawFraction * 100) : Math.round(c.drawFraction * 100);
-      sub = (showFieldGuide || c.meleeTrial) && !arrows
-        ? c.meleeTrial ? '无木箭 · 1–3 换近战' : '无木箭 · 按 V 近战'
+      sub = (showFieldGuide || c.meleeFeatures.manualHolsterOnly) && !arrows
+        ? c.meleeFeatures.manualHolsterOnly ? '无木箭 · 1–3 换近战' : '无木箭 · 按 V 近战'
         : `耐 ${durability ?? 0} · 可射 ${arrows} · 蓄力 ${percent}%`;
     } else if (w.id === 'crossbow') {
-      const empty = c.meleeTrial ? '无弩矢 · 1–3 换近战' : showFieldGuide ? '无弩矢 · 按 V 近战' : 'R 上弦';
+      const empty = c.meleeFeatures.manualHolsterOnly ? '无弩矢 · 1–3 换近战' : showFieldGuide ? '无弩矢 · 按 V 近战' : 'R 上弦';
       const status = aim.reloading
         ? `上弦 ${Math.round((1 - aim.reloadTimer / aim.reloadDuration) * 100)}%`
         : pool?.mag ? '已上弦' : pool?.reserve ? 'R 上弦' : empty;
@@ -2040,7 +2074,7 @@ function onKeyDown(e: KeyboardEvent): void {
     }
   } else if (e.code === 'KeyV') {
     e.preventDefault();
-    if (c.meleeTrial) {
+    if (c.meleeFeatures.manualHolsterOnly) {
       if (c.holsterWeapon()) {
         resetWeaponInput();
         rmbDown = false;
@@ -2236,6 +2270,9 @@ onMounted(() => {
         bags: kit.bags,
         storage: kit.tray.map(({id,x,y,rotation})=>({id,x,y,rotation})),
         tray: kit.tray.map(i => ({ id: i.id, count: i.count ?? 1 })),
+        ground: groundTray(kit).map(i => ({ id: i.id, count: i.count ?? 1 })),
+        carryUsed: carryCellsUsed(kit),
+        carryMax: carryCellsMax(kit),
         ammoInCase: boardAmmoSummary(kit),
         mutator: run.nextWave.mutator ?? null,
         renderStyle: renderStyle.value,
@@ -2292,6 +2329,7 @@ onMounted(() => {
               recoveringMelee: c.recoveringMelee,
               meleePercent:c.meleePercent,
               meleeTrial: c.meleeTrial,
+              meleeFeatures: c.meleeFeatures,
               holstered: c.holstered,
               exhausted: c.meleeExhausted, gripFatigue,
               drawTime: c.drawTime,
@@ -2412,7 +2450,7 @@ onMounted(() => {
       ['melee', 1], ['grab', 2], ['loading', LOADING_DRILL], ['firearms', FIREARMS_DRILL],
       ['parts', PARTS_DRILL], ['last-guard', LAST_GUARD_DRILL],
       ['axe', 3], ['squad', 4], ['yard', YARD],
-      ['duel', DUEL_DRILL], ['combo', COMBO_DRILL],
+      ['duel', DUEL_DRILL], ['combo', COMBO_DRILL], ['crowd', CROWD_DRILL],
     ]);
     startDrill(location.pathname === '/melee-range' ? YARD : modes.get(drill ?? '') ?? 0);
   }
@@ -2506,12 +2544,14 @@ onUnmounted(() => {
         :yard="!!drillHud.yard" :mode="mouseMode" :yaw="drillHud.position.yaw" @capture="pointer.capture">
         <template v-if="trial" #briefing>
           <div class="fr-briefing fr-trial-intro" data-testid="trial-briefing">
-            <small>近战试验　/　{{ drillMode === DUEL_DRILL ? '01　单挑' : '02　三敌' }}</small>
-            <h2>{{ drillMode === DUEL_DRILL ? '瞄准露出的部位' : '打散前排，射击投斧手' }}</h2>
+            <small>近战试验　/　{{ drillMode === DUEL_DRILL ? '01　单挑' : drillMode === COMBO_DRILL ? '02　三敌' : '03　群战开线' }}</small>
+            <h2>{{ drillMode === DUEL_DRILL ? '瞄准露出的部位' : drillMode === COMBO_DRILL ? '打散前排，射击投斧手' : '持枪按 V 开线，拔除后排' }}</h2>
             <p v-if="drillMode === DUEL_DRILL">走近敌人。眼睛亮成金色双刃时，左键轻击，或按住右键蓄力后松开。橙色表示障碍挡刀。</p>
+            <p v-else-if="drillMode === CROWD_DRILL">持手枪或弩时直接按 V 快击刺断前排，趁群敌暂缓合围向侧翼移动并右键举枪点射后排；或空格精防接 F 反踢争取更长窗口。</p>
             <p v-else>近战命中后，按 A 或 D 侧移，切到手枪或弩。按住右键瞄准，左键射击。空格精防后按 F 反踢，能争取更长时间。</p>
             <b><span v-for="(item, i) in trialBelt" :key="i">{{ i + 1 }} {{ item.label }}</span></b>
-            <p>V 收起武器，左键出拳。按数字键重新装备。T 重练。</p>
+            <p v-if="drillMode === CROWD_DRILL">保留正式 V 近战快击与 36 耐久初期小刀。T 重练。</p>
+            <p v-else>V 收起武器，左键出拳。按数字键重新装备。T 重练。</p>
           </div>
         </template>
         <template v-else-if="lesson" #briefing>
@@ -2669,7 +2709,9 @@ onUnmounted(() => {
           <p v-if="showFieldGuide" class="fr-essentials">
             WASD 移动，Shift + WASD 闪避。扑抓时按 E 蹲避，被抓后连按 F 挣脱。精防后按 F 反踢，靠近倒地敌人再按 F 处决。
           </p>
-          <p v-if="trial" class="fr-essentials">左键轻击 · 右键蓄力 · 空格精防后按 F 反踢 · V 收起武器 · 数字键取出 · T 重练</p>
+          <p v-if="trial" class="fr-essentials">
+            {{ drillMode === CROWD_DRILL ? '持枪按 V 近战快击 · 左键开火/轻击 · 右键举枪/蓄力 · 空格精防接 F 反踢 · T 重练' : '左键轻击 · 右键蓄力 · 空格精防后按 F 反踢 · V 收起武器 · 数字键取出 · T 重练' }}
+          </p>
           <component :is="showFieldGuide || trial ? 'details' : 'div'" :class="showFieldGuide || trial ? 'fr-field-help' : 'fr-inline-help'">
             <summary v-if="showFieldGuide || trial">查看完整操作说明</summary>
             <p v-if="presentation" class="fr-desc">鼠标转头，Q 回正，G 切换精度，T 重开。数字键换武器。清场后越过前方或后方的线并停留 {{ LEAVE_MS / 1000 }} 秒。</p>

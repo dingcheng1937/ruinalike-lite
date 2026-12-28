@@ -5,17 +5,24 @@ import { commitKitDrop, planKitDrop, type KitDrop } from '../../engine/kit-swap'
 import { prologueTask } from '../../engine/fps-prologue';
 import { shapeGeometry } from '../../../../shared/case/engine/shape';
 import {
+  carryCellsMax,
+  carryCellsUsed,
   combineKit,
+  discardToGround,
   formulas,
+  groundTray,
+  isFiniteCarry,
   kitBonus,
   kitEntries,
   kitRecipes,
   moveKit,
   organizeLoot,
+  pickupFromGround,
   planCombineKit,
   planKitRepair,
   storagePage,
   storagePages,
+  storeColsForPage,
   transferKit,
   type Formula,
   type Zone,
@@ -62,12 +69,23 @@ function followTask() {
   if (step?.item) return transfer(step.item);
   const recipe = recipes.value.find(f => f.id === step?.recipe);
   if (recipe) return craft(recipe);
-  message.value = '请先解除材料锁定，检查配方和相邻位置，或重试本段。';
+  message.value = board.value.directCraft
+    ? '请先解除材料锁定，或重试本段。'
+    : '请先解除材料锁定，检查配方和相邻位置，或重试本段。';
 }
 const zones: Zone[] = ['gear', 'store'];
 const page = ref(0);
 const chain = shallowRef<KitDrop>();
-const pages = computed(() => Math.max(storagePages(board.value), storagePages(run.board)));
+const finiteCarry = computed(() => isFiniteCarry(board.value));
+const storeCols = computed(() => storeColsForPage(board.value, page.value));
+function zoneCols(z: Zone): number {
+  return z === 'store' ? storeCols.value : board.value.cols;
+}
+const pages = computed(() =>
+  finiteCarry.value ? 1 : Math.max(storagePages(board.value), storagePages(run.board)),
+);
+const groundItems = computed(() => groundTray(board.value));
+const groundValue = computed(() => groundItems.value.reduce((s, i) => s + itemVal(i), 0));
 const selected = ref('');
 const locked = ref(run.lockedIngredients);
 const message = ref('');
@@ -92,7 +110,7 @@ function takeStashToBag(stashUid: string) {
   }
   reloadMeta();
   const stack = board.value.tray.find((i) => i.uid === res.uid);
-  if (stack) page.value = storagePage(board.value, stack);
+  if (stack && !finiteCarry.value) page.value = storagePage(board.value, stack);
   refresh(`已从局外仓库取出「${entry.name}」×${entry.count}，出发时扣除`);
 }
 function stowSelectedToStash() {
@@ -173,8 +191,11 @@ const entries = computed(() => ({
   store: board.value.tray.filter((i) => storagePage(board.value, i) === page.value),
 }));
 const current = computed(() =>
-  [...entries.value.gear, ...entries.value.store].find((i) => i.uid === selected.value),
+  [...entries.value.gear, ...entries.value.store, ...groundItems.value].find(
+    (i) => i.uid === selected.value,
+  ),
 );
+const onGround = computed(() => groundItems.value.some((i) => i.uid === selected.value));
 const stashReturn = computed(() => {
   if (!showMetaDrawerBtn.value || !current.value) return;
   if (locked.value.has(current.value.uid)) return { ok: false as const, reason: '已锁定保护' };
@@ -192,13 +213,16 @@ function inspectDepartureItem(item?: CaseInstance) {
     panel.value = 'recipes';
     return;
   }
-  if (board.value.tray.includes(item)) goPage(storagePage(board.value, item));
+  if (board.value.tray.includes(item) && !finiteCarry.value) goPage(storagePage(board.value, item));
   select(item);
 }
 const diag = computed(() => diagnoseCaseAttachments(board.value));
 const recipes = computed(() =>
   formulas(board.value, locked.value).filter(
-    (f) => f.zone === 'gear' || storagePage(board.value, f.input[0]) === page.value,
+    (f) =>
+      board.value.directCraft ||
+      f.zone === 'gear' ||
+      storagePage(board.value, f.input[0]) === page.value,
   ),
 );
 const matches = computed(() => recipes.value.filter((f) => f.input.some((i) => i.uid === selected.value)));
@@ -301,14 +325,20 @@ const craftPreview = computed(() => {
   if (!plan.ok) {
     return {
       formula: f,
+      zone: f.zone,
       bad: true,
       spot: f.input[0],
       detail: `${plan.error}（材料不扣除）` + (showSupplyHints ? '' : ' · ' + cost),
     };
   }
-  const effect = describeOutcome(plan.layout, plan.output, f.zone, false) || def(plan.output).description;
+  const spotZone: Zone =
+    plan.layout.placed.includes(plan.output) || plan.layout.bags.includes(plan.output)
+      ? 'gear'
+      : 'store';
+  const effect = describeOutcome(plan.layout, plan.output, spotZone, false) || def(plan.output).description;
   return {
     formula: f,
+    zone: spotZone,
     bad: false,
     spot: plan.output,
     detail: showSupplyHints
@@ -341,8 +371,10 @@ const help = computed(() => {
   if (!i && run.isExtractionMode && run.stageIndex === 0 && !ready.value) {
     if (!board.value.bags.length) return '双击主背包里的基础包，展开装备栏的可用格，再放入武器和弹药。';
     return canQuickCraftStarter.value
-      ? '点上方「一键制成并装备弓刀」，或打开「合成图鉴」自己制作。双击武器和木箭放入装备栏。'
-      : '双击武器和弹药放入装备栏。打开「合成图鉴」可查看材料和摆放要求。';
+      ? '点上方「一键制成并装备弓刀」，或打开「合成图鉴」直接制作。双击武器和木箭放入装备栏。'
+      : board.value.directCraft
+        ? '双击武器和弹药放入装备栏。打开「合成图鉴」可一键合成所需装备。'
+        : '双击武器和弹药放入装备栏。打开「合成图鉴」可查看材料和摆放要求。';
   }
   if (!i && run.milestoneNote) return run.milestoneNote;
   if (!i && showSupplyHints && run.stageIndex === 1) {
@@ -388,7 +420,7 @@ function bonus(i: CaseInstance) {
 function refresh(text = '') {
   hoveredRecipe.value = undefined;
   triggerRef(board);
-  page.value = Math.min(page.value, pages.value - 1);
+  page.value = finiteCarry.value ? 0 : Math.min(page.value, pages.value - 1);
   message.value = text;
   emit('change');
 }
@@ -400,7 +432,7 @@ function select(i: CaseInstance) {
 }
 function goPage(n: number) {
   hoveredRecipe.value = undefined;
-  page.value = n;
+  page.value = finiteCarry.value ? 0 : n;
   selected.value = '';
   message.value = '';
 }
@@ -413,11 +445,35 @@ function toggleLock() {
 }
 function transfer(i: CaseInstance) {
   if (drag.value) return;
+  const wasOnGround = groundItems.value.some((t) => t.uid === i.uid);
   select(i);
   const err = transferKit(board.value, i.uid);
   const stored = board.value.tray.find((t) => t.uid === i.uid);
-  if (stored) page.value = storagePage(board.value, stored);
-  refresh(err || (stored ? '已收回主背包' : '已放入装备栏'));
+  const spilled = !!stored && finiteCarry.value && storagePage(board.value, stored) >= 1;
+  if (stored && !finiteCarry.value) page.value = storagePage(board.value, stored);
+  refresh(
+    err ||
+      (spilled
+        ? '主背包已满，已移至地面暂存（出发将舍弃）'
+        : stored
+          ? wasOnGround
+            ? '已装回主背包'
+            : '已收回主背包'
+          : '已放入装备栏'),
+  );
+}
+function discardSelectedToGround() {
+  if (!current.value) return;
+  const label = name(current.value);
+  const err = discardToGround(board.value, current.value.uid, locked.value);
+  refresh(err || `已将「${label}」移至地面暂存（出发将舍弃）`);
+}
+function pickupGroundItem(i: CaseInstance) {
+  if (drag.value) return;
+  select(i);
+  const label = name(i);
+  const err = pickupFromGround(board.value, i.uid);
+  refresh(err || `已将「${label}」装回随身空间`);
 }
 function craft(f: Formula) {
   const error = props.onRecipe?props.onRecipe(f):combineKit(board.value, f, locked.value);
@@ -494,7 +550,8 @@ const target = computed(() => {
   for (const z of zones) {
     const rect = grids[z]!.getBoundingClientRect();
     if (d.px < rect.left || d.py < rect.top || d.px >= rect.right || d.py >= rect.bottom) continue;
-    const x = Math.floor(((d.px - rect.left) * board.value.cols) / rect.width) - d.gx;
+    const cols = zoneCols(z);
+    const x = Math.floor(((d.px - rect.left) * cols) / rect.width) - d.gx;
     const y = Math.floor(((d.py - rect.top) * board.value.rows) / rect.height) - d.gy;
     const spot = {
       ...d.item,
@@ -548,7 +605,8 @@ function begin(e: PointerEvent, i: CaseInstance, z: Zone) {
   startPage = page.value;
   select(i);
   const rect = grids[z]!.getBoundingClientRect();
-  const gx = Math.floor(((e.clientX - rect.left) * board.value.cols) / rect.width) - i.x;
+  const cols = zoneCols(z);
+  const gx = Math.floor(((e.clientX - rect.left) * cols) / rect.width) - i.x;
   const gy = Math.floor(((e.clientY - rect.top) * board.value.rows) / rect.height) - (i.y % board.value.rows);
   drag.value = {
     item: i,
@@ -567,7 +625,7 @@ function begin(e: PointerEvent, i: CaseInstance, z: Zone) {
 const floating = computed(() => {
   const d = drag.value;
   if (!d) return {};
-  const cell = grids[d.zone]!.getBoundingClientRect().width / board.value.cols;
+  const cell = grids[d.zone]!.getBoundingClientRect().width / zoneCols(d.zone);
   const { width, height } = board.value.getPreviewSize(d.item.id, d.rotation);
   return {
     left: d.px - (d.gx + 0.5) * cell + 'px',
@@ -601,6 +659,8 @@ function continueSwap(plan: KitDrop, d: Drag) {
       items: run.board.itemsById,
       initialLoadout: { placed: [], tray: [] },
     });
+    board.value.carryCols = run.board.carryCols;
+    board.value.directCraft = run.board.directCraft;
   }
   board.value.restoreLayout(plan.layout);
   triggerRef(board);
@@ -658,7 +718,7 @@ function rotate() {
     [d.gx, d.gy] = [h - 1 - d.gy, d.gx];
     d.rotation = (d.rotation + 1) % 4;
     d.active = true;
-  } else if (current.value) {
+  } else if (current.value && !onGround.value) {
     const i = current.value;
     refresh(moveKit(board.value, i.uid, inventory.value ? 'store' : 'gear', i.x, i.y, (i.rotation + 1) % 4));
   }
@@ -785,23 +845,38 @@ defineExpose({
         </button>
         <span class="push">#{{ run.seed }}</span>
       </nav>
-      <div class="boards" :inert="blocked">
+      <div class="boards" :class="{ 'finite-carry': finiteCarry }" :inert="blocked">
         <article v-for="z in zones" :key="z" :class="z">
           <div class="label">
             <h3>{{ z === 'gear' ? '装备栏' : '主背包' }}</h3>
-            <small>{{ z === 'gear' ? '随身出战' : '仅收纳' }}</small>
+            <small>{{
+              z === 'gear' ? '随身出战' : finiteCarry ? '限带 4×4 · 满格溢出落地' : '仅收纳'
+            }}</small>
             <span class="push"></span>
-            <template v-if="z === 'store' && pages > 1">
+            <template v-if="z === 'store' && !finiteCarry && pages > 1">
               <button :disabled="page === 0" @click="goPage(page - 1)">‹</button>{{ page + 1 }} / {{ pages }}
               <button :disabled="page >= pages - 1" @click="goPage(page + 1)">›</button>
             </template>
             <b
+              :class="{
+                'is-full':
+                  z === 'store' && finiteCarry && carryCellsUsed(board) >= carryCellsMax(board),
+              }"
               >{{
                 z === 'gear'
                   ? board.getOccupiedCount()
-                  : entries.store.reduce((sum, i) => sum + board.cells(i).length, 0)
+                  : finiteCarry
+                    ? carryCellsUsed(board)
+                    : entries.store.reduce((sum, i) => sum + board.cells(i).length, 0)
               }}
-              / {{ z === 'gear' ? board.getUnlockedCount() : board.cols * board.rows }}</b
+              /
+              {{
+                z === 'gear'
+                  ? board.getUnlockedCount()
+                  : finiteCarry
+                    ? carryCellsMax(board)
+                    : board.cols * board.rows
+              }}</b
             >
           </div>
           <div
@@ -814,7 +889,7 @@ defineExpose({
                 if (el) grids[z] = el as HTMLElement;
               }
             "
-            :style="{ '--cols': board.cols, '--rows': board.rows }"
+            :style="{ '--cols': zoneCols(z), '--rows': board.rows }"
             @pointerdown.self="
               selected = '';
               message = '';
@@ -905,7 +980,7 @@ defineExpose({
                   .filter(
                     (c) =>
                       c.x >= 0 &&
-                      c.x < board.cols &&
+                      c.x < zoneCols(z) &&
                       c.y >= (z === 'gear' ? 0 : page * board.rows) &&
                       c.y < (z === 'gear' ? board.rows : (page + 1) * board.rows),
                   )"
@@ -915,14 +990,14 @@ defineExpose({
                 :style="{ gridColumn: c.x + 1, gridRow: (c.y % board.rows) + 1 }"
               ></div>
             </template>
-            <template v-else-if="craftPreview && !panel && craftPreview.formula.zone === z">
+            <template v-else-if="craftPreview && !panel && craftPreview.zone === z">
               <div
                 v-for="c in board
                   .cells(craftPreview.spot)
                   .filter(
                     (c) =>
                       c.x >= 0 &&
-                      c.x < board.cols &&
+                      c.x < zoneCols(z) &&
                       c.y >= (z === 'gear' ? 0 : page * board.rows) &&
                       c.y < (z === 'gear' ? board.rows : (page + 1) * board.rows),
                   )"
@@ -945,8 +1020,54 @@ defineExpose({
               bonusList || '拖动包柄移动整包 · 拖动图标移动单件'
             }}
           </div>
-          <div v-else class="legend">双击快速转移　·　R / 右键旋转　·　Esc 取消</div>
+          <div v-else class="legend">
+            {{
+              finiteCarry
+                ? '双击快速转移　·　可选中物品丢到地面腾格　·　Ctrl Z 撤销'
+                : '双击快速转移　·　R / 右键旋转　·　Esc 取消'
+            }}
+          </div>
         </article>
+      </div>
+      <div
+        v-if="finiteCarry && groundItems.length"
+        class="ground-tray"
+        data-testid="kit-ground-tray"
+        :inert="blocked || carrying"
+      >
+        <div class="ground-head">
+          <b>地面暂存 · {{ groundItems.length }} 件</b>
+          <small
+            >主背包限 4×4（16 格）；地面物品不可黑市抵扣或撤离折算，出发将永久舍弃（共
+            ◆{{ groundValue }}）</small
+          >
+        </div>
+        <div class="ground-list">
+          <div
+            v-for="g in groundItems"
+            :key="g.uid"
+            class="ground-chip"
+            :class="{ chosen: selected === g.uid, ready: relevant.has(g.uid) }"
+            :data-item="g.id"
+            :data-uid="g.uid"
+            @click="select(g)"
+            @dblclick="pickupGroundItem(g)"
+          >
+            <img :src="def(g).icon" alt="" draggable="false" />
+            <span
+              >{{ name(g) }}<template v-if="(g.count ?? 1) > 1"> ×{{ g.count }}</template></span
+            >
+            <u v-if="!(run.isExtractionMode && run.stageIndex === 0)">◆{{ itemVal(g) }}</u>
+            <button
+              type="button"
+              class="ground-pick"
+              :data-testid="'kit-ground-pick-' + g.id"
+              @click.stop="pickupGroundItem(g)"
+            >
+              装回
+            </button>
+          </div>
+        </div>
       </div>
       <div v-if="drag?.active" class="inspect swapping" data-testid="kit-swap-preview">
         <div class="summary">
@@ -971,10 +1092,21 @@ defineExpose({
           <p data-testid="kit-item-hint" :class="{ invalid: craftPreview?.bad }">{{ help }}</p>
         </div>
         <div v-if="current" class="ops">
-          <button @click="transfer(current)" :data-testid="inventory ? 'run-equip' : 'run-stow'">
-            {{ inventory ? '放入装备栏' : '收回主背包' }}
+          <button
+            @click="onGround ? pickupGroundItem(current) : transfer(current)"
+            :data-testid="onGround ? 'kit-pickup-ground' : inventory ? 'run-equip' : 'run-stow'"
+          >
+            {{ onGround ? '装回背包' : inventory ? '放入装备栏' : '收回主背包' }}
           </button>
-          <button @click="rotate">旋转</button>
+          <button v-if="!onGround" @click="rotate">旋转</button>
+          <button
+            v-if="finiteCarry && !custom && !isBag(current) && !onGround"
+            :disabled="locked.has(selected)"
+            data-testid="kit-discard-ground"
+            @click="discardSelectedToGround"
+          >
+            丢到地面
+          </button>
           <button @click="toggleLock">{{ locked.has(selected) ? '解除锁定' : '锁定合成' }}</button>
           <button
             v-if="currentRepairInfo"
@@ -1044,7 +1176,23 @@ defineExpose({
           :disabled="(!custom && !ready) || !!drag || blocked || !!task"
           @click="depart"
         >
-          {{ task ? '请完成当前目标' : blocked?'先选补给':ready ? (lesson === 4 ? '进入升降梯　→' : '出发迎战　→') : custom?'徒手出战　→':'请装备武器' }}
+          {{
+            task
+              ? '请完成当前目标'
+              : blocked
+                ? '先选补给'
+                : ready
+                  ? lesson === 4
+                    ? groundItems.length
+                      ? `舍弃地面 ${groundItems.length} 件并进梯　→`
+                      : '进入升降梯　→'
+                    : groundItems.length
+                      ? `舍弃地面 ${groundItems.length} 件出发　→`
+                      : '出发迎战　→'
+                  : custom
+                    ? '徒手出战　→'
+                    : '请装备武器'
+          }}
         </button>
       </footer>
     </div>
@@ -1075,7 +1223,9 @@ defineExpose({
             {{
               craftPreview
                 ? (showSupplyHints ? craftHeadline : def(craftPreview.formula.result).name) + ' · ' + craftPreview.detail
-                : '在同一网格内让材料贴边相邻。锁定的物品不参与合成。悬停合成键可预览消耗与收益。'
+                : board.directCraft
+                  ? '材料齐备即可直接合成（无需挪动贴边）。锁定的物品不参与消耗，悬停可预览材料竞争与余量。'
+                  : '在同一网格内让材料贴边相邻。锁定的物品不参与合成。悬停合成键可预览消耗与收益。'
             }}
           </p>
           <div class="recipe" v-for="r in recipeIndex" :key="r.id">

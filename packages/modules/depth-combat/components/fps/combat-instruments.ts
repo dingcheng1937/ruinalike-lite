@@ -181,7 +181,7 @@ function drawBladeEye(c: Ink, engine: FpsArenaEngine, width: number, height: num
 
 export function drawMeleeSight(c: Ink, engine: FpsArenaEngine, width: number, height: number, aim?: MeleeAim) {
   const preview = engine.meleePreview(aim);
-  if (engine.meleeTrial) return drawBladeEye(c, engine, width, height, preview);
+  if (engine.meleeFeatures.preciseKnifeAim) return drawBladeEye(c, engine, width, height, preview);
   const { action, targets, obstacles, ready } = preview;
   const stab = action.coneHalfAngleDeg < 10;
   const charged = !!engine.meleeCharge;

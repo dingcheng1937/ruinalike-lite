@@ -270,6 +270,39 @@ export async function exerciseMeleeTrial(page, { open, ready, step }) {
   c = await frame();
   assert.ok(!c.meleeTrial && !c.holstered && c.knifeSlashTimer > 0);
   assert.equal(c.activeWeaponId, 'sls_pistol');
+
+  // Stage 1 crowd drill (?drill=crowd): 4 enemies, 36-durability knife + 4-round pistol,
+  // preserving formal V quick-melee while holding sls_pistol to open a sidestep firing lane.
+  await open('?drill=crowd');
+  await ready();
+  await frame();
+  await lockMouse(page);
+  c = await frame();
+  assert.equal(c.enemies.length, 4);
+  assert.deepEqual(c.slots, ['simple_knife', 'sls_pistol', 'crossbow', 'bow', 'heal']);
+  await press('2');
+  c = await walk('w', 1150);
+  assert.equal(c.activeWeaponId, 'sls_pistol');
+  assert.equal(c.ammo.mag + c.ammo.reserve, 4);
+  const crowdFront = c.enemies[0];
+  const crowdRear = c.enemies.find(e => e.ranged);
+  await focus(crowdFront.uid, 'body', 2);
+  await press('v');
+  c = await frame(80);
+  assert.equal(c.holstered, false);
+  assert.equal(c.activeWeaponId, 'sls_pistol');
+  assert.ok(c.knifeSlashTimer > 0);
+  assert.equal(c.knife, 34);
+  await page.keyboard.down('a');
+  await page.mouse.down(right);
+  await frame(620);
+  await page.keyboard.up('a');
+  c = await focus(crowdRear.uid, 'head', 3);
+  c = await fire();
+  await page.mouse.up(right);
+  assert.equal(c.stats.shotsFired, 1);
+  assert.ok(c.enemies.find(e => e.uid === crowdRear.uid).hp < crowdRear.hp);
+
   await page.setViewportSize(previousSize);
-  console.log('PASS melee trial: parts / solid cover / fists / fatigue / shooting lanes / kick + bow');
+  console.log('PASS melee trial: parts / solid cover / fists / fatigue / shooting lanes / kick + bow / crowd V');
 }

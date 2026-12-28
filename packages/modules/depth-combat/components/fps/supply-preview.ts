@@ -242,6 +242,7 @@ export function recipeObstacle(
     return new Set(free.map((i) => (board.tray.includes(i) ? storagePage(board, i) : -1)));
   });
   if (needs.length) return needs.join('、');
+  if (board.directCraft) return '';
   const shared = [...pages[0]].filter((p) => pages.every((set) => set.has(p)));
   if (!shared.length) return '请把材料移到同一区域、同一页并贴边';
   if (!shared.includes(-1) && !shared.includes(page))
