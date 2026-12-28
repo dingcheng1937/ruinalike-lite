@@ -55,8 +55,8 @@ export const ACTION_RANGED_SINGLE_WAVE: ArenaWaveDef = {
   key: 'action_ranged_single',
   room: 'corridor',
   corridorRoom: 'narrow_corridor',
-  label: '单敌远程 · 瞄准、切枪、换弹与断斧基准',
-  desc: '验证单次输入、弹药守恒、切枪过渡、换弹及中断、凌空断斧与持枪 V 快击。',
+  label: '单敌远程 · 瞄准、切枪、自动上弦与断斧基准',
+  desc: '验证单次输入、弹药守恒、切枪过渡、弩自动上弦、凌空断斧与 V 切换空手。',
   props: [],
   enemies: [{ spec: ROGUELITE_ENEMY_SPECS.thrower, distance: 7.4 }],
 };
@@ -81,8 +81,8 @@ export const ACTION_MIXED_TRIO_WAVE: ArenaWaveDef = {
   key: 'action_mixed_trio',
   room: 'junction',
   corridorRoom: 'junction',
-  label: '三敌混合遭遇 · 统一动作战斗验收',
-  desc: '2 名近战（感染者 + 猎杀者）与 1 名后排投掷手：检验持枪 V 快击开线、近远切枪、精防反踢与换弹打断。按 F3 开关实时动作时间线面板，按 T 重开。',
+  label: '三敌混合遭遇 · 综合动作战斗验证',
+  desc: '2 名近战（感染者 + 猎杀者）与 1 名后排投掷手：检验弓弩手绘材质与自动上弦、左手血条/受击与右手体力/攻击动画、V 切换空手、空格精防与 F 反踢处决。按 T 随时重开。',
   props: [],
   enemies: [
     { spec: ROGUELITE_ENEMY_SPECS.infected, distance: 4.2 },
@@ -114,7 +114,7 @@ export const RANGED_DEMO_STATIONS: readonly RangedDemoStation[] = [
   {
     id: 'mixed',
     label: '靶位 1/4 · 近远双靶（拉弓射腿 / 弩断飞斧）',
-    tip: '右键瞄准：木弓按住左键拉满松放；弩左键射出后按 R 上弦；数字键切手枪/霰弹。Z/X 切靶，T 重置。',
+    tip: '右键瞄准：木弓按住左键拉满松放；弩发射后自动上弦；数字键切手枪/霰弹。Z/X 切靶，T 重置。',
     wave: {
       key: 'demo_ranged_mixed',
       room: 'loading',

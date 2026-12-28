@@ -1116,7 +1116,7 @@ export const SPECTRUM_RUN_WEAPONS: Record<string, FpsWeaponSpec> = {
     caseItemId: 'crossbow',
     name: '简易弩',
     short: '简易弩',
-    badge: '手摇上弦 / 断远程',
+    badge: '自动上弦 / 断远程',
     optic: 'iron',
     resType: 'ammo',
     caseAmmoId: 'bolt',
@@ -1144,10 +1144,10 @@ export const SPECTRUM_RUN_WEAPONS: Record<string, FpsWeaponSpec> = {
     element: 'physical',
     info: {
       tag: 'CROSSBOW',
-      paradigm: '单发强破势 + 手动 R 上弦',
+      paradigm: '单发强破势 + 发射后自动上弦',
       ballistics: '命中远程敌人必定打断蓄力；携破甲弩矢时优先装填穿甲破盾',
-      alt: '发射后按 R 手摇上弦或切刀近战周旋',
-      feel: '沉稳狙断，单发高收益与上弦空档并存',
+      alt: '发射后自动上弦，格挡或切武器可随时打断',
+      feel: '沉稳狙断，自动上膛衔接流畅',
     },
   },
   hand_axe: {

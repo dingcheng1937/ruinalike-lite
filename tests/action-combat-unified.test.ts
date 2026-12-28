@@ -337,45 +337,33 @@ test('DOOM & Barony guard, reload interrupt, slot switch, and formal V quick-kni
   assert.equal(c.activeAmmo!.mag, magBefore - 2);
   assert.equal(c.countGridAmmo('pistol_round'), totalBefore - 2);
 
-  // Start reload, then interrupt mid-reload with formal V quick-knife (no holstering!)
+  // Start reload, then interrupt mid-reload with V holster toggle (switches to empty hands, no quick-knife)
   assert.equal(c.requestReload(), true);
   assert.equal(c.actionSnapshot().phase, 'reload');
   c.advanceFrame(300);
-  const qk = c.requestMeleeAttack('quick_knife');
-  assert.equal(qk.started, true);
-  assert.equal(c.holstered, false, 'formal V quick-knife must never holster');
-  assert.equal(c.activeWeapon.id, 'sls_pistol', 'active slot remains pistol during V quick-knife');
-  assert.equal(c.actionSnapshot().phase, 'windup');
-
-  // Guard during windup/defenseLock is blocked immediately but buffers near unlock
-  assert.equal(c.defenseLocked, true);
-  const blockedGuard = c.requestGuard();
-  assert.equal(blockedGuard, null);
-  assert.equal(c.tactical?.guardHeld, false);
-
-  // Cross quick-melee windup -> hits front enemy once, enters recovery_locked
-  const windupMs = c.actionSnapshot().phaseDurationMs;
-  assert.ok(windupMs >= 50, 'quick-melee must have positive windup');
-  const hpBeforeKnife = front.hp;
-  c.advanceFrame(windupMs);
-  assert.ok(front.hp < hpBeforeKnife, 'V quick-melee must deal damage on its contact frame');
-  assert.equal(c.actionSnapshot().phase, 'recovery_locked');
-
-  // At 30 ms before defenseLock expires (<= 80 ms guard buffer), press Space -> engages cleanly at unlock!
-  const lockMs = c.actionSnapshot().phaseDurationMs;
-  assert.ok(lockMs >= 90, 'quick-melee must have positive defenseLock');
-  c.advanceFrame(lockMs - 30);
-  c.requestGuard();
-  assert.equal(c.tactical?.guardHeld, false, 'still locked before defenseLock expires');
-  c.advanceFrame(40);
-  assert.equal(c.tactical?.guardHeld, true, 'buffered guard engages immediately once defenseLock ends');
-  assert.equal(c.actionSnapshot().phase, 'guard');
-  c.releaseGuard();
-
+  assert.equal(c.toggleHolster(), true, 'V toggles into empty hands and interrupts reload');
+  assert.equal(c.holstered, true);
+  assert.equal(c.activeWeapon.id, 'unarmed');
+  assert.equal(c.toggleHolster(), true, 'pressing V again restores pistol');
+  assert.equal(c.holstered, false);
+  assert.equal(c.activeWeapon.id, 'sls_pistol');
   // Ammo was never lost or duplicated by interrupted reload
   assert.equal(c.countGridAmmo('pistol_round'), totalBefore - 2);
 
-  // Slot switch follows DOOM lower (70ms) -> swap -> raise (100ms) -> idle
+  // Crossbow automatically cocks/reloads after firing without requiring manual R
+  const xbowIdx = c.slots.findIndex((s) => s.weaponId === 'crossbow');
+  assert.ok(xbowIdx >= 0);
+  assert.equal(c.requestSlotSwitch(xbowIdx, true), true);
+  assert.equal(c.activeWeapon.id, 'crossbow');
+  const xbowShot = c.commitUnifiedRangedFire(c.activeWeapon, [{ enemyUid: front.uid, part: 'body' }], { focused: true });
+  assert.equal(xbowShot.fired, true);
+  assert.equal(c.activeAmmo!.mag, 0);
+  c.advanceFrame(240);
+  assert.equal(c.actionSnapshot().phase, 'reload', 'crossbow auto-starts cocking after brief recoil beat');
+  for (let i = 0; i < 20; i++) c.advanceFrame(100);
+  assert.equal(c.activeAmmo!.mag, 1, 'crossbow completes automatic cocking with bolt chambered');
+
+  // Switch to hand_axe via DOOM lower (70ms) -> swap -> raise (100ms) -> idle, then test melee windup & buffered guard
   const axeIdx = c.slots.findIndex((s) => s.weaponId === 'hand_axe');
   assert.ok(axeIdx >= 0);
   assert.equal(c.requestSlotSwitch(axeIdx), true);
@@ -385,6 +373,32 @@ test('DOOM & Barony guard, reload interrupt, slot switch, and formal V quick-kni
   assert.equal(c.actionSnapshot().phase, 'raise');
   c.advanceFrame(100);
   assert.equal(c.actionSnapshot().phase, 'idle');
+
+  const sw = c.requestMeleeAttack('light');
+  assert.equal(sw.started, true);
+  assert.equal(c.actionSnapshot().phase, 'windup');
+  assert.equal(c.defenseLocked, true);
+  assert.equal(c.requestGuard(), null);
+  assert.equal(c.tactical?.guardHeld, false);
+
+  // Cross melee windup -> hits front enemy once, enters recovery_locked
+  const windupMs = c.actionSnapshot().phaseDurationMs;
+  assert.ok(windupMs >= 50, 'melee must have positive windup');
+  const hpBeforeAxe = front.hp;
+  c.advanceFrame(windupMs);
+  assert.ok(front.hp < hpBeforeAxe, 'melee must deal damage on its contact frame');
+  assert.equal(c.actionSnapshot().phase, 'recovery_locked');
+
+  // At 30 ms before defenseLock expires (<= 80 ms guard buffer), press Space -> engages cleanly at unlock!
+  const lockMs = c.actionSnapshot().phaseDurationMs;
+  assert.ok(lockMs >= 40, 'melee must have positive defenseLock');
+  c.advanceFrame(lockMs - 30);
+  c.requestGuard();
+  assert.equal(c.tactical?.guardHeld, false, 'still locked before defenseLock expires');
+  c.advanceFrame(40);
+  assert.equal(c.tactical?.guardHeld, true, 'buffered guard engages immediately once defenseLock ends');
+  assert.equal(c.actionSnapshot().phase, 'guard');
+  c.releaseGuard();
 
   // Enemy windup interrupt + airborne axe independence
   const thrower = c.enemies[2];

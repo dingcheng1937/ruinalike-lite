@@ -23,6 +23,8 @@ export interface MeleeFeatureFlags {
   manualHolsterOnly?: boolean;
   /** Use experimental TRIAL_MELEE push/recovery table (only true in legacy duel/combo trials) */
   useTrialSpecs?: boolean;
+  /** Ranged enemies lean out beside cover with shallow crouch instead of disappearing behind crates. */
+  rangedCoverPeek?: boolean;
 }
 
 export const NO_MELEE_FLAGS: Readonly<MeleeFeatureFlags> = Object.freeze({});
@@ -39,8 +41,9 @@ export const EXTRACTION_MELEE_FLAGS: Readonly<MeleeFeatureFlags> = Object.freeze
   preciseKnifeAim: true,
   fatigueGripPose: true,
   directionalImpact: true,
-  manualHolsterOnly: false,
+  manualHolsterOnly: true,
   useTrialSpecs: false,
+  rangedCoverPeek: true,
 });
 
 /** The player and boxes use world metres. Arena distances stay relative to the player. */
@@ -427,15 +430,31 @@ export class DrillCorridor extends CorridorMovement {
         : undefined;
       if (cover) reserved.add(cover.bay);
       e.coverBay = cover?.bay;
-      const atCover = cover && Math.abs(x - cover.x) < 0.25 && z - cover.z - cover.half < 0.5;
+      const usePeek = ranged && !!this.meleeFeatures.rangedCoverPeek;
+      const peekSide = cover ? (cover.x >= 0 ? -1 : 1) : 0;
+      const clampX = (vx: number) => Math.max(-this.limit, Math.min(this.limit, vx));
+      const coverPeekX = cover ? clampX(cover.x + peekSide * (cover.half + 0.42)) : 0;
+      const coverRestX = cover ? clampX(cover.x + peekSide * (cover.half + 0.16)) : 0;
+      const atCover =
+        cover &&
+        (usePeek
+          ? Math.abs(x - coverPeekX) < 0.45 || Math.abs(x - coverRestX) < 0.45
+          : Math.abs(x - cover.x) < 0.25) &&
+        z - cover.z - cover.half < 0.55;
       const hide = atCover && (e.waiting || e.restMs > 0 || e.recoveryMs);
-      e.duck = approachPosition(e.duck ?? 0, hide ? 1 : 0, dt * 5);
+      // Ranged enemies with rangedCoverPeek only crouch shallowly and lean out beside cover.
+      const duckTarget = hide ? (usePeek ? 0.22 : 1) : 0;
+      e.duck = approachPosition(e.duck ?? 0, duckTarget, dt * 5);
       if (e.recoveryMs || (!lead && !e.turns && e.restMs > 0)) continue;
       const lane = ++slot % 2 ? -1 : 1;
       const flank =
         Math.abs(this.x) > 1 ? -Math.sign(this.x) * (slot % 2 ? 1.55 : 0.52) : lane * 1.18;
       const target = cover
-        ? cover.x
+        ? usePeek
+          ? hide
+            ? coverRestX
+            : coverPeekX
+          : cover.x
         : smash
           ? blocker.x
           : this.rows.get(e) ?? (e.waiting && living.length > 1
@@ -486,7 +505,7 @@ export class DrillCorridor extends CorridorMovement {
           Math.abs((o.lanePosition ?? 0) - (this.x + ((next - this.x) * o.distance) / e.distance)) <
             0.36,
       );
-      const available = !occluded && !e.duck && (!cover || atCover);
+      const available = !occluded && (usePeek ? (e.duck ?? 0) < 0.3 : !e.duck) && (!cover || atCover);
       e.visibleMs = available ? (e.visibleMs ?? 0) + dt * 1000 : 0;
       if (e.waiting) continue;
       const stuck = !available || (!ranged && !smash && (blocker || Math.abs(next - this.x) > 0.7));

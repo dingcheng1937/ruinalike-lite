@@ -347,13 +347,23 @@ test('4-6 enemy crowd and extraction main run preserve formal V quick-melee whil
     const { arena, room } = startCrowd(count);
     assert.equal(arena.enemies.length, count);
     assert.equal(arena.meleeFeatures.staggerFiringLane, true);
-    assert.equal(arena.meleeFeatures.manualHolsterOnly, false);
-    assert.equal(arena.holsterWeapon(), false, 'crowd & extraction preserve formal V quick-melee');
+    assert.equal(arena.meleeFeatures.manualHolsterOnly, true);
+    assert.equal(arena.meleeFeatures.rangedCoverPeek, true);
 
-    // Select pistol (slot 1) and use formal quick-melee WITHOUT switching away from the firearm!
+    // Select pistol (slot 1), then verify V toggles empty hands (unarmed) instead of quick-knife
     const pistolSlot = arena.slots.findIndex((s) => s.key === 'sls_pistol');
+    const knifeSlot = arena.slots.findIndex((s) => s.key === 'simple_knife');
     arena.selectSlot(pistolSlot);
     assert.equal(arena.activeWeapon.id, 'sls_pistol');
+    assert.equal(arena.toggleHolster(), true, 'V toggles weapon to empty hands');
+    assert.equal(arena.holstered, true);
+    assert.equal(arena.activeWeapon.id, 'unarmed');
+    assert.equal(arena.toggleHolster(), true, 'pressing V again restores weapon');
+    assert.equal(arena.holstered, false);
+    assert.equal(arena.activeWeapon.id, 'sls_pistol');
+
+    // Switch to knife (slot 0) to open the firing lane against front melee enemies
+    arena.selectSlot(knifeSlot);
     assert.equal(arena.knife, 36);
 
     // Advance until a front melee enemy is within Euclidean knife reach and face them
@@ -379,11 +389,11 @@ test('4-6 enemy crowd and extraction main run preserve formal V quick-melee whil
       )[0];
     room.yaw = (Math.atan2((front.lanePosition ?? 0) - room.x, front.distance) * 180) / Math.PI;
 
-    // Fire V quick-knife while still holding sls_pistol: costs 2 durability (36 -> 34) and opens lane
+    // Strike with equipped knife to open the firing lane, then switch back to pistol for backline pick
     const slash = arena.triggerQuickKnife('light');
-    assert.ok(slash.some((ev) => ev.enemyUid), `V quick-melee must connect in ${count}-enemy crowd`);
-    assert.equal(arena.activeWeapon.id, 'sls_pistol', 'pistol stays active after V quick-melee');
+    assert.ok(slash.some((ev) => ev.enemyUid), `knife strike must connect in ${count}-enemy crowd`);
     assert.equal(arena.knife, 34);
+    arena.selectSlot(pistolSlot);
 
     // Sidestep to the unobstructed left flank (wide_hall right flank has a cover crate at seed 42)
     room.key('KeyA', true);
@@ -430,7 +440,8 @@ test('4-6 enemy crowd and extraction main run preserve formal V quick-melee whil
   const extCombat = extRun.startCombat('run');
   assert.equal(extCombat.meleeFeatures.staggerFiringLane, true);
   assert.equal(extCombat.meleeFeatures.preciseKnifeAim, true);
-  assert.equal(extCombat.meleeFeatures.manualHolsterOnly, false);
+  assert.equal(extCombat.meleeFeatures.manualHolsterOnly, true);
+  assert.equal(extCombat.meleeFeatures.rangedCoverPeek, true);
   assert.equal(extCombat.meleeTrial, false);
 
   const classicRun = new FpsRunController(17, undefined, undefined, { mode: 'classic' });

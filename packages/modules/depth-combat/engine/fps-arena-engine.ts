@@ -1059,13 +1059,50 @@ export class FpsArenaEngine {
   get holstered() { return this.handsFree }
 
   holsterWeapon(): boolean {
-    if (!this.meleeFeatures.manualHolsterOnly || this.holstered || this.paused || this.outcome ||
-        this.interaction || this.grabbedByUid || this.activeSlot.key === 'unarmed') return false;
+    if (
+      !this.meleeFeatures.manualHolsterOnly ||
+      this.holstered ||
+      this.paused ||
+      this.outcome ||
+      this.interaction ||
+      this.grabbedByUid ||
+      this.defenseLocked ||
+      this.activeSlot.key === 'unarmed'
+    )
+      return false;
     this.cancelMeleeCharge();
+    if (this.isUnified) {
+      if (this.playerAction.isReloading) this.interruptReload('holster');
+      else if (this.playerAction.isSwitching || this.playerAction.phase === 'cycle') {
+        this.playerAction.interruptToIdle('holster', this.elapsedMs);
+      }
+    }
     this.drawTime = 0;
     this.meleeNotice = undefined;
     this.handsFree = true;
     return true;
+  }
+
+  unholsterWeapon(): boolean {
+    if (
+      !this.meleeFeatures.manualHolsterOnly ||
+      !this.holstered ||
+      this.paused ||
+      this.outcome ||
+      this.interaction ||
+      this.grabbedByUid ||
+      this.defenseLocked
+    )
+      return false;
+    this.cancelMeleeCharge();
+    this.drawTime = 0;
+    this.meleeNotice = undefined;
+    this.handsFree = false;
+    return true;
+  }
+
+  toggleHolster(): boolean {
+    return this.holstered ? this.unholsterWeapon() : this.holsterWeapon();
   }
 
   selectSlot(index: number): ArenaSlotEntry | null {
@@ -1748,7 +1785,8 @@ export class FpsArenaEngine {
     if (fired) {
       this.playerAction.commitRangedShot({
         weaponId: weapon.id,
-        fireIntervalMs: 60000 / Math.max(1, weapon.rpm),
+        fireIntervalMs:
+          weapon.id === 'crossbow' ? 220 : 60000 / Math.max(1, weapon.rpm),
         cycleDelayMs: Math.round(manualCycleDelay(weapon.id) * 1000),
         simTimeMs: this.elapsedMs,
       });
@@ -1833,6 +1871,16 @@ export class FpsArenaEngine {
         return false;
       },
     });
+    // Crossbow automatically begins cocking the next bolt once idle after firing or switching.
+    if (
+      this.playerAction.phase === 'idle' &&
+      !this.holstered &&
+      this.activeWeapon.id === 'crossbow' &&
+      (this.activeAmmo?.mag ?? 0) === 0 &&
+      this.canReload()
+    ) {
+      this.requestReload();
+    }
   }
 
   /**

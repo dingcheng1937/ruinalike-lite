@@ -826,7 +826,12 @@ export class FpsRunController {
       mode === 'run' && this.isExtractionMode && this.nextWave.corridorRoom
         ? { ...CORRIDOR_ROOMS[this.nextWave.corridorRoom], canEvacuate: false }
         : undefined;
-    const meleeFeatures =
+    const actionModel =
+      combatOpts?.actionModel ??
+      (mode === 'action-drill' || (mode === 'run' && this.isExtractionMode)
+        ? 'unified'
+        : 'legacy');
+    const baseMeleeFeatures =
       mode === 'melee-trial'
         ? FULL_MELEE_TRIAL_FLAGS
         : mode === 'melee-crowd' || mode === 'action-drill'
@@ -834,11 +839,10 @@ export class FpsRunController {
           : mode === 'run' && this.isExtractionMode
             ? (this.customMeleeFeatures ?? EXTRACTION_MELEE_FLAGS)
             : NO_MELEE_FLAGS;
-    const actionModel =
-      combatOpts?.actionModel ??
-      (mode === 'action-drill' || (mode === 'run' && this.isExtractionMode)
-        ? 'unified'
-        : 'legacy');
+    const meleeFeatures =
+      actionModel === 'legacy' && mode === 'run' && baseMeleeFeatures.rangedCoverPeek
+        ? { ...baseMeleeFeatures, rangedCoverPeek: false, manualHolsterOnly: false }
+        : baseMeleeFeatures;
     const recordTimeline = combatOpts?.recordTimeline ?? mode === 'action-drill';
     const combat = startArena({
       grid: this.catalog,
