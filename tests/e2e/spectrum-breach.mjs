@@ -13,6 +13,7 @@ import { checkCaseDrag } from './spectrum-case.mjs';
 import { playThreeBattles } from './spectrum-victory.mjs';
 import { checkMetaProfile } from './spectrum-profile.mjs';
 import { checkPrologue } from './spectrum-prologue.mjs';
+import { checkSector04 } from './spectrum-sector04.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const isProduction = process.argv.includes('--production');
@@ -102,11 +103,19 @@ try {
     headless: true,
     args: ['--disable-webgl'],
   });
-  await checkPrologue(browser, url, runDir);
-  if (process.argv.includes('--prologue-only')) {
-    console.log(`PASS spectrum prologue (${isProduction ? 'prod' : 'dev'}), artifacts -> ${runDir}`);
-  } else {
-    await checkRegularRuns(browser, url);
+  const sectorOnly = process.argv.includes('--sector04-only');
+  const prologueOnly = process.argv.includes('--prologue-only');
+  if (!prologueOnly) {
+    await checkSector04(browser, url, runDir);
+    console.log(`PASS sector04 (${isProduction ? 'prod' : 'dev'}), artifacts -> ${runDir}`);
+  }
+  if (!sectorOnly) {
+    await checkPrologue(browser, url, runDir);
+    if (prologueOnly) {
+      console.log(`PASS spectrum prologue (${isProduction ? 'prod' : 'dev'}), artifacts -> ${runDir}`);
+    } else {
+      await checkRegularRuns(browser, url);
+    }
   }
 } finally {
   await browser?.close();

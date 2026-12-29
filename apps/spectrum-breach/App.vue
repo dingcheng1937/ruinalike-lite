@@ -182,6 +182,8 @@ function openDemoHub(): void {
 }
 
 function launchDemoTarget(target: DemoLaunchTarget): void {
+  // The title may have a first-time or pending prologue. A drill always owns its start.
+  prologue.value = undefined;
   const url = new URL(location.href);
   url.searchParams.delete('demos');
   url.searchParams.delete('drill');
