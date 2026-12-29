@@ -77,6 +77,7 @@ import {
   resolveEnemyLaneSide,
 } from './fps-arena-report.ts';
 import {
+  RPG_COMBAT_PACING,
   TACTICAL_FOCUS_SPEC,
   TacticalFocusController,
   inspectPartRpgIntel,
@@ -87,6 +88,7 @@ import {
 
 export * from './fps-arena-types.ts';
 export {
+  RPG_COMBAT_PACING,
   TACTICAL_FOCUS_SPEC,
   TacticalFocusController,
   buildArenaBattleReport,
@@ -386,6 +388,8 @@ export class FpsArenaEngine {
   readonly timeline: CombatTimelineRecorder;
   readonly playerAction: PlayerActionMachine;
   readonly rpgFocus = new TacticalFocusController();
+  rpgCombatMode = false;
+  private readonly baseEnemyMaxHp = new Map<string, number>();
   private pendingMeleeAim?: MeleeAim;
   private pendingFrameEvents: ArenaEvent[] = [];
   private inFixedAdvance = false;
@@ -522,7 +526,8 @@ export class FpsArenaEngine {
         const waitDepth = wide && engaged ? 3.6 : room.waitDepth;
         const depth = Math.max(waitDepth, this.lead.spec.ranged ? 4.4 : 0) + Math.floor((slot - 1) / 2) * 1.4;
         // Rotation only changes the attacker's lane, never grants free knockback.
-        if (e.distance > depth && e.visibleMs) e.distance = approachPosition(e.distance, depth, dt * e.spec.speed);
+        const paceSpeed = e.spec.speed * (this.rpgCombatMode ? RPG_COMBAT_PACING.enemySpeedMult : 1);
+        if (e.distance > depth && e.visibleMs) e.distance = approachPosition(e.distance, depth, dt * paceSpeed);
       }
     }
     const projected = living.map(e => ({e, ...projectTacticalEnemy((e.lanePosition ?? 0)-player.position, e.visualDistance, 1280, 720, player.crouchProgress)}));
@@ -1223,16 +1228,22 @@ export class FpsArenaEngine {
     this.room = def.room ?? 'corridor';
     this.mutator = def.mutator ? (this.catalog?.mutators ?? CORRIDOR_MUTATORS)[def.mutator] : null;
     const stanceMult = this.mutator?.enemyStanceMult ?? 1;
+    const hpMult = this.rpgCombatMode ? RPG_COMBAT_PACING.enemyHpMult : 1;
+    this.baseEnemyMaxHp.clear();
     this.enemies = def.enemies.map((item, idx) => {
-      const maxStance = Math.max(10, Math.round(item.spec.maxStance * stanceMult));
+      const uid = `E${idx + 1}`;
+      this.baseEnemyMaxHp.set(uid, item.spec.maxHp);
+      const scaledMaxHp = Math.max(1, Math.round(item.spec.maxHp * hpMult));
+      const spec = hpMult !== 1 ? { ...item.spec, maxHp: scaledMaxHp } : item.spec;
+      const maxStance = Math.max(10, Math.round(spec.maxStance * stanceMult));
       const lane = ([0, 1, -1] as const)[idx % 3];
       const lanePosition = this.room === 'loading' ? (idx ? TACTICAL_ROOMS.loading.flank : -1.05)
         : this.room === 'junction' ? [0, 2.2, -2.4][idx % 3] : lane * 1.8;
       return {
-        uid: `E${idx + 1}`,
-        spec: item.spec,
-        limbHits: item.spec.limbBreakHits ? { hand: 0, legs: 0 } : undefined,
-        hp: item.spec.maxHp,
+        uid,
+        spec,
+        limbHits: spec.limbBreakHits ? { hand: 0, legs: 0 } : undefined,
+        hp: scaledMaxHp,
         stance: maxStance,
         distance: item.distance,
         visualDistance: item.distance,
@@ -1901,6 +1912,23 @@ export class FpsArenaEngine {
     }
   }
 
+  setRpgCombatMode(enabled: boolean): void {
+    if (this.rpgCombatMode === enabled) return;
+    this.rpgCombatMode = enabled;
+    const hpMult = enabled ? RPG_COMBAT_PACING.enemyHpMult : 1;
+    for (const e of this.enemies) {
+      const baseMax = this.baseEnemyMaxHp.get(e.uid) ?? e.spec.maxHp;
+      this.baseEnemyMaxHp.set(e.uid, baseMax);
+      const prevMax = Math.max(1, e.spec.maxHp);
+      const nextMax = Math.max(1, Math.round(baseMax * hpMult));
+      const ratio = e.hp > 0 ? e.hp / prevMax : 0;
+      e.spec = { ...e.spec, maxHp: nextMax };
+      if (e.hp > 0) {
+        e.hp = Math.max(1, Math.round(nextMax * ratio));
+      }
+    }
+  }
+
   toggleTacticalFocus(): boolean {
     return this.rpgFocus.toggle(
       !this.paused && !this.outcome && !this.grabbedByUid && !this.interaction,
@@ -2459,8 +2487,22 @@ export class FpsArenaEngine {
       prone.getupMs = 0;
       prone.aiState = 'approach';
       const bloodPact = finish.kind !== 'stomp' && this.hasAnyBloodPact();
-      const baseExecDmg = Math.round((prone.frozenTimer > 0 ? 240 : 120) * (bloodPact ? 1.25 : 1));
-      const rawDmg = this.healthDamage(baseExecDmg, prone);
+      let rawDmg: number;
+      if (this.rpgCombatMode) {
+        // FPS-RPG heavy finisher: inflicts large chunk damage without instant-killing.
+        const baseHeavy = Math.max(
+          RPG_COMBAT_PACING.finisherMinDamage,
+          Math.round(prone.spec.maxHp * RPG_COMBAT_PACING.finisherHpRatio),
+        );
+        const boosted = Math.round(
+          baseHeavy * (prone.frozenTimer > 0 ? 1.25 : 1) * (bloodPact ? 1.2 : 1),
+        );
+        const cap = Math.max(1, Math.round(prone.spec.maxHp * RPG_COMBAT_PACING.finisherMaxHpRatio));
+        rawDmg = Math.min(cap, this.healthDamage(boosted, prone));
+      } else {
+        const baseExecDmg = Math.round((prone.frozenTimer > 0 ? 240 : 120) * (bloodPact ? 1.25 : 1));
+        rawDmg = this.healthDamage(baseExecDmg, prone);
+      }
       if (bloodPact) {
         this.hp = Math.min(this.maxHp, this.hp + 8);
         this.recordModTrigger('血契握把');
@@ -2471,20 +2513,33 @@ export class FpsArenaEngine {
         this.stats.shatters++;
         this.stats.elementalCombos++;
       }
-      const dealt = Math.min(prone.hp, rawDmg);
-      prone.hp = Math.max(0, prone.hp - rawDmg);
+      const nextHp = this.rpgCombatMode ? Math.max(1, prone.hp - rawDmg) : Math.max(0, prone.hp - rawDmg);
+      const dealt = Math.max(0, prone.hp - nextHp);
+      prone.hp = nextHp;
+      if (this.rpgCombatMode && prone.hp > 0) {
+        prone.recoveryMs = Math.max(prone.recoveryMs ?? 0, RPG_COMBAT_PACING.finisherSurviveRecoveryMs);
+        prone.restMs = Math.max(prone.restMs, RPG_COMBAT_PACING.finisherSurviveRecoveryMs + 350);
+        prone.aiState = 'recovery';
+        if (this.corridor) {
+          const prevZ = this.corridor.z + prone.distance;
+          prone.distance = Math.min(8.5, prone.distance + 0.75);
+          this.corridor.resolveEnemy(prone, prevZ);
+          prone.visualDistance = prone.distance;
+        }
+      }
       prone.hitFlash = 1;
       prone.recentHitMs = 280;
       prone.recentHitPart = 'head';
       this.stats.executions++;
       this.stats.damageDealt += dealt;
       this.checkVictory();
-      this.pushLog(`${finish.label} ${prone.uid} −${dealt}`);
+      const finishLabel = this.rpgCombatMode ? `${finish.label}重创` : finish.label;
+      this.pushLog(`${finishLabel} ${prone.uid} −${dealt}`);
       return {
         kind: 'execute',
         enemyUid: prone.uid,
         dmg: dealt,
-        label: `${finish.label} −${dealt}!`,
+        label: this.rpgCombatMode ? `${finishLabel} −${dealt} (存活)` : `${finish.label} −${dealt}!`,
         color: '#fde047',
         big: true,
         isCrit: true,
@@ -2505,7 +2560,7 @@ export class FpsArenaEngine {
     foe.tacticalAttack = undefined;
     foe.restMs = this.tactical ? 1100 : 900;
     if (this.tactical) {
-      foe.proneMs = 3200;
+      foe.proneMs = this.rpgCombatMode ? 3800 : 3200;
       foe.aiState = 'prone';
     }
 
@@ -3795,8 +3850,10 @@ export class FpsArenaEngine {
         }
       }
 
+      const enemyMoveMult = this.rpgCombatMode ? RPG_COMBAT_PACING.enemySpeedMult : 1;
+      const enemyAtkMult = this.rpgCombatMode ? RPG_COMBAT_PACING.enemyAttackSpeedMult : 1;
       if (foe.restMs > 0) {
-        foe.restMs = Math.max(0, foe.restMs - dtMs);
+        foe.restMs = Math.max(0, foe.restMs - dtMs * enemyAtkMult);
         continue;
       }
 
@@ -3822,7 +3879,7 @@ export class FpsArenaEngine {
       const chasing = corridor?.pursuing && foe.smashBay === undefined;
       const pace = chasing ? Math.max(foe.spec.speed, foe.spec.ranged ? 3.6 : 4.8)
         : foe.spec.speed * enrageSpeed * burstMult;
-      const effSpeed = pace * slowMult * legSlow * (this.mutator?.enemySpeedMult ?? 1);
+      const effSpeed = pace * slowMult * legSlow * (this.mutator?.enemySpeedMult ?? 1) * enemyMoveMult;
       const effWindupMs = attackWindupMs(foe);
 
       if (foe.chargeMs > 0) {
@@ -3836,7 +3893,7 @@ export class FpsArenaEngine {
           if (corridor && foe.smashBay === undefined) {
             // Commit to a fixed stride along the locked line. Retreating buys real distance.
             const phase = (left: number) => Math.max(0, Math.min(1, 1 - left / 200)) ** 2;
-            const progress = phase(remMs - dtMs) - phase(remMs);
+            const progress = phase(remMs - dtMs * enemyAtkMult) - phase(remMs);
             if (progress > 0 && foe.tacticalAttack) {
               const oldZ = corridor.z + foe.distance;
               const stride = foe.tacticalAttack.pursuit ? 2.55 * legSlow * slowMult : .7;
@@ -3846,13 +3903,13 @@ export class FpsArenaEngine {
               foe.visualDistance = foe.distance;
             }
           } else if (foe.smashBay === undefined && remMs <= 140 && foe.distance > foe.spec.range - 0.15) {
-            foe.distance = Math.max(1.55, foe.distance - dtSec * 1.45);
+            foe.distance = Math.max(1.55, foe.distance - dtSec * 1.45 * enemyMoveMult);
           } else if (foe.smashBay === undefined && foe.distance > foe.spec.range) {
             const remaining = Math.max(0, remMs) / 1000;
             foe.distance = Math.max(foe.spec.range, foe.distance - effSpeed * Math.min(dtSec, remaining));
           }
         }
-        foe.chargeMs += dtMs;
+        foe.chargeMs += dtMs * enemyAtkMult;
         if (foe.chargeMs >= effWindupMs) {
           const canSettle =
             !this.isUnified ||
@@ -3875,7 +3932,9 @@ export class FpsArenaEngine {
               enemyUid: foe.uid,
               startDist: foe.distance,
               progress: 0,
-              durationMs: 950,
+              durationMs: Math.round(
+                950 * (this.rpgCombatMode ? RPG_COMBAT_PACING.projectileDurationMult : 1),
+              ),
               damage: foe.spec.damage,
               xOffset: (this.rng() - 0.5) * 40,
               defended: foe.defended,

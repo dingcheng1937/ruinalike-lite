@@ -14,6 +14,25 @@ export const TACTICAL_FOCUS_SPEC = {
   gainOnCombo: 18,
 } as const;
 
+export const RPG_COMBAT_PACING = {
+  /** Enemy movement speed multiplier (halved: 0.5x). */
+  enemySpeedMult: 0.5,
+  /** Enemy attack windup & recovery cadence multiplier (halved: 0.5x). */
+  enemyAttackSpeedMult: 0.5,
+  /** Enemy Max HP multiplier (doubled: 2.0x) so RPG builds & part breaks matter. */
+  enemyHpMult: 2.0,
+  /** Flying projectile flight duration multiplier for readable tactical interception. */
+  projectileDurationMult: 1.65,
+  /** Non-lethal heavy finisher damage ratio against enemy max HP. */
+  finisherHpRatio: 0.38,
+  /** Hard cap ratio for a single heavy finisher hit. */
+  finisherMaxHpRatio: 0.44,
+  /** Minimum heavy finisher damage before difficulty/armor scaling. */
+  finisherMinDamage: 76,
+  /** Post-finisher enemy recovery stagger so surviving target cannot counter-slap immediately. */
+  finisherSurviveRecoveryMs: 1150,
+} as const;
+
 export type RpgCalloutCategory =
   | 'crit'
   | 'limb'

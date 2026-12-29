@@ -10,6 +10,7 @@ import {
 } from '../packages/modules/depth-combat/engine/demo-presets.ts';
 import { AttacheCaseBoard } from '../packages/shared/case/engine/case-board.ts';
 import {
+  RPG_COMBAT_PACING,
   TACTICAL_FOCUS_SPEC,
   inspectPartRpgIntel,
   type ArenaEvent,
@@ -155,4 +156,62 @@ test('inspectPartRpgIntel: provides distinct RPG tactical roles per body part an
   foe.shieldHp = 45;
   const shielded = inspectPartRpgIntel(foe, 'head', { ...pistol, ap: false });
   assert.match(shielded.roleTag, /^SHIELD 45$/);
+});
+
+test('RPG Combat Pacing: halves enemy move/attack speed, doubles max HP, and makes finishers heavy non-lethal damage', () => {
+  const legacy = buildMixedArena(17);
+  const rpg = buildMixedArena(17);
+  const baseHp = legacy.enemies[0].spec.maxHp;
+
+  rpg.setRpgCombatMode(true);
+  assert.equal(rpg.rpgCombatMode, true);
+  assert.equal(rpg.enemies[0].spec.maxHp, Math.round(baseHp * RPG_COMBAT_PACING.enemyHpMult));
+  assert.equal(rpg.enemies[0].hp, rpg.enemies[0].spec.maxHp);
+  // Must never mutate shared ENEMY_SPECS on legacy instances
+  assert.equal(legacy.enemies[0].spec.maxHp, baseHp);
+
+  // Advance both arenas 1200ms: RPG enemies advance strictly slower than legacy
+  const startDistLegacy = legacy.enemies[0].distance;
+  const startDistRpg = rpg.enemies[0].distance;
+  for (let i = 0; i < 60; i++) {
+    legacy.advanceFrame(20);
+    rpg.advanceFrame(20);
+  }
+  const movedLegacy = startDistLegacy - legacy.enemies[0].distance;
+  const movedRpg = startDistRpg - rpg.enemies[0].distance;
+  assert.ok(movedLegacy > 0.2, 'legacy enemy should advance');
+  assert.ok(
+    movedRpg < movedLegacy * 0.72,
+    `RPG enemy should move ~half as fast (legacy=${movedLegacy.toFixed(2)}, rpg=${movedRpg.toFixed(2)})`,
+  );
+
+  // Non-lethal heavy finisher: deals large damage chunk (> 60) yet NEVER directly kills enemy
+  const foe = rpg.enemies[0];
+  foe.distance = 1.25;
+  foe.visualDistance = 1.25;
+  foe.lanePosition = rpg.corridor?.x ?? 0;
+  foe.proneMs = 3000;
+  foe.aiState = 'prone';
+  const hpBeforeFinish = foe.hp;
+  rpg.triggerExecute();
+  assert.equal(rpg.interaction?.kind, 'finish');
+  for (let i = 0; i < 50; i++) {
+    rpg.advanceFrame(20);
+  }
+  const dealt = hpBeforeFinish - foe.hp;
+  assert.ok(dealt >= 60, `RPG finisher should deal heavy damage (dealt=${dealt})`);
+  assert.ok(foe.hp >= 1, `RPG finisher must NOT directly kill enemy (remaining hp=${foe.hp})`);
+
+  // Even on a low-HP enemy, finisher leaves at least 1 HP (non-lethal)
+  foe.hp = 20;
+  foe.distance = 1.25;
+  foe.visualDistance = 1.25;
+  foe.lanePosition = rpg.corridor?.x ?? 0;
+  foe.proneMs = 3000;
+  foe.aiState = 'prone';
+  rpg.triggerExecute();
+  for (let i = 0; i < 50; i++) {
+    rpg.advanceFrame(20);
+  }
+  assert.equal(foe.hp, 1, 'RPG finisher must leave low-HP enemy at 1 HP instead of instant-killing');
 });
