@@ -14,6 +14,12 @@ import {
 import type { MeleeFeedback } from './melee-feedback';
 import { contactStroke, drawContactInk, drawStrikeMark } from './contact-ink';
 import { drawArcheryViewmodel } from './archery-view';
+import {
+  drawVisorInteractionVfx,
+  drawVisorMeleeVfx,
+  drawVisorWeaponDischarge,
+} from './slash-finisher-vfx';
+import { drawTacticalVisorHud, type VisorHoveredTarget } from './visor-combat-hud';
 import { axePoint } from '../../engine/drill-corridor';
 import {
   drawLeftWristHealth,
@@ -176,6 +182,8 @@ export interface FpsRenderCanvasContext {
   fists?: { hand: -1 | 1; missed: boolean };
   firearm?: FirearmMotion;
   knifeThrustProgress?: number;
+  viewmodelMode?: 'visor' | 'legacy_hands';
+  weaponIcon?: HTMLImageElement | null;
   worldW?: number;
   worldH?: number;
 }
@@ -793,17 +801,21 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   }
 
   const scale = ctx.baseScale * cam.zoom;
-  const hoverCheck: WorldHitTestResult = engine.tactical ? { hits: [] } : hitTestWorldAll(
-    engine,
-    spriteBank,
-    worldAim.x,
-    worldAim.y,
-    false,
-    noSway,
-    true,
-    worldW,
-    worldH,
-  );
+  const isVisor = ctx.viewmodelMode === 'visor';
+  const hoverCheck: WorldHitTestResult =
+    engine.tactical && !isVisor
+      ? { hits: [] }
+      : hitTestWorldAll(
+          engine,
+          spriteBank,
+          worldAim.x,
+          worldAim.y,
+          false,
+          noSway,
+          true,
+          worldW,
+          worldH,
+        );
   const hoveredHit = hoverCheck.hits[0];
 
   const atmSpec = resolveCorridorAtmosphere(
@@ -1115,7 +1127,48 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     spriteCtx.save();
     spriteCtx.translate(0, dy);
   }
-  if (engine.grabbedByUid || engine.interaction) {
+  if (isVisor) {
+    nextMuzzle = drawVisorWeaponDischarge(
+      spriteCtx,
+      width,
+      height,
+      w,
+      aim,
+      screenAim,
+      engine.drawFraction,
+      !!engine.activeAmmo?.mag,
+      !!ctx.reducedMotion,
+    );
+    if (!engine.grabbedByUid && !engine.interaction) {
+      const showMeleeVfx = Boolean(
+        ctx.fists ||
+          (ctx.meleePose &&
+            (ctx.meleePose.charging ||
+              ctx.meleePose.remaining > 0 ||
+              ctx.meleePose.actionPhase === 'windup' ||
+              engine.tactical?.guardHeld ||
+              w.paradigm === 'melee')) ||
+          (impact && (impact.kind === 'parry' || impact.kind === 'block') && impact.timer > 0),
+      );
+      if (showMeleeVfx) {
+        drawVisorMeleeVfx(spriteCtx, {
+          width,
+          height,
+          screenAim,
+          kind: ctx.fists || engine.unarmed ? 'unarmed' : engine.meleeSpec.kind,
+          guarding: !!engine.tactical?.guardHeld,
+          charge: ctx.knifeThrustProgress ?? 0,
+          remaining: ctx.meleePose?.remaining ?? 0,
+          heavy: !!ctx.meleePose?.heavy,
+          actionPhase: ctx.meleePose?.actionPhase,
+          phaseProgress: ctx.meleePose?.phaseProgress,
+          impact,
+          reducedMotion: !!ctx.reducedMotion,
+          now,
+        });
+      }
+    }
+  } else if (engine.grabbedByUid || engine.interaction) {
     // Both hands are pinned. Do not fall back to a different weapon sheet.
     nextMuzzle = { x: width / 2, y: height };
   } else if (ctx.fists) {
@@ -1292,13 +1345,30 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       const anchor = actor && (engine.interaction.kind === 'finish'
         ? partPosition(actor, spriteBank, 'head')
         : { x: actor.x, y: actor.y - actor.height * .63 });
-      drawInteraction(overlayCtx, engine, width, height,
-        anchor && worldToScreen(anchor.x, anchor.y, vp, cam), ctx.reducedMotion, industrial, spriteBank);
+      const screenAnchor = anchor && worldToScreen(anchor.x, anchor.y, vp, cam);
+      if (isVisor) {
+        drawVisorInteractionVfx(overlayCtx, engine, width, height, screenAnchor, !!ctx.reducedMotion);
+      } else {
+        drawInteraction(overlayCtx, engine, width, height,
+          screenAnchor, ctx.reducedMotion, industrial, spriteBank);
+      }
       return nextMuzzle;
     }
     const sleeve = industrial && !wrist ? spriteBank.meleeGrip('knife') ?? true : true;
     const leftFallback = { x: width * 0.17, y: height * 0.91, tilt: 0.1 };
-    if (ctx.firearm) {
+    if (isVisor) {
+      if (inScope) {
+        drawSniperScopeOverlay(overlayCtx, aim, screenAim, { width, height }, now);
+      } else if (w.hasLaser && !engine.tactical?.guardHeld) {
+        drawLaserSightBeam(
+          overlayCtx,
+          nextMuzzle,
+          screenAim,
+          Boolean(hoveredHit),
+          hoveredHit?.part === 'head' || hoveredHit?.part === 'weak',
+        );
+      }
+    } else if (ctx.firearm) {
       overlayCtx.save();
       if (!ctx.showReticle && engine.corridor && impact?.timer && ['hurt','block','parry'].includes(impact.kind)) {
         const force = Math.sin(impact.timer/.32*Math.PI)*impact.timer/.32;
@@ -1418,6 +1488,26 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       const sample = engine.preciseStab
         ? sampleStab(engine, spriteBank, worldAim, { layouts, reactions: ctx.reactions }) : undefined;
       drawMeleeSight(overlayCtx, engine, width, height, sample);
+    } else if (isVisor && (ctx.showReticle || (ctx.firearm && ctx.firearm.ready)) && !inScope) {
+      const pool = engine.activeAmmo;
+      drawDynamicReticle(overlayCtx, w, aim, screenAim, juice, {
+        inScope: false,
+        re4Style: true,
+        hideLaser: true,
+        muzzleOrigin: nextMuzzle,
+        isEmpty: w.resType === 'ammo' && !!pool && pool.mag <= 0,
+        isOutOfRange: Boolean(hoveredHit && hoveredHit.layout.enemy.distance > w.range),
+        hoverLabel: '',
+        knifeRatio: engine.meleePercent / 100,
+        showKnifeArc: false,
+      });
+      if (ctx.lockedEnemyUids.length) {
+        const points = [...new Set(ctx.lockedEnemyUids)]
+          .map(id => getWorldEnemyCenter(engine, id, noSway, worldW, worldH))
+          .filter((p): p is { x: number; y: number } => !!p)
+          .map(p => worldToScreen(p.x, p.y, vp, cam));
+        drawLockOnReticles(overlayCtx, points);
+      }
     } else if (!ctx.firearm && ctx.showReticle) {
       drawSpectrumReticle(overlayCtx, screenAim, w, aim, juice);
       if (ctx.lockedEnemyUids.length) {
@@ -1427,6 +1517,91 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
           .map(p => worldToScreen(p.x, p.y, vp, cam));
         drawLockOnReticles(overlayCtx, points);
       }
+    }
+    if (isVisor) {
+      let visorHoveredTarget: VisorHoveredTarget | undefined;
+      if (hoveredHit) {
+        const pWorld = partPosition(hoveredHit.layout, spriteBank, hoveredHit.part);
+        const hWorld = partPosition(hoveredHit.layout, spriteBank, 'head');
+        visorHoveredTarget = {
+          enemy: hoveredHit.layout.enemy,
+          part: hoveredHit.part,
+          partScreenPos: worldToScreen(pWorld.x, pWorld.y, vp, cam),
+          headScreenPos: worldToScreen(hWorld.x, hWorld.y, vp, cam),
+          executable: Boolean(
+            hoveredHit.layout.hud.executable ||
+              hoveredHit.layout.enemy.downMs > 0 ||
+              hoveredHit.layout.enemy.proneMs ||
+              hoveredHit.layout.enemy.stunMs > 0,
+          ),
+        };
+      } else if (engine.rpgFocus.active && layouts.length > 0) {
+        // In Tactical Focus (0.30x scan mode), snap scanner to closest visible enemy part near reticle
+        let bestDist = 84;
+        for (const l of layouts) {
+          if (l.enemy.hp <= 0) continue;
+          const hWorld = partPosition(l, spriteBank, 'head');
+          if (ctx.drillView?.covers(hWorld.x, hWorld.y, l.enemy.visualDistance)) continue;
+          const candidateParts: Part[] = l.parts.length ? l.parts : ['head', 'body', 'legs'];
+          for (const p of candidateParts) {
+            const pw = partPosition(l, spriteBank, p);
+            const ps = worldToScreen(pw.x, pw.y, vp, cam);
+            const d = Math.hypot(ps.x - screenAim.x, ps.y - screenAim.y);
+            if (d < bestDist) {
+              bestDist = d;
+              visorHoveredTarget = {
+                enemy: l.enemy,
+                part: p,
+                partScreenPos: ps,
+                headScreenPos: worldToScreen(hWorld.x, hWorld.y, vp, cam),
+                executable: Boolean(
+                  l.hud.executable ||
+                    l.enemy.downMs > 0 ||
+                    l.enemy.proneMs ||
+                    l.enemy.stunMs > 0,
+                ),
+              };
+            }
+          }
+        }
+      }
+      const visorHoveredAxe = hoverCheck.axe
+        ? (() => {
+            const st = getAxeWorldState(engine, hoverCheck.axe, noSway, worldW, worldH);
+            return {
+              axe: hoverCheck.axe,
+              screenPos: worldToScreen(st.x, st.y, vp, cam),
+              inYellow: engine.isAxeInYellowWindow(hoverCheck.axe),
+            };
+          })()
+        : undefined;
+      const visorHoveredProp = hoverCheck.prop
+        ? {
+            kind: hoverCheck.prop.prop.kind,
+            screenPos: worldToScreen(
+              hoverCheck.prop.x,
+              hoverCheck.prop.y - hoverCheck.prop.size * 0.65,
+              vp,
+              cam,
+            ),
+          }
+        : undefined;
+      drawTacticalVisorHud(overlayCtx, {
+        engine,
+        weapon: w,
+        weaponIcon: ctx.weaponIcon,
+        aim,
+        screenAim,
+        width,
+        height,
+        now,
+        hurtPulse,
+        inScope,
+        reducedMotion: !!ctx.reducedMotion,
+        hoveredTarget: visorHoveredTarget,
+        hoveredAxe: visorHoveredAxe,
+        hoveredProp: visorHoveredProp,
+      });
     }
     return nextMuzzle;
   }

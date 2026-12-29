@@ -186,6 +186,35 @@ for (const item of Object.values(runCatalog.items)) {
 }
 
 const classicModeParam = new URLSearchParams(location.search).has('classic');
+const visorMode = ref(!classicModeParam && new URLSearchParams(location.search).get('visor') === '1');
+const weaponIconCache = new Map<string, HTMLImageElement>();
+
+function resolveWeaponIconImage(weaponId: string, weaponName: string): HTMLImageElement | null {
+  let img = weaponIconCache.get(weaponId);
+  if (!img) {
+    const src = resolveSpectrumItemArt(weaponId, weaponName);
+    if (!src) return null;
+    img = new Image();
+    img.src = src;
+    weaponIconCache.set(weaponId, img);
+  }
+  return img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+function toggleVisorMode(): void {
+  if (classicModeParam) return;
+  visorMode.value = !visorMode.value;
+  if (!visorMode.value) {
+    currentCombat()?.rpgFocus.deactivate();
+  }
+  if (typeof history !== 'undefined' && typeof location !== 'undefined') {
+    const url = new URL(location.href);
+    if (visorMode.value) url.searchParams.set('visor', '1');
+    else url.searchParams.delete('visor');
+    history.replaceState(null, '', url);
+  }
+  uiTick.value++;
+}
 const metaState = ref<SpectrumMetaProfile>(loadMetaProfile());
 const extractionSettlement = ref<{ pointsGained: number; stashedCount: number } | null>(null);
 const metaError = ref('');
@@ -608,6 +637,7 @@ function toggleTimelinePanel(): void {
 }
 
 function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: number, fy: number, swing?: TrialSwing): void {
+  c.recordRpgEvents(events);
   meleeFeedback.contact(events, reducedMotion.matches, c.enemies, swing);
   if (!reducedMotion.matches) impactCamera.contact(events, swing);
   for (const ev of events) {
@@ -1697,6 +1727,7 @@ function tickFrame(now: number): void {
           const shifting = Boolean(c.corridor?.dodging || c.tactical?.dashRemaining);
           aim.strafing = !shifting && (c.corridor?.moved ?? Boolean(c.tactical?.moving));
           if (!curLocked) {
+            const aimDt = c.rpgFocus.active ? dt / c.rpgFocus.worldScale : dt;
             const aimStep = stepFpsAim(
               aim,
               curW,
@@ -1709,7 +1740,7 @@ function tickFrame(now: number): void {
                 shiftDown: breathDown && rmbActive,
                 trigger: alternateDown ? 'alternate' : mouseDown ? 'primary' : 'released',
               },
-              dt,
+              aimDt,
               getViewport(),
               {
                 allowAds: true,
@@ -1912,6 +1943,10 @@ function tickFrame(now: number): void {
       aim.reloadDuration = actSnap.reloadDurationMs > 0 ? actSnap.reloadDurationMs / 1000 : aim.reloadDuration;
       aim.reloadTimer = actSnap.reloadRemainingMs / 1000;
       aim.fireCooldown = actSnap.fireCooldownMs / 1000;
+      if (!lookConsumed && c.corridor && !c.interaction && (deltaX !== 0 || deltaY !== 0)) {
+        c.corridor.lookRelative(deltaX, deltaY, lookSensitivity(c.activeWeapon));
+        deltaX = deltaY = 0;
+      }
       if (c.outcome || c.corridor?.cleared) checkCombatEnd(c);
       if (c.interaction) {
         releaseCombatInputs();
@@ -2248,6 +2283,8 @@ function tickFrame(now: number): void {
           w.paradigm !== 'melee' ? activeAmmoReadout.value : undefined,
         firearm: isFirearm(c) && !c.tactical?.guardHeld && !c.grabbedByUid &&
           (!c.isUnified ? knifeSlashTimer <= 0 : !c.playerAction.isRecoveringMelee) && kickTimer <= 0 ? gun : undefined,
+        viewmodelMode: visorMode.value ? 'visor' : 'legacy_hands',
+        weaponIcon: visorMode.value ? resolveWeaponIconImage(w.id, w.name) : null,
         worldAim,
         lastMuzzle,
         lockedEnemyUids,
@@ -2638,6 +2675,11 @@ function onKeyDown(e: KeyboardEvent): void {
     toggleTimelinePanel();
     return;
   }
+  if (e.code === 'F4' && !classicModeParam && !pauseCaseOpen.value) {
+    e.preventDefault();
+    toggleVisorMode();
+    return;
+  }
   if (
     (presentation || c.meleeTrial || isActionDrill.value || drillMode.value === RANGED_DRILL || drillMode.value === VISUAL_DRILL) &&
     e.code === 'KeyT' &&
@@ -2669,6 +2711,19 @@ function onKeyDown(e: KeyboardEvent): void {
     e.preventDefault();
     const step = e.code === 'KeyZ' ? -1 : e.code === 'KeyX' ? 1 : 0;
     startDrill(YARD, (yard.index + step + STATIONS.length) % STATIONS.length, e.code !== 'KeyT');
+    return;
+  }
+  if (
+    visorMode.value &&
+    e.code === 'KeyX' &&
+    !yard &&
+    drillMode.value !== RANGED_DRILL &&
+    !c.interaction &&
+    !c.grabbedByUid
+  ) {
+    e.preventDefault();
+    c.toggleTacticalFocus();
+    uiTick.value++;
     return;
   }
   if (c.corridor && !c.interaction && e.code === 'KeyQ') {
@@ -2918,6 +2973,10 @@ onMounted(() => {
         resolution: [worldSpriteCanvas?.width, worldSpriteCanvas?.height],
         postFxActive: Boolean(fpsCanvasEl.value && renderStyle.value !== 'realistic'),
         industrial: drillView?.industrial ?? false,
+        visorMode: visorMode.value,
+        tacticalFocusActive: c?.rpgFocus.active ?? false,
+        tacticalFocus: c?.rpgFocus.value ?? 100,
+        rpgCallouts: c?.rpgFocus.callouts ?? [],
         placedWeapons: kit.placed.filter((i) => {
           const d = kit.getDef(i);
           return d?.type === 'weapon' || i.id === 'combat_knife';
@@ -3247,7 +3306,8 @@ onUnmounted(() => {
             </small>
             <h2>{{ runActiveCombat.corridor ? (drillMode === ACTION_MELEE_DRILL ? ACTION_MELEE_SINGLE_WAVE.label : drillMode === ACTION_RANGED_DRILL ? ACTION_RANGED_SINGLE_WAVE.label : ACTION_MIXED_TRIO_WAVE.label) : '' }}</h2>
             <p>{{ drillMode === ACTION_MELEE_DRILL ? ACTION_MELEE_SINGLE_WAVE.desc : drillMode === ACTION_RANGED_DRILL ? ACTION_RANGED_SINGLE_WAVE.desc : ACTION_MIXED_TRIO_WAVE.desc }}</p>
-            <b>1–5 切武器 · V 切换空手 · 弩自动上弦 · 空格格挡/精防 · F 反踢处决 · 左手血条 / 右手体力 · T 重开</b>
+            <b v-if="visorMode">右键瞄准扫描部位弱点 · X 战术专注(0.30×子弹时间) · 1–5 切武器 · 空格精防 · F 黑闪终结 · F4 对比旧手模 · T 重开</b>
+            <b v-else>1–5 切武器 · V 切换空手 · 弩自动上弦 · 空格格挡/精防 · F 反踢处决 · 左手血条 / 右手体力 · T 重开</b>
           </div>
         </template>
         <template v-else-if="props.drill && drillMode === RANGED_DRILL" #briefing>
@@ -3282,6 +3342,17 @@ onUnmounted(() => {
         <strong>序章　0{{ lesson.index + 1 }}</strong>{{ lessonTip }}
       </div>
       <MeleeYardHud v-if="drillHud?.yard && !pauseCaseOpen" :state="drillHud.yard" />
+      <button
+        v-if="!classicModeParam && !pauseCaseOpen"
+        type="button"
+        class="fr-visor-toggle"
+        :class="{ 'is-active': visorMode }"
+        data-testid="visor-toggle-btn"
+        @mousedown.stop
+        @click.stop="toggleVisorMode"
+      >
+        {{ visorMode ? 'F4 战术目镜：开 (X 专注)' : 'F4 切换战术目镜' }}
+      </button>
       <button
         v-if="(isActionDrill || props.drill) && !pauseCaseOpen && !timelinePanelOpen"
         type="button"
@@ -3392,9 +3463,9 @@ onUnmounted(() => {
         </div>
         <div class="fr-grab-health">生命 {{ grabHud.hp }}<span v-if="!grabHud.escaped">　每 {{ GRAB.tickMs / 1000 }} 秒 −{{ grabHud.damage }}</span></div>
       </aside>
-      <MeleeHud v-if="drillHud && !pauseCaseOpen && !waitingForMouse && !runActiveCombat.outcome && !grabHud"
+      <MeleeHud v-if="!visorMode && drillHud && !pauseCaseOpen && !waitingForMouse && !runActiveCombat.outcome && !grabHud"
         :state="drillHud.melee" />
-      <div v-if="!pauseCaseOpen && !waitingForMouse && !grabHud && !drillHud?.grabWarning && archeryGuide"
+      <div v-if="!visorMode && !pauseCaseOpen && !waitingForMouse && !grabHud && !drillHud?.grabWarning && archeryGuide"
         class="fr-archery" data-testid="archery-guide" :class="{ full: archeryGuide.progress === 1 }">
         <div v-if="archeryGuide.progress !== undefined" role="progressbar" :aria-label="archeryGuide.label"
           :aria-valuenow="Math.floor(archeryGuide.progress * 100)">
@@ -3414,7 +3485,7 @@ onUnmounted(() => {
           <span :class="{ active: runActiveCombat.holstered }"><kbd>V</kbd>徒手</span>
         </div>
       </div>
-      <footer v-else-if="!trial && !pauseCaseOpen && !runActiveCombat.outcome" class="fr-bottom">
+      <footer v-else-if="!visorMode && !trial && !pauseCaseOpen && !runActiveCombat.outcome" class="fr-bottom">
         <span><template v-if="!drillHud">生命 {{ runActiveCombat.hp }}</template>
           <span v-if="runActiveCombat.unarmed" class="fr-unarmed">{{ runActiveCombat.holstered ? '已收起武器（空手）' : runActiveCombat.blade ? '武器已损坏' : '赤手空拳' }} · 徒手防御会扣血</span>
           <template v-else-if="!drillHud && runActiveCombat.activeWeapon.paradigm !== 'melee'">{{ runActiveCombat.meleeName }} {{ runActiveCombat.knife }}</template>
@@ -4140,6 +4211,29 @@ onUnmounted(() => {
   pointer-events: none; border-bottom: 1px solid #e5b66d80;
 }
 .fr-lesson-tip strong { color: #ffc776; margin-right: 12px; }
+.fr-visor-toggle {
+  position: absolute;
+  top: 10px;
+  right: 132px;
+  z-index: 28;
+  background: rgba(7, 11, 18, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.42);
+  color: #cbd5e1;
+  border-radius: 5px;
+  padding: 4px 9px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  cursor: pointer;
+}
+.fr-visor-toggle.is-active {
+  background: rgba(8, 34, 52, 0.88);
+  border-color: #38bdf8;
+  color: #7dd3fc;
+}
+.fr-visor-toggle:hover {
+  border-color: #fbbf24;
+  color: #fde68a;
+}
 .fr-timeline-toggle {
   position: absolute;
   top: 10px;
