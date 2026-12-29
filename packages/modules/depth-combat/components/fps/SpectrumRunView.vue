@@ -188,6 +188,23 @@ for (const item of Object.values(runCatalog.items)) {
 const classicModeParam = new URLSearchParams(location.search).has('classic');
 const visorMode = ref(!classicModeParam && new URLSearchParams(location.search).get('visor') === '1');
 const weaponIconCache = new Map<string, HTMLImageElement>();
+let weaponSwitchBanner: {
+  label: string;
+  hint: string;
+  accent: string;
+  startMs: number;
+  durationMs: number;
+} | null = null;
+
+function announceWeaponSwitch(label: string, hint: string, accent: string): void {
+  weaponSwitchBanner = {
+    label,
+    hint,
+    accent,
+    startMs: performance.now(),
+    durationMs: 850,
+  };
+}
 
 function resolveWeaponIconImage(weaponId: string, weaponName: string): HTMLImageElement | null {
   let img = weaponIconCache.get(weaponId);
@@ -204,8 +221,10 @@ function resolveWeaponIconImage(weaponId: string, weaponName: string): HTMLImage
 function toggleVisorMode(): void {
   if (classicModeParam) return;
   visorMode.value = !visorMode.value;
-  if (!visorMode.value) {
-    currentCombat()?.rpgFocus.deactivate();
+  const c = currentCombat();
+  if (c) {
+    c.setRpgCombatMode(visorMode.value);
+    if (!visorMode.value) c.rpgFocus.deactivate();
   }
   if (typeof history !== 'undefined' && typeof location !== 'undefined') {
     const url = new URL(location.href);
@@ -903,6 +922,8 @@ function startRunCombat(): void {
       ? { actionModel: actionDrillModel(), recordTimeline: true }
       : undefined,
   );
+  if (visorMode.value) combat.setRpgCombatMode(true);
+  weaponSwitchBanner = null;
   if (timelinePanelOpen.value) combat.timeline.enabled = true;
   timelineData.value = isActionDrill.value || timelinePanelOpen.value ? buildTimelineData(combat) : null;
   lesson.value?.selectWeapon(combat);
@@ -1306,12 +1327,41 @@ function resetWeaponInput(): void {
 function selectCombatSlot(index: number): void {
   const c = currentCombat();
   if (!c || c.interaction || c.outcome || !c.slots[index] || (index === c.activeSlotIndex && !c.holstered)) return;
+  const targetSlot = c.slots[index];
+  const targetSpec =
+    c.activeSpecs[targetSlot.key] ??
+    (targetSlot.weaponId ? c.activeSpecs[targetSlot.weaponId] : undefined);
+  const triggerBanner = () => {
+    if (!visorMode.value) return;
+    const isMelee = targetSpec?.paradigm === 'melee';
+    const isArchery = Boolean(targetSpec?.drawSeconds || targetSpec?.id === 'crossbow');
+    const accent =
+      targetSlot.kind === 'heal'
+        ? '#10b981'
+        : targetSlot.kind === 'flash' || isArchery
+          ? '#38bdf8'
+          : isMelee
+            ? '#f97316'
+            : '#f59e0b';
+    const hint =
+      targetSlot.kind === 'heal'
+        ? '左键立即恢复生命'
+        : isMelee
+          ? '左键冰蓝轻击 · 右键长按炽焰重击'
+          : targetSpec?.drawSeconds
+            ? '右键瞄准 · 按住左键满弓放箭'
+            : targetSpec?.id === 'crossbow'
+              ? '右键瞄准 · 左键发射自动上弦'
+              : '右键瞄准扫描 · 左键射击 · R 换弹';
+    announceWeaponSwitch(`已切换：[${index + 1}] ${targetSlot.label}`, hint, accent);
+  };
   if (c.isUnified) {
     if (!c.requestSlotSwitch(index, waitingForMouse.value || c.paused)) return;
     resetWeaponInput();
     if (c.slots[index]?.weaponId && c.activeSpecs[c.slots[index].weaponId!]?.paradigm === 'melee') {
       rmbDown = false;
     }
+    triggerBanner();
     uiTick.value++;
     return;
   }
@@ -1319,6 +1369,7 @@ function selectCombatSlot(index: number): void {
   c.selectSlot(index);
   // A held gun sight carries across guns, but must never become a melee charge.
   if (c.activeWeapon.paradigm === 'melee') rmbDown = false;
+  triggerBanner();
   uiTick.value++;
 }
 
@@ -2285,6 +2336,24 @@ function tickFrame(now: number): void {
           (!c.isUnified ? knifeSlashTimer <= 0 : !c.playerAction.isRecoveringMelee) && kickTimer <= 0 ? gun : undefined,
         viewmodelMode: visorMode.value ? 'visor' : 'legacy_hands',
         weaponIcon: visorMode.value ? resolveWeaponIconImage(w.id, w.name) : null,
+        resolveItemIcon: visorMode.value ? resolveWeaponIconImage : undefined,
+        switchNotice:
+          visorMode.value && weaponSwitchBanner
+            ? (() => {
+                const rem =
+                  1 - (performance.now() - weaponSwitchBanner.startMs) / weaponSwitchBanner.durationMs;
+                if (rem <= 0) {
+                  weaponSwitchBanner = null;
+                  return undefined;
+                }
+                return {
+                  label: weaponSwitchBanner.label,
+                  hint: weaponSwitchBanner.hint,
+                  accent: weaponSwitchBanner.accent,
+                  remainingRatio: rem,
+                };
+              })()
+            : undefined,
         worldAim,
         lastMuzzle,
         lockedEnemyUids,
@@ -2769,6 +2838,13 @@ function onKeyDown(e: KeyboardEvent): void {
       if (c.toggleHolster()) {
         resetWeaponInput();
         rmbDown = false;
+        if (visorMode.value) {
+          announceWeaponSwitch(
+            c.unarmed ? '切换：空手架势' : `切回持械：${c.activeSlot.label}`,
+            c.unarmed ? '左键出拳 · 再按 V 切回装备' : '已恢复当前武器操作',
+            c.unarmed ? '#e2e8f0' : '#f59e0b',
+          );
+        }
         uiTick.value++;
       }
     } else {
@@ -2917,6 +2993,7 @@ function preloadDefaultArt() {
 
 onMounted(() => {
   if (!presentation) preloadDefaultArt();
+  if (visorMode.value) run.activeCombat?.setRpgCombatMode(true);
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => updateSizes());
     if (stageEl.value) resizeObserver.observe(stageEl.value);
@@ -2974,6 +3051,7 @@ onMounted(() => {
         postFxActive: Boolean(fpsCanvasEl.value && renderStyle.value !== 'realistic'),
         industrial: drillView?.industrial ?? false,
         visorMode: visorMode.value,
+        rpgCombatMode: c?.rpgCombatMode ?? false,
         tacticalFocusActive: c?.rpgFocus.active ?? false,
         tacticalFocus: c?.rpgFocus.value ?? 100,
         rpgCallouts: c?.rpgFocus.callouts ?? [],
@@ -3430,7 +3508,7 @@ onUnmounted(() => {
           <button type="button" @click="startDrill(drillMode)">再练一次</button>
         </div>
       </template>
-      <div v-if="!pauseCaseOpen && drillHud?.grabWarning" class="fr-duck" data-testid="grab-warning">
+      <div v-if="!visorMode && !pauseCaseOpen && drillHud?.grabWarning" class="fr-duck" data-testid="grab-warning">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M3 4h18M12 8v12m-6-6 6 6 6-6" />
         </svg>

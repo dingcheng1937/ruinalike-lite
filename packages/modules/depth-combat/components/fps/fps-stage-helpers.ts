@@ -17,9 +17,14 @@ import { drawArcheryViewmodel } from './archery-view';
 import {
   drawVisorInteractionVfx,
   drawVisorMeleeVfx,
+  drawVisorMovementSignifiers,
   drawVisorWeaponDischarge,
 } from './slash-finisher-vfx';
-import { drawTacticalVisorHud, type VisorHoveredTarget } from './visor-combat-hud';
+import {
+  drawTacticalVisorHud,
+  type VisorHoveredTarget,
+  type VisorSwitchNotice,
+} from './visor-combat-hud';
 import { axePoint } from '../../engine/drill-corridor';
 import {
   drawLeftWristHealth,
@@ -184,6 +189,8 @@ export interface FpsRenderCanvasContext {
   knifeThrustProgress?: number;
   viewmodelMode?: 'visor' | 'legacy_hands';
   weaponIcon?: HTMLImageElement | null;
+  resolveItemIcon?: (itemId: string, name: string) => HTMLImageElement | null;
+  switchNotice?: VisorSwitchNotice;
   worldW?: number;
   worldH?: number;
 }
@@ -1586,10 +1593,29 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
             ),
           }
         : undefined;
+      const grabWarning = Boolean(
+        !engine.interaction &&
+          !engine.grabbedByUid &&
+          engine.livingEnemies.some((e) => e.chargeMs > 0 && e.tacticalAttack?.isGrab),
+      );
+      const crouchProgress = engine.tactical?.crouchProgress ?? 0;
+      const dodging = Boolean(engine.corridor?.dodging || engine.tactical?.dashRemaining);
+      const dodgeDir = engine.corridor?.lastDodge ?? null;
+      drawVisorMovementSignifiers(overlayCtx, {
+        width,
+        height,
+        crouchProgress,
+        dodging,
+        dodgeDir,
+        grabWarning,
+        reducedMotion: !!ctx.reducedMotion,
+        now,
+      });
       drawTacticalVisorHud(overlayCtx, {
         engine,
         weapon: w,
         weaponIcon: ctx.weaponIcon,
+        resolveItemIcon: ctx.resolveItemIcon,
         aim,
         screenAim,
         width,
@@ -1598,6 +1624,14 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
         hurtPulse,
         inScope,
         reducedMotion: !!ctx.reducedMotion,
+        guarding: !!engine.tactical?.guardHeld,
+        meleeCharging: !!ctx.meleePose?.charging,
+        meleeActive: (ctx.meleePose?.remaining ?? 0) > 0.05,
+        meleeHeavy: !!ctx.meleePose?.heavy,
+        crouching: crouchProgress > 0.3,
+        dodging,
+        grabWarning,
+        switchNotice: ctx.switchNotice,
         hoveredTarget: visorHoveredTarget,
         hoveredAxe: visorHoveredAxe,
         hoveredProp: visorHoveredProp,

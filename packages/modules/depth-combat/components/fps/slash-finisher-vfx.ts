@@ -27,9 +27,23 @@ export interface VisorMeleeVfxInput {
   now: number;
 }
 
+export interface VisorMovementSignifierInput {
+  width: number;
+  height: number;
+  crouchProgress: number;
+  dodging: boolean;
+  dodgeDir?: string | null;
+  grabWarning: boolean;
+  reducedMotion?: boolean;
+  now: number;
+}
+
 /**
- * Draws clean, off-camera lower-rim muzzle flash & bow/crossbow tension cues
- * without any 2D paper-doll hands or blocky polygon gun sleeves.
+ * Draws clean, distinct ranged action signifiers:
+ * - Warm gold lower-rim muzzle flash + tracer on shot
+ * - Bold amber circular reload ring right around reticle (unmistakable vs aiming)
+ * - Cyan -> Gold bowstring tension arcs & crossbow auto-cock gauge
+ * - Crisp ADS focus convergence brackets
  */
 export function drawVisorWeaponDischarge(
   c: Ink,
@@ -44,71 +58,131 @@ export function drawVisorWeaponDischarge(
 ): { x: number; y: number } {
   const ads = clamp01(aim.adsProgress);
   const muzzleX = screenAim.x + (1 - ads) * width * 0.08;
-  const muzzleY = height * (0.94 - ads * 0.05);
+  const muzzleY = height * (0.92 - ads * 0.05);
+  const cx = screenAim.x;
+  const cy = screenAim.y;
 
-  // Subtle off-screen lower-edge muzzle flash bloom on shot
+  // 1. Distinct Shot Discharge: warm gold off-camera muzzle bloom + tracer streak
   if (aim.flashTimer > 0 && !reducedMotion) {
     const alpha = clamp01(aim.flashTimer / 0.065);
     const color = weapon.flashColor || '#ffbe63';
     c.save();
-    c.globalAlpha = alpha * 0.65;
+    c.globalAlpha = alpha * 0.72;
     const r = Math.min(width, height) * (weapon.pellets > 1 ? 0.34 : 0.22);
-    const grad = c.createRadialGradient(muzzleX, height * 0.99, 4, muzzleX, height * 0.98, r);
+    const grad = c.createRadialGradient(muzzleX, height * 0.98, 4, muzzleX, height * 0.97, r);
     grad.addColorStop(0, '#ffffff');
     grad.addColorStop(0.32, color);
     grad.addColorStop(1, 'rgba(0,0,0,0)');
     c.fillStyle = grad;
     c.fillRect(muzzleX - r, height - r, r * 2, r + 10);
 
-    // Directional tracer streak toward reticle
     c.strokeStyle = color;
-    c.lineWidth = weapon.pellets > 1 ? 3 : 1.8;
+    c.lineWidth = weapon.pellets > 1 ? 3.2 : 2;
     c.beginPath();
-    c.moveTo(muzzleX, height * 0.96);
-    c.lineTo(
-      muzzleX + (screenAim.x - muzzleX) * 0.42,
-      height * 0.96 + (screenAim.y - height * 0.96) * 0.42,
-    );
+    c.moveTo(muzzleX, height * 0.95);
+    c.lineTo(muzzleX + (cx - muzzleX) * 0.44, height * 0.95 + (cy - height * 0.95) * 0.44);
     c.stroke();
     c.restore();
   }
 
-  // Clean geometric bow draw / crossbow tension arcs around reticle (zero fake hands)
-  if (weapon.drawSeconds && drawFraction > 0.01) {
-    const pct = clamp01(drawFraction);
-    const cx = screenAim.x;
-    const cy = screenAim.y;
-    const r = 30 - pct * 7;
+  // 2. Distinct Reload / Auto-Cock Signifier right around reticle (Amber-Orange Ring)
+  if (aim.reloading && aim.reloadDuration > 0) {
+    const pct = clamp01(1 - aim.reloadTimer / aim.reloadDuration);
+    const isCrossbow = weapon.id === 'crossbow';
+    const r = 30;
     c.save();
-    c.strokeStyle = pct >= 0.95 ? '#fde047' : '#38bdf8';
-    c.lineWidth = pct >= 0.95 ? 2.8 : 2;
-    for (const side of [-1, 1]) {
-      const start = side === -1 ? Math.PI * 0.72 : -Math.PI * 0.28;
-      const span = Math.PI * 0.56 * pct;
+    c.translate(cx, cy);
+    c.strokeStyle = 'rgba(15, 23, 42, 0.75)';
+    c.lineWidth = 6;
+    c.beginPath();
+    c.arc(0, 0, r, 0, Math.PI * 2);
+    c.stroke();
+
+    c.strokeStyle = isCrossbow ? '#38bdf8' : '#fbbf24';
+    c.lineWidth = 3.5;
+    c.beginPath();
+    c.arc(0, 0, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
+    c.stroke();
+
+    c.fillStyle = 'rgba(8, 13, 23, 0.86)';
+    c.strokeStyle = isCrossbow ? '#38bdf8' : '#fbbf24';
+    c.lineWidth = 1.2;
+    c.beginPath();
+    c.roundRect(-56, r + 8, 112, 20, 4);
+    c.fill();
+    c.stroke();
+    c.fillStyle = isCrossbow ? '#bae6fd' : '#fde68a';
+    c.font = 'bold 10.5px "JetBrains Mono", "Microsoft YaHei", monospace';
+    c.textAlign = 'center';
+    c.fillText(
+      isCrossbow ? `↻ 自动上弦 ${Math.round(pct * 100)}%` : `↻ 装填 ${aim.reloadTimer.toFixed(1)}s`,
+      0,
+      r + 22,
+    );
+    c.restore();
+    return { x: muzzleX, y: muzzleY };
+  }
+
+  // 3. Distinct ADS Focus Convergence Arc (when aiming ranged weapons)
+  if (ads > 0.25 && weapon.paradigm !== 'melee' && !weapon.drawSeconds) {
+    const focusPct = clamp01(aim.focusProgress / 0.85);
+    const focused = focusPct >= 0.98;
+    const r = 24 + (1 - focusPct) * 14;
+    c.save();
+    c.translate(cx, cy);
+    c.strokeStyle = focused ? 'rgba(250, 204, 21, 0.72)' : 'rgba(248, 250, 252, 0.32)';
+    c.lineWidth = focused ? 2 : 1.3;
+    for (const s of [-1, 1]) {
       c.beginPath();
-      c.arc(cx, cy, r, start, start + span);
+      c.arc(0, 0, r, s === -1 ? Math.PI * 0.78 : -Math.PI * 0.22, s === -1 ? Math.PI * 1.22 : Math.PI * 0.22);
       c.stroke();
     }
-    if (pct >= 0.96) {
-      c.fillStyle = '#fde047';
-      c.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
-      c.textAlign = 'center';
-      c.fillText('FULL DRAW', cx, cy + r + 15);
-    }
     c.restore();
-  } else if (weapon.id === 'crossbow' && !loaded && aim.reloading) {
-    const pct = aim.reloadDuration > 0 ? clamp01(1 - aim.reloadTimer / aim.reloadDuration) : 0;
-    const cx = screenAim.x;
-    const cy = screenAim.y + 34;
+  }
+
+  // 4. Distinct Bow Tension Arc (Cyan -> Blazing Gold at Full Draw)
+  if (weapon.drawSeconds && drawFraction > 0.01) {
+    const pct = clamp01(drawFraction);
+    const full = pct >= 0.95;
+    const r = 34 - pct * 9;
     c.save();
-    c.fillStyle = 'rgba(15, 23, 42, 0.78)';
-    c.fillRect(cx - 34, cy - 4, 68, 6);
-    c.fillStyle = '#38bdf8';
-    c.fillRect(cx - 33, cy - 3, 66 * pct, 4);
-    c.fillStyle = '#bae6fd';
-    c.font = 'bold 9.5px "JetBrains Mono", Consolas, monospace';
+    c.translate(cx, cy);
+    c.strokeStyle = full ? '#fde047' : '#38bdf8';
+    c.shadowColor = full ? '#f59e0b' : '#38bdf8';
+    c.shadowBlur = full ? 14 : 6;
+    c.lineWidth = full ? 3.2 : 2.2;
+    for (const side of [-1, 1]) {
+      const start = side === -1 ? Math.PI * 0.7 : -Math.PI * 0.3;
+      const span = Math.PI * 0.6 * pct;
+      c.beginPath();
+      c.arc(0, 0, r, start, start + span);
+      c.stroke();
+    }
+    c.fillStyle = 'rgba(8, 13, 23, 0.85)';
+    c.strokeStyle = full ? '#fde047' : '#38bdf8';
+    c.lineWidth = 1.2;
+    c.beginPath();
+    c.roundRect(-52, r + 9, 104, 20, 4);
+    c.fill();
+    c.stroke();
+    c.fillStyle = full ? '#fef08a' : '#bae6fd';
+    c.font = 'bold 10.5px "JetBrains Mono", "Microsoft YaHei", monospace';
     c.textAlign = 'center';
-    c.fillText('AUTO-COCK', cx, cy + 13);
+    c.fillText(full ? '◈ 满弓 · 松手放箭' : `拉弓蓄力 ${Math.round(pct * 100)}%`, 0, r + 23);
+    c.restore();
+  } else if (weapon.id === 'crossbow' && !loaded) {
+    c.save();
+    c.fillStyle = 'rgba(8, 13, 23, 0.82)';
+    c.strokeStyle = '#38bdf8';
+    c.lineWidth = 1.2;
+    c.beginPath();
+    c.roundRect(cx - 46, cy + 28, 92, 20, 4);
+    c.fill();
+    c.stroke();
+    c.fillStyle = '#bae6fd';
+    c.font = 'bold 10px "JetBrains Mono", "Microsoft YaHei", monospace';
+    c.textAlign = 'center';
+    c.fillText('弩未上弦 [R]', cx, cy + 41);
     c.restore();
   }
 
@@ -116,8 +190,114 @@ export function drawVisorWeaponDischarge(
 }
 
 /**
- * Renders pure blade-energy slash arcs, charge convergence rails, and Aegis guard barriers
- * in place of 2D paper-doll melee arms.
+ * Draws unmistakable, color-coded Movement/Defense state signifiers:
+ * - Dodge Dash: Emerald-Green directional speed chevrons
+ * - Crouch Evade: Teal lower-edge stance frame + clear badge
+ * - Grab Warning: High-contrast Orange-Red Duck Alert
+ */
+export function drawVisorMovementSignifiers(c: Ink, input: VisorMovementSignifierInput): void {
+  const { width, height, crouchProgress, dodging, dodgeDir, grabWarning, reducedMotion, now } = input;
+  c.save();
+
+  // 1. Dodge Dash Emerald Chevrons
+  if (dodging) {
+    const pulse = reducedMotion ? 0.85 : 0.72 + 0.28 * Math.sin(now * 0.04);
+    const isLeft = dodgeDir === 'left';
+    const isRight = dodgeDir === 'right';
+    const isBack = dodgeDir === 'backward';
+    const sideX = isLeft ? width * 0.14 : isRight ? width * 0.86 : width * 0.5;
+    const sideY = isBack ? height * 0.72 : height * 0.42;
+
+    c.save();
+    c.globalAlpha = pulse;
+    const edgeGrad = c.createRadialGradient(
+      width * 0.5,
+      height * 0.5,
+      Math.min(width, height) * 0.34,
+      width * 0.5,
+      height * 0.5,
+      width * 0.65,
+    );
+    edgeGrad.addColorStop(0, 'rgba(16, 185, 129, 0)');
+    edgeGrad.addColorStop(1, 'rgba(16, 185, 129, 0.26)');
+    c.fillStyle = edgeGrad;
+    c.fillRect(0, 0, width, height);
+
+    c.fillStyle = 'rgba(6, 36, 30, 0.88)';
+    c.strokeStyle = '#34d399';
+    c.lineWidth = 1.6;
+    c.beginPath();
+    c.roundRect(sideX - 66, sideY - 14, 132, 28, 14);
+    c.fill();
+    c.stroke();
+
+    c.fillStyle = '#6ee7b7';
+    c.font = 'bold 12px "JetBrains Mono", "Microsoft YaHei", monospace';
+    c.textAlign = 'center';
+    const label = isLeft
+      ? '◀◀ 左侧闪避'
+      : isRight
+        ? '右侧闪避 ▶▶'
+        : isBack
+          ? '▼ 后撤闪避'
+          : '▲ 疾冲闪避';
+    c.fillText(label, sideX, sideY + 4);
+    c.restore();
+  }
+
+  // 2. Crouch Evade Teal Stance Bar & Framing
+  if (crouchProgress > 0.3) {
+    const a = clamp01((crouchProgress - 0.3) / 0.7);
+    const barH = Math.round(height * 0.032 * a);
+    c.fillStyle = `rgba(13, 60, 62, ${0.42 * a})`;
+    c.fillRect(0, 0, width, barH);
+
+    const cx = width * 0.5;
+    const cy = height - 186;
+    c.fillStyle = `rgba(8, 30, 34, ${0.88 * a})`;
+    c.strokeStyle = `rgba(45, 212, 191, ${0.9 * a})`;
+    c.lineWidth = 1.4;
+    c.beginPath();
+    c.roundRect(cx - 88, cy - 12, 176, 24, 12);
+    c.fill();
+    c.stroke();
+
+    c.fillStyle = `rgba(153, 246, 228, ${a})`;
+    c.font = 'bold 11px "JetBrains Mono", "Microsoft YaHei", monospace';
+    c.textAlign = 'center';
+    c.fillText('▼ 蹲伏规避中 · [E] 起身', cx, cy + 4);
+  }
+
+  // 3. Urgent Grab Warning (Duck with E!)
+  if (grabWarning) {
+    const flash = reducedMotion ? 1 : 0.65 + 0.35 * Math.sin(now * 0.035);
+    const cx = width * 0.5;
+    const cy = height * 0.28;
+    c.save();
+    c.globalAlpha = flash;
+    c.fillStyle = 'rgba(69, 10, 10, 0.9)';
+    c.strokeStyle = '#fb923c';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.roundRect(cx - 108, cy - 17, 216, 34, 6);
+    c.fill();
+    c.stroke();
+    c.fillStyle = '#fed7aa';
+    c.font = 'bold 13px "JetBrains Mono", "Microsoft YaHei", monospace';
+    c.textAlign = 'center';
+    c.fillText('⚠ 扑抓预警 · 立即按 [E] 蹲避!', cx, cy + 5);
+    c.restore();
+  }
+
+  c.restore();
+}
+
+/**
+ * Renders starkly differentiated Melee & Defense VFX (zero 2D paper-doll hands):
+ * - Guard: Steel-Blue Hexagonal Shield Frame
+ * - Perfect Parry: Electric-Cyan Double Burst + "[F] 震退" cue
+ * - Light Melee: Ice-Blue (#38bdf8) fast crisp razor slash
+ * - Heavy Charge & Release: Molten Fire-Gold (#f97316 / #fde047) dual kinetic rails + giant double cleave
  */
 export function drawVisorMeleeVfx(c: Ink, input: VisorMeleeVfxInput): void {
   const {
@@ -140,44 +320,73 @@ export function drawVisorMeleeVfx(c: Ink, input: VisorMeleeVfxInput): void {
   const cy = screenAim.y;
   const minDim = Math.min(width, height);
 
-  // 1. Tactical Aegis Guard / Parry Deflection Arc
+  // 1. Guard (Steel-Blue Shield) vs Perfect Parry (Electric-Cyan Shockwave Burst)
   const parryPulse =
     impact && (impact.kind === 'parry' || impact.kind === 'block') && impact.timer > 0
       ? clamp01(impact.timer / 0.32)
       : 0;
   if (guarding || parryPulse > 0) {
     const isParry = impact?.kind === 'parry' && parryPulse > 0;
-    const accent = isParry ? '#67e8f9' : parryPulse > 0 ? '#fbbf24' : '#38bdf8';
-    const r = minDim * (0.19 - parryPulse * 0.02);
+    const isBlock = impact?.kind === 'block' && parryPulse > 0;
+    const accent = isParry ? '#22d3ee' : isBlock ? '#fbbf24' : '#3b82f6';
+    const r = minDim * (isParry ? 0.24 + (1 - parryPulse) * 0.08 : 0.21);
+
     c.save();
-    c.translate(cx, cy + minDim * 0.04);
-    c.globalAlpha = isParry ? 0.95 : guarding ? 0.72 : parryPulse * 0.85;
+    c.translate(cx, cy + minDim * 0.03);
+    c.globalAlpha = isParry ? 0.96 : guarding ? 0.84 : parryPulse * 0.9;
     c.strokeStyle = accent;
     c.shadowColor = accent;
-    c.shadowBlur = isParry ? 20 : 8;
-    c.lineWidth = isParry ? 4 : 2.4;
+    c.shadowBlur = isParry ? 24 : 10;
 
+    // Hexagonal Aegis Tactical Shield Frame
+    c.fillStyle = isParry
+      ? 'rgba(34, 211, 238, 0.14)'
+      : isBlock
+        ? 'rgba(251, 191, 36, 0.14)'
+        : 'rgba(59, 130, 246, 0.12)';
+    c.lineWidth = isParry ? 4 : 2.6;
     c.beginPath();
-    c.arc(0, r * 0.55, r, -Math.PI * 0.74, -Math.PI * 0.26);
+    c.moveTo(-r * 0.95, -r * 0.28);
+    c.lineTo(-r * 0.52, -r * 0.56);
+    c.lineTo(r * 0.52, -r * 0.56);
+    c.lineTo(r * 0.95, -r * 0.28);
+    c.lineTo(r * 0.74, r * 0.22);
+    c.lineTo(-r * 0.74, r * 0.22);
+    c.closePath();
+    c.fill();
     c.stroke();
 
-    c.lineWidth = 1.4;
+    if (isParry) {
+      // Expanding electric-cyan parry shock ring
+      c.lineWidth = 3 * parryPulse + 1;
+      c.beginPath();
+      c.arc(0, -r * 0.18, r * (0.7 + (1 - parryPulse) * 0.9), 0, Math.PI * 2);
+      c.stroke();
+    }
+
+    // Distinct status banner
+    const label = isParry
+      ? '◈ 完美精防！按 [F] 破势震退'
+      : isBlock
+        ? '🛡 格挡接招成功 (扣体力)'
+        : '🛡 战术格挡中 [Space] · 迎击弹反';
+    c.font = 'bold 12px "JetBrains Mono", "Microsoft YaHei", monospace';
+    const bw = Math.max(180, c.measureText(label).width + 24);
+    c.fillStyle = 'rgba(8, 15, 28, 0.9)';
+    c.strokeStyle = accent;
+    c.lineWidth = 1.5;
     c.beginPath();
-    c.arc(0, r * 0.55, r + 9, -Math.PI * 0.68, -Math.PI * 0.32);
+    c.roundRect(-bw / 2, -r * 0.56 - 30, bw, 24, 12);
+    c.fill();
     c.stroke();
 
-    c.fillStyle = accent;
-    c.font = 'bold 10.5px "JetBrains Mono", Consolas, monospace';
+    c.fillStyle = isParry ? '#cffafe' : isBlock ? '#fef3c7' : '#bfdbfe';
     c.textAlign = 'center';
-    c.fillText(
-      isParry ? '◈ AEGIS PARRY // 精防破势' : 'AEGIS GUARD // 战术格挡',
-      0,
-      -r * 0.48,
-    );
+    c.fillText(label, 0, -r * 0.56 - 14);
     c.restore();
   }
 
-  // 2. Kinetic Charge / Windup Convergence Rails
+  // 2. Heavy Charge Molten Kinetic Rails (clearly distinguished from Light Melee!)
   const windupAmt =
     charge > 0.02
       ? clamp01(charge)
@@ -185,50 +394,62 @@ export function drawVisorMeleeVfx(c: Ink, input: VisorMeleeVfxInput): void {
         ? clamp01(phaseProgress ?? 0) * 0.65
         : 0;
   if (windupAmt > 0.02 && !guarding) {
+    const isCharge = charge > 0.04;
     const full = charge >= 0.94;
-    const col = full ? '#fde047' : '#f59e0b';
-    const spread = 54 - windupAmt * 26;
+    const col = full ? '#fde047' : isCharge ? '#f97316' : '#38bdf8';
+    const spread = 62 - windupAmt * 30;
     c.save();
     c.translate(cx, cy);
     c.strokeStyle = col;
     c.shadowColor = col;
-    c.shadowBlur = full ? 14 : 5;
-    c.lineWidth = full ? 2.8 : 2;
+    c.shadowBlur = full ? 18 : 8;
+    c.lineWidth = full ? 3.5 : isCharge ? 2.6 : 1.8;
     for (const s of [-1, 1]) {
       c.beginPath();
-      c.moveTo(s * (spread + 16), -14);
+      c.moveTo(s * (spread + 20), -18);
       c.lineTo(s * spread, 0);
-      c.lineTo(s * (spread + 16), 14);
+      c.lineTo(s * (spread + 20), 18);
       c.stroke();
+      if (isCharge) {
+        c.beginPath();
+        c.moveTo(s * (spread + 30), -11);
+        c.lineTo(s * (spread + 12), 0);
+        c.lineTo(s * (spread + 30), 11);
+        c.stroke();
+      }
     }
-    if (charge > 0.05) {
-      c.fillStyle = col;
-      c.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
+    if (isCharge) {
+      c.fillStyle = 'rgba(28, 12, 4, 0.88)';
+      c.strokeStyle = col;
+      c.lineWidth = 1.4;
+      c.beginPath();
+      c.roundRect(-66, 30, 132, 22, 4);
+      c.fill();
+      c.stroke();
+      c.fillStyle = full ? '#fef08a' : '#fed7aa';
+      c.font = 'bold 11px "JetBrains Mono", "Microsoft YaHei", monospace';
       c.textAlign = 'center';
-      const pulse = full && !reducedMotion ? ` ◈` : '';
-      c.fillText(`KINETIC ${Math.round(charge * 100)}%${pulse}`, 0, 36);
+      c.fillText(full ? '🔥 满蓄重击 · 松手斩裂!' : `🔥 重击蓄力 ${Math.round(charge * 100)}%`, 0, 45);
     }
     c.restore();
   }
 
-  // 3. Razor-Sharp Pure Blade Slash / Thrust Arc (No Hands)
+  // 3. Light (Ice-Blue) vs Heavy (Molten Flame-Gold) Pure Blade Slash Arc
   if (remaining > 0.12 && actionPhase !== 'windup' && !guarding) {
     const life = clamp01((remaining - 0.12) / 0.88);
     const sweepT = 1 - life;
-    const coreColor = heavy ? '#fef08a' : '#f8fafc';
+    const coreColor = heavy ? '#fef08a' : '#f0f9ff';
     const glowColor = heavy ? '#f97316' : '#38bdf8';
 
     c.save();
     c.translate(cx, cy);
-    c.globalAlpha = Math.pow(life, 0.75);
+    c.globalAlpha = Math.pow(life, 0.72);
     c.shadowColor = glowColor;
-    c.shadowBlur = reducedMotion ? 6 : heavy ? 24 : 14;
+    c.shadowBlur = reducedMotion ? 6 : heavy ? 28 : 14;
 
     if (kind === 'knife') {
-      // Precision stiletto cross-pierce streak through target center
-      const len = minDim * (heavy ? 0.34 : 0.24) * (0.65 + 0.35 * smooth(sweepT * 2.4));
-      const angle = heavy ? -0.58 : -0.42;
-      c.rotate(angle);
+      const len = minDim * (heavy ? 0.36 : 0.24) * (0.65 + 0.35 * smooth(sweepT * 2.4));
+      c.rotate(heavy ? -0.58 : -0.4);
       const grad = c.createLinearGradient(-len, 0, len, 0);
       grad.addColorStop(0, 'rgba(56,189,248,0)');
       grad.addColorStop(0.45, glowColor);
@@ -237,70 +458,81 @@ export function drawVisorMeleeVfx(c: Ink, input: VisorMeleeVfxInput): void {
       c.fillStyle = grad;
       c.beginPath();
       c.moveTo(-len, 0);
-      c.lineTo(len * 0.18, heavy ? -7 : -4.5);
+      c.lineTo(len * 0.18, heavy ? -9 : -5);
       c.lineTo(len, 0);
-      c.lineTo(len * 0.18, heavy ? 7 : 4.5);
+      c.lineTo(len * 0.18, heavy ? 9 : 5);
       c.closePath();
       c.fill();
-
-      // Crisp cross glint at puncture point
-      c.strokeStyle = coreColor;
-      c.lineWidth = 2;
-      const g = 18 * life;
-      c.beginPath();
-      c.moveTo(-g, -g * 0.5);
-      c.lineTo(g, g * 0.5);
-      c.stroke();
+      if (heavy) {
+        // Second molten cross-slash for heavy thrust
+        c.rotate(1.12);
+        c.fill();
+      }
     } else if (kind === 'axe') {
-      // Heavy diagonal cleaving crescent from upper-right to lower-left
-      const span = minDim * (heavy ? 0.44 : 0.35);
+      const span = minDim * (heavy ? 0.48 : 0.35);
       c.rotate(-0.68);
       const grad = c.createLinearGradient(span, -20, -span, 20);
       grad.addColorStop(0, 'rgba(249,115,22,0)');
-      grad.addColorStop(0.35, glowColor);
+      grad.addColorStop(0.32, glowColor);
       grad.addColorStop(0.62, coreColor);
       grad.addColorStop(1, 'rgba(255,255,255,0)');
       c.fillStyle = grad;
       c.beginPath();
-      c.moveTo(span, -18);
-      c.quadraticCurveTo(0, -54, -span, 12);
+      c.moveTo(span, -20);
+      c.quadraticCurveTo(0, heavy ? -72 : -52, -span, 14);
       c.quadraticCurveTo(-8, -22, span * 0.92, -4);
       c.closePath();
       c.fill();
+      if (heavy) {
+        c.strokeStyle = '#fef08a';
+        c.lineWidth = 3 * life;
+        c.beginPath();
+        c.moveTo(span * 0.85, -14);
+        c.quadraticCurveTo(0, -54, -span * 0.85, 8);
+        c.stroke();
+      }
     } else if (kind === 'pipe') {
-      // Wide horizontal concussive sweep wave
-      const span = minDim * (heavy ? 0.46 : 0.36);
-      c.rotate(-0.14);
+      const span = minDim * (heavy ? 0.5 : 0.36);
+      c.rotate(-0.12);
       const grad = c.createLinearGradient(span, 0, -span, 0);
       grad.addColorStop(0, 'rgba(148,163,184,0)');
-      grad.addColorStop(0.4, glowColor);
+      grad.addColorStop(0.38, glowColor);
       grad.addColorStop(0.7, coreColor);
       grad.addColorStop(1, 'rgba(255,255,255,0)');
       c.fillStyle = grad;
       c.beginPath();
-      c.moveTo(span, -8);
-      c.quadraticCurveTo(0, -34, -span, 10);
+      c.moveTo(span, -10);
+      c.quadraticCurveTo(0, heavy ? -48 : -32, -span, 12);
       c.quadraticCurveTo(0, -12, span * 0.9, 6);
       c.closePath();
       c.fill();
     } else {
-      // Unarmed kinetic shock pulse
-      const r = 18 + sweepT * 64;
+      const r = 20 + sweepT * 68;
       c.strokeStyle = coreColor;
-      c.lineWidth = 3 * life;
+      c.lineWidth = 3.5 * life;
       c.beginPath();
       c.arc(0, 0, r, 0, Math.PI * 2);
       c.stroke();
     }
 
-    // Subtle spark ticks around impact point
+    // Crisp action type micro-stamp near slash
+    c.shadowBlur = 0;
+    c.fillStyle = heavy ? '#fef08a' : '#bae6fd';
+    c.font = 'bold 11px "JetBrains Mono", "Microsoft YaHei", monospace';
+    c.textAlign = 'center';
+    c.fillText(
+      kind === 'unarmed' ? '⚡ 徒手击打' : heavy ? '🔥 重击斩裂' : '⚡ 轻击快斩',
+      0,
+      -34,
+    );
+
     if (!reducedMotion && life > 0.35) {
       c.strokeStyle = coreColor;
-      c.lineWidth = 1.6;
-      for (let i = 0; i < 5; i++) {
-        const a = (i * 1.25 + (now % 360) * 0.01) % (Math.PI * 2);
-        const r0 = 16 + (1 - life) * 42;
-        const r1 = r0 + 14 * life;
+      c.lineWidth = 1.8;
+      for (let i = 0; i < (heavy ? 8 : 5); i++) {
+        const a = (i * 0.85 + (now % 360) * 0.01) % (Math.PI * 2);
+        const r0 = 18 + (1 - life) * 48;
+        const r1 = r0 + (heavy ? 22 : 14) * life;
         c.beginPath();
         c.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
         c.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
@@ -313,7 +545,7 @@ export function drawVisorMeleeVfx(c: Ink, input: VisorMeleeVfxInput): void {
 
 /**
  * Replaces vector boots and mirrored paper-doll execution arms with a high-contrast
- * 0.35s-0.85s Black-Flash Tactical Finisher Cut-in, Sonic Breach Kick, and Grapple Lock HUD.
+ * Sonic Breach Kick (Gold) and Black-Flash Non-Lethal Heavy Finisher Cut-in (Crimson-White).
  */
 export function drawVisorInteractionVfx(
   c: Ink,
@@ -338,35 +570,33 @@ export function drawVisorInteractionVfx(
     const hitT = clamp01((action.ms - (contact - 30)) / Math.max(1, action.duration - contact + 30));
     const preT = clamp01(action.ms / Math.max(1, contact));
 
-    // Subtle edge vignette
     const edge = c.createRadialGradient(tx, ty, minDim * 0.08, tx, ty, width * 0.65);
     edge.addColorStop(0, 'rgba(0,0,0,0)');
     edge.addColorStop(1, 'rgba(9, 13, 22, 0.58)');
     c.fillStyle = edge;
     c.fillRect(0, 0, width, height);
 
-    // Sonic breach shockwave rings at enemy torso anchor
     if (action.ms >= contact - 30) {
       const fade = Math.pow(1 - hitT, 1.35);
-      c.strokeStyle = `rgba(253, 224, 71, ${fade * 0.9})`;
+      c.strokeStyle = `rgba(253, 224, 71, ${fade * 0.92})`;
       c.shadowColor = '#fbbf24';
-      c.shadowBlur = reducedMotion ? 0 : 16;
-      c.lineWidth = 4.5 * fade + 1;
+      c.shadowBlur = reducedMotion ? 0 : 18;
+      c.lineWidth = 4.8 * fade + 1;
       c.beginPath();
-      c.arc(tx, ty, 24 + hitT * minDim * 0.28, 0, Math.PI * 2);
+      c.arc(tx, ty, 24 + hitT * minDim * 0.3, 0, Math.PI * 2);
       c.stroke();
 
-      c.strokeStyle = `rgba(125, 211, 252, ${fade * 0.7})`;
-      c.lineWidth = 2 * fade + 0.8;
+      c.strokeStyle = `rgba(125, 211, 252, ${fade * 0.72})`;
+      c.lineWidth = 2.2 * fade + 0.8;
       c.beginPath();
-      c.arc(tx, ty, 12 + hitT * minDim * 0.17, 0, Math.PI * 2);
+      c.arc(tx, ty, 12 + hitT * minDim * 0.18, 0, Math.PI * 2);
       c.stroke();
 
       if (!reducedMotion) {
         for (let i = 0; i < 8; i++) {
           const ang = (i * Math.PI) / 4 + 0.2;
           const r0 = 28 + hitT * 75;
-          const r1 = r0 + 36 * fade;
+          const r1 = r0 + 38 * fade;
           c.beginPath();
           c.moveTo(tx + Math.cos(ang) * r0, ty + Math.sin(ang) * r0);
           c.lineTo(tx + Math.cos(ang) * r1, ty + Math.sin(ang) * r1);
@@ -374,17 +604,23 @@ export function drawVisorInteractionVfx(
         }
       }
     } else {
-      // Rapid convergence brackets before contact
       const r = 56 - preT * 28;
       c.strokeStyle = '#fde047';
-      c.lineWidth = 2.4;
+      c.lineWidth = 2.5;
       c.strokeRect(tx - r, ty - r, r * 2, r * 2);
     }
 
+    c.fillStyle = 'rgba(20, 16, 6, 0.88)';
+    c.strokeStyle = '#facc15';
+    c.lineWidth = 1.4;
+    c.beginPath();
+    c.roundRect(tx - 115, ty + minDim * 0.18 - 16, 230, 32, 4);
+    c.fill();
+    c.stroke();
     c.fillStyle = '#fef08a';
-    c.font = 'bold 12px "JetBrains Mono", Consolas, monospace';
+    c.font = 'bold 12px "JetBrains Mono", "Microsoft YaHei", monospace';
     c.textAlign = 'center';
-    c.fillText('◈ BREACH SHOCK // 破势震退', tx, ty + minDim * 0.22);
+    c.fillText('⚡ 破势震退踢 · 击倒创造重创窗口', tx, ty + minDim * 0.18 + 4);
     c.restore();
     return;
   }
@@ -398,7 +634,6 @@ export function drawVisorInteractionVfx(
       ? clamp01((action.ms - contact) / Math.max(1, action.duration - contact))
       : 0;
 
-    // High-contrast Noir Vignette + Instant Contact Flash
     const flash = isContacted && !reducedMotion ? Math.pow(1 - clamp01(postT * 3.2), 2) : 0;
     const bgAlpha = isContacted ? 0.72 * (1 - postT * 0.55) : 0.35 + lockT * 0.35;
     const vignette = c.createRadialGradient(tx, ty, minDim * 0.06, tx, ty, width * 0.62);
@@ -408,7 +643,6 @@ export function drawVisorInteractionVfx(
     c.fillStyle = vignette;
     c.fillRect(0, 0, width, height);
 
-    // Cinematic horizontal letterbox bars during finisher cut-in
     const barH = Math.round(height * 0.055 * (isContacted ? 1 - postT * 0.6 : lockT));
     if (barH > 1) {
       c.fillStyle = 'rgba(3, 5, 10, 0.92)';
@@ -416,13 +650,12 @@ export function drawVisorInteractionVfx(
       c.fillRect(0, height - barH, width, barH);
     }
 
-    // Target weakpoint clamping reticle
     const clampR = isContacted ? 22 + postT * 12 : 76 - lockT * 54;
     const lockColor = isContacted ? '#f87171' : '#facc15';
     c.save();
     c.translate(tx, ty);
     c.strokeStyle = lockColor;
-    c.lineWidth = 2.2;
+    c.lineWidth = 2.4;
     for (let i = 0; i < 4; i++) {
       c.rotate(Math.PI / 2);
       c.beginPath();
@@ -434,7 +667,6 @@ export function drawVisorInteractionVfx(
     }
     c.restore();
 
-    // Black-Flash Severing Slash across target anchor at contact!
     if (isContacted) {
       const slashFade = Math.pow(1 - postT, 0.85);
       const span = minDim * 0.44;
@@ -476,34 +708,35 @@ export function drawVisorInteractionVfx(
       c.restore();
     }
 
-    // Crisp RPG Tactical Execution Callout Plate
     const plateY = Math.min(height - barH - 36, ty + 68);
     c.save();
     c.translate(tx, plateY);
-    c.fillStyle = 'rgba(10, 14, 23, 0.88)';
+    c.fillStyle = 'rgba(10, 14, 23, 0.9)';
     c.strokeStyle = isContacted ? '#ef4444' : '#facc15';
-    c.lineWidth = 1.5;
+    c.lineWidth = 1.6;
     c.beginPath();
-    c.roundRect(-118, -18, 236, 36, 4);
+    c.roundRect(-146, -19, 292, 38, 5);
     c.fill();
     c.stroke();
 
     c.fillStyle = isContacted ? '#fecaca' : '#fef08a';
-    c.font = 'bold 12px "JetBrains Mono", Consolas, monospace';
+    c.font = 'bold 12px "JetBrains Mono", "Microsoft YaHei", monospace';
     c.textAlign = 'center';
-    const costLabel = finishSpec.cost > 0 ? `耐久 -${finishSpec.cost}` : '零耐久消耗';
-    c.fillText(
-      `◈ ${finishSpec.label.toUpperCase()} · ${costLabel}`,
-      0,
-      4,
-    );
+    const costLabel = finishSpec.cost > 0 ? `耐久 -${finishSpec.cost}` : '零耐久';
+    const foeHpNote =
+      engine.rpgCombatMode && isContacted
+        ? `剩余HP ${Math.max(1, Math.ceil(action.foe.hp))}/${action.foe.spec.maxHp}`
+        : engine.rpgCombatMode
+          ? '高额重创 · 不致死'
+          : costLabel;
+    c.fillText(`◈ ${finishSpec.label}重创 · ${foeHpNote}`, 0, 4);
     c.restore();
 
     c.restore();
     return;
   }
 
-  // Grapple / Escape Visor Hazard Clamp (zero mirrored paper hands)
+  // Grapple / Escape Visor Hazard Clamp
   const pulse = reducedMotion ? 0.75 : 0.55 + 0.45 * Math.sin(action.ms * 0.025);
   const hazard = c.createRadialGradient(
     width * 0.5,
@@ -520,30 +753,30 @@ export function drawVisorInteractionVfx(
 
   const strugglePct = clamp01(engine.struggleProgress / 100);
   const cx = width * 0.5;
-  const cy = height * 0.64;
-  c.fillStyle = 'rgba(15, 23, 42, 0.9)';
+  const cy = height * 0.62;
+  c.fillStyle = 'rgba(15, 23, 42, 0.92)';
   c.strokeStyle = action.kind === 'escape' ? '#34d399' : '#ef4444';
   c.lineWidth = 2;
   c.beginPath();
-  c.roundRect(cx - 130, cy - 26, 260, 52, 6);
+  c.roundRect(cx - 135, cy - 26, 270, 52, 6);
   c.fill();
   c.stroke();
 
   c.fillStyle = action.kind === 'escape' ? '#6ee7b7' : '#fca5a5';
-  c.font = 'bold 12px "JetBrains Mono", Consolas, monospace';
+  c.font = 'bold 12px "JetBrains Mono", "Microsoft YaHei", monospace';
   c.textAlign = 'center';
   c.fillText(
     action.kind === 'escape'
-      ? '◈ GRAPPLE BROKEN // 挣脱反制成功'
-      : '⚠ PROXIMITY GRAPPLE // 连按 [F] 挣脱压制',
+      ? '◈ 挣脱成功！反制推开敌人'
+      : '⚠ 抓抱压制 · 快速连按 [F] 挣脱',
     cx,
     cy - 6,
   );
 
   c.fillStyle = 'rgba(30, 41, 59, 0.9)';
-  c.fillRect(cx - 110, cy + 7, 220, 9);
+  c.fillRect(cx - 115, cy + 7, 230, 9);
   c.fillStyle = action.kind === 'escape' ? '#34d399' : '#f87171';
-  c.fillRect(cx - 110, cy + 7, 220 * (action.kind === 'escape' ? 1 - progress : strugglePct), 9);
+  c.fillRect(cx - 115, cy + 7, 230 * (action.kind === 'escape' ? 1 - progress : strugglePct), 9);
 
   c.restore();
 }
