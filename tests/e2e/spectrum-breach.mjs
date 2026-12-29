@@ -398,7 +398,8 @@ async function checkRegularRuns(browser, url) {
   await stepCombat(400);
   const casting = await readCombat();
   await page.mouse.up();
-  await stepCombat(17);
+  // Read on the release frame. A partial second frame already regenerates mana.
+  await stepCombat(1000 / 60);
   const meteor = await readCombat();
   assert.equal(casting.mana - meteor.mana, 28);
   assert.ok(meteor.fireCooldown > 0 && meteor.projectiles > 0);
@@ -631,9 +632,10 @@ async function checkRegularRuns(browser, url) {
   assert.ok(panned.movement.position.pitch < -20);
   await turnMouse(page, -360, -280);
   await page.keyboard.down('d');
-  const moving = await advance(540);
+  const strafeMs = 540;
+  const moving = await advance(strafeMs);
   await page.keyboard.up('d');
-  assert.ok(Math.abs(moving.tactical.position - 2.25 * 32 / 60) < 1e-5);
+  assert.ok(Math.abs(moving.tactical.position - 2.25 * strafeMs / 1000) < 1e-5);
   assert.ok(moving.firearm.pose.angle < 0);
   await page.mouse.down();
   await page.mouse.up();
@@ -875,14 +877,21 @@ async function checkRegularRuns(browser, url) {
       }, part);
       await aimAt(page, pt);
     };
-    await track();
-    await advance(ms);
-    await track();
-    const state = await advance(0);
-    const targeted = await page.evaluate(() => {
+    const readPart = () => page.evaluate(() => {
       const c = window.__fpsRunDebug().combat;
-      return c.partAt(c.reticle.x, c.reticle.y);
+      const rect = document.querySelector('.fr-fps-canvas').getBoundingClientRect();
+      return c.partAt(c.reticle.x + rect.left, c.reticle.y + rect.top);
     });
+    await track();
+    let state = await advance(ms);
+    let targeted = await readPart();
+    // Relative mouse deltas are consumed on a frame. Reacquire a moving limb
+    // after a large pitch change instead of testing the old ray at advance(0).
+    for (let frame = 0; frame < 4 && targeted !== part; frame++) {
+      await track();
+      state = await advance(1000 / 60);
+      targeted = await readPart();
+    }
     assert.equal(targeted, part);
     assert.equal(state.tactical.position, 0);
     return state;
@@ -968,30 +977,14 @@ async function checkRegularRuns(browser, url) {
       return p && c.partAt(p.x, p.y) === part ? p : null;
     }, part);
     assert.ok(point, 'missing visible mask for ' + part);
-    await aimAt(page, point);
-    // A large flick from the axe hand to the legs must actually settle before the focused shot.
-    // Track the moving target again once the camera has followed the flick.
-    if (part === 'legs' || trackAfterPan) {
-      await advance(220);
-      const tracked = await page.evaluate((part) => {
-        const c = window.__fpsRunDebug().combat;
-        return c.partPoint(c.enemies[0].uid, part);
-      }, part);
-      await aimAt(page, tracked);
-    }
-    const before = await advance(0);
+    // Let a large flick settle before the focused shot, then verify the live reticle.
+    const before = await trackPart(part === 'legs' || trackAfterPan ? 220 : 1000 / 60, part);
     if (part === 'legs') {
       assert.ok(before.focusProgress >= 0.85);
       // Stance recovers during the 220 ms spent tracking the leg after disarming.
       stanceAtTrigger = before.enemies[0].stance;
     }
     assert.ok(await hasArms());
-    const targeted = await page.evaluate(() => {
-      const c = window.__fpsRunDebug().combat;
-      const rect = document.querySelector('.fr-fps-canvas').getBoundingClientRect();
-      return c.partAt(c.reticle.x + rect.left, c.reticle.y + rect.top);
-    });
-    assert.equal(targeted, part);
     await page.mouse.down();
     await page.mouse.up();
     assert.deepEqual(await page.evaluate(() => window.__fpsRunDebug().combat.lastShot), before.reticle);

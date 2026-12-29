@@ -41,11 +41,12 @@ export async function checkPrologue(browser, url, runDir) {
         point: combat.partPoint(foe.uid, 'body'),
         finish: foe.proneFinishable || foe.executable,
         grabbed: combat.grabbed,
+        fists: combat.fists,
         recovering: combat.recoveringMelee || !!combat.interaction,
         distance: foe.distance,
       };
     });
-    // A missed arrow should still leave the lesson playable with V. Avoid wasting extra ammo.
+    // V now puts the weapon away. Use the regular left strike to conserve ammunition.
     const finishFight = async (weapon = 'unarmed') => {
       await page.keyboard.down('KeyW');
       for (let i = 0; i < 100; i++) {
@@ -55,7 +56,10 @@ export async function checkPrologue(browser, url, runDir) {
           await page.keyboard.press('KeyF');
         } else if (!foe.recovering) {
           if (foe.point) await aimAt(page, foe.point);
-          if (foe.distance < 1.65) await page.keyboard.press('KeyV');
+          if (foe.distance < 1.65) {
+            if (!foe.fists) await page.keyboard.press('KeyV');
+            await fireMouse(page);
+          }
         }
         await step(120);
       }
@@ -83,7 +87,7 @@ export async function checkPrologue(browser, url, runDir) {
     assert.ok(initial.fists);
     await shot('unarmed');
     await lockMouse(page);
-    await page.keyboard.press('KeyV');
+    await fireMouse(page);
     await step(90);
     assert.ok((await debug()).combat.stamina < initial.stamina);
     await page.keyboard.press('Tab');

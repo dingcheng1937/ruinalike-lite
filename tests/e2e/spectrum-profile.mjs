@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { lockMouse } from './corridor-controls.mjs';
+import { fireMouse, lockMouse } from './corridor-controls.mjs';
 
 // Start a regular extraction without inheriting a prologue loadout or any meta progress.
 // Seed once when creating the context so subsequent reloads exercise the real save.
@@ -153,10 +153,20 @@ export async function checkMetaProfile(browser, url) {
     await page.waitForFunction(() => !!window.__fpsVirtualLock.element);
     await page.keyboard.press('KeyV');
     await step(40);
+    const holstered = (await debug()).combat;
+    assert.ok(holstered.fists && holstered.holstered);
+    assert.equal(holstered.knifeSlashTimer, 0);
+    await fireMouse(page);
+    await step(140);
     const melee = (await debug()).combat;
     assert.ok(melee.knifeSlashTimer > 0);
-    assert.equal(melee.durability, empty.durability);
     assert.equal(melee.stats.shotsFired, empty.stats.shotsFired);
+    await step(600);
+    await page.keyboard.press('KeyV');
+    await step(40);
+    const restored = (await debug()).combat;
+    assert.equal(restored.activeWeaponId, empty.activeWeaponId);
+    assert.equal(restored.durability, empty.durability);
 
     await page.evaluate(() => {
       for (let sec = 0; sec < 60 && !window.__fpsRunDebug().combat?.outcome; sec++) window.advanceTime(1000);
