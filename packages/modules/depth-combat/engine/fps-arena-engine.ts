@@ -76,9 +76,25 @@ import {
   createEmptyArenaStats,
   resolveEnemyLaneSide,
 } from './fps-arena-report.ts';
+import {
+  TACTICAL_FOCUS_SPEC,
+  TacticalFocusController,
+  inspectPartRpgIntel,
+  type PartRpgIntel,
+  type RpgCalloutCategory,
+  type RpgCombatCallout,
+} from './fps-rpg-focus.ts';
 
 export * from './fps-arena-types.ts';
-export { buildArenaBattleReport, createEmptyArenaStats, resolveEnemyLaneSide };
+export {
+  TACTICAL_FOCUS_SPEC,
+  TacticalFocusController,
+  buildArenaBattleReport,
+  createEmptyArenaStats,
+  inspectPartRpgIntel,
+  resolveEnemyLaneSide,
+};
+export type { PartRpgIntel, RpgCalloutCategory, RpgCombatCallout };
 export type { ClockSnapshot } from './combat-clock.ts';
 export type { TimelineEntry, TimelineSummary } from './combat-timeline.ts';
 export type {
@@ -369,6 +385,7 @@ export class FpsArenaEngine {
   readonly clock = new CombatClock();
   readonly timeline: CombatTimelineRecorder;
   readonly playerAction: PlayerActionMachine;
+  readonly rpgFocus = new TacticalFocusController();
   private pendingMeleeAim?: MeleeAim;
   private pendingFrameEvents: ArenaEvent[] = [];
   private inFixedAdvance = false;
@@ -1255,6 +1272,7 @@ export class FpsArenaEngine {
     this.outcome = null;
     this.clock.reset();
     this.playerAction.reset();
+    this.rpgFocus.reset();
     this.timeline.clear();
     this.pendingMeleeAim = undefined;
     this.pendingFrameEvents = [];
@@ -1883,6 +1901,16 @@ export class FpsArenaEngine {
     }
   }
 
+  toggleTacticalFocus(): boolean {
+    return this.rpgFocus.toggle(
+      !this.paused && !this.outcome && !this.grabbedByUid && !this.interaction,
+    );
+  }
+
+  recordRpgEvents(events: readonly ArenaEvent[]): readonly RpgCombatCallout[] {
+    return this.rpgFocus.ingestEvents(events, this.elapsedMs);
+  }
+
   /**
    * Fixed-timestep frame driver (Glenn Fiedler accumulator, 10 ms ticks).
    * Guarantees identical combat simulation across 30/60/120/144 FPS or jittery frames.
@@ -1897,10 +1925,14 @@ export class FpsArenaEngine {
         events: [],
       };
     }
+    const effectiveFrameMs = this.rpgFocus.stepRealFrameMs(
+      rawFrameMs,
+      Boolean(this.grabbedByUid || this.interaction),
+    );
     const collected: ArenaEvent[] = [];
     this.inFixedAdvance = true;
     try {
-      const res = this.clock.advance(rawFrameMs, (tickIndex, stepMs, simTimeMs) => {
+      const res = this.clock.advance(effectiveFrameMs, (tickIndex, stepMs, simTimeMs) => {
         if (this.paused || this.outcome) return;
         callbacks?.onBeforeTick?.(tickIndex, FIXED_STEP_SEC, simTimeMs);
         this.stepPlayerActionTick(stepMs, callbacks);
@@ -1915,6 +1947,9 @@ export class FpsArenaEngine {
           this.pendingFrameEvents.length = 0;
         }
       });
+      if (collected.length) {
+        this.rpgFocus.ingestEvents(collected, this.elapsedMs);
+      }
       return { ...res, events: collected };
     } finally {
       this.inFixedAdvance = false;
