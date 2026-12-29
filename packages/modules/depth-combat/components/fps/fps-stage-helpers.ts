@@ -35,6 +35,8 @@ import {
 } from './combat-instruments';
 import { drawFirearm } from '../hud/firearm-view';
 import { CUT_HANDOFF_MS, enemyMotion, FALL_SECONDS, liftedWeaponPoint } from './enemy-motion';
+import { CEL, encounterMotion } from './encounter-motion';
+import { drawBladeTrail, drawFlyingEdge } from './encounter-ink';
 import { rotateAnchor, sceneFor, type DrillView } from './drill-view';
 import type { ArenaEnemy, ArenaEnvProp, ArenaEvent, ArenaIncomingAxe, FpsArenaEngine } from '../../engine/fps-arena-engine';
 import { attackWindupMs } from '../../engine/fps-arena-engine';
@@ -137,6 +139,8 @@ export interface FpsEventFeedbackOptions {
 }
 
 export interface FpsRenderCanvasContext {
+  visorHud?: typeof drawTacticalVisorHud;
+  defenseResult?: string;
   worldHeight?: number;
   restX?: number;
   paperFog?: string;
@@ -252,7 +256,7 @@ function tacticalLayout(
   const player = engine.tactical!;
   const hud = enemyToHudShape(e, engine);
   const { sheet } = resolveEnemyVisual(hud, false);
-  const motion = enemyMotion(e, age, !!engine.corridor);
+  const motion = engine.realtime ? encounterMotion(e, engine.elapsedMs, age) : enemyMotion(e, age, !!engine.corridor);
   if (motion.actionPose !== undefined) motion.pose = motion.actionPose;
   const p = projectTacticalEnemy(
     (e.lanePosition ?? 0) - player.position, e.visualDistance, worldW, worldH, player.crouchProgress, engine.corridor ? .85 : 1.2,
@@ -886,7 +890,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     const pose = held ? (held.pose ??= {pose:l.pose,swayAngle:l.swayAngle,stride:l.stride}) : l;
     if (e.training) return drawTrainingTarget(spriteCtx,{...l,swayAngle:pose.swayAngle});
     const action = engine.interaction;
-    const stroke = industrial && !wound && !ctx.reducedMotion && (!action || action.foe === e)
+    const stroke = (industrial || engine.realtime) && !wound && !ctx.reducedMotion && (!action || action.foe === e)
       ? contactStroke(held, action ?? undefined, e.hitFlash) : undefined;
     const enemyFog = ctx.paperFog
       ? computeSpriteFogFactor(e.visualDistance, atmSpec.baseFogDensity, .36)
@@ -923,10 +927,10 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       },
       engine.tactical ? [] : e.decals,
       {
-        footInset: ctx.paperFog ? 0.033 : undefined,
+        footInset: engine.realtime ? 0 : ctx.paperFog ? 0.033 : undefined,
         industrial,
         // Keep tactical status feedback on the moving sprite, clear of the sight line.
-        statusTint: !engine.corridor || e.hp <= 0 ? undefined :
+        statusTint: !engine.corridor || e.hp <= 0 || engine.realtime ? undefined :
           engine.meleeFeatures.directionalImpact && e.chargeMs > 0 && e.smashBay === undefined ? '#ff8938' :
           engine.meleeFeatures.directionalImpact && (e.downMs || e.stunMs) ? '#75c4c2' :
           e.frozenTimer > 0 ? '#8fe8ff' :
@@ -940,7 +944,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
         flashPoint: engine.tactical && !stroke && !wound ? e.decals.at(-1) : undefined,
         nowMs: now,
         parts: l.parts,
-        hoverPart: hoveredHit?.layout.enemy.uid === e.uid ? hoveredHit.part : null,
+        hoverPart: !engine.realtime && hoveredHit?.layout.enemy.uid === e.uid ? hoveredHit.part : null,
       },
     );
     if (wound) {
@@ -960,7 +964,10 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     if (!engine.tactical || engine.interaction || e.hp <= 0) return;
     // Draw the cue with the attacker so nearer bodies and cover occlude both.
     const flash = engine.meleeGlint(e);
-    const edge = flash > 0 && liftedWeaponPoint(l.sheet, pose.pose);
+    const cel = spriteBank.forEnemy(e.spec.id).cels.get(pose.pose);
+    const sweeping = cel && !ctx.reducedMotion && !e.spec.ranged && !held &&
+      (pose.pose === CEL.swing || pose.pose === CEL.strike);
+    const edge = (flash > 0 || sweeping) && (cel ? cel.edge : liftedWeaponPoint(l.sheet, pose.pose));
     if (edge) {
       const rise = l.height * (1 - legY(edge.lx / 160, edge.ly / 300, pose.stride, false, l.crouchDrop));
       const angle = pose.swayAngle * .08;
@@ -970,6 +977,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       if (!ctx.drillView?.covers(x, y, e.visualDistance)) {
         spriteCtx.save();
         spriteCtx.translate(x, y);
+        if (sweeping) drawBladeTrail(spriteCtx, e, l.height, pose.pose === CEL.strike);
         spriteCtx.globalAlpha = flash;
         spriteCtx.fillStyle = '#fffbe6';
         spriteCtx.shadowColor = '#ffcd59';
@@ -984,6 +992,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
         spriteCtx.restore();
       }
     }
+    if (cel) return; // Authored contact cels still hold the weapon.
     const attack = e.chargeMs ? e.tacticalAttack : e.contactSwing;
     if (!engine.corridor || !axeImg || !attack || attack.isGrab || e.spec.ranged || e.smashBay !== undefined) return;
     // Hand off from the baked-in weapon to the moving one on the same frame.
@@ -1058,7 +1067,9 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     if (axe.flight && engine.corridor) ctx.drillView?.clip(spriteCtx,axePoint(axe.flight,axe.progress).z-engine.corridor.z);
     spriteCtx.translate(st.x, st.y);
     spriteCtx.rotate(axe.flight ? axe.progress*21 : now * 0.022);
-    if (axe.flight) {
+    if (engine.realtime) {
+      drawFlyingEdge(spriteCtx, st.r, engine.isAxeInYellowWindow(axe));
+    } else if (axe.flight) {
       spriteCtx.lineWidth = Math.max(1,st.r*.085);
       spriteCtx.strokeStyle = '#f9c99d85';
       spriteCtx.beginPath();
@@ -1066,7 +1077,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       spriteCtx.stroke();
     }
     if (axeImg) {
-      const sz = st.r * 2.1;
+      const sz = st.r * 2.1 + (engine.realtime ? 10 : 0);
       spriteCtx.drawImage(axeImg, -sz / 2, -sz / 2, sz, sz);
     } else {
       spriteCtx.fillStyle = '#92400e';
@@ -1145,6 +1156,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       engine.drawFraction,
       !!engine.activeAmmo?.mag,
       !!ctx.reducedMotion,
+      !!ctx.visorHud,
     );
     if (!engine.grabbedByUid && !engine.interaction) {
       const showMeleeVfx = Boolean(
@@ -1159,6 +1171,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       );
       if (showMeleeVfx) {
         drawVisorMeleeVfx(spriteCtx, {
+          hideLabels: !!ctx.visorHud,
           width,
           height,
           screenAim,
@@ -1480,14 +1493,14 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
             drawAlert(overlayCtx, x, y, alert, size);
             badges.push({ x, y, size });
           }
-        } else {
+        } else if (!engine.realtime) {
           drawKickPrompt(overlayCtx, x, y);
         }
       }
     }
     overlayCtx.restore();
     if (impact && impact.timer > 0) {
-      if (!industrial && engine.corridor && impact.source) drawStrike(overlayCtx, width, height,
+      if (!industrial && !engine.realtime && engine.corridor && impact.source) drawStrike(overlayCtx, width, height,
         impact.kind, impact.source, impact.side, impact.timer / .32, axeImg);
       drawContactCue(overlayCtx, width, height, impact);
     }
@@ -1608,10 +1621,12 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
         dodging,
         dodgeDir,
         grabWarning,
+        hideLabels: !!ctx.visorHud,
         reducedMotion: !!ctx.reducedMotion,
         now,
       });
-      drawTacticalVisorHud(overlayCtx, {
+      (ctx.visorHud ?? drawTacticalVisorHud)(overlayCtx, {
+        defenseResult: ctx.defenseResult,
         engine,
         weapon: w,
         weaponIcon: ctx.weaponIcon,

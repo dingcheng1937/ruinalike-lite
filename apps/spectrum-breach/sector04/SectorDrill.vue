@@ -1,0 +1,173 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, shallowRef } from 'vue';
+import SpectrumRunView from '../../../packages/modules/depth-combat/components/fps/SpectrumRunView.vue';
+import { encounters, sectorEncounter, type EncounterId } from './encounters';
+import { loadSectorArt } from './art';
+import cover from './art/gate.webp?url';
+
+defineEmits<{ exit: [] }>();
+const initial = new URLSearchParams(location.search).get('foe') ?? '';
+const encounter = ref<EncounterId>(Object.hasOwn(encounters, initial) ? initial as EncounterId : 'mixed');
+const art = shallowRef<Awaited<ReturnType<typeof loadSectorArt>>>();
+const presentation = computed(() => art.value && { ...art.value, ...sectorEncounter(encounter.value) });
+const failed = ref(false);
+const close = computed(() => encounter.value === 'infected' || encounter.value === 'hunter');
+
+function select(id: EncounterId) {
+  encounter.value = id;
+  const url = new URL(location.href);
+  if (id === 'mixed') url.searchParams.delete('foe');
+  else url.searchParams.set('foe', id);
+  history.replaceState(null, '', url);
+}
+
+async function load() {
+  failed.value = false;
+  try {
+    art.value = await loadSectorArt();
+  } catch {
+    failed.value = true;
+  }
+}
+onMounted(load);
+</script>
+
+<template>
+  <main class="sector" :style="{ '--poster': 'url(' + cover + ')' }">
+    <SpectrumRunView v-if="presentation" :key="encounter" standalone drill
+      :presentation="presentation" render-style="realistic" @exit-title="$emit('exit')">
+      <template #drill-overlay="{ mode, capture, result, retry, combat }">
+        <div v-if="mode === 'lost' && !result" class="lost" @pointerdown.stop @mousedown.stop>
+          <strong>鼠标已释放</strong>
+          <button type="button" class="enter" data-testid="capture-mouse" @click="capture">继续战斗</button>
+          <button type="button" class="back" @click="retry">放弃本局 · 重新选择</button>
+        </div>
+
+        <div v-else-if="result || mode === 'idle' || mode === 'requesting'" class="brief"
+          :class="{ report: result }" @pointerdown.stop @mousedown.stop>
+          <section>
+            <header><i aria-hidden="true"></i> 封锁异域 <span>/</span> 实时战斗演练</header>
+            <h1 v-if="!result"><em>04</em> 号货梯</h1>
+            <h1 v-else>{{ combat.outcome === 'victory' ? '清场完成' : '行动失败' }}</h1>
+            <template v-if="!result">
+              <nav aria-label="选择遭遇">
+                <button v-for="(item,id) in encounters" :key="id" type="button"
+                  :data-testid="'sector-' + id" :aria-pressed="encounter === id" @click="select(id)">
+                  {{ item.title }}
+                </button>
+              </nav>
+              <p class="hint">{{ encounters[encounter].hint }}</p>
+              <dl>
+                <div v-if="!close"><dt>按住右键</dt><dd>瞄准后左键射击　R 换弹</dd></div>
+                <div><dt>{{ close ? '左键 / 右键' : '数字键' }}</dt>
+                  <dd>{{ close ? '轻击 / 按住蓄力，松开重击' : '换武器或选药　V 徒手' }}</dd></div>
+                <div><dt>空格</dt><dd>格挡　精防后按 F 反踢</dd></div>
+                <div><dt>WASD</dt><dd>移动　Shift 闪避　E 蹲下</dd></div>
+                <div v-if="close"><dt>数字键</dt><dd>换武器或选药　V 徒手</dd></div>
+              </dl>
+            </template>
+            <template v-else>
+              <p class="hint">{{ encounters[encounter].title }}　/　{{ (combat.elapsedMs / 1000).toFixed(1) }} 秒</p>
+              <dl data-testid="sector-result">
+                <div><dt>击倒</dt><dd>{{ combat.enemies.length - combat.livingEnemies.length }} / {{ combat.enemies.length }}</dd></div>
+                <div><dt>剩余生命</dt><dd>{{ Math.max(0, Math.ceil(combat.hp)) }}</dd></div>
+                <div><dt>精防 / 格挡</dt><dd>{{ combat.stats.parries }} / {{ combat.stats.blocks }}</dd></div>
+                <div><dt>打断 / 爆头</dt><dd>{{ combat.stats.interrupts }} / {{ combat.stats.headshots }}</dd></div>
+              </dl>
+            </template>
+            <footer>
+              <button type="button" class="enter" data-testid="capture-mouse" :disabled="mode === 'requesting'"
+                @click="result ? (retry(), capture()) : capture()">
+                {{ mode === 'requesting' ? '正在进入' : result ? '再战一次' : '进入战斗' }}
+                <svg viewBox="0 0 44 20" aria-hidden="true"><path d="M1 10h39M29 1l11 9-11 9" /></svg>
+              </button>
+              <button v-if="result" class="back" type="button" @click="retry">重选遭遇</button>
+              <button v-else class="back" type="button" @click="$emit('exit')">返回菜单</button>
+            </footer>
+            <small v-if="!result">T 重开　·　Q 回正　·　Esc 释放鼠标</small>
+          </section>
+        </div>
+      </template>
+    </SpectrumRunView>
+    <div v-else class="lost">
+      <strong>{{ failed ? '画面载入失败' : '进入 04 号货梯…' }}</strong>
+      <button v-if="failed" class="enter" type="button" @click="load">重新载入</button>
+    </div>
+  </main>
+</template>
+
+<style scoped>
+.sector {
+  width: 100%; height: 100%; position: relative;
+  background: #040f13 var(--poster) center / cover no-repeat;
+  color: #ffefd2; --gold: #ffb22c; --ink: #10191a;
+  font: 600 clamp(14px, min(1.53vw, 2.67vh), 28px) / 1.45 'Microsoft YaHei', sans-serif;
+}
+.sector :deep(.fr-forward) { top: 1.5%; font-size: clamp(13px, 1.95vh, 20px); }
+.sector :deep(.fr-forward svg) { width: clamp(28px, 5.3vh, 58px); }
+.sector :deep(.fr-grab) {
+  bottom: 6%; width: min(45%, 24em); font-size: clamp(16px, 2.7vh, 26px);
+  border-top: 3px solid var(--gold); background: #08161bf5;
+}
+.sector :deep(.fr-grab-label) { font-size: 1.3em; }
+.sector :deep(.fr-grab strong) { color: var(--gold); }
+.sector :deep(.fr-grab-bar i) { background: var(--gold); }
+.brief, .lost {
+  position: absolute; inset: 0; z-index: 45; cursor: default;
+  display: flex; align-items: center; overflow: auto;
+  color: #fff0d3; text-align: left;
+}
+.brief {
+  background: linear-gradient(90deg,#001015e0,#001015a6 30%,transparent 58%),
+    #031418 var(--poster) center / cover no-repeat;
+}
+.report { animation: settle .38s ease-out .26s both; }
+.lost { flex-direction: column; justify-content: center; gap: 1.5em; background: #051419; }
+.lost strong { font-size: 1.65em; }
+section { margin: auto 0; padding: 1.4em 0 1.4em 5.6vw; letter-spacing: .03em; }
+header { display: flex; align-items: center; gap: .7em; letter-spacing: .18em; font-size: .86em; }
+header i {
+  width: 2.1em; height: 1em; transform: skewX(-24deg); margin-right: .3em;
+  background: repeating-linear-gradient(90deg, var(--gold) 0 21%, transparent 21% 34%);
+}
+header span { color: var(--gold); }
+h1 { margin: .26em 0 .4em; font: 1000 4.2em/1.1 'Microsoft YaHei', sans-serif; letter-spacing: -.045em; transform: skewX(-7deg); }
+h1 em { color: var(--gold); font: 1000 1.26em/.95 Impact, 'Arial Black', sans-serif; letter-spacing: -.045em; vertical-align: -.028em; }
+button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; transition: color .16s, background .16s, transform .16s; }
+button:focus-visible { outline: 2px solid #fff2cc; outline-offset: 4px; }
+nav { display: inline-flex; gap: .3em; border-bottom: 2px solid #ffe9bf4f; }
+nav button { color: #c2d1ce; padding: .45em .54em; font-size: .96em; border-bottom: 3px solid transparent; margin-bottom: -2px; }
+nav button[aria-pressed="true"] { color: var(--gold); border-color: var(--gold); background: #ffbd2715; }
+nav button:hover, .back:hover { color: var(--gold); }
+.hint { margin: 1em 0 1.45em; font-size: .96em; color: #ffefd2; }
+dl { display: grid; gap: .58em; margin: 0 0 1.8em; font-size: .94em; }
+dl div { display: flex; align-items: center; }
+dt { min-width: 7em; color: #ffc365; letter-spacing: .055em; }
+dd { margin: 0; color: #eef2e6; }
+footer { display: flex; align-items: center; gap: 1em; }
+.enter {
+  display: flex; align-items: center; justify-content: space-between; gap: 1.3em;
+  font-size: 1.23em; font-weight: 900; letter-spacing: .12em; padding: .62em 1.18em;
+  background: var(--gold); color: var(--ink); clip-path: polygon(.5em 0,100% 0,100% calc(100% - .5em),calc(100% - .5em) 100%,0 100%,0 .5em);
+}
+.enter:hover { background: #ffcc61; transform: translateX(4px); }
+.enter:focus-visible { background: #fff1cf; }
+.enter svg { width: 1.8em; stroke: currentColor; stroke-width: 3; fill: none; }
+.back { font-size: .9em; color: #c9d6d2; padding: .8em; }
+small { display: block; font-size: .8em; color: #adc3c2; margin-top: 1.4em; }
+@keyframes settle { from {opacity: 0} to {opacity: 1} }
+@media (max-aspect-ratio: 7/5) {
+  .brief { background-position: 44% center; background-image: linear-gradient(90deg,#041217f5,#041217c0 48%,#04121714 100%),var(--poster); }
+  section { padding-left: 4vw; }
+}
+@media (max-height: 550px) {
+  h1 { font-size: 3.52em; }
+  section { padding-block: 1em; }
+  dl { gap: .4em; margin-bottom: 1.2em; }
+  .hint { margin-block: .9em; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .report { animation: none; }
+  button { transition: none; }
+}
+</style>

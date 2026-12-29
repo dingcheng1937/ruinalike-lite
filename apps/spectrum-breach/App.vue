@@ -46,6 +46,7 @@ import type { DemoLaunchTarget } from './DemoHub.vue';
 
 const savedStyle = loadSpectrumStyle();
 const InkDrill = defineAsyncComponent(() => import('./ink/InkDrill.vue'));
+const SectorDrill = defineAsyncComponent(() => import('./sector04/SectorDrill.vue'));
 const MovementDrill = defineAsyncComponent(() => import('./MovementDrill.vue'));
 const DemoHub = defineAsyncComponent(() => import('./DemoHub.vue'));
 const DemoPackSandbox = defineAsyncComponent(() => import('./DemoPackSandbox.vue'));
@@ -54,6 +55,7 @@ const urlSeed = Number(urlParams.get('seed'));
 const demoParam = urlParams.get('demo');
 const demosHubParam = urlParams.has('demos');
 const ink = ref(urlParams.get('drill') === 'ink');
+const sector = ref(urlParams.get('drill') === 'sector04');
 const movement = ref(urlParams.get('drill') === 'movement');
 const drill = ref(urlParams.has('drill'));
 const demoPack = ref<PackDemoScenario | null>(
@@ -202,6 +204,7 @@ function launchDemoTarget(target: DemoLaunchTarget): void {
     drill.value = true;
   } else if (target.kind === 'drill') {
     url.searchParams.set('drill', target.drill);
+    sector.value = target.drill === 'sector04';
     if (target.extra) {
       for (const [k, v] of Object.entries(target.extra)) url.searchParams.set(k, v);
     }
@@ -222,6 +225,7 @@ function launchDemoTarget(target: DemoLaunchTarget): void {
 
 function exitToTitle(): void {
   const returnToHub = fromDemoHub.value;
+  sector.value = false;
   movement.value = false;
   ink.value = false;
   demoPack.value = null;
@@ -230,6 +234,7 @@ function exitToTitle(): void {
   if (drill.value || url.searchParams.has('kit') || url.searchParams.has('demo') || url.searchParams.has('demos')) {
     drill.value = false;
     if (url.searchParams.get('drill') === 'ink') url.searchParams.delete('res');
+    if (url.searchParams.get('drill') === 'sector04') url.searchParams.delete('foe');
     url.searchParams.delete('drill');
     url.searchParams.delete('kit');
     url.searchParams.delete('demo');
@@ -620,6 +625,7 @@ function exitToTitle(): void {
       :initial-scenario="demoPack"
       @exit="exitToTitle"
     />
+    <SectorDrill v-else-if="sector" @exit="exitToTitle" />
     <InkDrill v-else-if="ink" @exit="exitToTitle" />
     <MovementDrill v-else-if="movement" @exit="exitToTitle" />
     <SpectrumRunView

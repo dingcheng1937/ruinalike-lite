@@ -25,6 +25,15 @@ interface DemoCard {
 
 const CARDS: DemoCard[] = [
   {
+    code: 'A2',
+    title: '04 号货梯 · 实时攻防',
+    priority: true,
+    focus: '等斧刃闪光再格挡，或在敌人举斧时射击持械手。可以单练三种敌人，也可以直接迎战三人。',
+    actions: [
+      { label: '进入 04 号货梯', testid: 'demo-launch-sector04', target: { kind: 'drill', drill: 'sector04' } },
+    ],
+  },
+  {
     code: 'A1',
     title: '统一动作基础 · 三敌混合遭遇（推荐试玩）',
     priority: true,

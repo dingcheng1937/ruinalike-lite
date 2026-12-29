@@ -23,6 +23,7 @@ export interface VisorMeleeVfxInput {
   actionPhase?: string;
   phaseProgress?: number;
   impact?: { kind: string; side: string; timer: number };
+  hideLabels?: boolean;
   reducedMotion?: boolean;
   now: number;
 }
@@ -34,6 +35,7 @@ export interface VisorMovementSignifierInput {
   dodging: boolean;
   dodgeDir?: string | null;
   grabWarning: boolean;
+  hideLabels?: boolean;
   reducedMotion?: boolean;
   now: number;
 }
@@ -55,6 +57,7 @@ export function drawVisorWeaponDischarge(
   drawFraction: number,
   loaded: boolean,
   reducedMotion = false,
+  hideLabels = false,
 ): { x: number; y: number } {
   const ads = clamp01(aim.adsProgress);
   const muzzleX = screenAim.x + (1 - ads) * width * 0.08;
@@ -104,21 +107,23 @@ export function drawVisorWeaponDischarge(
     c.arc(0, 0, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
     c.stroke();
 
-    c.fillStyle = 'rgba(8, 13, 23, 0.86)';
-    c.strokeStyle = isCrossbow ? '#38bdf8' : '#fbbf24';
-    c.lineWidth = 1.2;
-    c.beginPath();
-    c.roundRect(-56, r + 8, 112, 20, 4);
-    c.fill();
-    c.stroke();
-    c.fillStyle = isCrossbow ? '#bae6fd' : '#fde68a';
-    c.font = 'bold 10.5px "JetBrains Mono", "Microsoft YaHei", monospace';
-    c.textAlign = 'center';
-    c.fillText(
-      isCrossbow ? `↻ 自动上弦 ${Math.round(pct * 100)}%` : `↻ 装填 ${aim.reloadTimer.toFixed(1)}s`,
-      0,
-      r + 22,
-    );
+    if (!hideLabels) {
+      c.fillStyle = 'rgba(8, 13, 23, 0.86)';
+      c.strokeStyle = isCrossbow ? '#38bdf8' : '#fbbf24';
+      c.lineWidth = 1.2;
+      c.beginPath();
+      c.roundRect(-56, r + 8, 112, 20, 4);
+      c.fill();
+      c.stroke();
+      c.fillStyle = isCrossbow ? '#bae6fd' : '#fde68a';
+      c.font = 'bold 10.5px "JetBrains Mono", "Microsoft YaHei", monospace';
+      c.textAlign = 'center';
+      c.fillText(
+        isCrossbow ? `↻ 自动上弦 ${Math.round(pct * 100)}%` : `↻ 装填 ${aim.reloadTimer.toFixed(1)}s`,
+        0,
+        r + 22,
+      );
+    }
     c.restore();
     return { x: muzzleX, y: muzzleY };
   }
@@ -158,19 +163,21 @@ export function drawVisorWeaponDischarge(
       c.arc(0, 0, r, start, start + span);
       c.stroke();
     }
-    c.fillStyle = 'rgba(8, 13, 23, 0.85)';
-    c.strokeStyle = full ? '#fde047' : '#38bdf8';
-    c.lineWidth = 1.2;
-    c.beginPath();
-    c.roundRect(-52, r + 9, 104, 20, 4);
-    c.fill();
-    c.stroke();
-    c.fillStyle = full ? '#fef08a' : '#bae6fd';
-    c.font = 'bold 10.5px "JetBrains Mono", "Microsoft YaHei", monospace';
-    c.textAlign = 'center';
-    c.fillText(full ? '◈ 满弓 · 松手放箭' : `拉弓蓄力 ${Math.round(pct * 100)}%`, 0, r + 23);
+    if (!hideLabels) {
+      c.fillStyle = 'rgba(8, 13, 23, 0.85)';
+      c.strokeStyle = full ? '#fde047' : '#38bdf8';
+      c.lineWidth = 1.2;
+      c.beginPath();
+      c.roundRect(-52, r + 9, 104, 20, 4);
+      c.fill();
+      c.stroke();
+      c.fillStyle = full ? '#fef08a' : '#bae6fd';
+      c.font = 'bold 10.5px "JetBrains Mono", "Microsoft YaHei", monospace';
+      c.textAlign = 'center';
+      c.fillText(full ? '◈ 满弓 · 松手放箭' : `拉弓蓄力 ${Math.round(pct * 100)}%`, 0, r + 23);
+    }
     c.restore();
-  } else if (weapon.id === 'crossbow' && !loaded) {
+  } else if (!hideLabels && weapon.id === 'crossbow' && !loaded) {
     c.save();
     c.fillStyle = 'rgba(8, 13, 23, 0.82)';
     c.strokeStyle = '#38bdf8';
@@ -223,25 +230,27 @@ export function drawVisorMovementSignifiers(c: Ink, input: VisorMovementSignifie
     c.fillStyle = edgeGrad;
     c.fillRect(0, 0, width, height);
 
-    c.fillStyle = 'rgba(6, 36, 30, 0.88)';
-    c.strokeStyle = '#34d399';
-    c.lineWidth = 1.6;
-    c.beginPath();
-    c.roundRect(sideX - 66, sideY - 14, 132, 28, 14);
-    c.fill();
-    c.stroke();
+    if (!input.hideLabels) {
+      c.fillStyle = 'rgba(6, 36, 30, 0.88)';
+      c.strokeStyle = '#34d399';
+      c.lineWidth = 1.6;
+      c.beginPath();
+      c.roundRect(sideX - 66, sideY - 14, 132, 28, 14);
+      c.fill();
+      c.stroke();
 
-    c.fillStyle = '#6ee7b7';
-    c.font = 'bold 12px "JetBrains Mono", "Microsoft YaHei", monospace';
-    c.textAlign = 'center';
-    const label = isLeft
-      ? '◀◀ 左侧闪避'
-      : isRight
-        ? '右侧闪避 ▶▶'
-        : isBack
-          ? '▼ 后撤闪避'
-          : '▲ 疾冲闪避';
-    c.fillText(label, sideX, sideY + 4);
+      c.fillStyle = '#6ee7b7';
+      c.font = 'bold 12px "JetBrains Mono", "Microsoft YaHei", monospace';
+      c.textAlign = 'center';
+      const label = isLeft
+        ? '◀◀ 左侧闪避'
+        : isRight
+          ? '右侧闪避 ▶▶'
+          : isBack
+            ? '▼ 后撤闪避'
+            : '▲ 疾冲闪避';
+      c.fillText(label, sideX, sideY + 4);
+    }
     c.restore();
   }
 
@@ -252,24 +261,26 @@ export function drawVisorMovementSignifiers(c: Ink, input: VisorMovementSignifie
     c.fillStyle = `rgba(13, 60, 62, ${0.42 * a})`;
     c.fillRect(0, 0, width, barH);
 
-    const cx = width * 0.5;
-    const cy = height - 186;
-    c.fillStyle = `rgba(8, 30, 34, ${0.88 * a})`;
-    c.strokeStyle = `rgba(45, 212, 191, ${0.9 * a})`;
-    c.lineWidth = 1.4;
-    c.beginPath();
-    c.roundRect(cx - 88, cy - 12, 176, 24, 12);
-    c.fill();
-    c.stroke();
+    if (!input.hideLabels) {
+      const cx = width * 0.5;
+      const cy = height - 186;
+      c.fillStyle = `rgba(8, 30, 34, ${0.88 * a})`;
+      c.strokeStyle = `rgba(45, 212, 191, ${0.9 * a})`;
+      c.lineWidth = 1.4;
+      c.beginPath();
+      c.roundRect(cx - 88, cy - 12, 176, 24, 12);
+      c.fill();
+      c.stroke();
 
-    c.fillStyle = `rgba(153, 246, 228, ${a})`;
-    c.font = 'bold 11px "JetBrains Mono", "Microsoft YaHei", monospace';
-    c.textAlign = 'center';
-    c.fillText('▼ 蹲伏规避中 · [E] 起身', cx, cy + 4);
+      c.fillStyle = `rgba(153, 246, 228, ${a})`;
+      c.font = 'bold 11px "JetBrains Mono", "Microsoft YaHei", monospace';
+      c.textAlign = 'center';
+      c.fillText('▼ 蹲伏规避中 · [E] 起身', cx, cy + 4);
+    }
   }
 
   // 3. Urgent Grab Warning (Duck with E!)
-  if (grabWarning) {
+  if (grabWarning && !input.hideLabels) {
     const flash = reducedMotion ? 1 : 0.65 + 0.35 * Math.sin(now * 0.035);
     const cx = width * 0.5;
     const cy = height * 0.28;
@@ -365,24 +376,26 @@ export function drawVisorMeleeVfx(c: Ink, input: VisorMeleeVfxInput): void {
     }
 
     // Distinct status banner
-    const label = isParry
-      ? '◈ 完美精防！按 [F] 破势震退'
-      : isBlock
-        ? '🛡 格挡接招成功 (扣体力)'
-        : '🛡 战术格挡中 [Space] · 迎击弹反';
-    c.font = 'bold 12px "JetBrains Mono", "Microsoft YaHei", monospace';
-    const bw = Math.max(180, c.measureText(label).width + 24);
-    c.fillStyle = 'rgba(8, 15, 28, 0.9)';
-    c.strokeStyle = accent;
-    c.lineWidth = 1.5;
-    c.beginPath();
-    c.roundRect(-bw / 2, -r * 0.56 - 30, bw, 24, 12);
-    c.fill();
-    c.stroke();
+    if (!input.hideLabels) {
+      const label = isParry
+        ? '◈ 完美精防！按 [F] 破势震退'
+        : isBlock
+          ? '🛡 格挡接招成功 (扣体力)'
+          : '🛡 战术格挡中 [Space] · 迎击弹反';
+      c.font = 'bold 12px "JetBrains Mono", "Microsoft YaHei", monospace';
+      const bw = Math.max(180, c.measureText(label).width + 24);
+      c.fillStyle = 'rgba(8, 15, 28, 0.9)';
+      c.strokeStyle = accent;
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.roundRect(-bw / 2, -r * 0.56 - 30, bw, 24, 12);
+      c.fill();
+      c.stroke();
 
-    c.fillStyle = isParry ? '#cffafe' : isBlock ? '#fef3c7' : '#bfdbfe';
-    c.textAlign = 'center';
-    c.fillText(label, 0, -r * 0.56 - 14);
+      c.fillStyle = isParry ? '#cffafe' : isBlock ? '#fef3c7' : '#bfdbfe';
+      c.textAlign = 'center';
+      c.fillText(label, 0, -r * 0.56 - 14);
+    }
     c.restore();
   }
 
@@ -418,7 +431,7 @@ export function drawVisorMeleeVfx(c: Ink, input: VisorMeleeVfxInput): void {
         c.stroke();
       }
     }
-    if (isCharge) {
+    if (isCharge && !input.hideLabels) {
       c.fillStyle = 'rgba(28, 12, 4, 0.88)';
       c.strokeStyle = col;
       c.lineWidth = 1.4;
@@ -518,13 +531,15 @@ export function drawVisorMeleeVfx(c: Ink, input: VisorMeleeVfxInput): void {
     // Crisp action type micro-stamp near slash
     c.shadowBlur = 0;
     c.fillStyle = heavy ? '#fef08a' : '#bae6fd';
-    c.font = 'bold 11px "JetBrains Mono", "Microsoft YaHei", monospace';
-    c.textAlign = 'center';
-    c.fillText(
-      kind === 'unarmed' ? '⚡ 徒手击打' : heavy ? '🔥 重击斩裂' : '⚡ 轻击快斩',
-      0,
-      -34,
-    );
+    if (!input.hideLabels) {
+      c.font = 'bold 11px "JetBrains Mono", "Microsoft YaHei", monospace';
+      c.textAlign = 'center';
+      c.fillText(
+        kind === 'unarmed' ? '⚡ 徒手击打' : heavy ? '🔥 重击斩裂' : '⚡ 轻击快斩',
+        0,
+        -34,
+      );
+    }
 
     if (!reducedMotion && life > 0.35) {
       c.strokeStyle = coreColor;
@@ -610,6 +625,10 @@ export function drawVisorInteractionVfx(
       c.strokeRect(tx - r, ty - r, r * 2, r * 2);
     }
 
+    if (engine.realtime) {
+      c.restore();
+      return;
+    }
     c.fillStyle = 'rgba(20, 16, 6, 0.88)';
     c.strokeStyle = '#facc15';
     c.lineWidth = 1.4;
@@ -708,6 +727,10 @@ export function drawVisorInteractionVfx(
       c.restore();
     }
 
+    if (engine.realtime) {
+      c.restore();
+      return;
+    }
     const plateY = Math.min(height - barH - 36, ty + 68);
     c.save();
     c.translate(tx, plateY);
@@ -751,6 +774,11 @@ export function drawVisorInteractionVfx(
   c.fillStyle = hazard;
   c.fillRect(0, 0, width, height);
 
+  if (engine.realtime) {
+    // The full-size escape prompt is owned by SpectrumRunView.
+    c.restore();
+    return;
+  }
   const strugglePct = clamp01(engine.struggleProgress / 100);
   const cx = width * 0.5;
   const cy = height * 0.62;

@@ -6,12 +6,15 @@ import type { FpsRunPresetId } from '../../engine/fps-run-catalog';
 import type { SpriteAssetBank } from '../hud/fps-sprite-collider';
 
 /** Optional, preloaded practice content. All input, simulation and hit testing stay in the shared view. */
-export interface DrillPresentation {
+export type DrillPresentation = {
   room: CorridorRoomConfig;
   wave: ArenaWaveDef;
   restX?: number;
-  preset: FpsRunPresetId;
   textures: TacticalCorridorTextures;
   surfaces: SurfaceTheme;
   sprites: SpriteAssetBank;
-}
+  visorHud?: typeof import('./visor-combat-hud').drawTacticalVisorHud;
+} & (
+  | { preset: FpsRunPresetId; loadout?: never; firstWeapon?: never }
+  | { loadout: ReadonlyArray<readonly [string, number, number, number?]>; firstWeapon: string }
+);

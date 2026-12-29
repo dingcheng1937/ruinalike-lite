@@ -50,6 +50,7 @@ export interface VisorHudRenderInput {
   dodging?: boolean;
   dodgeCooldownRatio?: number;
   grabWarning?: boolean;
+  defenseResult?: string;
   switchNotice?: VisorSwitchNotice;
   hoveredTarget?: VisorHoveredTarget;
   hoveredAxe?: { axe: ArenaIncomingAxe; screenPos: { x: number; y: number }; inYellow: boolean };
@@ -91,7 +92,7 @@ function slotTheme(engine: FpsArenaEngine, slot: ArenaSlotEntry): SlotTheme {
   return { accent: '#f59e0b', bg: 'rgba(46, 28, 6, 0.92)', tag: '现代枪械', controls: '右瞄准收束 · 左射击 · R换弹' };
 }
 
-function slotReadout(engine: FpsArenaEngine, slot: ArenaSlotEntry, aim: FpsAimState): {
+export function slotReadout(engine: FpsArenaEngine, slot: ArenaSlotEntry, aim: FpsAimState, digits = 2): {
   text: string;
   empty: boolean;
 } {
@@ -110,6 +111,13 @@ function slotReadout(engine: FpsArenaEngine, slot: ArenaSlotEntry, aim: FpsAimSt
   if (spec.paradigm === 'melee') {
     if (slot.caseUid) {
       const inst = engine.board.placed.find((i) => i.uid === slot.caseUid);
+      // Unused equipment may have no durability stored yet. The legacy combat knife
+      // keeps its own reserve even while a different melee weapon is selected.
+      if (engine.realtime && inst && !engine.fieldEquipment && inst.durability === undefined) {
+        const pct = inst.id === 'combat_knife'
+          ? Math.round(100 * engine.knifeReserve / Math.max(1, engine.maxKnife)) : 100;
+        return { text: `${pct}%`, empty: pct <= 0 };
+      }
       if (inst && inst.durability !== undefined) {
         const cap =
           engine.equipmentCaps.get(inst.uid) ??
@@ -124,7 +132,7 @@ function slotReadout(engine: FpsArenaEngine, slot: ArenaSlotEntry, aim: FpsAimSt
     const pool = engine.ammoPools[slot.key] ?? engine.ammoPools[spec.id];
     if (pool) {
       return {
-        text: `${String(pool.mag).padStart(2, '0')}/${String(pool.reserve).padStart(2, '0')}`,
+        text: `${String(pool.mag).padStart(digits, '0')}/${String(pool.reserve).padStart(digits, '0')}`,
         empty: pool.mag <= 0 && pool.reserve <= 0,
       };
     }

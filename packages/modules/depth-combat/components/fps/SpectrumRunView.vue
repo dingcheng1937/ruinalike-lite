@@ -186,7 +186,8 @@ for (const item of Object.values(runCatalog.items)) {
 }
 
 const classicModeParam = new URLSearchParams(location.search).has('classic');
-const visorMode = ref(!classicModeParam && new URLSearchParams(location.search).get('visor') === '1');
+const realtime = !!props.presentation?.wave.realtime;
+const visorMode = ref(realtime || (!classicModeParam && new URLSearchParams(location.search).get('visor') === '1'));
 const weaponIconCache = new Map<string, HTMLImageElement>();
 let weaponSwitchBanner: {
   label: string;
@@ -737,7 +738,7 @@ function startDrill(mode: number, station = 0, keep = false) {
   if (partsResult.value) previousPartsResult.value = partsResult.value;
   partsResult.value = '';
   run.restart(42);
-  if (presentation) {
+  if (presentation && !presentation.loadout) {
     run.applyPreset(presentation.preset);
     run.nextWave = presentation.wave;
     startRunCombat();
@@ -751,6 +752,13 @@ function startDrill(mode: number, station = 0, keep = false) {
     const inst = added[0] ?? run.board.tray.find((t) => t.id === id);
     if (inst) run.board.placeFromTray(inst.uid, x, y, 0);
   };
+  if (presentation?.loadout) {
+    for (const item of presentation.loadout) put(...item);
+    run.board.rebuildOccupancy();
+    run.nextWave = presentation.wave;
+    startRunCombat();
+    return;
+  }
   if (trial.value) {
     const loadout =
       mode === CROWD_DRILL && !crowdFullLoadout() ? STARTER_CROWD_LOADOUT : TRIAL_LOADOUT;
@@ -905,7 +913,7 @@ function startRunCombat(): void {
   lastShot = null;
   const magazines = lesson.value || inherited.value ? prologueMagazines(run.board) : undefined;
   const mode =
-    isActionDrill.value
+    isActionDrill.value || realtime
       ? 'action-drill'
       : drillMode.value === CROWD_DRILL && trial.value
         ? 'melee-crowd'
@@ -923,6 +931,10 @@ function startRunCombat(): void {
       : undefined,
   );
   if (visorMode.value) combat.setRpgCombatMode(true);
+  if (presentation?.firstWeapon) {
+    const index = combat.slots.findIndex((slot) => slot.key === presentation.firstWeapon);
+    if (index >= 0) combat.selectSlot(index);
+  }
   weaponSwitchBanner = null;
   if (timelinePanelOpen.value) combat.timeline.enabled = true;
   timelineData.value = isActionDrill.value || timelinePanelOpen.value ? buildTimelineData(combat) : null;
@@ -1663,7 +1675,7 @@ function checkCombatEnd(c: FpsArenaEngine): void {
     }
     return;
   }
-  if (!props.drill && run.isExtractionMode && c.corridor?.cleared && !c.outcome) {
+  if ((realtime || (!props.drill && run.isExtractionMode)) && c.corridor?.cleared && !c.outcome) {
     c.outcome = 'victory';
   }
   if (presentation && c.outcome) {
@@ -2310,6 +2322,8 @@ function tickFrame(now: number): void {
         worldSpriteCanvas,
         worldHeight: props.worldHeight,
         restX: presentation?.restX,
+        visorHud: presentation?.visorHud,
+        defenseResult: meleeResult && meleeResult.until > c.elapsedMs ? meleeResult.text : undefined,
         paperFog: presentation ? 'rgb(' + presentation.surfaces.fog.join(',') + ')' : undefined,
         propScratchCanvas,
         corridorTextures,
@@ -2738,6 +2752,12 @@ function onKeyDown(e: KeyboardEvent): void {
   if (run.phase !== 'combat') return;
   const c = currentCombat();
   if (!c || (c.outcome && !props.drill)) return;
+  if (realtime && waitingForMouse.value) return;
+  if (realtime && ['F3', 'F4', 'KeyX', 'Tab', 'Escape'].includes(e.code)) {
+    if (e.code === 'Escape' && mouseMode.value === 'drag') pointer.suspend();
+    if (!waitingForMouse.value && e.code !== 'Escape') e.preventDefault();
+    return;
+  }
   if (e.repeat) return;
   if (e.code === 'F3' && !pauseCaseOpen.value) {
     e.preventDefault();
@@ -2936,6 +2956,7 @@ function releaseCombatInputs(): void {
 }
 
 function toggleTacticalPause(): void {
+  if (realtime) return;
   const c = currentCombat();
   if (!c || (c.outcome && !props.drill)) return;
   if (c.outcome && pendingCompleteTimer) {
@@ -3170,8 +3191,10 @@ onMounted(() => {
                 };
               }),
               incomingAxes: c.incomingAxes.length,
+              ...(realtime && { realtime: true, flightMs: c.incomingAxes.map(axe => axe.durationMs) }),
               enemies: c.livingEnemies.map((e) => ({
                 uid: e.uid,
+                ...(realtime && { id: e.spec.id, pose: layouts.get(e.uid)?.pose, restMs: e.restMs }),
                 limbHits: e.limbHits,
                 ranged: e.spec.ranged,
                 hp: e.hp,
@@ -3360,7 +3383,7 @@ onUnmounted(() => {
       <canvas ref="fpsCanvasEl" class="fr-fps-canvas" />
       <slot v-if="presentation && !pauseCaseOpen" name="drill-overlay"
         :mode="mouseMode" :capture="pointer.capture" :result="roomResult" :lines="drillHud?.lines"
-        :retry="() => startDrill(drillMode)" :combat="runActiveCombat" />
+        :retry="() => { if (realtime) pointer.release(); startDrill(drillMode) }" :combat="runActiveCombat" />
       <CorridorLookHud v-if="drillHud && !pauseCaseOpen && !runActiveCombat.outcome && (!presentation || !waitingForMouse)"
         :custom-sight="trial && runActiveCombat.activeWeapon.paradigm === 'melee'"
         :yard="!!drillHud.yard" :mode="mouseMode" :yaw="drillHud.position.yaw" @capture="pointer.capture">
@@ -3421,7 +3444,7 @@ onUnmounted(() => {
       </div>
       <MeleeYardHud v-if="drillHud?.yard && !pauseCaseOpen" :state="drillHud.yard" />
       <button
-        v-if="!classicModeParam && !pauseCaseOpen"
+        v-if="!realtime && !classicModeParam && !pauseCaseOpen"
         type="button"
         class="fr-visor-toggle"
         :class="{ 'is-active': visorMode }"
@@ -3432,7 +3455,7 @@ onUnmounted(() => {
         {{ visorMode ? 'F4 战术目镜：开 (X 专注)' : 'F4 切换战术目镜' }}
       </button>
       <button
-        v-if="(isActionDrill || props.drill) && !pauseCaseOpen && !timelinePanelOpen"
+        v-if="!realtime && (isActionDrill || props.drill) && !pauseCaseOpen && !timelinePanelOpen"
         type="button"
         class="fr-timeline-toggle"
         data-testid="timeline-toggle-btn"
@@ -3576,7 +3599,7 @@ onUnmounted(() => {
           <strong>{{ activeAmmoReadout.main }}</strong><span>{{ activeAmmoReadout.sub }}</span>
         </span>
       </footer>
-      <button v-if="!pauseCaseOpen && (!runActiveCombat.outcome || drill) && (!presentation || !waitingForMouse)" class="fr-pause"
+      <button v-if="!realtime && !pauseCaseOpen && (!runActiveCombat.outcome || drill) && (!presentation || !waitingForMouse)" class="fr-pause"
         @mousedown.stop @click="toggleTacticalPause">Tab 暂停</button>
 
       <div v-if="pauseCaseOpen" class="fr-modal-backdrop" @mousedown.stop>

@@ -1,7 +1,14 @@
 import { BEND, LAST_POSE, paintAction } from './action-frames.ts';
 import { bakeIndustrialFrame, drawContactShadow } from './industrial-sprite.ts';
 import type { Part } from '../../engine/track.ts';
-import { enemyPartBoxes } from './hudProjection.ts';
+import { enemyPartBoxes, type EnemyPartRegion } from './hudProjection.ts';
+
+/** Alternative cels share the exact same projection, alpha mask, hit test and effects. */
+export interface SpriteCel {
+  image: HTMLCanvasElement;
+  regions: EnemyPartRegion[];
+  edge?: { lx: number; ly: number };
+}
 
 export type SpriteSheetKey = 'default' | 'brute' | 'latcher';
 
@@ -123,6 +130,14 @@ type SpriteAssetKey =
 export class SpriteAssetBank {
   // Costumes share anatomy rules, but each atlas owns its alpha masks.
   readonly variants = new Map<string, SpriteAssetBank>();
+  readonly cels = new Map<number, SpriteCel>();
+
+  private regions(sheet: SpriteSheetKey, pose: number, parts: readonly Part[]) {
+    const cel = this.cels.get(pose);
+    return cel
+      ? cel.regions.filter(r => parts.includes(r.part))
+      : enemyPartBoxes(sheet, pose, parts.map(part => ({ part, x: .5, y: .45 })));
+  }
 
   forEnemy(id: string): SpriteAssetBank {
     return this.variants.get(id) ?? this;
@@ -133,6 +148,8 @@ export class SpriteAssetBank {
   private actions = new Map<string, HTMLCanvasElement>();
   private litFrames = new Map<string, HTMLCanvasElement>();
   private frame(sheet: SpriteSheetKey, pose: number, image: HTMLImageElement) {
+    const cel = this.cels.get(pose);
+    if (cel) return { image: cel.image, start: 0, width: cel.image.width, height: cel.image.height };
     if (pose < BEND) {
       const width = image.naturalWidth / POSE_COUNT;
       return { image, start: width * pose, width, height: image.naturalHeight };
@@ -174,7 +191,7 @@ export class SpriteAssetBank {
   }
 
   get spritesReady(): boolean {
-    return this.loaded.has('default') && this.loaded.has('brute');
+    return this.loaded.has('default') && (this.loaded.has('brute') || this.cels.size > 0);
   }
 
   get handsImage(): HTMLImageElement | null {
@@ -254,11 +271,7 @@ export class SpriteAssetBank {
       ctx.drawImage(frame.image, frame.start, 0, frame.width, frame.height, 0, 0, FRAME_W, FRAME_H);
       const pixels = ctx.getImageData(0, 0, FRAME_W, FRAME_H).data;
 
-      const regions = enemyPartBoxes(
-        sheet,
-        safePose,
-        parts.map((part) => ({ part, x: 0.5, y: 0.45 })),
-      );
+      const regions = this.regions(sheet, safePose, parts);
       const ordered = [...regions].sort(
         (a, b) => PART_PRIORITY_ORDER.indexOf(a.part) - PART_PRIORITY_ORDER.indexOf(b.part),
       );
@@ -371,11 +384,7 @@ export class SpriteAssetBank {
     const mask = this.getOrBuildMask(sheet, pose, parts);
     const exact = mask?.centers[part];
     if (exact) return exact;
-    const regions = enemyPartBoxes(
-      sheet,
-      pose,
-      parts.map((p) => ({ part: p, x: 0.5, y: 0.45 })),
-    );
+    const regions = this.regions(sheet, pose, parts);
     const box = regions.find((r) => r.part === part) ?? regions[0];
     return box ? { lx: box.x, ly: box.y } : { lx: FRAME_W / 2, ly: FRAME_H / 2 };
   }
@@ -417,11 +426,7 @@ export class SpriteAssetBank {
     }
 
     // Fallback when image isn't decoded yet: compact anatomical box check
-    const regions = enemyPartBoxes(
-      sheet,
-      pose,
-      parts.map((p) => ({ part: p, x: 0.5, y: 0.45 })),
-    );
+    const regions = this.regions(sheet, pose, parts);
     const ordered = [...regions].sort(
       (a, b) => PART_PRIORITY_ORDER.indexOf(a.part) - PART_PRIORITY_ORDER.indexOf(b.part),
     );
@@ -682,11 +687,7 @@ export class SpriteAssetBank {
 
     // 6. Hover part micro-brackets (visual aid only, never locks shots)
     if (opts?.hoverPart && opts.parts) {
-      const regions = enemyPartBoxes(
-        sheet,
-        safePose,
-        opts.parts.map((part) => ({ part, x: 0.5, y: 0.45 })),
-      );
+      const regions = this.regions(sheet, safePose, opts.parts);
       const box = regions.find((r) => r.part === opts.hoverPart);
       if (box) {
         const bx = (box.x / FRAME_W - 0.5) * width;

@@ -121,5 +121,5 @@ export function useRelativeMouse(
     document.removeEventListener('visibilitychange', visibilityChanged);
     window.removeEventListener('blur', suspend);
   });
-  return { mode, waiting, capture, release, ready, startDrag, cancelDrag, canLook };
+  return { mode, waiting, capture, release, suspend, ready, startDrag, cancelDrag, canLook };
 }
