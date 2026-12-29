@@ -231,6 +231,7 @@ export interface ArenaEvent {
     | 'safe';
   enemyUid?: string;
   part?: Part;
+  stoppedAttack?: boolean;
   dmg?: number;
   wx?: number;
   wy?: number;
@@ -251,6 +252,7 @@ export interface ArenaEvent {
   meleeObstacle?: { material: 'wood' | 'wall'; angle: number };
   aoeKnockback?: boolean;
   isProneFinish?: boolean;
+  survivedFinish?: boolean;
   sfx?:
     | 'shot'
     | 'dry_fire'
@@ -286,6 +288,8 @@ export interface ArenaSlotEntry {
 }
 
 export interface ArenaWaveDef {
+  /** Real-time encounters separate time between attacks from the attack clock itself. */
+  realtime?: { meleeBreathMs: number; throwBreathMs: number; groupGapMs: number };
   room?: import('../../../combat-space/tactical-projection.ts').TacticalRoom;
   corridorRoom?: import('../../../combat-core/corridor-rooms.ts').CorridorRoomId;
   key: string;

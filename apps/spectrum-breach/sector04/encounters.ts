@@ -1,0 +1,52 @@
+import { CORRIDOR_ROOMS } from '../../../packages/combat-core/corridor-rooms.ts';
+import {
+  ACTION_MELEE_LOADOUT, ACTION_MELEE_SINGLE_WAVE, ACTION_MIXED_LOADOUT, ACTION_MIXED_TRIO_WAVE,
+  ACTION_RANGED_SINGLE_WAVE,
+} from '../../../packages/modules/depth-combat/engine/demo-presets.ts';
+import type { ArenaWaveDef } from '../../../packages/modules/depth-combat/engine/fps-arena-types.ts';
+
+export const sectorRoom = {
+  ...CORRIDOR_ROOMS.sealed_room,
+  halfWidth: 3.2, forwardWall: 12, backwardLimit: -4, ceilingH: 3.4,
+  covers: [
+    { bay: 0, x: -2.68, z: 2.85, half: .46, height: 1.15 },
+    { bay: 1, x: 2.67, z: 2.75, half: .48, height: 1.2 },
+  ],
+};
+
+export const encounters = {
+  mixed: {
+    title: '三人伏击', hint: '前排逼近时，留意后排举起的飞斧。',
+    enemies: ACTION_MIXED_TRIO_WAVE.enemies,
+  },
+  infected: {
+    title: '持斧者', hint: '侧举快劈，过顶重劈。等斧刃闪光再格挡。',
+    enemies: ACTION_MELEE_SINGLE_WAVE.enemies,
+  },
+  hunter: {
+    title: '猎杀者', hint: '看肩膀前送的瞬间，防住从低处刺来的刀。',
+    enemies: [{ ...ACTION_MIXED_TRIO_WAVE.enemies[1], distance: 3.8 }],
+  },
+  thrower: {
+    title: '投掷手', hint: '举斧时射击持斧手。飞斧离手后，按 E 蹲避。',
+    enemies: ACTION_RANGED_SINGLE_WAVE.enemies,
+  },
+};
+export type EncounterId = keyof typeof encounters;
+
+export function sectorEncounter(id: EncounterId) {
+  const encounter = encounters[id];
+  const close = id === 'infected' || id === 'hunter';
+  const wave: ArenaWaveDef = {
+    key: 'sector04_' + id, label: encounter.title, desc: encounter.hint,
+    room: close ? 'corridor' : 'junction', props: [],
+    enemies: encounter.enemies.map(enemy => enemy.spec.id !== 'infected' ? enemy : {
+      ...enemy, spec: { ...enemy.spec, name: encounters.infected.title, parts: [...enemy.spec.parts, 'hand'] },
+    }),
+    realtime: { meleeBreathMs: 2400, throwBreathMs: 4400, groupGapMs: 1550 },
+  };
+  return {
+    wave, room: sectorRoom, loadout: close ? ACTION_MELEE_LOADOUT : ACTION_MIXED_LOADOUT,
+    firstWeapon: close ? 'steel_pipe' : 'sls_pistol',
+  };
+}

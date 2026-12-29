@@ -182,6 +182,7 @@ export class TacticalFocusController {
     let aggArmor = false;
     let aggPart: Part | undefined;
     let aggRefund = false;
+    let stopped: boolean | undefined;
 
     for (const ev of events) {
       if (this.seenEvents.has(ev)) continue;
@@ -205,7 +206,7 @@ export class TacticalFocusController {
           this.pushCallout({
             simTimeMs,
             category: 'execute',
-            title: ev.isProneFinish ? '致命终结' : '破势震退',
+            title: ev.survivedFinish ? '倒地重创' : ev.isProneFinish ? '致命终结' : '破势震退',
             detail: `${ev.label}${gain > 0 ? ` · 专注 +${gain}` : ''}`,
             accent: ev.isProneFinish ? '#f87171' : '#fcd34d',
             dmg: ev.dmg,
@@ -249,6 +250,7 @@ export class TacticalFocusController {
         if (ev.isArmor) aggArmor = true;
         if (!aggPart || ev.part === 'head' || ev.part === 'weak') aggPart = ev.part;
         if (ev.resourceRefund || ev.secondaryRefund) aggRefund = true;
+        if (ev.stoppedAttack !== undefined) stopped = stopped || ev.stoppedAttack;
       }
     }
 
@@ -258,7 +260,12 @@ export class TacticalFocusController {
       const multiTag = aggHitCount > 1 ? ` ×${aggHitCount}` : '';
       const synTag = aggRefund ? ' · 星标联动' : '';
       const focusTag = gain > 0 ? ` · 专注 +${gain}` : '';
-      if (aggArmor && !aggCrit) {
+      if (stopped) {
+        added.push(this.pushCallout({
+          simTimeMs, category: 'limb', title: '打断', detail: `${partLabel} -${aggHitDmg}`,
+          accent: '#ffbf50', part: aggPart, dmg: aggHitDmg,
+        }));
+      } else if (aggArmor && !aggCrit) {
         added.push(
           this.pushCallout({
             simTimeMs,
@@ -287,14 +294,16 @@ export class TacticalFocusController {
           this.pushCallout({
             simTimeMs,
             category: 'limb',
-            title: aggPart === 'hand' ? `肢体打断${multiTag}` : `下肢削韧${multiTag}`,
+            title: aggPart === 'hand'
+              ? stopped === false ? '命中持械手' : `肢体打断${multiTag}`
+              : `下肢削韧${multiTag}`,
             detail: `${partLabel} -${aggHitDmg}${synTag}`,
             accent: '#34d399',
             part: aggPart,
             dmg: aggHitDmg,
           }),
         );
-      } else if (aggRefund || aggHitDmg >= 18) {
+      } else if (aggRefund || aggHitDmg >= 18 || stopped !== undefined) {
         added.push(
           this.pushCallout({
             simTimeMs,

@@ -389,6 +389,9 @@ export class FpsArenaEngine {
   readonly playerAction: PlayerActionMachine;
   readonly rpgFocus = new TacticalFocusController();
   rpgCombatMode = false;
+  get realtime() {
+    return this.customWave?.realtime;
+  }
   private readonly baseEnemyMaxHp = new Map<string, number>();
   private pendingMeleeAim?: MeleeAim;
   private pendingFrameEvents: ArenaEvent[] = [];
@@ -488,7 +491,8 @@ export class FpsArenaEngine {
     const living = this.livingEnemies;
     if (this.grabbedByUid) return;
     if (this.corridor) {
-      this.lead = this.corridor.coordinate(living, dt, this.lead);
+      const approachScale = this.realtime && this.rpgCombatMode ? RPG_COMBAT_PACING.enemySpeedMult : 1;
+      this.lead = this.corridor.coordinate(living, dt, this.lead, approachScale);
       return;
     }
     const ready = living.filter(e => e.downMs <= 0 && e.stunMs <= 0 && !e.frozenTimer && e.restMs <= 0 &&
@@ -1930,6 +1934,7 @@ export class FpsArenaEngine {
   }
 
   toggleTacticalFocus(): boolean {
+    if (this.realtime) return false;
     return this.rpgFocus.toggle(
       !this.paused && !this.outcome && !this.grabbedByUid && !this.interaction,
     );
@@ -1955,7 +1960,7 @@ export class FpsArenaEngine {
     }
     const effectiveFrameMs = this.rpgFocus.stepRealFrameMs(
       rawFrameMs,
-      Boolean(this.grabbedByUid || this.interaction),
+      Boolean(this.realtime || this.grabbedByUid || this.interaction),
     );
     const collected: ArenaEvent[] = [];
     this.inFixedAdvance = true;
@@ -2544,6 +2549,7 @@ export class FpsArenaEngine {
         big: true,
         isCrit: true,
         isProneFinish: true,
+        ...(this.realtime && { survivedFinish: prone.hp > 0 }),
         sfx: finish.kind === 'stomp' ? 'kick' : finish.kind === 'knife' ? 'stab' : 'hit',
       };
     }
@@ -3317,6 +3323,7 @@ export class FpsArenaEngine {
               : 'hit',
         enemyUid: foe.uid,
         part: foe.recentHitPart,
+        ...(this.realtime && { stoppedAttack }),
         dmg: finalDmg,
         wx: agg.lastWx,
         wy: agg.lastWy,
@@ -3851,7 +3858,7 @@ export class FpsArenaEngine {
       }
 
       const enemyMoveMult = this.rpgCombatMode ? RPG_COMBAT_PACING.enemySpeedMult : 1;
-      const enemyAtkMult = this.rpgCombatMode ? RPG_COMBAT_PACING.enemyAttackSpeedMult : 1;
+      const enemyAtkMult = this.rpgCombatMode && !this.realtime ? RPG_COMBAT_PACING.enemyAttackSpeedMult : 1;
       if (foe.restMs > 0) {
         foe.restMs = Math.max(0, foe.restMs - dtMs * enemyAtkMult);
         continue;
@@ -3933,7 +3940,7 @@ export class FpsArenaEngine {
               startDist: foe.distance,
               progress: 0,
               durationMs: Math.round(
-                950 * (this.rpgCombatMode ? RPG_COMBAT_PACING.projectileDurationMult : 1),
+                950 * (this.rpgCombatMode && !this.realtime ? RPG_COMBAT_PACING.projectileDurationMult : 1),
               ),
               damage: foe.spec.damage,
               xOffset: (this.rng() - 0.5) * 40,
@@ -3955,7 +3962,7 @@ export class FpsArenaEngine {
             if (this.tactical) {
               foe.aiState = 'recovery';
               foe.recoveryMs = 360;
-              foe.restMs = Math.max(0, foe.restMs - foe.recoveryMs);
+              foe.restMs = this.realtime?.throwBreathMs ?? Math.max(0, foe.restMs - foe.recoveryMs);
             }
             this.incomingAxes.push(axe);
             this.pushLog(`${foe.uid} 掷出飞斧！`);
@@ -3989,6 +3996,11 @@ export class FpsArenaEngine {
                 foe.restMs = Math.max(0, foe.restMs - foe.recoveryMs);
                 foe.aiState = 'recovery';
               }
+              // The recovery bonus ends on the original clock. The actor can still be
+              // breathing after that, while the rest of the encounter keeps running.
+              if (this.realtime && !foe.downMs && !locked.isGrab && foe.recoveryMs) {
+                foe.restMs = this.realtime.meleeBreathMs;
+              }
               event.strikeHeight = locked.height;
               event.laneSide ??= relativeSide(locked.center - this.tactical.position);
             }
@@ -4020,6 +4032,7 @@ export class FpsArenaEngine {
             (corridor && !smash && !foe.spec.ranged && !corridor.reachable(foe)) ||
             (foe.spec.ranged ? !corridor && Math.abs((foe.lanePosition ?? 0) + this.tactical.position * .4) > .25 :
               Math.abs((foe.lanePosition ?? 0) - (smash?.x ?? this.tactical.position)) > (smash ? smash.half+.4 : .7))) continue;
+        if (this.realtime && corridor && !corridor.canStartAfterContact(this.realtime.groupGapMs)) continue;
         const kind = foe.spec.ranged ? 'ranged' : foe.spec.elite ? 'elite' : 'melee';
         const pursuit = chasing && !foe.spec.ranged;
         const wScale = foe.spec.windupScale ?? 1;

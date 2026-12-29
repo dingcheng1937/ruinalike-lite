@@ -327,6 +327,10 @@ export class DrillCorridor extends CorridorMovement {
   private rows = new Map<ArenaEnemy, number>();
   private rowDepth = new Map<ArenaEnemy, number>();
 
+  canStartAfterContact(gapMs: number) {
+    return this.sinceContactMs >= gapMs;
+  }
+
   // The next attack may wind up during recovery. Space the contacts, not the animations.
   canStartMelee(windup: number, defenseInterval: number) {
     const count = [...this.front].filter(e => e.hp > 0 && !e.downMs && !e.proneMs &&
@@ -371,7 +375,7 @@ export class DrillCorridor extends CorridorMovement {
   }
 
   // Keep initiative separate from the move list. Practice drills can pin one attack.
-  coordinate(living: ArenaEnemy[], dt: number, previous?: ArenaEnemy) {
+  coordinate(living: ArenaEnemy[], dt: number, previous?: ArenaEnemy, approachScale = 1) {
     this.sinceContactMs += dt * 1000;
     this.counterDelayMs = Math.max(0, this.counterDelayMs - dt * 1000);
     this.regroupMs = Math.max(0, this.regroupMs - dt * 1000);
@@ -464,7 +468,7 @@ export class DrillCorridor extends CorridorMovement {
               : this.x);
       const path = cover || smash ? target : this.steer(e, target);
       const limit = this.limit;
-      const next = approachPosition(x, path, dt * (ranged ? 1.9 : 1.72));
+      const next = approachPosition(x, path, dt * (ranged ? 1.9 : 1.72) * approachScale);
       const overlap = living.find(
         (o) =>
           o !== e &&
@@ -473,13 +477,14 @@ export class DrillCorridor extends CorridorMovement {
           Math.abs((o.lanePosition ?? 0) - next) < 0.58,
       );
       e.lanePosition = overlap
-        ? approachPosition(x, (overlap.lanePosition ?? 0) > x ? -limit : limit, dt * 1.8)
+        ? approachPosition(x, (overlap.lanePosition ?? 0) > x ? -limit : limit, dt * 1.8 * approachScale)
         : next;
+      const previousDistance = e.distance;
       if (cover) {
         e.distance = approachPosition(
           e.distance,
           cover.z + cover.half + 0.31 - this.z,
-          dt * Math.max(1.38, e.spec.speed),
+          dt * Math.max(1.38, e.spec.speed) * approachScale,
         );
       } else if (ranged && e.distance < 2 && !e.retreated && !e.waiting) {
         this.push(e, e.distance + 0.65);
@@ -494,7 +499,15 @@ export class DrillCorridor extends CorridorMovement {
         if (e.distance > rank || !this.front.has(e)) {
           const limping = e.limbHits && e.limbHits.legs === e.spec.limbBreakHits;
           const pace = this.pursuing && !limping && !e.slowMs && !e.frozenTimer ? 3.6 : e.spec.speed;
-          e.distance = approachPosition(e.distance, rank, dt * pace);
+          e.distance = approachPosition(e.distance, rank, dt * pace * approachScale);
+        }
+      }
+      if (approachScale !== 1 && (cover || e.waiting) && !e.restMs && !e.recoveryMs) {
+        // Queued and cover-bound actors also walk. Keep the stride tied to travel.
+        const step = Math.hypot(previousDistance - e.distance, x - e.lanePosition);
+        if (step > 0) {
+          e.walkPhase = ((e.walkPhase ?? 0) + step * 6.4) % (Math.PI * 2);
+          e.walkWeight = Math.min(1, (e.walkWeight ?? 0) + dt * 10);
         }
       }
       const occluded = living.some(
