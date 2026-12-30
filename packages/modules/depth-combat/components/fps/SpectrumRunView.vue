@@ -5,6 +5,7 @@ import { deflected, duelGuardPhase } from '../../engine/melee-duel';
 import MeleeHud from './MeleeHud.vue';
 import BarrelPanel from './BarrelPanel.vue';
 import { BarrelLab, barrelFrame } from './barrel-lab';
+import { duelImpactFrame, readDuelImpact, type DuelStrike } from './duel-impact';
 import { strikeMotion } from './close-combat';
 import { preloadIndustrialGear } from './industrial-gear';
 import { FirearmMotion, firearmModel, manualCycleDelay } from '../../engine/firearm-motion';
@@ -137,6 +138,7 @@ import {
   FPS_WORLD_W,
   computeWorldEnemies,
   computeWorldProps,
+  duelContactPoint,
   getAxeWorldState,
   getWorldEnemyCenter,
   hitTestWorldAll,
@@ -297,6 +299,12 @@ const sfx = new PlaceholderSfx();
 const sfxEnabled = ref(false);
 const barrelLab = presentation?.wave.realtime?.fixedBarrel ? new BarrelLab() : undefined;
 const barrelSettings = shallowRef(barrelLab?.settings());
+const duelImpact = !!presentation?.duelImpact;
+let duelContact: DuelStrike | undefined;
+function currentDuelImpact(c: FpsArenaEngine) {
+  if (!duelContact) return;
+  return duelImpactFrame(duelContact, c, reducedMotion.matches, (fallAge.get(duelContact.uid) ?? 0) * 1000);
+}
 const juice: FpsJuiceConfig = { ...FPS_JUICE_PRESETS.tactical, flash: false, vfx: false, hitstop: false };
 
 const stageEl = ref<HTMLElement | null>(null);
@@ -671,13 +679,15 @@ function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: numb
   c.recordRpgEvents(events);
   presentation?.visorHud?.observe?.(c, events);
   meleeFeedback.contact(events, reducedMotion.matches, c.enemies, swing);
-  if (!reducedMotion.matches) impactCamera.contact(events, swing, presentation?.visorHud?.directionalImpact);
+  const registered = swing?.impact?.event;
+  if (!reducedMotion.matches) impactCamera.contact(events, swing,
+    !!presentation?.visorHud?.directionalImpact || !!registered);
   for (const ev of events) {
     if (ev.enemyUid && (ev.kind === 'parry' || ev.kind === 'block')) {
       const label = c.meleeFeatures.directionalImpact && ev.dmg && c.unarmed ? ev.label : ev.kind === 'parry' ? '精防成功' : '格挡成功';
       meleeResult = { until: c.elapsedMs + 650, text: label };
     }
-    if (ev.sfx && !barrelLab) sfx.play(ev.sfx);
+    if (ev.sfx && !barrelLab && ev !== registered) sfx.play(ev.sfx);
     if (ev.focusBoost) {
       aim.focusProgress = 1;
       aim.bloom = 0;
@@ -909,7 +919,8 @@ function startRunCombat(): void {
   fallAge.clear();
   meleeFeedback.reset();
   barrelLab?.reset();
-  sfx.stopWood();
+  duelContact = undefined;
+  sfx.stopContact();
   fistHand = -1;
   swingUnarmed = heavySwing = false;
   swingContact = 'miss';
@@ -1247,6 +1258,15 @@ function handleUnifiedMeleeSettled(
     }
     uiTick.value++;
     return;
+  }
+  if (duelImpact) {
+    const hit = events.find(ev => ev.duelHit);
+    const point = hit && frames && duelContactPoint(c, spriteBank, frames, hit);
+    duelContact = hit && point ? readDuelImpact(c, action, hit, point, fistHand) : undefined;
+    if (duelContact && swing && hit) {
+      swing.impact = { event: hit, direction: duelContact.direction };
+      sfx.playImpact(duelContact);
+    }
   }
   aim.vmKick = Math.max(aim.vmKick, mode === 'thrust' ? 24 : 15);
   emitFeedback(c, events, sample?.hit?.wx ?? FPS_WORLD_W / 2, sample?.hit?.wy ?? FPS_WORLD_H / 2, swing);
@@ -2331,7 +2351,8 @@ function tickFrame(now: number): void {
         reducedMotion.matches || rmbDown || weaponRaised(c) || pauseCaseOpen.value);
       const {yaw,pitch,roll} = rotation;
       const margin = c.meleeFeatures.directionalImpact ? Math.min(.09, .018 * Math.abs(yaw) + .012 * Math.abs(pitch) + .034 * Math.abs(roll)) : 0;
-      const worldImpact = barrelLab || presentation?.visorHud?.directionalImpact ? rotation : undefined;
+      const duelFrame = currentDuelImpact(c);
+      const worldImpact = barrelLab || duelFrame || presentation?.visorHud?.directionalImpact ? rotation : undefined;
       cv.style.transform = !worldImpact && impactCamera.trauma > 0
         ? (margin ? 'scale(' + (1 + margin) + ') ' : '') +
           'perspective(100vh) rotateX('+pitch+'deg) rotateY('+yaw+'deg) rotateZ('+roll+'deg)'
@@ -2352,6 +2373,7 @@ function tickFrame(now: number): void {
       lastMuzzle = renderFpsCombatCanvas({
         canvas: cv,
         barrelLab,
+        duelImpact: duelImpact ? { frame: duelFrame } : undefined,
         worldImpact,
         reducedMotion: reducedMotion.matches,
         drillView,
@@ -2429,7 +2451,9 @@ function tickFrame(now: number): void {
               ? snap.phase
               : undefined;
           return {
-            remaining: knifeSlashTimer / meleeDuration,
+            // The registered swing has its own recovery. Don't replay the
+            // generic slash from the longer legacy timer after it finishes.
+            remaining: duelContact ? 0 : knifeSlashTimer / meleeDuration,
             contact: swingContact,
             fatigue: gripFatigue,
             heavy: heavySwing,
@@ -2796,14 +2820,14 @@ function onKeyDown(e: KeyboardEvent): void {
     return;
   }
   if (e.repeat) return;
-  if (barrelLab && !pauseCaseOpen.value && !e.altKey && !e.ctrlKey && !e.metaKey) {
-    barrelLab.track(c);
+  if ((barrelLab || duelImpact) && !pauseCaseOpen.value && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    barrelLab?.track(c);
     if (e.code === 'KeyM') {
       e.preventDefault();
       togglePlaceholderSfx();
       return;
     }
-    if (barrelLab.key(e.code)) {
+    if (barrelLab?.key(e.code)) {
       e.preventDefault();
       barrelSettings.value = barrelLab.settings();
       return;
@@ -3004,7 +3028,11 @@ function releaseCombatInputs(): void {
     c.playerAction.clearBuffer(c.elapsedMs, 'release');
     if (c.playerAction.phase === 'windup') c.playerAction.interruptToIdle('release', c.elapsedMs);
     barrelLab.track(c);
-    sfx.stopWood();
+    sfx.stopContact();
+  }
+  if (duelImpact && !c?.outcome) {
+    duelContact = undefined;
+    sfx.stopContact();
   }
   meleeResult = undefined;
   if(currentCombat()?.fieldEquipment)interruptReload();
@@ -3216,6 +3244,7 @@ onMounted(() => {
               struggleGoal: CORRIDOR_GRAB.goal,
               sfxEnabled: sfxEnabled.value,
               barrelLab: barrelLab?.snapshot(c, reducedMotion.matches),
+              duelImpact: currentDuelImpact(c),
               reloading: aim.reloading,
               backstepCooldown: c.tactical?.backstepCooldown ?? 0,
               slots: c.slots.map((s) => s.key),
@@ -3354,7 +3383,7 @@ watch(stageEl, (next, previous) => {
 
 onUnmounted(() => {
   cancelAnimationFrame(rafId);
-  sfx.stopWood();
+  sfx.stopContact();
   if (pendingCompleteTimer) window.clearTimeout(pendingCompleteTimer);
   resizeObserver?.disconnect();
   window.removeEventListener('mouseup', onMouseUp);

@@ -1,3 +1,5 @@
+import type { DuelStrike } from './duel-impact';
+
 export type PlaceholderSfxKind =
   | 'shot'
   | 'dry_fire'
@@ -29,7 +31,7 @@ export class PlaceholderSfx {
   setEnabled(next: boolean): void {
     this.enabled = next;
     if (next) this.ensureContext();
-    else this.stopWood();
+    else this.stopContact();
   }
 
   toggle(): boolean {
@@ -76,35 +78,60 @@ export class PlaceholderSfx {
     osc.stop(now + durationSec + 0.01);
   }
 
-  stopWood() {
+  stopContact() {
     this.knock?.stop();
     this.knock = undefined;
   }
 
-  // A short dry attack and three damped, inharmonic modes of a hollow stave.
-  // No sample downloads, global volume changes, or use of the combat RNG.
-  playWood(heavy: boolean, power: number) {
+  private contact(seconds: number, sample: (t: number) => number) {
     const ctx = this.enabled && this.ensureContext();
     if (!ctx) return;
-    this.stopWood();
+    this.stopContact();
     const rate = ctx.sampleRate;
-    const buffer = ctx.createBuffer(1, Math.round(rate * (heavy ? .23 : .15)), rate);
+    const buffer = ctx.createBuffer(1, Math.round(rate * seconds), rate);
     const samples = buffer.getChannelData(0);
-    const hz = heavy ? 154 - power * 31 : 213;
-    const weight = heavy ? .64 + power * .25 : .51;
-    for (let i = 0; i < samples.length; i++) {
-      const t = i / rate, phase = 2 * Math.PI * hz * t;
-      const tap = (Math.random() - .5) * Math.exp(-t * 190);
-      const ring = .34 * Math.sin(phase * 2.74) * Math.exp(-t * 55)
-        + .18 * Math.sin(phase * 5.62) * Math.exp(-t * 87);
-      const body = .52 * Math.sin(phase) * Math.exp(-t * (heavy ? 21 : 34));
-      samples[i] = weight * (tap + ring + body) * Math.min(1, i / 15);
-    }
+    for (let i = 0; i < samples.length; i++) samples[i] = sample(i / rate) * Math.min(1, i / 15);
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.connect(ctx.destination);
     this.knock = source;
     source.start();
+  }
+
+  // A short dry attack and three damped, inharmonic modes of a hollow stave.
+  playWood(heavy: boolean, power: number) {
+    const hz = heavy ? 154 - power * 31 : 213;
+    const weight = heavy ? .64 + power * .25 : .51;
+    this.contact(heavy ? .23 : .15, t => {
+      const phase = 2 * Math.PI * hz * t;
+      const tap = (Math.random() - .5) * Math.exp(-t * 190);
+      const ring = .34 * Math.sin(phase * 2.74) * Math.exp(-t * 55)
+        + .18 * Math.sin(phase * 5.62) * Math.exp(-t * 87);
+      const body = .52 * Math.sin(phase) * Math.exp(-t * (heavy ? 21 : 34));
+      return weight * (tap + ring + body);
+    });
+  }
+
+  // One short, interruptible buffer per contact. A stop on the bracer
+  // has a metallic ring but none of the low body punch of a landed blow.
+  playImpact(s: DuelStrike) {
+    if (!this.enabled) return;
+    const metal = s.guarded || s.kind === 'break';
+    const edge = s.tool === 'knife' || (s.tool === 'axe' && s.zone !== 'haft');
+    const pitch = .96 + Math.random() * .08;
+    const bass = s.strong ? 68 : s.tool === 'fist' ? 96 : 113;
+    let filtered = 0;
+    this.contact(s.strong ? .245 : metal ? .19 : .135, t => {
+      const phase = 2 * Math.PI * pitch * t;
+      const noise = Math.random() * 2 - 1;
+      filtered += .34 * (noise - filtered);
+      const snap = noise * .29 * Math.exp(-225 * t);
+      const ring = metal ? (.19 * Math.sin(phase * 1747) + .1 * Math.sin(phase * 2951)) * Math.exp(-27 * t) : 0;
+      const tear = s.guarded ? 0 : (edge ? noise * .23 : filtered * .46) * Math.exp(-42 * t);
+      const thump = s.damage ? .39 * Math.sin(phase * (bass + 110 * Math.exp(-58 * t))) *
+        Math.exp(-(s.strong ? 22 : 39) * t) : 0;
+      return Math.tanh((snap + ring + tear + thump) * s.weight);
+    });
   }
 
   play(kind: PlaceholderSfxKind): void {

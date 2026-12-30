@@ -8,6 +8,7 @@ type Frame = Pose & { x: number; y: number; width: number; height: number; crouc
 export type TrialSwing = {
   tool: 'knife' | 'axe' | 'pipe' | 'fist';
   heavy: boolean;
+  impact?: { event: ArenaEvent; direction?: { side: number; drop: number } };
   frames: readonly (Frame & { enemy: { uid: string } })[];
 };
 export type StrikeMark = {
@@ -16,6 +17,15 @@ export type StrikeMark = {
   heavy: boolean;
   origin?: { x: number; y: number };
 };
+
+// Hold the player's picture at contact, then finish on the original recovery
+// tick. This never extends a guard lock, a buffered input or an enemy action.
+export function contactTiming(age: number, recovery: number, stop: number, current: boolean) {
+  const live = current && age < recovery;
+  const hold = Math.min(recovery * .3, stop);
+  const hand = Math.min(1, Math.max(0, (age - hold) / Math.max(1, recovery - hold)));
+  return { live, hold, hand, stopMs: live ? Math.max(0, hold - age) : 0 };
+}
 
 // Visual time only. Guard input, attack windows and simulation always use the arena clock.
 export class MeleeFeedback {
@@ -126,8 +136,9 @@ export class ImpactCamera {
       const force = solid ? .5 : tool === 'fist' ? .32 : tool === 'knife' ? .62 : tool === 'pipe' ? .82 : 1;
       this.jolt = {
         time: 0, force: force * (heavy ? 1.26 : 1), directional,
-        side: (solid ? -1 : 1) * (tool === 'knife' ? .52 : -1),
-        drop: heavy && events.some(e => e.barrelImpact) ? 1.35 : tool === 'pipe' ? .24 : tool === 'axe' ? 1 : -.75,
+        side: swing.impact?.direction?.side ?? (solid ? -1 : 1) * (tool === 'knife' ? .52 : -1),
+        drop: swing.impact?.direction?.drop ??
+          (heavy && events.some(e => e.barrelImpact) ? 1.35 : tool === 'pipe' ? .24 : tool === 'axe' ? 1 : -.75),
       };
       this.trauma = Math.max(this.trauma, solid ? .25 : force * .55);
       return;

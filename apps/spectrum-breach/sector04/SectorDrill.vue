@@ -11,7 +11,10 @@ const initial = params.get('foe') ?? '';
 const split = params.get('hud') === 'split';
 const encounter = ref<EncounterId>(Object.hasOwn(encounters, initial) ? initial as EncounterId : 'mixed');
 const art = shallowRef<Awaited<ReturnType<typeof loadSectorArt>>>();
-const presentation = computed(() => art.value && { ...art.value, ...sectorEncounter(encounter.value) });
+const duelImpact = computed(() => encounter.value === 'duel' && params.get('impact') !== '0');
+const presentation = computed(() => art.value && {
+  ...art.value, ...sectorEncounter(encounter.value), duelImpact: duelImpact.value,
+});
 const failed = ref(false);
 const close = computed(() => isMeleeEncounter(encounter.value));
 
@@ -102,7 +105,7 @@ onMounted(load);
               <button v-else class="back" type="button" @click="$emit('exit')">返回菜单</button>
             </footer>
             <small v-if="!result">
-              T 重开　·　Q 回正　·　Esc 释放鼠标
+              <span v-if="duelImpact">M 音效　·　</span>T 重开　·　Q 回正　·　Esc 释放鼠标
               <a class="layout" :href="layoutUrl()" data-testid="sector-hud">
                 {{ split ? '切回整排 HUD' : '试用双翼 HUD' }}
               </a>

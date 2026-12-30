@@ -89,7 +89,11 @@ export async function checkSectorDuel(browser, url, runDir) {
     assert.equal((await state()).visorHud.gear.current.key, 'V');
     await fireMouse(page);
     await step(80);
-    assert.equal((await state()).combat.stats.interrupts, 1);
+    const punch = (await state()).combat;
+    assert.equal(punch.stats.interrupts, 1);
+    assert.equal(punch.duelImpact.tool, 'fist');
+    assert.equal(punch.duelImpact.damage, 250 - punch.enemies[0].hp);
+    assert.ok(!punch.duelImpact.spray && !punch.duelImpact.trail);
     // The projected hand can still be hit early in the stride. A deliberate
     // turn away before contact must miss, even after a valid initial preview.
     const before = await aimKnife('hand', 4090);
@@ -98,8 +102,13 @@ export async function checkSectorDuel(browser, url, runDir) {
     await shot('hand');
     await fireMouse(page);
     await step(100);
-    assert.match((await state()).visorHud.result.label, /打断/);
+    const knife = await state();
+    assert.match(knife.visorHud.result.label, /打断/);
+    assert.equal(knife.combat.duelImpact.part, 'hand');
+    assert.equal(knife.combat.duelImpact.stop, 38);
+    assert.ok(knife.combat.duelImpact.spray);
     await step(570);
+    assert.equal((await state()).combat.duelImpact, undefined);
     assert.equal((await state()).combat.hp, 100);
     assert.equal((await state()).combat.stats.interrupts, 1);
     await aimKnife('hand', 4090);
@@ -107,6 +116,7 @@ export async function checkSectorDuel(browser, url, runDir) {
     await turnMouse(page, -480);
     await step(250);
     const missed = (await state()).combat;
+    assert.equal(missed.duelImpact, undefined);
     assert.equal(missed.enemies[0].hp, 250);
     assert.equal(missed.stats.interrupts, 0);
     assert.equal(missed.hp, 88);
@@ -124,6 +134,8 @@ export async function checkSectorDuel(browser, url, runDir) {
     // The same pipe opener now invites a guard. Consecutive attacks meet
     // armor and the enemy's advancing hands, never a free F prompt.
     const blue = await pressForward();
+    assert.equal(blue.combat.duelImpact.damage, 18);
+    assert.equal(blue.combat.sfxEnabled, false);
     assert.equal(blue.combat.enemies[0].guard, 'block');
     assert.equal(blue.visorHud.sight.defense, 'block');
     assert.match(blue.visorHud.action.label, /蓄力破防/);
@@ -134,6 +146,10 @@ export async function checkSectorDuel(browser, url, runDir) {
     assert.equal(blocked.visorHud.result.label, '被格挡');
     assert.equal(blocked.combat.enemies[0].hp, blue.combat.enemies[0].hp);
     assert.deepEqual(blocked.combat.wounds, []);
+    const guard = blocked.combat.duelImpact;
+    assert.equal(guard.kind, 'guard');
+    assert.ok(guard.sparks && !guard.spray && !guard.flash && !guard.number && !guard.damage);
+    await shot('impact-block');
     await step(330);
     await fireMouse(page);
     await step(150);
@@ -141,6 +157,8 @@ export async function checkSectorDuel(browser, url, runDir) {
     assert.ok(rush.combat.enemies[0].attack.retaliation && rush.combat.enemies[0].attack.isGrab);
     assert.match(rush.visorHud.action.label, /冲抓.*蹲避/);
     assert.match(rush.visorHud.result.label, /硬扛/);
+    assert.equal(rush.combat.duelImpact.kind, 'braced');
+    assert.equal(rush.combat.duelImpact.damage, 8);
     await shot('rush');
     await step(400);
     assert.equal((await state()).combat.enemies[0].aiState, 'grabbing');
@@ -163,9 +181,31 @@ export async function checkSectorDuel(browser, url, runDir) {
     assert.match(leg.visorHud.result.label, /绕防刺腿/);
     assert.ok(!leg.combat.enemies[0].guard && !leg.combat.enemies[0].attack);
     assert.equal(leg.combat.stats.legHits, 1);
+    assert.equal(leg.combat.duelImpact.part, 'legs');
+    assert.ok(!leg.combat.duelImpact.sparks && leg.combat.duelImpact.spray);
+
+    await pressForward();
+    await key('m');
+    assert.ok((await state()).combat.sfxEnabled);
+    await page.mouse.down({ button: 'right' });
+    await step(810);
+    await page.mouse.up({ button: 'right' });
+    await step(100);
+    assert.equal((await state()).combat.duelImpact, undefined);
+    await step(40);
+    const fracture = (await state()).combat.duelImpact;
+    assert.equal(fracture.kind, 'break');
+    assert.equal(fracture.damage, 55);
+    assert.ok(fracture.sparks && fracture.spray && fracture.number && fracture.stopMs > 0);
+    await shot('impact-break');
+    await key('m');
+    await key('t');
+    assert.equal((await state()).combat.duelImpact, undefined);
+    assert.equal((await state()).combat.sfxEnabled, false);
 
     await enter('&hud=split', 'veteran');
     const gold = await pressForward();
+    assert.equal(gold.combat.duelImpact, undefined);
     assert.equal(gold.combat.enemies[0].guard, 'parry');
     assert.notEqual(gold.combat.enemies[0].pose, blue.combat.enemies[0].pose);
     assert.match(gold.visorHud.action.label, /敌方精防/);
@@ -194,8 +234,9 @@ export async function checkSectorDuel(browser, url, runDir) {
 
     // Bait a whiff. A follow-up F requires the subsequent stance break and an approach.
     const traces = [];
-    for (const query of ['&hud=split', '', ...(painted ? ['&hud=split&hands=1'] : [])]) {
+    for (const query of ['&hud=split&impact=0', '&hud=split', '', ...(painted ? ['&hud=split&hands=1'] : [])]) {
       await enter(query);
+      const baseline = query.includes('impact=0');
       await key('3');
       await step(4030);
       await page.mouse.down({ button: 'right' });
@@ -208,7 +249,7 @@ export async function checkSectorDuel(browser, url, runDir) {
         assert.equal(open.visorHud.sight.zone, 'edge');
         assert.ok(open.visorHud.sight.counter);
         assert.match(open.visorHud.action.label, /反击/);
-        await shot(query.includes('hands') ? 'hands-opening' : 'opening');
+        if (!baseline) await shot(query.includes('hands') ? 'hands-opening' : 'opening');
       }
       await page.mouse.up({ button: 'right' });
       await step(150);
@@ -217,7 +258,18 @@ export async function checkSectorDuel(browser, url, runDir) {
       assert.equal(hit.combat.stats.counterHits, 1);
       assert.equal(hit.combat.knife, 54);
       assert.equal(hit.combat.enemies[0].whiffOpen, false);
+      if (baseline) assert.equal(hit.combat.duelImpact, undefined);
+      else {
+        const blow = hit.combat.duelImpact;
+        assert.equal(blow.kind, 'counter');
+        assert.equal(blow.damage, 135);
+        assert.equal(blow.stop, 120);
+        assert.ok(blow.hand === 0 && blow.wave && blow.trail);
+        if (query) await shot(query.includes('hands') ? 'hands-counter' : 'impact-counter');
+      }
       if (query) assert.match(hit.visorHud.result.label, /斧刃反击/);
+      traces.push([hit.combat.stats, hit.combat.enemies, hit.combat.action, hit.combat.stamina,
+        hit.combat.knife, hit.combat.clock.simTimeMs]);
       await step(130);
       await hold('w', 580);
       await step(20);
@@ -233,13 +285,20 @@ export async function checkSectorDuel(browser, url, runDir) {
       assert.equal((await state()).combat.enemies[0].hp, 1);
       await hold('w', 450);
       await fireMouse(page);
-      await step(1340);
+      await step(160);
+      if (!baseline) {
+        const lethal = (await state()).combat.duelImpact;
+        assert.equal(lethal.kind, 'finish');
+        assert.equal(lethal.damage, 1);
+      }
+      await step(1180);
       await page.getByTestId('sector-result').waitFor();
       const { combat } = await state();
       assert.equal(combat.outcome, 'victory');
       assert.equal(combat.hp, 100);
       assert.equal(combat.stats.executions, 2);
-      traces.push([combat.stats, combat.stamina, combat.knife, combat.clock.simTimeMs]);
+      assert.equal(combat.duelImpact, undefined);
+      traces.at(-1).push(combat.stats, combat.stamina, combat.knife, combat.clock.simTimeMs);
       assert.deepEqual(traces.at(-1), traces[0]);
       await lockMouse(page);
       await step(100);

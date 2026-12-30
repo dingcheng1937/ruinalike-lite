@@ -1,22 +1,11 @@
 import { drawWoodBarrel } from './yard-art';
+import { hash, impactBurst, oval } from './contact-view';
 import type { BarrelFrame } from './barrel-lab';
 
 type Ink = CanvasRenderingContext2D;
 export type BarrelView = { x: number; y: number; size: number };
 const tau = Math.PI * 2;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
-const hash = (n: number) => {
-  const x = Math.sin(n * 423.71 + 45.1) * 912.48;
-  return x - Math.floor(x);
-};
-
-function oval(c: Ink, x: number, y: number, w: number, h: number, paint: string | CanvasGradient) {
-  c.fillStyle = paint;
-  c.beginPath();
-  c.ellipse(x, y, w, h, 0, 0, tau);
-  c.fill();
-}
-
 // Enrich the yard sprite once, at close-up resolution. Local 0,0 is the
 // centre of the foot. All splits use strips cut from this very same surface.
 function grain(c: Ink, wall: Path2D) {
@@ -204,38 +193,6 @@ export function drawFixedBarrel(c: Ink, base: BarrelView, frame?: BarrelFrame, r
     c.lineWidth = 1.5;
     c.stroke(new Path2D('M-12 -99L-6 -80L-10 -66L2 -45L-4 -16L-2 0M0 -48L19 -54L33 -71M-2 -38L-19 -32L-28 -23'));
   }
-  c.restore();
-}
-
-function impactBurst(c: Ink, frame: BarrelFrame, reduced: boolean) {
-  const { age, heavy } = frame;
-  const t = age / (heavy ? 218 : 160);
-  const r = (heavy ? 139 : 91) * (1 - (1 - t) ** 3);
-  if (!reduced) {
-    c.save();
-    c.scale(1, .78);
-    for (let i = 0; i < 18; i++) {
-      const a = i * tau / 18;
-      c.globalAlpha = (1 - t) ** 1.5 * (.8 + hash(i) * .2);
-      c.strokeStyle = i % 2 ? '#ffdf9c' : '#fffde4';
-      c.lineWidth = (1 + hash(i + 18) * 9) * (1 - t);
-      c.beginPath();
-      c.arc(0, 0, (r + 6) * (.88 + hash(i + 45) * .18), a, a + .08 + .24 * hash(i));
-      c.stroke();
-    }
-    c.restore();
-  }
-  c.save();
-  c.globalAlpha = (reduced ? .32 : 1) * clamp(1 - age / (heavy ? 107 : 76));
-  const radius = heavy ? 105 : 70;
-  const light = c.createRadialGradient(0, 0, 3, 0, 0, radius);
-  light.addColorStop(0, '#ffffe7');
-  light.addColorStop(.32, '#ffb63ec4');
-  light.addColorStop(1, '#ef541100');
-  oval(c, 0, 0, radius, radius, light);
-  c.scale(radius / 100, radius / 100);
-  c.fillStyle = '#ffffe7';
-  c.fill(new Path2D('M-108 48L-16 2L-40 -49L1 -16L25 -78L14 -10L94 -42L16 5L37 64L0 15L-21 40L-13 9Z'));
   c.restore();
 }
 

@@ -8,6 +8,8 @@ export interface SpriteCel {
   image: HTMLCanvasElement;
   regions: EnemyPartRegion[];
   edge?: { lx: number; ly: number };
+  /** Visual centre of the raised bracer, in local pixels. Never used for hit tests. */
+  bracer?: { lx: number; ly: number };
 }
 
 export type SpriteSheetKey = 'default' | 'brute' | 'latcher';

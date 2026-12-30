@@ -6,6 +6,9 @@ import { drawTrainingTarget, drawWoodBarrel } from './yard-art';
 import { barrelSurface, type BarrelLab } from './barrel-lab';
 import { drawFixedBarrel, type BarrelView } from './barrel-art';
 import { drawLabForeground } from './barrel-weapon';
+import type { Foreground } from './contact-view';
+import type { DuelFrame, ImpactPoint } from './duel-impact';
+import { drawDuelContact, drawDuelForeground } from './duel-ink';
 import {
   drawMeleeGrip,
   drawMeleeTool,
@@ -42,7 +45,7 @@ import { drawFirearm } from '../hud/firearm-view';
 import { CUT_HANDOFF_MS, enemyMotion, FALL_SECONDS, liftedWeaponPoint } from './enemy-motion';
 import { CEL, encounterMotion } from './encounter-motion';
 import { drawBladeTrail, drawFlyingEdge } from './encounter-ink';
-import { rotateAnchor, sceneFor, type DrillView } from './drill-view';
+import { captureContact, projectContact, rotateAnchor, sceneFor, type DrillView } from './drill-view';
 import type { ArenaEnemy, ArenaEnvProp, ArenaEvent, ArenaIncomingAxe, FpsArenaEngine } from '../../engine/fps-arena-engine';
 import { attackWindupMs } from '../../engine/fps-arena-engine';
 import {
@@ -101,6 +104,10 @@ export interface WorldEnemyLayout {
 
 function partPosition(l: WorldEnemyLayout, spriteBank: SpriteAssetBank, part: Part) {
   const point = spriteBank.forEnemy(l.enemy.spec.id).getPartLocalCenter(l.sheet, l.pose, l.parts, part);
+  return spritePoint(l, point);
+}
+
+function spritePoint(l: WorldEnemyLayout, point: { lx: number; ly: number }) {
   const rise = l.height * (1 - legY(point.lx / 160, point.ly / 300, l.stride, false, l.crouchDrop));
   const angle = l.swayAngle * .08;
   const dx = (point.lx / 160 - .5) * l.width;
@@ -108,6 +115,39 @@ function partPosition(l: WorldEnemyLayout, spriteBank: SpriteAssetBank, part: Pa
     x: l.x + dx * Math.cos(angle) + rise * Math.sin(angle),
     y: l.y - rise * Math.cos(angle) + dx * Math.sin(angle),
   };
+}
+
+function bracerPoint(l: WorldEnemyLayout, bank: SpriteAssetBank) {
+  const cuff = bank.forEnemy(l.enemy.spec.id).cels.get(l.pose)?.bracer;
+  return cuff && spritePoint(l, cuff);
+}
+
+// A sweep has no pixel target. If the torso has left the viewport, use
+// a visible part of the same silhouette. Precision and armor hits stay exact.
+function sweepPoint(l: WorldEnemyLayout, bank: SpriteAssetBank, part: Part = 'body') {
+  const center = partPosition(l, bank, part);
+  if (part !== 'body' || (center.y >= 110 && center.y <= 640)) return center;
+  const edge = partPosition(l, bank, center.y < 110 ? 'legs' : 'head');
+  const dy = edge.y - center.y;
+  const t = dy ? Math.min(1, Math.max(0, ((center.y < 110 ? 110 : 640) - center.y) / dy)) : 0;
+  return { x: center.x + (edge.x - center.x) * t, y: center.y + dy * t };
+}
+
+// Only a settled hit gets a contact point. For a sweep, use the visible
+// pre-impact body. A thrust already has its exact alpha-tested coordinates.
+export function duelContactPoint(a: FpsArenaEngine, bank: SpriteAssetBank,
+  frames: readonly WorldEnemyLayout[], event: ArenaEvent): ImpactPoint | undefined {
+  const l = frames.find(f => f.enemy.uid === event.enemyUid);
+  if (!l || !a.corridor || !event.duelHit) return;
+  const metal = event.isArmor || event.duelHit.defense === 'break';
+  const point = metal ? bracerPoint(l, bank) ?? sweepPoint(l, bank)
+    : event.wx !== undefined && event.wy !== undefined ? { x: event.wx, y: event.wy }
+    : sweepPoint(l, bank, l.enemy.recentHitPart);
+  const contact = captureContact(a.corridor, point.x, point.y, Math.max(.85, l.enemy.visualDistance),
+    a.tactical?.crouchProgress ?? 0);
+  // Choose the label side once so camera recoil cannot flip it across the face.
+  const right = point.x < 150 || (point.x > FPS_WORLD_W * .57 && point.x < FPS_WORLD_W - 150);
+  return { ...contact, labelSide: right ? 1 : -1 };
 }
 
 export interface WorldPropLayout {
@@ -152,6 +192,7 @@ export interface FpsRenderCanvasContext {
   paperFog?: string;
   drillView?: DrillView;
   barrelLab?: BarrelLab;
+  duelImpact?: { frame?: DuelFrame };
   reducedMotion?: boolean;
   canvas: HTMLCanvasElement;
   worldSpriteCanvas: HTMLCanvasElement | null;
@@ -769,7 +810,7 @@ function drawAlert(ctx: CanvasRenderingContext2D, x: number, y: number, fraction
   ctx.restore();
 }
 
-export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number; y: number } {
+export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number } {
   const overlayCtx = ctx.canvas.getContext('2d');
   if (!overlayCtx) return ctx.lastMuzzle;
 
@@ -821,6 +862,11 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   const scale = ctx.baseScale * cam.zoom;
   const isVisor = ctx.viewmodelMode === 'visor';
   const barrel = ctx.barrelLab?.frame(engine, !!ctx.reducedMotion);
+  const strike = isVisor ? ctx.duelImpact?.frame : undefined;
+  const contact = strike && engine.corridor
+    ? projectContact(engine.corridor, strike.point, engine.tactical?.crouchProgress ?? 0) : undefined;
+  const visible = contact && strike && !ctx.drillView?.covers(contact.x, contact.y, strike.point.z - engine.corridor!.z);
+  const at = visible ? worldToScreen(contact.x, contact.y, vp, cam) : undefined;
   const labPreview = ctx.barrelLab ? engine.meleePreview(undefined, true) : undefined;
   let barrelView: BarrelView | undefined;
   const hoverCheck: WorldHitTestResult =
@@ -847,6 +893,14 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   const fxCfg = resolvePostFxConfig(usePostFx ? renderStyle : 'realistic', ps1Tier);
   const props = computeWorldProps(engine, worldW, worldH);
   const layouts = computeWorldEnemies(engine, noSway, worldW, worldH);
+  // Share the sight preview for the last part of a painted pipe swing.
+  // This only guides the foreground. No hit data is saved until settlement.
+  const windup = isVisor && ctx.duelImpact && ctx.visorHands &&
+    engine.playerAction.phase === 'windup' && engine.playerAction.active?.toolKind === 'pipe'
+    ? engine.meleePreview(undefined, true) : undefined;
+  const target = windup?.targets[0]?.foe;
+  const approach = target && layouts.find(l => l.enemy === target);
+  const guide = approach && (bracerPoint(approach, spriteBank) ?? sweepPoint(approach, spriteBank));
   const propImgs = spriteBank.propImages;
   const axeImg = propImgs.flyingAxe;
 
@@ -896,11 +950,12 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     const e = l.enemy;
     const held = ctx.reactions?.get(e.uid);
     if (held?.frame) l = { ...l, ...held.frame };
-    const wound = ctx.wounds?.get(e.uid);
+    const struck = strike?.uid === e.uid ? strike : undefined;
+    const wound = !struck && ctx.wounds?.get(e.uid);
     const pose = held ? (held.pose ??= {pose:l.pose,swayAngle:l.swayAngle,stride:l.stride}) : l;
     if (e.training) return drawTrainingTarget(spriteCtx,{...l,swayAngle:pose.swayAngle});
     const action = engine.interaction;
-    const stroke = (industrial || engine.realtime) && !wound && !ctx.reducedMotion && (!action || action.foe === e)
+    const stroke = (industrial || engine.realtime) && !wound && !struck && !ctx.reducedMotion && (!action || action.foe === e)
       ? contactStroke(held, action ?? undefined, e.hitFlash) : undefined;
     const enemyFog = ctx.paperFog
       ? computeSpriteFogFactor(e.visualDistance, atmSpec.baseFogDensity, .36)
@@ -915,7 +970,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
         width: l.width,
         height: l.height,
         swayAngle: pose.swayAngle, stride: pose.stride, crouchDrop: l.crouchDrop,
-        hitFlash: engine.tactical
+        hitFlash: struck ? struck.flash : engine.tactical
           ? Math.min(e.hitFlash, Math.max(0, 1 - (ctx.fallAge?.get(e.uid) ?? 0) * 8))
           : e.hitFlash,
         chill: engine.tactical ? 0 : e.chill,
@@ -951,7 +1006,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
           e.spec.regenPerSec && e.hp < e.spec.maxHp ? '#57e3a3' :
           e.chill > 15 ? '#70cfff' :
           e.spec.ranged ? (e.chargeMs > 0 ? '#fde047' : '#f59e0b') : undefined,
-        localFlash: Boolean(engine.tactical),
+        localFlash: Boolean(engine.tactical && !struck),
         flashPoint: engine.tactical && !stroke && !wound ? e.decals.at(-1) : undefined,
         nowMs: now,
         parts: l.parts,
@@ -1165,7 +1220,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       : staminaRatio < 0.25
         ? 0.45
         : 0;
-  const dy = ctx.barrelLab ? 0 : (engine.tactical?.crouchProgress ?? 0) * height * 0.035;
+  const dy = ctx.barrelLab || strike?.live || guide ? 0 : (engine.tactical?.crouchProgress ?? 0) * height * 0.035;
   if (engine.tactical) {
     spriteCtx.save();
     spriteCtx.translate(0, dy);
@@ -1175,6 +1230,10 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     const approach = labPreview && ray?.point && ray.box && engine.playerAction.phase === 'windup'
       ? barrelSurface(engine, { ...ray.point, bay: ray.box.bay, power: labPreview.action.damage }) : undefined;
     drawLabForeground(spriteCtx, ctx, ctx.barrelLab, barrelView, barrel, approach);
+  } else if (guide) {
+    drawDuelForeground(spriteCtx, ctx, undefined, worldToScreen(guide.x, guide.y, vp, cam));
+  } else if (strike?.live) {
+    drawDuelForeground(spriteCtx, ctx, strike, at);
   } else if (isVisor) {
     nextMuzzle = drawVisorWeaponDischarge(
       spriteCtx,
@@ -1376,6 +1435,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
   if (engine.tactical) {
     spriteCtx.restore();
     nextMuzzle = { x: nextMuzzle.x, y: nextMuzzle.y + dy };
+    if (strike && at) drawDuelContact(spriteCtx, strike, at, width, height);
     if (spriteCtx !== overlayCtx && ctx.worldSpriteCanvas) {
       overlayCtx.save();
       overlayCtx.imageSmoothingEnabled = renderStyle !== 'ps1_retro';
@@ -1554,7 +1614,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     if (engine.corridor && w.paradigm === 'melee' && engine.activeSlot.kind === 'weapon') {
       const sample = engine.preciseStab
         ? sampleStab(engine, spriteBank, worldAim, { layouts, reactions: ctx.reactions }) : undefined;
-      if (isVisor && (ctx.visorHud?.integratedSight || engine.meleeDuel)) melee = labPreview ?? engine.meleePreview(sample, true);
+      if (isVisor && (ctx.visorHud?.integratedSight || engine.meleeDuel)) melee = labPreview ?? windup ?? engine.meleePreview(sample, true);
       if (!isVisor || !ctx.visorHud?.integratedSight) drawMeleeSight(overlayCtx, engine, width, height, sample, melee);
     } else if (isVisor && (ctx.showReticle || (ctx.firearm && ctx.firearm.ready)) && !inScope) {
       const pool = engine.activeAmmo;

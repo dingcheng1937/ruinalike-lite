@@ -13,6 +13,7 @@ export type DrillPresentation = {
   textures: TacticalCorridorTextures;
   surfaces: SurfaceTheme;
   sprites: SpriteAssetBank;
+  duelImpact?: boolean;
   visorHud?: import('./visor-combat-hud').VisorHudRenderer;
 } & (
   | { preset: FpsRunPresetId; loadout?: never; firstWeapon?: never }

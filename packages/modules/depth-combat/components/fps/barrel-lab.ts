@@ -2,6 +2,7 @@ import type { ActivePlayerAction } from '../../engine/action-state-machine.ts';
 import { FIXED_STEP_MS } from '../../engine/combat-clock.ts';
 import type { ArenaEvent, FpsArenaEngine } from '../../engine/fps-arena-engine.ts';
 import { CORRIDOR_CAMERA_SPEC } from '../../../../combat-space/tactical-projection.ts';
+import { contactTiming } from './melee-feedback.ts';
 
 // The order is also the preset ladder. A switch only changes its own bit.
 export const BARREL_LAYERS = [
@@ -48,13 +49,10 @@ export function barrelSurface(a: FpsArenaEngine, hit?: ArenaEvent['barrelImpact'
 export function barrelFrame(last: BarrelStrike | undefined, now: number, reduced: boolean, current = true) {
   if (!last) return;
   const age = Math.max(0, now - last.at);
-  const live = current && age < last.recovery;
   const on = (name: Layer) => !!last.hit && !!(last.mask & bits[name]);
   const split = on('split') && last.heavy && last.charge === 1;
-  // Only stretch the displayed recovery. Keep all world effects on arena time.
-  const hold = on('stop') ? Math.min(last.recovery * .3, split ? 112 : last.heavy ? 86 : 44) : 0;
-  const hand = Math.min(1, Math.max(0, (age - hold) / (last.recovery - hold)));
-  const stopMs = live ? Math.max(0, hold - age) : 0;
+  const stop = on('stop') ? split ? 112 : last.heavy ? 86 : 44 : 0;
+  const { live, hold, hand, stopMs } = contactTiming(age, last.recovery, stop, current);
   const splitMs = last.recovery - 65;
   return {
     ...last, age, hand, stopMs,

@@ -72,7 +72,7 @@ const trails = Array.from({ length: 32 }, (_, i) => {
 // Short ballistic flecks in the victim's own depth layer. Fixed directions and
 // speeds keep repeated renders deterministic without using the combat RNG.
 export function drawStrikeMark(c: CanvasRenderingContext2D, mark: StrikeMark,
-  x: number, y: number, size: number, reduced: boolean) {
+  x: number, y: number, size: number, reduced: boolean, airborne = false) {
   const wood = mark.tool === 'wood';
   const solid = wood || mark.tool === 'wall';
   const t = Math.min(1, mark.age / (solid ? 190 : 280));
@@ -87,6 +87,8 @@ export function drawStrikeMark(c: CanvasRenderingContext2D, mark: StrikeMark,
   c.globalAlpha *= Math.min(1, (1 - t) * 1.65);
   c.save();
   c.rotate(angle);
+  // The victim can recoil away from the fixed origin of the spray.
+  if (airborne) c.globalAlpha *= Math.max(0, 1 - mark.age / 50);
   // Leave a short cut or dent visible even with motion reduced.
   const extent = solid ? 11 : blade ? 9 : 17;
   c.beginPath();

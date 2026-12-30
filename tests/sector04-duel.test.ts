@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { arena } from './sector04-fixture.ts';
 import { CEL, encounterMotion } from '../packages/modules/depth-combat/components/fps/encounter-motion.ts';
 import { MeleeFeedback } from '../packages/modules/depth-combat/components/fps/melee-feedback.ts';
+import { duelImpactFrame, readDuelImpact, type DuelStrike } from '../packages/modules/depth-combat/components/fps/duel-impact.ts';
 import { attackWindupMs, type ArenaEvent, type FpsArenaEngine } from '../packages/modules/depth-combat/engine/fps-arena-engine.ts';
 import { AXE, FIST, KNIFE, PIPE, type MeleeAim } from '../packages/modules/depth-combat/engine/melee.ts';
 
@@ -380,6 +381,85 @@ function drawGuard(id: 'duel' | 'veteran' = 'duel', knife = false) {
   assert.equal(a.enemies[0].aiState, 'guard');
   return a;
 }
+
+// Read the same fixed-tick callback as the live view. The sample point is
+// deliberately independent of the swing and is never used for collision.
+function captureBlow(a: FpsArenaEngine, held = 0, pattern = [10]) {
+  let strike: DuelStrike | undefined;
+  if (held) {
+    a.beginMeleeCharge();
+    step(a, held);
+  }
+  assert.ok(a.requestMeleeAttack(held ? 'thrust' : 'light').started);
+  for (let i = 0; i < 30; i++) {
+    const { events } = a.advanceFrame(pattern[i % pattern.length], {
+      sampleMeleeAim: () => pixel(a),
+      onMeleeStrikeSettled(action, [event]) {
+        strike = readDuelImpact(a, action, event, { x: 0, y: 1, z: 2, labelSide: -1 }, 1);
+      },
+    });
+    if (events.some(ev => ev.isQuickKnife)) break;
+  }
+  return strike;
+}
+
+test('货梯受击 · 顿帧只压住前景，闪白与飞溅各自退场，未命中没有撞击', () => {
+  assert.equal(captureBlow(start()), undefined);
+  for (const pattern of [[10], [7, 13, 31, 9, 45]]) {
+    const a = start();
+    a.corridor!.key('KeyW', true);
+    step(a, 300);
+    const hit = captureBlow(a, 0, pattern);
+    assert.ok(hit);
+    assert.deepEqual([hit.at, hit.stop, hit.damage, hit.tool], [390, 56, 18, 'pipe']);
+    step(a, 420 - a.elapsedMs);
+    const frame = duelImpactFrame(hit, a, false)!;
+    assert.deepEqual([frame.age, frame.hand, frame.stopMs, frame.spray, frame.sparks], [30, 0, 26, true, false]);
+    assert.ok(frame.flash > 0 && frame.number && frame.wave && frame.trail);
+    const reduced = duelImpactFrame(hit, a, true)!;
+    assert.ok(reduced.number && !reduced.spray && !reduced.trail && !reduced.sparks && reduced.flash < frame.flash);
+    step(a, 30);
+    const release = duelImpactFrame(hit, a, false)!;
+    assert.ok(release.hand > 0 && !release.flash && !release.stopMs && release.spray);
+    step(a, 330);
+    assert.equal(duelImpactFrame(hit, a, false)?.live, false);
+    assert.equal(a.enemies[0].aiState, 'guard');
+    assert.equal(a.enemies[0].hp, 232);
+    step(a, 70);
+    assert.equal(duelImpactFrame(hit, a, false), undefined);
+  }
+});
+
+test('货梯受击 · 贴身斧柄只有钝击，后退到刃口区才出切痕', () => {
+  for (const [distance, damage, stop, spray] of [[1.2, 11, 44, false], [1.6, 36, 84, true]] as const) {
+    const a = start(2);
+    a.enemies[0].lanePosition = 0;
+    a.enemies[0].distance = distance;
+    const frame = duelImpactFrame(captureBlow(a), a, false);
+    assert.ok(frame?.wave && frame.number);
+    assert.deepEqual([frame.damage, frame.stopMs, frame.spray], [damage, stop, spray]);
+  }
+});
+
+test('货梯受击 · 架防只弹刀，蓄力跨过原门槛才有破防伤害和双层碎屑', () => {
+  for (const held of [0, 500, 510, 810]) {
+    const a = drawGuard();
+    const hit = captureBlow(a, held);
+    assert.ok(hit);
+    const frame = duelImpactFrame(hit, a, false)!;
+    const broken = held >= 510;
+    assert.equal(frame.kind, broken ? 'break' : 'guard');
+    assert.equal(frame.damage, 232 - a.enemies[0].hp);
+    assert.equal(frame.strong, broken);
+    assert.equal(frame.number, broken);
+    assert.equal(frame.spray, broken);
+    assert.ok(frame.metal && frame.sparks);
+    assert.ok(!duelImpactFrame(hit, a, true)?.sparks);
+    assert.equal(frame.stopMs, broken ? 88 : 48);
+    step(a, 140);
+    assert.ok(broken ? a.enemies[0].downMs : a.enemies[0].tacticalAttack?.isGrab);
+  }
+});
 
 test('货梯反制 · 四种武器顶着连打都先被抓，不能直接接踢飞或倒地重创', () => {
   for (const id of ['duel', 'veteran'] as const) for (const slot of [-1, 0, 1, 2]) {

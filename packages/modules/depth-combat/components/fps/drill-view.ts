@@ -7,6 +7,27 @@ import type { FpsCamera, FpsViewport } from '../../engine/fps-ballistics';
 
 const focal = 360 / Math.tan((CORRIDOR_CAMERA_SPEC.fovDeg * Math.PI) / 360);
 
+// Undo the camera rotation at the struck depth once. Flecks then stay in
+// the room if the player turns away or the victim recoils into a new cel.
+export function captureContact(p: DrillCorridor, x: number, y: number, depth: number, crouch: number) {
+  const yaw = p.yaw * Math.PI / 180, pitch = p.pitch * Math.PI / 180;
+  const dx = (x - 640) / focal, dy = (y - 360) / focal;
+  const forward = Math.cos(pitch) + dy * Math.sin(pitch);
+  const scale = depth / Math.max(.1, forward * Math.cos(yaw) - dx * Math.sin(yaw));
+  return {
+    x: p.x + (dx * Math.cos(yaw) + forward * Math.sin(yaw)) * scale,
+    y: CORRIDOR_CAMERA_SPEC.eyeY - .47 * crouch - (dy * Math.cos(pitch) - Math.sin(pitch)) * scale,
+    z: p.z + depth,
+  };
+}
+
+export function projectContact(p: DrillCorridor, point: { x: number; y: number; z: number }, crouch: number) {
+  if (point.z - p.z < .12) return;
+  const scale = focal / (point.z - p.z);
+  const dy = CORRIDOR_CAMERA_SPEC.eyeY - .47 * crouch - point.y;
+  return rotateAnchor(p, 640 + (point.x - p.x) * scale, 720 * .43 + dy * scale);
+}
+
 // Rotate the existing sprite anchor about the same optical centre as the corridor.
 // Preserve the near-melee chest framing and sprite masks used by the part drills.
 export function rotateAnchor(p: Pick<DrillCorridor, 'yaw' | 'pitch'>, x: number, y: number) {

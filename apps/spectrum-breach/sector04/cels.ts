@@ -81,11 +81,12 @@ export const transitions: Record<Actor, [number, Registration][]> = {
 
 // Ink follows the raised forearm in sheet coordinates. Source-atop keeps the
 // silhouette identical to the registered limb, including transparent holes.
+const cuff = { x: 1083, y: 618, angle: -.36 };
 function guardInk(c: CanvasRenderingContext2D, perfect: boolean) {
   c.save();
   c.globalCompositeOperation = 'source-atop';
-  c.translate(1083, 618);
-  c.rotate(-.36);
+  c.translate(cuff.x, cuff.y);
+  c.rotate(cuff.angle);
   const edge = perfect ? '#ffc440' : '#54d5ff';
   const steel = c.createLinearGradient(0, -12, 0, 12);
   steel.addColorStop(0, '#fff0c6');
@@ -168,5 +169,8 @@ export function readCel(actor: Actor, image: HTMLImageElement, mark: Registratio
       { part: 'body', x: 80, y: 150, w: 160, h: 300 },
     ],
     edge: edgeX && edgeY ? { lx: x(edgeX), ly: y(edgeY) } : undefined,
+    bracer: pose === CEL.guard || pose === CEL.parry ? {
+      lx: x(cuff.x + 25 * Math.cos(cuff.angle)), ly: y(cuff.y + 25 * Math.sin(cuff.angle)),
+    } : undefined,
   };
 }
