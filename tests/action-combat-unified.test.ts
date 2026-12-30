@@ -416,6 +416,30 @@ test('DOOM & Barony guard, reload interrupt, slot switch, and formal V quick-kni
   }
 });
 
+test('统一近战 · 被打断的起手在硬直结束后不能复活，下一招必须有新编号', () => {
+  const c = buildScenario('melee');
+  const foe = c.enemies[0];
+  c.selectSlot(c.slots.findIndex(s => s.key === 'steel_pipe'));
+  for (let i = 0; i < 800 && !foe.chargeMs; i++) c.advanceFrame(10);
+  assert.equal(foe.aiState, 'windup');
+  const old = foe.attackActionId;
+  assert.ok(old);
+  assert.ok(c.requestMeleeAttack('light').started);
+  advanceAtFps(c, 120, [10]);
+  assert.equal(c.stats.interrupts, 1);
+  assert.ok(foe.recoveryMs);
+  assert.equal(foe.chargeMs, 0);
+  assert.equal(foe.tacticalAttack, undefined);
+  assert.equal(foe.attackSettled, true);
+  for (let i = 0; i < 600 && !foe.chargeMs; i++) c.advanceFrame(10);
+  assert.equal(foe.aiState, 'windup');
+  assert.notEqual(foe.attackActionId, old);
+  advanceAtFps(c, 1100, [7, 13, 20]);
+  const events = c.timeline.entries.filter(e => e.actor === foe.uid);
+  assert.equal(events.filter(e => e.actionId === old && e.channel === 'interrupt').length, 1);
+  assert.deepEqual(events.filter(e => e.channel === 'strike').map(e => e.actionId), [foe.attackActionId]);
+});
+
 test('Same-condition legacy vs unified comparison: unified eliminates frame-rate drift on enemy attack cadence', () => {
   const runCadence = (model: ArenaActionModel, frameMs: number) => {
     const c = buildScenario('melee', model, 17);

@@ -32,6 +32,9 @@ export function transitionEnemyState(
   foe.actionStateDurationMs = durationMs;
 
   const cancelsAttack =
+    // A hit may send an unswung weapon straight into recovery. Retire its
+    // action id and lock now so that ticking recovery cannot resume the swing.
+    next === 'recovery' ||
     next === 'wince' ||
     next === 'stagger' ||
     next === 'prone' ||
