@@ -24,10 +24,12 @@ export type PlaceholderSfxKind =
 export class PlaceholderSfx {
   enabled = false;
   private ctx: AudioContext | null = null;
+  private knock?: AudioBufferSourceNode;
 
   setEnabled(next: boolean): void {
     this.enabled = next;
     if (next) this.ensureContext();
+    else this.stopWood();
   }
 
   toggle(): boolean {
@@ -72,6 +74,37 @@ export class PlaceholderSfx {
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + durationSec + 0.01);
+  }
+
+  stopWood() {
+    this.knock?.stop();
+    this.knock = undefined;
+  }
+
+  // A short dry attack and three damped, inharmonic modes of a hollow stave.
+  // No sample downloads, global volume changes, or use of the combat RNG.
+  playWood(heavy: boolean, power: number) {
+    const ctx = this.enabled && this.ensureContext();
+    if (!ctx) return;
+    this.stopWood();
+    const rate = ctx.sampleRate;
+    const buffer = ctx.createBuffer(1, Math.round(rate * (heavy ? .23 : .15)), rate);
+    const samples = buffer.getChannelData(0);
+    const hz = heavy ? 154 - power * 31 : 213;
+    const weight = heavy ? .64 + power * .25 : .51;
+    for (let i = 0; i < samples.length; i++) {
+      const t = i / rate, phase = 2 * Math.PI * hz * t;
+      const tap = (Math.random() - .5) * Math.exp(-t * 190);
+      const ring = .34 * Math.sin(phase * 2.74) * Math.exp(-t * 55)
+        + .18 * Math.sin(phase * 5.62) * Math.exp(-t * 87);
+      const body = .52 * Math.sin(phase) * Math.exp(-t * (heavy ? 21 : 34));
+      samples[i] = weight * (tap + ring + body) * Math.min(1, i / 15);
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    this.knock = source;
+    source.start();
   }
 
   play(kind: PlaceholderSfxKind): void {

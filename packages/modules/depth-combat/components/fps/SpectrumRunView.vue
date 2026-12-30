@@ -3,6 +3,8 @@ import { SPECTRUM_RUN_WEAPONS } from '../../engine/fps-weapons';
 import { ImpactCamera, MeleeFeedback, type TrialSwing } from './melee-feedback';
 import { deflected, duelGuardPhase } from '../../engine/melee-duel';
 import MeleeHud from './MeleeHud.vue';
+import BarrelPanel from './BarrelPanel.vue';
+import { BarrelLab, barrelFrame } from './barrel-lab';
 import { strikeMotion } from './close-combat';
 import { preloadIndustrialGear } from './industrial-gear';
 import { FirearmMotion, firearmModel, manualCycleDelay } from '../../engine/firearm-motion';
@@ -293,6 +295,8 @@ const spriteBank = presentation?.sprites ?? new SpriteAssetBank();
 const corridorTextures: TacticalCorridorTextures = presentation?.textures ?? {};
 const sfx = new PlaceholderSfx();
 const sfxEnabled = ref(false);
+const barrelLab = presentation?.wave.realtime?.fixedBarrel ? new BarrelLab() : undefined;
+const barrelSettings = shallowRef(barrelLab?.settings());
 const juice: FpsJuiceConfig = { ...FPS_JUICE_PRESETS.tactical, flash: false, vfx: false, hitstop: false };
 
 const stageEl = ref<HTMLElement | null>(null);
@@ -360,7 +364,7 @@ function drillSnapshot(c: FpsArenaEngine) {
   const player = c.corridor!;
   return {
     position: movementSnapshot(player),
-    yard: player.yard?.snapshot(c),
+    yard: barrelLab ? undefined : player.yard?.snapshot(c),
     melee: {
       stamina: c.stamina, max: c.maxStamina, charge: c.meleeCharge,
       trial: !!c.meleeFeatures.preciseKnifeAim && c.activeWeapon.paradigm === 'melee', exhausted: c.meleeExhausted,
@@ -673,7 +677,7 @@ function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: numb
       const label = c.meleeFeatures.directionalImpact && ev.dmg && c.unarmed ? ev.label : ev.kind === 'parry' ? '精防成功' : '格挡成功';
       meleeResult = { until: c.elapsedMs + 650, text: label };
     }
-    if (ev.sfx) sfx.play(ev.sfx);
+    if (ev.sfx && !barrelLab) sfx.play(ev.sfx);
     if (ev.focusBoost) {
       aim.focusProgress = 1;
       aim.bloom = 0;
@@ -904,6 +908,8 @@ function startRunCombat(): void {
   damageArc = undefined;
   fallAge.clear();
   meleeFeedback.reset();
+  barrelLab?.reset();
+  sfx.stopWood();
   fistHand = -1;
   swingUnarmed = heavySwing = false;
   swingContact = 'miss';
@@ -1230,6 +1236,18 @@ function handleUnifiedMeleeSettled(
       : 'solid';
   if (punching) fistHand = fistHand === 1 ? -1 : 1;
   knifeSlashTimer = meleeDuration = punching ? 0.2 : Math.max(0.16, action.recoveryTotalMs / 1000);
+  if (barrelLab) {
+    // The regular crate, hitstop and whiff cues are deliberately absent even
+    // at level zero. The same settled action drives all ten isolated layers.
+    const strike = barrelLab.settle(c, action, events, sfxEnabled.value);
+    meleeResult = undefined;
+    if (strike?.audio) sfx.playWood(strike.heavy, strike.charge);
+    if (barrelFrame(strike, c.elapsedMs, reducedMotion.matches)?.camera) {
+      impactCamera.contact(events, swing, true);
+    }
+    uiTick.value++;
+    return;
+  }
   aim.vmKick = Math.max(aim.vmKick, mode === 'thrust' ? 24 : 15);
   emitFeedback(c, events, sample?.hit?.wx ?? FPS_WORLD_W / 2, sample?.hit?.wy ?? FPS_WORLD_H / 2, swing);
   uiTick.value++;
@@ -2313,7 +2331,7 @@ function tickFrame(now: number): void {
         reducedMotion.matches || rmbDown || weaponRaised(c) || pauseCaseOpen.value);
       const {yaw,pitch,roll} = rotation;
       const margin = c.meleeFeatures.directionalImpact ? Math.min(.09, .018 * Math.abs(yaw) + .012 * Math.abs(pitch) + .034 * Math.abs(roll)) : 0;
-      const worldImpact = presentation?.visorHud?.directionalImpact ? rotation : undefined;
+      const worldImpact = barrelLab || presentation?.visorHud?.directionalImpact ? rotation : undefined;
       cv.style.transform = !worldImpact && impactCamera.trauma > 0
         ? (margin ? 'scale(' + (1 + margin) + ') ' : '') +
           'perspective(100vh) rotateX('+pitch+'deg) rotateY('+yaw+'deg) rotateZ('+roll+'deg)'
@@ -2333,6 +2351,7 @@ function tickFrame(now: number): void {
       const worldAim = screenToWorld(screenAim.x, screenAim.y, vp, sightCam);
       lastMuzzle = renderFpsCombatCanvas({
         canvas: cv,
+        barrelLab,
         worldImpact,
         reducedMotion: reducedMotion.matches,
         drillView,
@@ -2694,6 +2713,7 @@ function onMouseDown(e: MouseEvent): void {
         meleeFeedback.queued = undefined;
         meleeResult = undefined;
         c.beginMeleeCharge();
+          barrelLab?.track(c);
       }
       return;
     }
@@ -2776,6 +2796,19 @@ function onKeyDown(e: KeyboardEvent): void {
     return;
   }
   if (e.repeat) return;
+  if (barrelLab && !pauseCaseOpen.value && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    barrelLab.track(c);
+    if (e.code === 'KeyM') {
+      e.preventDefault();
+      togglePlaceholderSfx();
+      return;
+    }
+    if (barrelLab.key(e.code)) {
+      e.preventDefault();
+      barrelSettings.value = barrelLab.settings();
+      return;
+    }
+  }
   if (e.code === 'F3' && !pauseCaseOpen.value) {
     e.preventDefault();
     toggleTimelinePanel();
@@ -2896,7 +2929,7 @@ function onKeyDown(e: KeyboardEvent): void {
   } else if (e.key >= '1' && e.key <= '8') {
     selectCombatSlot(Number(e.key) - 1);
   } else if (e.code === 'KeyR') {
-    sfx.play('reload');
+    if (!barrelLab) sfx.play('reload');
     startReload();
   } else if (e.code === 'Space') {
     e.preventDefault();
@@ -2967,6 +3000,12 @@ function releaseCombatInputs(): void {
   held.clear();
   breathDown = false;
   c?.cancelMeleeCharge();
+  if (c && barrelLab) {
+    c.playerAction.clearBuffer(c.elapsedMs, 'release');
+    if (c.playerAction.phase === 'windup') c.playerAction.interruptToIdle('release', c.elapsedMs);
+    barrelLab.track(c);
+    sfx.stopWood();
+  }
   meleeResult = undefined;
   if(currentCombat()?.fieldEquipment)interruptReload();
   currentCombat()?.releaseGuard();
@@ -3031,6 +3070,10 @@ function preloadDefaultArt() {
 
 onMounted(() => {
   if (!presentation) preloadDefaultArt();
+  if (barrelLab) {
+    const { meleeArm, meleeFingers, pipe } = SPECTRUM_MELEE_ART;
+    spriteBank.load({ meleeArm, meleeFingers, pipe });
+  }
   if (visorMode.value) run.activeCombat?.setRpgCombatMode(true);
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => updateSizes());
@@ -3065,6 +3108,7 @@ onMounted(() => {
         assetsReady:
           (!c?.corridor || !!drillView) &&
           spriteBank.spritesReady &&
+          (!barrelLab || !!spriteBank.meleeGrip('pipe')) &&
           (presentation || (!!spriteBank.handsImage && !!spriteBank.handsScifiImage && !!spriteBank.handsArcaneImage)) &&
           Object.values(corridorTextures).every((texture) => texture.complete && texture.naturalWidth > 0),
         hp: c?.hp ?? run.hp,
@@ -3171,6 +3215,7 @@ onMounted(() => {
               struggle: c.struggleCount, struggleProgress: c.struggleProgress,
               struggleGoal: CORRIDOR_GRAB.goal,
               sfxEnabled: sfxEnabled.value,
+              barrelLab: barrelLab?.snapshot(c, reducedMotion.matches),
               reloading: aim.reloading,
               backstepCooldown: c.tactical?.backstepCooldown ?? 0,
               slots: c.slots.map((s) => s.key),
@@ -3309,6 +3354,7 @@ watch(stageEl, (next, previous) => {
 
 onUnmounted(() => {
   cancelAnimationFrame(rafId);
+  sfx.stopWood();
   if (pendingCompleteTimer) window.clearTimeout(pendingCompleteTimer);
   resizeObserver?.disconnect();
   window.removeEventListener('mouseup', onMouseUp);
@@ -3408,6 +3454,8 @@ onUnmounted(() => {
         <span v-for="note in battle.notices" :key="note">{{ note }}</span>
       </div>
       <canvas ref="fpsCanvasEl" class="fr-fps-canvas" />
+      <BarrelPanel v-if="barrelSettings && !waitingForMouse && !pauseCaseOpen"
+        :settings="barrelSettings" :pending="barrelLab?.pending" :sound="sfxEnabled" :reduced="reducedMotion.matches" />
       <slot v-if="presentation && !pauseCaseOpen" name="drill-overlay"
         :mode="mouseMode" :capture="pointer.capture" :result="roomResult" :lines="drillHud?.lines"
         :retry="() => { if (realtime) pointer.release(); startDrill(drillMode) }" :combat="runActiveCombat" />

@@ -259,6 +259,8 @@ export interface ArenaEvent {
   isQuickKnife?: boolean;
   meleeStopMs?: number;
   meleeObstacle?: { material: 'wood' | 'wall'; angle: number };
+  /** Coordinates on the struck cover, captured before the player moves again. No HP debit. */
+  barrelImpact?: { bay: number; x: number; z: number; power: number };
   /** Contact-frame outcomes only. Other safe events (e.g. invulnerability) are unrelated. */
   meleeMiss?: 'just-short' | 'enemy-whiff';
   duelHit?: {
@@ -304,7 +306,7 @@ export interface ArenaSlotEntry {
 
 export interface ArenaWaveDef {
   /** Real-time encounters separate time between attacks from the attack clock itself. */
-  realtime?: { meleeBreathMs: number; throwBreathMs: number; groupGapMs: number; duel?: 'regular' | 'veteran' };
+  realtime?: { meleeBreathMs: number; throwBreathMs: number; groupGapMs: number; duel?: 'regular' | 'veteran'; fixedBarrel?: boolean };
   room?: import('../../../combat-space/tactical-projection.ts').TacticalRoom;
   corridorRoom?: import('../../../combat-core/corridor-rooms.ts').CorridorRoomId;
   key: string;

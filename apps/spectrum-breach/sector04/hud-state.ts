@@ -59,7 +59,8 @@ function meleeSight({ engine: a, hoveredTarget, melee }: Frame) {
   if (!melee || a.interaction || a.grabbedByUid || a.outcome) return;
   const { targets, obstacles, cost, ready } = melee;
   const aimed = targets.find(t => t.foe.uid === hoveredTarget?.enemy.uid);
-  const direct = !!aimed || !!melee.part || (!hoveredTarget && targets.some(t => Math.abs(t.angle) < .02));
+  const barrel = a.corridor?.yard?.fixedBarrel && obstacles.some(hit => hit.box);
+  const direct = barrel || !!aimed || !!melee.part || (!hoveredTarget && targets.some(t => Math.abs(t.angle) < .02));
   const sides = targets.filter(t => t !== aimed && !melee.part && Math.abs(t.angle) >= .02);
   const state = direct ? 'inside' : targets.length ? 'side' : obstacles.length ? 'solid'
     : hoveredTarget ? 'outside' : 'empty';

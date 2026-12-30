@@ -9,7 +9,7 @@ const focal = 360 / Math.tan((CORRIDOR_CAMERA_SPEC.fovDeg * Math.PI) / 360);
 
 // Rotate the existing sprite anchor about the same optical centre as the corridor.
 // Preserve the near-melee chest framing and sprite masks used by the part drills.
-export function rotateAnchor(p: DrillCorridor, x: number, y: number) {
+export function rotateAnchor(p: Pick<DrillCorridor, 'yaw' | 'pitch'>, x: number, y: number) {
   const yaw = (p.yaw * Math.PI) / 180;
   const pitch = (p.pitch * Math.PI) / 180;
   const dx = (x - 640) / focal,

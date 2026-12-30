@@ -3,6 +3,7 @@ import type { CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts'
 import type { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts';
 import { FpsArenaEngine, type ArenaWaveDef, type FpsArenaOptions } from './fps-arena-engine.ts';
 import { FULL_MELEE_TRIAL_FLAGS, NO_MELEE_FLAGS, type MeleeFeatureFlags } from './drill-corridor.ts';
+import { MeleeYard } from './melee-yard.ts';
 
 export function makeSeededRng(seed: number): () => number {
   let s = (Math.floor(seed) || 1) >>> 0;
@@ -83,12 +84,14 @@ export function startArena(input: ArenaStart) {
   const features =
     input.meleeFeatures ??
     (input.practice && input.meleeTrial ? FULL_MELEE_TRIAL_FLAGS : NO_MELEE_FLAGS);
+  const yard = input.practice && input.wave.realtime?.fixedBarrel ? new MeleeYard('barrel', input.room) : undefined;
   combat.enableCorridor(
     input.corridorSeed ?? input.seed,
-    input.room,
+    yard?.room ?? input.room,
     features,
     !!input.practice && !!(input.meleeTrial || input.meleeFeatures),
   );
+  yard?.install(combat);
   return combat;
 }
 

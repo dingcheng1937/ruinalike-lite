@@ -257,13 +257,13 @@ function drawBladeEye(
   preview: ReturnType<FpsArenaEngine['meleePreview']>,
 ) {
   const shapes = (sightShapes ??= makeSightShapes());
-  const enemy = preview.targets.length > 0;
-  const blocked = !enemy && preview.obstacles.length > 0;
-  const neutral = !enemy && !blocked;
+  const target = preview.targets.length > 0 || !!(engine.corridor?.yard?.fixedBarrel && preview.box);
+  const blocked = !target && preview.obstacles.length > 0;
+  const neutral = !target && !blocked;
   const tired = engine.meleeExhausted;
   const lowered = tired || (!preview.ready && !engine.meleeCharge);
   const scale = clamp(height / 760, 0.85, 1.55);
-  const span = enemy ? 1 + 0.12 * preview.action.pierceFalloff.length : 1;
+  const span = target ? 1 + 0.12 * preview.action.pierceFalloff.length : 1;
   c.save();
   c.translate(width / 2, height / 2);
   c.scale(scale, scale);
@@ -272,15 +272,15 @@ function drawBladeEye(
   c.lineJoin = 'round';
   c.save();
   c.scale(span, tired ? 0.43 : lowered ? 0.68 : 1);
-  const shape = enemy ? shapes.edge : blocked ? shapes.stop : shapes.eye;
+  const shape = target ? shapes.edge : blocked ? shapes.stop : shapes.eye;
   c.lineWidth = neutral ? 1.6 : 2.6;
   c.stroke(shape);
   c.fillStyle = preview.duel?.zone === 'haft' ? '#ed9951' : preview.duel?.counter ? '#73f1e1'
-    : preview.duel?.zone === 'edge' ? '#fff2d6' : enemy ? '#ffda70' : blocked ? '#ff8c43' : '#dde7df';
+    : preview.duel?.zone === 'edge' ? '#fff2d6' : target ? '#ffda70' : blocked ? '#ff8c43' : '#dde7df';
   c.fill(shape, 'evenodd');
   if (!neutral) {
-    c.fillStyle = enemy ? '#fffcee' : '#ffc187';
-    c.fill(enemy ? shapes.bevel : shapes.bars);
+    c.fillStyle = target ? '#fffcee' : '#ffc187';
+    c.fill(target ? shapes.bevel : shapes.bars);
   }
   c.restore();
   c.beginPath();

@@ -183,6 +183,7 @@ function actionHint(input: VisorHudRenderInput): [string, string] | undefined {
     defense.tone === 'danger' ? red : defense.tone === 'cold' ? cyan : gold];
   const prone = a.livingEnemies.find(e => e.proneMs && e.proneMs > 0);
   if (prone) return [prone.distance > 1.9 ? '靠近倒地敌人　F 重创' : '正对倒地敌人　F 重创', gold];
+  if (a.corridor?.yard?.fixedBarrel && a.meleeCharge?.power === 1) return ['满蓄 · 松开右键', gold];
   if (a.meleeCharge) return [a.meleeCharge.ready ? '松开右键重击' : '重击蓄力', gold];
   if (weapon.drawSeconds && a.drawFraction > 0) return [a.drawFraction >= .95 ? '满弓　松开左键' : '拉弓蓄力', gold];
   if (a.playerAction.isSwitching) return ['切换中', paper];

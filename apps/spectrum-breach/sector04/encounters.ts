@@ -39,6 +39,10 @@ export const encounters = {
     title: '投掷手', hint: '举斧时射击持斧手。飞斧离手后，按 E 蹲避。',
     enemies: ACTION_RANGED_SINGLE_WAVE.enemies,
   },
+  barrel: {
+    title: '木桶实验', hint: '从基础挥击开始，逐档加入反馈。第 10 档满蓄重击可敲碎木桶。',
+    enemies: [],
+  },
 };
 export type EncounterId = keyof typeof encounters;
 
@@ -47,7 +51,7 @@ export function isDuel(id: EncounterId) {
 }
 
 export function isMeleeEncounter(id: EncounterId) {
-  return isDuel(id) || id === 'infected' || id === 'hunter';
+  return isDuel(id) || id === 'infected' || id === 'hunter' || id === 'barrel';
 }
 
 export function sectorEncounter(id: EncounterId) {
@@ -60,12 +64,15 @@ export function sectorEncounter(id: EncounterId) {
       ...enemy, spec: { ...enemy.spec, name: id === 'veteran' ? encounter.title : encounters.infected.title,
         parts: [...enemy.spec.parts, 'hand'] },
     }),
-    realtime: isDuel(id)
-      ? { duel: id === 'veteran' ? 'veteran' : 'regular', meleeBreathMs: 1050, throwBreathMs: 4400, groupGapMs: 1550 }
+    realtime: isDuel(id) || id === 'barrel'
+      ? { duel: id === 'veteran' ? 'veteran' : 'regular', meleeBreathMs: 1050, throwBreathMs: 4400, groupGapMs: 1550,
+          ...(id === 'barrel' && { fixedBarrel: true }) }
       : { meleeBreathMs: 2400, throwBreathMs: 4400, groupGapMs: 1550 },
   };
   return {
-    wave, room: sectorRoom, loadout: close ? ACTION_MELEE_LOADOUT : ACTION_MIXED_LOADOUT,
+    wave, room: sectorRoom,
+    loadout: id === 'barrel' ? ACTION_MELEE_LOADOUT.filter(([key]) => key === 'steel_pipe')
+      : close ? ACTION_MELEE_LOADOUT : ACTION_MIXED_LOADOUT,
     firstWeapon: close ? 'steel_pipe' : 'sls_pistol',
   };
 }

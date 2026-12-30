@@ -225,7 +225,8 @@ export class DrillCorridor extends CorridorMovement {
   advance(player: TacticalPlayer, dt: number, nearest = Infinity, clearance = 1.55) {
     const { x, z } = this;
     this.forwardLimit = z + Math.max(0, nearest - clearance);
-    this.allowSlide = !player.crouching;
+    // Holding forward against a fixed practice target should not strafe around it.
+    this.allowSlide = !player.crouching && !this.yard?.fixedBarrel;
     const forward = (this.dodging || this.direction) === 'KeyW';
     this.step(dt);
     const stopped = forward && this.blocked && this.z >= this.forwardLimit - 1e-6;

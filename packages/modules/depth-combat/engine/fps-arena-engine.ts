@@ -1691,7 +1691,7 @@ export class FpsArenaEngine {
       strike.hits = events.map((ev, i) => ({ name: targets[i].foe.spec.name, damage: ev.dmg ?? 0 }));
     }
     if (p) {
-      for (const { box: cover, angle } of obstacles) {
+      for (const { box: cover, angle, point: contact } of obstacles) {
         const metres = cover && flights.get(cover.bay);
         let event: ArenaEvent;
         if (cover && metres === undefined) {
@@ -1704,6 +1704,9 @@ export class FpsArenaEngine {
         } else {
           const label = cover ? '木桶' : '触墙';
           event = { kind: 'hit', hitSource: 'wood', label, color: '#ffa362' };
+          if (cover && contact && yard?.fixedBarrel) {
+            event.barrelImpact = { bay: cover.bay, power: action.damage, ...contact };
+          }
           strike?.contacts.push({ name: label, metres });
         }
         if (this.meleeFeatures.directionalImpact) {

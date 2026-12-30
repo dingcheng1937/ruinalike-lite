@@ -66,7 +66,13 @@ onMounted(load);
                 </button>
               </nav>
               <p class="hint">{{ encounters[encounter].hint }}</p>
-              <dl>
+              <dl v-if="encounter === 'barrel'">
+                <div><dt>左键 / 右键</dt><dd>轻击 / 按住蓄力，松开重击</dd></div>
+                <div><dt>[　] 切档</dt><dd>Home 基础　End 完整</dd></div>
+                <div><dt>H 效果表</dt><dd>↑ ↓ 选择　回车开关　M 声音</dd></div>
+                <div><dt>WASD</dt><dd>移动　鼠标瞄准　T 重练并保留设置</dd></div>
+              </dl>
+              <dl v-else>
                 <div v-if="!close"><dt>按住右键</dt><dd>瞄准后左键射击　R 换弹</dd></div>
                 <div><dt>{{ close ? '左键 / 右键' : '数字键' }}</dt>
                   <dd>{{ close ? '轻击 / 按住蓄力，松开重击' : '换武器或选药　V 徒手' }}</dd></div>
@@ -89,7 +95,7 @@ onMounted(load);
             <footer>
               <button type="button" class="enter" data-testid="capture-mouse" :disabled="mode === 'requesting'"
                 @click="result ? (retry(), capture()) : capture()">
-                {{ mode === 'requesting' ? '正在进入' : result ? '再战一次' : '进入战斗' }}
+                {{ mode === 'requesting' ? '正在进入' : result ? '再战一次' : encounter === 'barrel' ? '开始实验' : '进入战斗' }}
                 <svg viewBox="0 0 44 20" aria-hidden="true"><path d="M1 10h39M29 1l11 9-11 9" /></svg>
               </button>
               <button v-if="result" class="back" type="button" @click="retry">重选遭遇</button>

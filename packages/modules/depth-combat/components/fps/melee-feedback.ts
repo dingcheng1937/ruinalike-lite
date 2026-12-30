@@ -119,7 +119,7 @@ export class ImpactCamera {
   }
 
   contact(events: readonly ArenaEvent[], swing?: TrialSwing, directional = false) {
-    if (swing && events.some(e => e.meleeStopMs)) {
+    if (swing && events.some(e => e.meleeStopMs || e.barrelImpact)) {
       // One impulse per swing, regardless of the number of bodies or crates.
       const solid = !events.some(e => e.enemyUid && !deflected(e.duelHit));
       const { tool, heavy } = swing;
@@ -127,7 +127,7 @@ export class ImpactCamera {
       this.jolt = {
         time: 0, force: force * (heavy ? 1.26 : 1), directional,
         side: (solid ? -1 : 1) * (tool === 'knife' ? .52 : -1),
-        drop: tool === 'pipe' ? .24 : tool === 'axe' ? 1 : -.75,
+        drop: heavy && events.some(e => e.barrelImpact) ? 1.35 : tool === 'pipe' ? .24 : tool === 'axe' ? 1 : -.75,
       };
       this.trauma = Math.max(this.trauma, solid ? .25 : force * .55);
       return;

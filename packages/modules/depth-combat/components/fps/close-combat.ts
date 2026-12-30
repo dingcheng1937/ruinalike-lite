@@ -134,7 +134,7 @@ type GripLayers = { arm: CanvasImageSource; weapon: CanvasImageSource; fingers: 
 type GearBank = { meleeGrip(kind: Tool): GripLayers | null };
 
 // All five transparent images share the same pivot. Keep the old tool and readout transform.
-function drawGripLayers(c: Ink, layers: GripLayers, tilt: number, durability?: number,
+export function drawGripLayers(c: Ink, layers: GripLayers, tilt: number, durability?: number,
   defer = false, industrial = false, grip: number | 'empty' | 'reverse' = -.13) {
   const image = (part: keyof GripLayers) => industrial ? litGear(layers[part], part) : layers[part];
   const sleeve = image('arm');

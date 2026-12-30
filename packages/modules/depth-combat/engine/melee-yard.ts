@@ -110,9 +110,13 @@ export class MeleeYard {
   station: Station;
 
   readonly index: number;
-  constructor(index: number) {
-    this.index = index;
-    this.station = STATIONS[index];
+  readonly fixedBarrel: boolean;
+  constructor(index: number | "barrel", room?: CorridorRoomConfig) {
+    this.fixedBarrel = index === "barrel";
+    this.index = typeof index === "number" ? index : -1;
+    this.station = this.fixedBarrel
+      ? { name: "木桶", hint: "", targets: [], covers: [["barrel", 0, 1.8]] }
+      : STATIONS[this.index];
     const covers = (this.station.covers ?? []).map(([type, x, z], bay) => {
       const barrel = type === "barrel";
       const box = {
@@ -130,6 +134,7 @@ export class MeleeYard {
       backwardLimit: -3,
       forwardWall: 14,
       ceilingH: 4,
+      ...room,
       canEvacuate: false,
       covers,
     };
@@ -158,6 +163,9 @@ export class MeleeYard {
   install(c: FpsArenaEngine) {
     const p = c.corridor!;
     p.yard = this;
+    // Centre a metre-high target instead of looking over its lid. Use the
+    // normal relative-look accumulator so the first mouse delta never jumps.
+    if (this.fixedBarrel) p.lookRelative(0, 23, 1);
     c.enemies.forEach((e, i) => {
       const [kind, x, z] = this.station.targets[i];
       e.training = { kind, size: kind === "giant" ? 1.65 : 1 };
@@ -202,6 +210,7 @@ export class MeleeYard {
     actors: ArenaEnemy[],
     damage: number,
   ) {
+    if (this.fixedBarrel) return 0;
     const b = barrel.box;
     const angle = Math.atan2(b.x - p.x, b.z - p.z);
     const dx = Math.sin(angle),

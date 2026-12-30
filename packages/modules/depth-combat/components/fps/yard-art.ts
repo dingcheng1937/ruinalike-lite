@@ -214,11 +214,12 @@ export function drawWoodBarrel(
   scale: number,
   lift: number,
   roll: number,
+  surface?: (c: Ink, wall: Path2D) => void,
 ) {
   c.save();
   c.translate(x, y);
   c.scale(scale / 100, scale / 100);
-  disc(c, 0, 0, 42, 8, "#05091099");
+  if (!surface) disc(c, 0, 0, 42, 8, "#05091099");
   c.translate(0, -50 - lift * 100);
   c.rotate(roll);
   const wall = "M-31 -46Q-42 0 -31 43Q0 54 31 43Q42 0 31 -46Z";
@@ -231,6 +232,7 @@ export function drawWoodBarrel(
     c.strokeStyle = "#291b19";
     c.stroke();
   }
+  surface?.(c, new Path2D(wall));
   for (const yy of [-41, -19, 23, 39]) {
     c.save();
     c.translate(0, yy);

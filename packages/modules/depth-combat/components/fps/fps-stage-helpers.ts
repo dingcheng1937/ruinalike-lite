@@ -3,6 +3,9 @@ import { legY } from '../hud/fps-sprite-collider';
 import type { FirearmMotion } from '../../engine/firearm-motion';
 import type { MeleeAim } from '../../engine/melee';
 import { drawTrainingTarget, drawWoodBarrel } from './yard-art';
+import { barrelSurface, type BarrelLab } from './barrel-lab';
+import { drawFixedBarrel, type BarrelView } from './barrel-art';
+import { drawLabForeground } from './barrel-weapon';
 import {
   drawMeleeGrip,
   drawMeleeTool,
@@ -148,6 +151,7 @@ export interface FpsRenderCanvasContext {
   restX?: number;
   paperFog?: string;
   drillView?: DrillView;
+  barrelLab?: BarrelLab;
   reducedMotion?: boolean;
   canvas: HTMLCanvasElement;
   worldSpriteCanvas: HTMLCanvasElement | null;
@@ -816,6 +820,9 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
 
   const scale = ctx.baseScale * cam.zoom;
   const isVisor = ctx.viewmodelMode === 'visor';
+  const barrel = ctx.barrelLab?.frame(engine, !!ctx.reducedMotion);
+  const labPreview = ctx.barrelLab ? engine.meleePreview(undefined, true) : undefined;
+  let barrelView: BarrelView | undefined;
   const hoverCheck: WorldHitTestResult =
     engine.tactical && !isVisor
       ? { hits: [] }
@@ -853,7 +860,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     const crouch = engine.tactical?.crouchProgress ?? 0;
     ctx.drillView.draw(spriteCtx, engine.corridor, crouch, vp, cam);
     const front = engine.frontEnemy;
-    if (engine.corridor.yard) ctx.drillView.drawScale(spriteCtx,engine.corridor,crouch);
+    if (engine.corridor.yard && !ctx.barrelLab) ctx.drillView.drawScale(spriteCtx,engine.corridor,crouch);
     else if (front && front.distance > 0) ctx.drillView.drawFront(spriteCtx, engine.corridor, crouch, front.distance);
   } else if (engine.tactical) {
     drawTacticalCorridor(spriteCtx, worldW, worldH, engine.mutator?.atmosphere ?? 'standard', renderStyle, ctx.corridorTextures, engine.tactical, engine.room);
@@ -1051,12 +1058,22 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     ];
     const room = engine.corridor;
     if (room?.yard) for (const {box,lift,roll} of room.yard.barrels.values()) {
-      const depth = box.z - room.z;
+      // A fixed barrel can be approached from the side. Apply yaw before
+      // rejecting objects behind the eye, including when world Z is equal.
+      const yaw = ctx.barrelLab ? room.yaw * Math.PI / 180 : 0;
+      const dx = box.x - room.x, dz = box.z - room.z;
+      const depth = dz * Math.cos(yaw) + dx * Math.sin(yaw);
       if (depth <= 0) continue;
-      const ground = projectTacticalGround(box.x-room.x,depth,worldW,worldH,engine.tactical.crouchProgress,.3);
-      const foot = rotateAnchor(room,ground.x,ground.y);
-      const top = rotateAnchor(room,ground.x,ground.y-ground.scale);
-      layers.push({ depth, draw:()=>drawWoodBarrel(spriteCtx,foot.x,foot.y,foot.y-top.y,lift,roll) });
+      const offset = dx * Math.cos(yaw) - dz * Math.sin(yaw);
+      const ground = projectTacticalGround(offset, depth, worldW, worldH, engine.tactical.crouchProgress, .3);
+      const camera = ctx.barrelLab ? { yaw: 0, pitch: room.pitch } : room;
+      const foot = rotateAnchor(camera, ground.x, ground.y);
+      const top = rotateAnchor(camera, ground.x, ground.y - ground.scale);
+      if (ctx.barrelLab) {
+        const base = { x: foot.x, y: foot.y, size: foot.y - top.y };
+        barrelView = base;
+        layers.push({ depth, draw: () => drawFixedBarrel(spriteCtx, base, barrel, ctx.reducedMotion) });
+      } else layers.push({ depth, draw:()=>drawWoodBarrel(spriteCtx,foot.x,foot.y,foot.y-top.y,lift,roll) });
     }
     for (const layer of layers.sort((a, b) => b.depth - a.depth)) {
       spriteCtx.save();
@@ -1148,12 +1165,17 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       : staminaRatio < 0.25
         ? 0.45
         : 0;
-  const dy = (engine.tactical?.crouchProgress ?? 0) * height * 0.035;
+  const dy = ctx.barrelLab ? 0 : (engine.tactical?.crouchProgress ?? 0) * height * 0.035;
   if (engine.tactical) {
     spriteCtx.save();
     spriteCtx.translate(0, dy);
   }
-  if (isVisor) {
+  if (isVisor && ctx.barrelLab) {
+    const ray = labPreview?.obstacles.find(o => o.point && o.box);
+    const approach = labPreview && ray?.point && ray.box && engine.playerAction.phase === 'windup'
+      ? barrelSurface(engine, { ...ray.point, bay: ray.box.bay, power: labPreview.action.damage }) : undefined;
+    drawLabForeground(spriteCtx, ctx, ctx.barrelLab, barrelView, barrel, approach);
+  } else if (isVisor) {
     nextMuzzle = drawVisorWeaponDischarge(
       spriteCtx,
       width,
@@ -1532,7 +1554,7 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     if (engine.corridor && w.paradigm === 'melee' && engine.activeSlot.kind === 'weapon') {
       const sample = engine.preciseStab
         ? sampleStab(engine, spriteBank, worldAim, { layouts, reactions: ctx.reactions }) : undefined;
-      if (isVisor && (ctx.visorHud?.integratedSight || engine.meleeDuel)) melee = engine.meleePreview(sample, true);
+      if (isVisor && (ctx.visorHud?.integratedSight || engine.meleeDuel)) melee = labPreview ?? engine.meleePreview(sample, true);
       if (!isVisor || !ctx.visorHud?.integratedSight) drawMeleeSight(overlayCtx, engine, width, height, sample, melee);
     } else if (isVisor && (ctx.showReticle || (ctx.firearm && ctx.firearm.ready)) && !inScope) {
       const pool = engine.activeAmmo;

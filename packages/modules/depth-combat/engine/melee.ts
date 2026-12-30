@@ -185,6 +185,7 @@ export interface MeleeContact {
   angle: number;
   distance: number;
   box?: Crate;
+  point?: { x: number; z: number };
 }
 
 // The front and retreat lines are open crossings. Only the sealed rear wall
@@ -209,7 +210,13 @@ function contacts(room: DrillCorridor, action: Strike, yaw: number, halfAngle: n
     if (distance > span || distance < 0) continue;
     const key = box ? 'box:' + box.bay : backDist < sideDist ? 'rear' : dx > 0 ? 'right' : 'left';
     const old = found.get(key);
-    if (!old || distance < old.distance) found.set(key, { key, angle, distance, box });
+    if (box && room.yard?.fixedBarrel) {
+      // Out of the rays that actually reached this target, register the one
+      // closest to the sight. A side glance lands at the edge, never in air.
+      if (!old || Math.abs(angle) < Math.abs(old.angle)) {
+        found.set(key, { key, angle, distance, box, point: { x: room.x + dx * distance, z: room.z + dz * distance } });
+      }
+    } else if (!old || distance < old.distance) found.set(key, { key, angle, distance, box });
   }
   return [...found.values()].sort((a,b) => a.distance - b.distance);
 }
