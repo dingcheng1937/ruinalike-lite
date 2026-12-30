@@ -1,5 +1,6 @@
 import { CORRIDOR_CAMERA_SPEC } from '../../../../combat-space/tactical-projection.ts';
 import type { ArenaEnemy, ArenaEvent } from '../../engine/fps-arena-types.ts';
+import { deflected } from '../../engine/melee-duel.ts';
 
 type Attack = 'light' | 'thrust';
 type Pose = { pose: number; swayAngle: number; stride?: number };
@@ -32,6 +33,12 @@ export class MeleeFeedback {
       const parry = ev.kind === 'parry' && ev.hitSource !== 'axe';
       const ms = parry ? 110 : ev.meleeStopMs;
       if (!ms) continue;
+      if (deflected(ev.duelHit)) {
+        // The attacker rebounds. The defender neither bleeds nor freezes on
+        // the previous cel while the grab or return cut starts.
+        if (!reduced) this.weaponMs = Math.max(this.weaponMs, ms);
+        continue;
+      }
       if (swing && ev.isQuickKnife) {
         if (ev.enemyUid && swing.tool !== 'fist') {
           const origin = ev.wx !== undefined && ev.wy !== undefined ? { x: ev.wx, y: ev.wy } : undefined;
@@ -114,7 +121,7 @@ export class ImpactCamera {
   contact(events: readonly ArenaEvent[], swing?: TrialSwing, directional = false) {
     if (swing && events.some(e => e.meleeStopMs)) {
       // One impulse per swing, regardless of the number of bodies or crates.
-      const solid = !events.some(e => e.enemyUid);
+      const solid = !events.some(e => e.enemyUid && !deflected(e.duelHit));
       const { tool, heavy } = swing;
       const force = solid ? .5 : tool === 'fist' ? .32 : tool === 'knife' ? .62 : tool === 'pipe' ? .82 : 1;
       this.jolt = {

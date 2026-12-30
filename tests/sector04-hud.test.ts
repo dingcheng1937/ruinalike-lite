@@ -219,6 +219,32 @@ test('双翼 · 数字键、V、草药、换装中断都显示实际槽位，读
   assert.ok(!read(a).gear.spare.some(item => item.id === 'heal'));
 });
 
+test('双翼 · 老练斧手反劈时按真实体力、举防和精防冷却提示，空格只在可操作时出现', () => {
+  const a = arena('veteran');
+  a.corridor!.key('KeyW', true);
+  advance(a, 300);
+  a.requestMeleeAttack('light');
+  advance(a, 480);
+  a.corridor!.key('KeyW', false);
+  assert.equal(read(a).sight?.defense, 'parry');
+  a.requestMeleeAttack('light');
+  advance(a, 260);
+  assert.equal(read(a).action?.key, '空格');
+  a.stamina = 10;
+  assert.equal(read(a).action?.label, '反劈 · 等闪光');
+  advance(a, 250);
+  assert.equal(read(a).action?.label, '反劈 · 精防');
+  a.stamina = 0;
+  assert.equal(read(a).action?.key, undefined);
+  assert.equal(read(a).action?.label, '反劈 · 拉开距离');
+  a.stamina = 40;
+  a.guardRecoveryMs = 100;
+  assert.equal(read(a).action?.label, '反劈 · 格挡');
+  a.requestGuard();
+  assert.equal(read(a).action?.label, '反劈 · 保持格挡');
+  assert.equal(read(a).action?.key, undefined);
+});
+
 test('双翼 · 镜头按真实方向回弹，格挡不滚转，低动态完全复位', () => {
   const camera = new ImpactCamera();
   const punch = (laneSide: 'left' | 'right', kind: 'block' | 'hurt', now: number) => {

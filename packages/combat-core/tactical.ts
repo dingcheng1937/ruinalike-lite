@@ -11,6 +11,8 @@ export interface TacticalAttack {
   crouchAtLock: number;
   isGrab?: boolean;
   pursuit?: boolean;
+  /** A committed answer to an attacker striking a raised guard. */
+  retaliation?: boolean;
   windupKind?: 'fast' | 'heavy' | 'grab' | 'axe';
   windupMs?: number;
   lungeDist?: number;
@@ -20,7 +22,7 @@ export type TacticalAvoidance = 'hit' | 'dodge' | 'crouch' | 'safe';
 
 export const BODY_HALF_WIDTH = 0.18;
 export const MOVE_LIMIT = 1.2;
-const CROUCH_CLEARANCE = 0.65;
+export const CROUCH_CLEARANCE = 0.65;
 
 export function closestLane(position: number): TacticalLane {
   return position < -0.5 ? -1 : position > 0.5 ? 1 : 0;

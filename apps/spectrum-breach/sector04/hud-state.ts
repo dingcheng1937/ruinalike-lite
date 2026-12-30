@@ -2,7 +2,7 @@ import { slotReadout, type VisorHudRenderInput } from '../../../packages/modules
 import type { ArenaEnemy, ArenaEvent, FpsArenaEngine } from '../../../packages/modules/depth-combat/engine/fps-arena-engine.ts';
 import { MELEE } from '../../../packages/modules/depth-combat/engine/melee.ts';
 import { labels } from '../../../packages/modules/depth-combat/engine/track.ts';
-import { duelReadout, names } from './hud.ts';
+import { duelDefenseHint, duelReadout, names } from './hud.ts';
 
 type Frame = VisorHudRenderInput;
 type Tone = 'warm' | 'cold' | 'danger' | 'muted' | 'plain';
@@ -68,7 +68,7 @@ function meleeSight({ engine: a, hoveredTarget, melee }: Frame) {
   const limited = !swinging && a.stamina < cost;
   return {
     state, cost, limited, ready: ready && !a.playerAction.isSwitching && !a.playerAction.isReloading,
-    zone: melee.duel?.zone, counter: melee.duel?.counter,
+    zone: melee.duel?.zone, counter: melee.duel?.counter, defense: melee.duel?.defense,
     left: sides.some(t => t.angle < 0), right: sides.some(t => t.angle > 0),
     progress: charge?.progress ?? (swinging ? a.meleeReturnProgress : undefined),
     charging: !!charge,
@@ -101,7 +101,8 @@ function action(input: Frame, shoot: boolean, sight: ReturnType<typeof meleeSigh
   if (a.outcome || a.interaction || a.grabbedByUid || a.paused) return;
   const low = a.tactical?.crouching;
   if (grabWarning || a.incomingAxes.length) {
-    const threat = grabWarning ? '扑抓' : '飞斧';
+    const rush = a.meleeDuel && a.livingEnemies[0]?.tacticalAttack?.retaliation;
+    const threat = grabWarning ? rush ? '冲抓' : '扑抓' : '飞斧';
     if (low) return { label: threat + ' · 保持蹲伏', tone: 'cold' };
     if (!grabWarning && hoveredAxe && shoot)
       return { label: (weapon.drawSeconds ? '松开左键截击' : '左键截击') + '  /  E 蹲避', tone: 'warm' };
@@ -112,6 +113,8 @@ function action(input: Frame, shoot: boolean, sight: ReturnType<typeof meleeSigh
     : { label: a.finishWarning, tone: 'danger' };
   if (input.dodging) return { label: '闪避中', tone: 'cold' };
   if (a.playerAction.isSwitching) return { label: '切换中', tone: 'muted' };
+  const defense = duelDefenseHint(input);
+  if (defense) return defense;
   if (a.meleeWarning) return { label: a.meleeWarning, tone: 'danger' };
   const down = a.livingEnemies.find(e => e.proneMs && e.proneMs > 0);
   if (down) return { label: a.corridor?.withinFinishReach(down) ? '对准倒地敌人' : '靠近倒地敌人', tone: 'warm' };
@@ -164,7 +167,8 @@ export class SectorFeedback {
         const heavy = a.playerAction.active?.swingKind === 'thrust';
         const label = hits[0].duelHit?.title ?? (hits.length > 1 ? '扫中 ' + hits.length + ' 人' : hits[0].part === 'head'
           ? '命中头部' : heavy ? '重击命中' : '命中');
-        remember(label + '  −' + total, hits[0].duelHit?.counter ? 'cold' : 'warm');
+        const stopped = hits[0].duelHit && hits[0].isArmor;
+        remember(stopped ? label : label + '  −' + total, stopped ? 'danger' : hits[0].duelHit?.counter ? 'cold' : 'warm');
       } else if (solid) remember(solid.material === 'wall' ? '触墙' : '击中木箱', 'muted');
       else remember(events.some(e => e.meleeMiss === 'just-short') ? '挥空 · 差一点' : '挥空', 'muted', 440);
     }

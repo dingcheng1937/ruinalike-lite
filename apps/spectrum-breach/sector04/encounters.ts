@@ -24,7 +24,11 @@ export const encounters = {
     enemies: ACTION_MELEE_SINGLE_WAVE.enemies,
   },
   duel: {
-    title: '近战 v2', hint: '侧举快劈，过顶重劈。后撤躲开，趁收招反击。',
+    title: '近战 v2', hint: '抬臂时蓄力破防或刺腿。撞上架防，按 E 蹲避冲抓。',
+    enemies: [{ ...ACTION_MELEE_SINGLE_WAVE.enemies[0], distance: 3.1 }],
+  },
+  veteran: {
+    title: '老练斧手', hint: '金光时收手，等架防转蓝再重击。被弹开时防快劈。',
     enemies: [{ ...ACTION_MELEE_SINGLE_WAVE.enemies[0], distance: 3.1 }],
   },
   hunter: {
@@ -38,8 +42,12 @@ export const encounters = {
 };
 export type EncounterId = keyof typeof encounters;
 
+export function isDuel(id: EncounterId) {
+  return id === 'duel' || id === 'veteran';
+}
+
 export function isMeleeEncounter(id: EncounterId) {
-  return id === 'infected' || id === 'duel' || id === 'hunter';
+  return isDuel(id) || id === 'infected' || id === 'hunter';
 }
 
 export function sectorEncounter(id: EncounterId) {
@@ -49,10 +57,11 @@ export function sectorEncounter(id: EncounterId) {
     key: 'sector04_' + id, label: encounter.title, desc: encounter.hint,
     room: close ? 'corridor' : 'junction', props: [],
     enemies: encounter.enemies.map(enemy => enemy.spec.id !== 'infected' ? enemy : {
-      ...enemy, spec: { ...enemy.spec, name: encounters.infected.title, parts: [...enemy.spec.parts, 'hand'] },
+      ...enemy, spec: { ...enemy.spec, name: id === 'veteran' ? encounter.title : encounters.infected.title,
+        parts: [...enemy.spec.parts, 'hand'] },
     }),
-    realtime: id === 'duel'
-      ? { duel: true, meleeBreathMs: 1050, throwBreathMs: 4400, groupGapMs: 1550 }
+    realtime: isDuel(id)
+      ? { duel: id === 'veteran' ? 'veteran' : 'regular', meleeBreathMs: 1050, throwBreathMs: 4400, groupGapMs: 1550 }
       : { meleeBreathMs: 2400, throwBreathMs: 4400, groupGapMs: 1550 },
   };
   return {

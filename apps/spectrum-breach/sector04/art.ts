@@ -1,5 +1,6 @@
 import type { DrillPresentation } from '../../../packages/modules/depth-combat/components/fps/drill-presentation';
 import { SpriteAssetBank } from '../../../packages/modules/depth-combat/components/hud/fps-sprite-collider';
+import { CEL } from '../../../packages/modules/depth-combat/components/fps/encounter-motion';
 import { SPECTRUM_PROP_ART } from '../../../packages/modules/depth-combat/components/hud/combat-art/spectrum';
 import { readCel, poses, sheets, transitions, type Actor } from './cels';
 import wall from './art/surfaces.webp?url';
@@ -75,6 +76,10 @@ export async function loadSectorArt(split = false) {
     }
     for (const [pose, mark] of transitions[id]) {
       bank.cels.set(pose, readCel(id, motion, mark, pose, 430 / 407));
+    }
+    if (id === 'infected') {
+      const forearm = sheets[id][poses.indexOf(CEL.hit)];
+      for (const pose of [CEL.guard, CEL.parry]) bank.cels.set(pose, readCel(id, image, forearm, pose));
     }
   }
   return { sprites, textures: { wall: background }, surfaces, visorHud: split ? splitHud(belt) : sectorHud(belt) };

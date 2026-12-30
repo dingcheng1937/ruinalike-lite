@@ -2,7 +2,10 @@ import {
   ATTACK_COST, AXE, DEFENSE_LOCK, EXECUTION_CONTACT_MS, FIST, KNIFE, MELEE,
   TRIAL_MELEE, chargedStrike, meleeCharge, sweepMelee, type MeleeAim, type ProneFinish, type Strike,
 } from './melee.ts';
-import { DUEL_CLEARANCE, DUEL_FIST, DUEL_MELEE, duelContact, duelHitTitle, duelStrike, duelSwing } from './melee-duel.ts';
+import {
+  DUEL_CLEARANCE, DUEL_FIST, DUEL_GUARD, DUEL_MELEE, absorbDuelHit, advanceDuelGuard, deflected, duelContact,
+  duelHitTitle, duelReply, duelStrike, duelSwing,
+} from './melee-duel.ts';
 import {
   CombatClock, FIXED_STEP_MS, FIXED_STEP_SEC, type ClockSnapshot,
 } from './combat-clock.ts';
@@ -1656,7 +1659,7 @@ export class FpsArenaEngine {
       }
     }
     const events: ArenaEvent[] = targets.map(({ foe, distance }, i) => {
-      if (!i) return this.primaryStrike(foe, mode, action, distance, point);
+      if (!i) return this.primaryStrike(foe, mode, action, distance, point, act.chargePower);
       const dealt = Math.min(
         foe.hp,
         this.healthDamage(Math.round(action.damage * action.pierceFalloff[i - 1]), foe),
@@ -1679,6 +1682,11 @@ export class FpsArenaEngine {
         meleeStopMs: action.hitstopMs,
       };
     });
+    if (events[0]?.duelHit?.defense === 'parry') {
+      // Extend attack recovery only. The normal defense window is still available.
+      act.recoveryTotalMs += DUEL_GUARD.reboundMs;
+      this.meleeReadyMs += DUEL_GUARD.reboundMs;
+    }
     if (strike) {
       strike.hits = events.map((ev, i) => ({ name: targets[i].foe.spec.name, damage: ev.dmg ?? 0 }));
     }
@@ -2108,14 +2116,15 @@ export class FpsArenaEngine {
       (!charge || charge.ready);
     const part = this.preciseStab && sweep.targets.length ? aim?.hit?.part : undefined;
     const first = sweep.targets[0];
-    const duel = this.meleeDuel && first
-      ? duelContact(first.foe, action === this.fistAction ? 'fist' : this.meleeSpec.kind, thrust, first.distance, part)
-      : undefined;
-    if (duel) {
+    let duel: ReturnType<typeof duelContact> | undefined;
+    if (this.meleeDuel && first) {
       // Contact is processed before enemy timers on each fixed tick. Don't
       // advertise a punish or hand interrupt that would land a tick too late.
+      const tool = action === this.fistAction ? 'fist' : this.meleeSpec.kind;
       const delay = swing ? swing.windupMs - this.playerAction.phaseElapsedMs
-        : MELEE_TIMING_TABLE[duel.tool][thrust ? 'thrust' : 'light'].windupMs;
+        : MELEE_TIMING_TABLE[tool][thrust ? 'thrust' : 'light'].windupMs;
+      duel = duelContact(first.foe, tool, thrust, first.distance, part,
+        charge?.power ?? swing?.chargePower, Math.max(0, delay - FIXED_STEP_MS));
       const left = attackWindupMs(first.foe) - first.foe.chargeMs;
       duel.counter &&= (first.foe.recoveryMs ?? 0) >= delay;
       duel.interrupt &&= Math.ceil(left / FIXED_STEP_MS) * FIXED_STEP_MS >= delay;
@@ -2128,6 +2137,8 @@ export class FpsArenaEngine {
 
   private reactToStrike(target: ArenaEnemy, mode: 'light' | 'thrust', action: Strike, force = 1,
       duel?: ReturnType<typeof duelContact>) {
+    if (deflected(duel) && absorbDuelHit(target, action.stance, duel?.defense === 'parry',
+      this.elapsedMs, this.tactical?.crouchProgress ?? 0)) return false;
     if (this.meleeFeatures.directionalImpact) {
       target.hitDirection = this.meleeSpec.kind === 'knife' ? 1 : -1;
       target.hitPower = (mode === 'thrust' ? 1.4 : 1) * force;
@@ -2188,7 +2199,7 @@ export class FpsArenaEngine {
   }
 
   private primaryStrike(target: ArenaEnemy, mode: 'light' | 'thrust', action: Strike,
-      distance: number, point?: MeleeAim['hit']): ArenaEvent {
+      distance: number, point?: MeleeAim['hit'], power?: number): ArenaEvent {
     const weak = action === this.fistAction;
     // Outside the spacing drill a punch still deals chip damage only.
     if (weak && !this.meleeDuel) {
@@ -2204,11 +2215,16 @@ export class FpsArenaEngine {
       return { kind: 'hit', meleeStopMs:action.hitstopMs, enemyUid: target.uid, dmg: dealt, label, color: '#e2e8f0', isQuickKnife: true };
     }
     const duel = this.meleeDuel
-      ? duelContact(target, weak ? 'fist' : this.meleeSpec.kind, mode === 'thrust', distance, point?.part)
+      ? duelContact(target, weak ? 'fist' : this.meleeSpec.kind, mode === 'thrust', distance, point?.part, power)
       : undefined;
+    const guarded = deflected(duel);
     if (duel) {
       action = duelStrike(action, duel, point?.part);
-      target.recentMeleeTool = duel.tool;
+      if (!guarded) target.recentMeleeTool = duel.tool;
+      if (duel.defense === 'break' || duel.defense === 'low') {
+        target.duelGuard = undefined;
+        target.winceGuardMs = 0;
+      }
       // Once hit, the actor recovers from the blow, not a previous downswing.
       if (!target.chargeMs) {
         target.contactSwing = undefined;
@@ -2222,7 +2238,7 @@ export class FpsArenaEngine {
         target.slowMs = Math.max(target.slowMs, 2200);
         this.stats.legHits++;
       }
-      if (point?.part === 'head') this.stats.headshots++;
+      if (!guarded && point?.part === 'head') this.stats.headshots++;
     }
     const inOpening = duel ? duel.counter : (target.recoveryMs ?? 0) > 0 || (target.winceMs ?? 0) > 0;
     const finisher = target.downMs > 0 || (target.proneMs ?? 0) > 0 || target.stunMs > 0;
@@ -2235,20 +2251,32 @@ export class FpsArenaEngine {
     rawDmg = this.healthDamage(rawDmg,target);
     const dealt = Math.min(target.hp, rawDmg);
     target.hp = Math.max(0, target.hp - rawDmg);
-    target.hitFlash = 1;
-    target.recentHitMs = 240;
-    target.recentHitPart = point?.part ?? (finisher ? 'head' : 'body');
-    if (point) {
+    if (!guarded) {
+      target.hitFlash = 1;
+      target.recentHitMs = 240;
+      target.recentHitPart = point?.part ?? (finisher ? 'head' : 'body');
+    }
+    if (point && !guarded) {
       target.decals.push({ lx: point.lx, ly: point.ly, kind: 'blood' });
       if (target.decals.length > 32) target.decals.shift();
     }
     const interrupted = this.reactToStrike(target, mode, action, 1, duel);
+    if (duel) {
+      if (!target.hp || target.downMs) target.duelGuard = undefined;
+      // A genuine interrupt earns the original recovery and follow-up. Do
+      // not add a full guard wait that re-syncs every swing with stamina regen.
+      else if (!interrupted && !duel.defense && !duel.counter && !finisher && !target.chargeMs && !target.grabMissMs &&
+          !target.getupMs && !target.duelGuard) {
+        const veteran = this.realtime?.duel === 'veteran' && this.elapsedMs >= (target.nextEnemyParryMs ?? 0);
+        target.duelGuard = { elapsedMs: 0, veteran };
+      }
+    }
     this.stats.damageDealt += dealt;
     const duelHit = duel && {
-      zone: duel.zone, counter: duel.counter,
+      zone: duel.zone, counter: duel.counter, defense: duel.defense,
       title: duelHitTitle(duel, interrupted, !finisher && target.downMs > 0, point?.part),
     };
-    const label = duelHit ? duelHit.title + ' −' + dealt
+    const label = duelHit ? duelHit.title + (dealt ? ' −' + dealt : '')
       : this.meleeSpec.kind !== 'knife'
       ? this.meleeName + (mode === 'thrust' ? '重击' : '轻击') + ' −' + dealt
       : interrupted
@@ -2269,11 +2297,12 @@ export class FpsArenaEngine {
         ...(point && { part: point.part, wx: point.wx, wy: point.wy }),
         dmg: dealt,
         label,
-        color: mode === 'thrust' ? '#fde047' : '#e2e8f0',
+        color: guarded ? '#9fdaec' : mode === 'thrust' ? '#fde047' : '#e2e8f0',
+        ...(guarded && { isArmor: true }),
         big: interrupted || finisher || (mode === 'thrust' && inOpening) || !!duel?.counter,
-        isCrit: interrupted || (mode === 'thrust' && inOpening) || !!duel?.counter || duel?.zone === 'edge',
+        isCrit: !guarded && (interrupted || (mode === 'thrust' && inOpening) || !!duel?.counter || duel?.zone === 'edge'),
         isQuickKnife: true,
-        sfx: mode === 'thrust' ? 'stab' : 'slash',
+        sfx: guarded ? 'block' : mode === 'thrust' ? 'stab' : 'slash',
       };
   }
 
@@ -3796,6 +3825,7 @@ export class FpsArenaEngine {
       if (foe.parriedMs) foe.parriedMs = Math.max(0, foe.parriedMs - dtMs);
       if (foe.counterWindowMs) foe.counterWindowMs = Math.max(0, foe.counterWindowMs - dtMs);
       if (foe.winceGuardMs) foe.winceGuardMs = Math.max(0, foe.winceGuardMs - dtMs);
+      if (foe.duelGuard) advanceDuelGuard(foe, dtMs, this.tactical?.crouchProgress ?? 0);
       if (foe.hitFlash > 0) {
         foe.hitFlash = Math.max(0, foe.hitFlash - dtSec * 6.5);
         if (this.tactical && !foe.hitFlash) foe.decals.length = 0;
@@ -3963,21 +3993,23 @@ export class FpsArenaEngine {
         const remMs = effWindupMs - foe.chargeMs;
         if (this.tactical && !foe.spec.ranged) {
           const swing = this.meleeDuel && foe.smashBay === undefined ? duelSwing(foe.tacticalAttack) : undefined;
-          foe.aiState = remMs <= (swing?.stepMs ?? 140) ? 'lunge' : 'windup';
+          const rush = foe.tacticalAttack?.retaliation && foe.tacticalAttack.isGrab;
+          const stepMs = rush ? DUEL_GUARD.rushStepMs : swing?.stepMs;
+          foe.aiState = remMs <= (stepMs ?? 140) ? 'lunge' : 'windup';
           if (remMs <= this.perfectWindowMs && !foe.glintFired && !(corridor && foe.tacticalAttack?.isGrab)) {
             foe.glintFired = true;
             events.push({ kind: 'safe', enemyUid: foe.uid, label: '', color: '#fef08a', sfx: 'windup_glint' });
           }
           if (corridor && foe.smashBay === undefined) {
             // Commit to a fixed stride along the locked line. Retreating buys real distance.
-            const phase = (left: number) => Math.max(0, Math.min(1, 1 - left / (swing?.stepMs ?? 200))) ** 2;
+            const phase = (left: number) => Math.max(0, Math.min(1, 1 - left / (stepMs ?? 200))) ** 2;
             const progress = phase(remMs - dtMs * enemyAtkMult) - phase(remMs);
             if (progress > 0 && foe.tacticalAttack) {
               const oldZ = corridor.z + foe.distance;
               // A wounded leg shortens only the remaining step, without
               // rolling back movement or changing the blade's contact tick.
               const stride = foe.tacticalAttack.pursuit ? 2.55 * legSlow * slowMult
-                : swing && foe.tacticalAttack.lungeDist ? foe.tacticalAttack.lungeDist * legSlow : .7;
+                : (swing || rush) && foe.tacticalAttack.lungeDist ? foe.tacticalAttack.lungeDist * legSlow : .7;
               foe.distance = Math.max(.88, foe.distance - stride * progress);
               foe.lanePosition = approachPosition(foe.lanePosition ?? 0, foe.tacticalAttack.center, .35 * progress);
               corridor.resolveEnemy(foe, oldZ);
@@ -4065,6 +4097,12 @@ export class FpsArenaEngine {
             foe.tacticalAttack = undefined;
             if (locked && this.tactical) {
               const swing = this.meleeDuel && foe.contactSwing ? duelSwing(locked) : undefined;
+              // A landed response regains footing. A grab deals its damage
+              // later, so use actual capture rather than the initial zero HP.
+              if (locked.retaliation && event.kind === 'hurt' &&
+                  (locked.isGrab ? this.grabbedByUid === foe.uid : event.dmg)) {
+                foe.stance = foe.spec.maxStance;
+              }
               if (swing && (event.meleeMiss === 'enemy-whiff' || event.kind === 'dodge')) {
                 foe.whiffOpen = true;
                 foe.recoveryMs = swing.whiffMs;
@@ -4093,12 +4131,15 @@ export class FpsArenaEngine {
 
       if (this.tactical && (foe.waiting || (!corridor && !foe.visibleMs))) continue;
       const smash = corridor?.boxes.find(b => b.bay === foe.smashBay);
+      const guard = foe.duelGuard;
+      const reply = !smash && guard?.reply;
       const range = smash && corridor ? Math.max(1.55,smash.z+smash.half+.35-corridor.z)
-        : corridor ? Math.max(1.55,foe.spec.range) : foe.spec.range;
+        : reply ? DUEL_GUARD.replyRange : corridor ? Math.max(1.55,foe.spec.range) : foe.spec.range;
       if (foe.distance > range + 1e-6) {
-        foe.aiState = 'approach';
+        foe.aiState = guard ? 'guard' : 'approach';
         const previous = foe.distance;
-        foe.distance = Math.max(range, foe.distance - effSpeed * dtSec);
+        const approachSpeed = guard ? Math.max(1.25 * legSlow * slowMult, effSpeed) : effSpeed;
+        foe.distance = Math.max(range, foe.distance - approachSpeed * dtSec);
         if (this.tactical && !foe.spec.ranged) {
           foe.walkPhase = ((foe.walkPhase ?? 0) + (previous - foe.distance) * 6.4) % (Math.PI * 2);
           foe.walkWeight = Math.min(1, (foe.walkWeight ?? 0) + dtSec * 10);
@@ -4106,6 +4147,7 @@ export class FpsArenaEngine {
         // A retreating target opens a gap every tick. Commit as soon as pursuit closes it.
         if (!chasing || foe.distance > range + 1e-6) continue;
       }
+      if (guard && !reply) continue;
       if (this.tactical) {
         if ((foe.visibleMs ?? 0) < 400 || this.incomingAxes.length ||
             (corridor && !smash && !foe.spec.ranged && !corridor.reachable(foe)) ||
@@ -4113,16 +4155,16 @@ export class FpsArenaEngine {
               Math.abs((foe.lanePosition ?? 0) - (smash?.x ?? this.tactical.position)) > (smash ? smash.half+.4 : .7))) continue;
         if (this.realtime && corridor && !corridor.canStartAfterContact(this.realtime.groupGapMs)) continue;
         const kind = foe.spec.ranged ? 'ranged' : foe.spec.elite ? 'elite' : 'melee';
-        const pursuit = chasing && !foe.spec.ranged;
+        const pursuit = !reply && chasing && !foe.spec.ranged;
         const wScale = foe.spec.windupScale ?? 1;
-        const planned: TacticalAttack = pursuit
+        const planned: TacticalAttack = reply ? duelReply(this.tactical, foe, reply) : pursuit
           ? { ...this.tactical.lockAttack(.48, 'mid', '追扑'), pursuit: true, windupKind: 'heavy', windupMs: Math.round(650 * wScale) }
           : createEnemyAttack(this.tactical, kind, smash ? 0 : foe.attackIndex ?? 0);
-        if (!pursuit && planned.windupMs && wScale !== 1) {
+        if (!reply && !pursuit && planned.windupMs && wScale !== 1) {
           planned.windupMs = Math.round(planned.windupMs * wScale);
         }
         const weapon = this.enemyMelee(foe);
-        if (weapon && !pursuit && !smash && !foe.spec.ranged && !planned.isGrab) {
+        if (weapon && !reply && !pursuit && !smash && !foe.spec.ranged && !planned.isGrab) {
           const heavy = planned.windupKind === 'heavy';
           // Enemy tells have independent widths from the player sweep.
           const arc = weapon.kind === 'knife' ? 6 : weapon.kind === 'pipe' ? (heavy ? 27 : 55) : (heavy ? 21 : 32);
@@ -4146,9 +4188,13 @@ export class FpsArenaEngine {
         const chance = pursuit ? GRAB.retreatChance : GRAB.lateralChance;
         const chosenAttack = grab && this.rng() < chance ? (pursuit ? { ...grab, pursuit: true } : grab) : planned;
         if (corridor) foe.turns = (foe.turns ?? 0) + 1;
-        foe.attackIndex = (foe.attackIndex ?? 0) + 1;
+        if (!reply) foe.attackIndex = (foe.attackIndex ?? 0) + 1;
+        if (guard) foe.duelGuard = undefined;
         if (this.isUnified) {
-          if (this.meleeDuel) foe.contactSwing = undefined;
+          if (this.meleeDuel) {
+            foe.contactSwing = undefined;
+            foe.lastDuelAttackWasGrab = !!chosenAttack.isGrab;
+          }
           beginEnemyAttackWindup(
             foe,
             chosenAttack,
@@ -4412,7 +4458,8 @@ export class FpsArenaEngine {
       this.stats.safeAvoids++;
       foe.recoveryMs = 520;
       foe.aiState = 'recovery';
-      return { kind: 'safe', label: '挥空 · 可反击', enemyUid: foe.uid, color: '#a7e6d4',
+      const label = attack.retaliation && attack.isGrab ? '冲抓扑空' : '挥空 · 可反击';
+      return { kind: 'safe', label, enemyUid: foe.uid, color: '#a7e6d4',
         ...(this.realtime ? { meleeMiss: 'enemy-whiff' as const } : {}) };
     }
     const avoided = this.resolveTacticalAvoidance(attack, foe.uid);

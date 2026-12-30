@@ -198,6 +198,8 @@ function reticle(c: Ink, input: Frame, state: HudState) {
   const blocked = sight?.state === 'solid';
   const ready = sight?.ready ?? target?.interrupt;
   const color = blocked || sight?.limited ? red : target?.interrupt ? cold : !ready ? muted
+    : sight?.defense === 'parry' ? gold : sight?.defense === 'block' ? '#86d9ff'
+    : sight?.defense === 'low' || sight?.defense === 'break' ? cold
     : sight?.zone === 'haft' ? '#ed9951' : sight?.counter ? cold : sight?.zone === 'edge' ? paper : gold;
   c.lineJoin = 'round';
   c.lineCap = 'round';

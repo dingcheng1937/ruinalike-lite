@@ -23,15 +23,12 @@ export async function checkSectorDuel(browser, url, runDir) {
     await step(0);
     await page.getByTestId('capture-mouse').waitFor();
   };
-  const enter = async query => {
-    await page.goto(url + '?drill=sector04&foe=duel' + query);
+  const enter = async (query, foe = 'duel') => {
+    await page.goto(url + '?drill=sector04&foe=' + foe + query);
     await ready();
     await lockMouse(page);
   };
-  const aimKnife = async (part, start) => {
-    await key('t');
-    await key('1');
-    await step(start);
+  const trackPart = async part => {
     for (let i = 0; i < 2; i++) {
       const point = await page.evaluate(p => {
         const c = window.__fpsRunDebug().combat;
@@ -43,6 +40,22 @@ export async function checkSectorDuel(browser, url, runDir) {
     const before = await state();
     assert.equal(before.combat.meleePart, part);
     return before;
+  };
+  const aimKnife = async (part, start) => {
+    await key('t');
+    await key('1');
+    await step(start);
+    return trackPart(part);
+  };
+  const pressForward = async (knife = false) => {
+    await key('t');
+    if (knife) await key('1');
+    await page.keyboard.down('w');
+    await step(knife ? 610 : 300);
+    await fireMouse(page);
+    await step(knife ? 340 : 480);
+    await page.keyboard.up('w');
+    return state();
   };
   try {
     await page.goto(url + '?drill=sector04&foe=infected&hud=split');
@@ -107,6 +120,77 @@ export async function checkSectorDuel(browser, url, runDir) {
       assert.equal(!!c.enemies[0].whiffOpen, part === 'legs');
       assert.equal(c.stats.interrupts, 0);
     }
+
+    // The same pipe opener now invites a guard. Consecutive attacks meet
+    // armor and the enemy's advancing hands, never a free F prompt.
+    const blue = await pressForward();
+    assert.equal(blue.combat.enemies[0].guard, 'block');
+    assert.equal(blue.visorHud.sight.defense, 'block');
+    assert.match(blue.visorHud.action.label, /蓄力破防/);
+    await shot('guard');
+    await fireMouse(page);
+    await step(140);
+    const blocked = await state();
+    assert.equal(blocked.visorHud.result.label, '被格挡');
+    assert.equal(blocked.combat.enemies[0].hp, blue.combat.enemies[0].hp);
+    assert.deepEqual(blocked.combat.wounds, []);
+    await step(330);
+    await fireMouse(page);
+    await step(150);
+    const rush = await state();
+    assert.ok(rush.combat.enemies[0].attack.retaliation && rush.combat.enemies[0].attack.isGrab);
+    assert.match(rush.visorHud.action.label, /冲抓.*蹲避/);
+    assert.match(rush.visorHud.result.label, /硬扛/);
+    await shot('rush');
+    await step(400);
+    assert.equal((await state()).combat.enemies[0].aiState, 'grabbing');
+    await pressForward();
+    await fireMouse(page);
+    await step(260);
+    await key('e');
+    await step(700);
+    const duck = (await state()).combat;
+    assert.ok(duck.enemies[0].grabMissMs > 0 && !duck.enemies[0].executable);
+    assert.equal(duck.stats.crouchEvades, 1);
+
+    // A real hit on the exposed leg must clear guard without triggering a grab.
+    await pressForward(true);
+    const low = await trackPart('legs');
+    assert.equal(low.visorHud.sight.defense, 'low');
+    await fireMouse(page);
+    await step(140);
+    const leg = await state();
+    assert.match(leg.visorHud.result.label, /绕防刺腿/);
+    assert.ok(!leg.combat.enemies[0].guard && !leg.combat.enemies[0].attack);
+    assert.equal(leg.combat.stats.legHits, 1);
+
+    await enter('&hud=split', 'veteran');
+    const gold = await pressForward();
+    assert.equal(gold.combat.enemies[0].guard, 'parry');
+    assert.notEqual(gold.combat.enemies[0].pose, blue.combat.enemies[0].pose);
+    assert.match(gold.visorHud.action.label, /敌方精防/);
+    await shot('veteran');
+    await fireMouse(page);
+    await step(510);
+    const cut = await state();
+    assert.equal(cut.visorHud.result.label, '被精防');
+    assert.ok(cut.combat.enemies[0].parryWindow);
+    assert.match(cut.visorHud.action.label, /反劈.*精防/);
+    await hold('Space', 360);
+    const parried = (await state()).combat;
+    assert.ok(parried.enemies[0].executable && parried.hp === 100);
+    assert.equal(parried.stats.parries, 1);
+    await pressForward();
+    await step(300);
+    assert.equal((await state()).combat.enemies[0].guard, 'block');
+    await page.mouse.down({ button: 'right' });
+    await step(560);
+    assert.match((await state()).visorHud.action.label, /松开右键破防/);
+    await page.mouse.up({ button: 'right' });
+    await step(330);
+    const broken = await state();
+    assert.match(broken.visorHud.result.label, /破防失衡/);
+    assert.ok(broken.combat.enemies[0].downMs > 0);
 
     // Bait a whiff. A follow-up F requires the subsequent stance break and an approach.
     const traces = [];

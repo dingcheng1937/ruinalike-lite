@@ -79,6 +79,53 @@ export const transitions: Record<Actor, [number, Registration][]> = {
   ],
 };
 
+// Ink follows the raised forearm in sheet coordinates. Source-atop keeps the
+// silhouette identical to the registered limb, including transparent holes.
+function guardInk(c: CanvasRenderingContext2D, perfect: boolean) {
+  c.save();
+  c.globalCompositeOperation = 'source-atop';
+  c.translate(1083, 618);
+  c.rotate(-.36);
+  const edge = perfect ? '#ffc440' : '#54d5ff';
+  const steel = c.createLinearGradient(0, -12, 0, 12);
+  steel.addColorStop(0, '#fff0c6');
+  steel.addColorStop(.18, edge);
+  steel.addColorStop(.31, perfect ? '#a66921' : '#337795');
+  steel.addColorStop(.63, perfect ? '#734118' : '#193c4d');
+  steel.addColorStop(1, '#171514');
+  c.lineJoin = 'round';
+  c.lineCap = 'round';
+  c.beginPath();
+  c.moveTo(-5, -9); c.lineTo(40, -12); c.lineTo(54, -8);
+  c.lineTo(57, 4); c.lineTo(49, 13); c.lineTo(0, 8); c.closePath();
+  c.fillStyle = steel;
+  c.fill();
+  c.lineWidth = 5;
+  c.strokeStyle = '#15161a';
+  c.stroke();
+  // Leather cuffs and studs frame one or two bright slashes. The count
+  // remains visible in reduced motion and without colour discrimination.
+  for (const x of [1, 44]) {
+    c.fillStyle = '#281b14';
+    c.fillRect(x, -10, 7, 20);
+    c.fillStyle = '#9a6441';
+    c.fillRect(x, -9, 3, 18);
+    c.fillStyle = '#ffe1a2';
+    c.fillRect(x + 2, -4, 3, 3);
+  }
+  c.strokeStyle = edge;
+  c.lineWidth = 5;
+  c.beginPath();
+  for (const x of perfect ? [15, 28] : [22]) {
+    c.moveTo(x + 6, -8); c.lineTo(x, 6);
+  }
+  c.stroke();
+  c.strokeStyle = '#fff9e5';
+  c.lineWidth = 1.8;
+  c.stroke();
+  c.restore();
+}
+
 export function readCel(actor: Actor, image: HTMLImageElement, mark: Registration, pose: number, scale = 1): SpriteCel {
   const [l,t,r,b,center,fx,fy,hx,hy,legs,edgeX,edgeY] = mark;
   const canvas = document.createElement('canvas');
@@ -93,6 +140,7 @@ export function readCel(actor: Actor, image: HTMLImageElement, mark: Registratio
   // Two diagonal gutters on the hatchet sheet cross the rectangular frame bounds.
   ctx.drawImage(image, l-1, t-1, r-l+3, b-t+3, l-1, t-1, r-l+3, b-t+3);
   if (actor === 'infected') {
+    if (pose === CEL.guard || pose === CEL.parry) guardInk(ctx, pose === CEL.parry);
     if (pose === CEL.strike) ctx.clearRect(280, 850, 40, 170);
     if (pose === CEL.follow) {
       ctx.clearRect(280, 530, 42, 279);

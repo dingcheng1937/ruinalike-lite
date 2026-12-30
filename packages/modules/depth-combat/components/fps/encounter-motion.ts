@@ -1,13 +1,13 @@
 import { attackWindupMs } from '../../engine/fps-arena-engine.ts';
 import type { ArenaEnemy } from '../../engine/fps-arena-types.ts';
-import { duelSwing } from '../../engine/melee-duel.ts';
+import { DUEL_GUARD, duelGuardPhase, duelSwing } from '../../engine/melee-duel.ts';
 import { enemyMotion } from './enemy-motion.ts';
 
 // The first five positions deliberately match the legacy hit, knee and prone overrides.
 export const CEL = {
   idle: 0, ready: 1, hit: 2, knee: 3, prone: 4, left: 5, right: 6,
   high: 7, strike: 8, follow: 9, breath: 10, open: 11, reach: 12,
-  passing: 13, lift: 14, swing: 15, stride: 16, fetch: 17,
+  passing: 13, lift: 14, swing: 15, stride: 16, fetch: 17, guard: 18, parry: 19,
 } as const;
 
 const ease = (x: number) => .5 - .5 * Math.cos(Math.PI * Math.max(0, Math.min(1, x)));
@@ -34,6 +34,17 @@ export function encounterMotion(e: ArenaEnemy, now: number, fallAge?: number, du
   const contact = e.contactMs ?? 0;
   const recovery = e.recoveryMs ?? 0;
   const breathing = Math.sin(now * .0037 + e.distance * .75);
+  const guard = duel && duelGuardPhase(e);
+  if (guard && e.duelGuard) {
+    // Roll the lifted forearm in front of the face. The registered guard
+    // frames keep the feet, blade hand and vulnerable knees on the same mask.
+    const brace = ease((e.duelGuard.elapsedMs - DUEL_GUARD.raiseMs) / 125);
+    motion.pose = guard === 'parry' ? CEL.parry : CEL.guard;
+    motion.swayAngle = (guard === 'parry' ? 1.24 : 1.02) * brace + .045 * breathing;
+    motion.height *= 1 - .081 * brace + .008 * breathing;
+    motion.drift = -.022 * brace;
+    return motion;
+  }
 
   if (e.chargeMs > 0 && attack) {
     const duration = attackWindupMs(e);
@@ -54,6 +65,13 @@ export function encounterMotion(e: ArenaEnemy, now: number, fallAge?: number, du
       motion.swayAngle = (high ? .57 : -1.18) * brace + (high ? .32 : 1.33) * drive;
       motion.drift = (high ? .018 : -.039) * brace + (high ? -.02 : .037) * drive;
       motion.height *= 1 + (high ? .042 - .115 * close : -.042) * brace - .035 * drive;
+      return motion;
+    }
+    if (grab && attack.retaliation) {
+      const drive = ease(1 - left / DUEL_GUARD.rushStepMs);
+      motion.pose = left > 245 ? CEL.open : CEL.reach;
+      motion.swayAngle = -.41 * (1 - drive);
+      motion.height *= .88 + .13 * drive;
       return motion;
     }
     if (grab) {

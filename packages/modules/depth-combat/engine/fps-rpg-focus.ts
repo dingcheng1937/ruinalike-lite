@@ -248,7 +248,9 @@ export class TacticalFocusController {
         duelHit ??= ev.duelHit;
         aggHitCount++;
         aggHitDmg += ev.dmg ?? 0;
-        if (ev.isCrit || ev.part === 'head' || ev.part === 'weak') aggCrit = true;
+        if (!ev.duelHit || !ev.isArmor) {
+          if (ev.isCrit || ev.part === 'head' || ev.part === 'weak') aggCrit = true;
+        }
         if (ev.isArmor) aggArmor = true;
         if (!aggPart || ev.part === 'head' || ev.part === 'weak') aggPart = ev.part;
         if (ev.resourceRefund || ev.secondaryRefund) aggRefund = true;
@@ -264,8 +266,9 @@ export class TacticalFocusController {
       const focusTag = gain > 0 ? ` · 专注 +${gain}` : '';
       if (duelHit) {
         added.push(this.pushCallout({
-          simTimeMs, category: aggCrit ? 'crit' : 'limb', title: duelHit.title,
-          detail: `${partLabel} -${aggHitDmg}`, accent: '#ffbf50', part: aggPart, dmg: aggHitDmg,
+          simTimeMs, category: aggArmor ? 'armor' : aggCrit ? 'crit' : 'limb', title: duelHit.title,
+          detail: aggHitDmg ? `${partLabel} -${aggHitDmg}` : duelHit.title,
+          accent: aggArmor ? '#85d9ff' : '#ffbf50', part: aggPart, dmg: aggHitDmg,
         }));
       } else if (stopped) {
         added.push(this.pushCallout({

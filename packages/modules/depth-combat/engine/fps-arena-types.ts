@@ -134,6 +134,8 @@ export interface ArenaIncomingAxe {
   sourceLane?: number;
 }
 
+export type DuelReply = 'grab' | 'cut' | 'riposte';
+
 export interface ArenaEnemy extends TargetStatusState {
   training?: { kind: 'straw' | 'armored' | 'giant' | 'post' | 'bag'; size: number };
 
@@ -183,10 +185,13 @@ export interface ArenaEnemy extends TargetStatusState {
   contactSwing?: TacticalAttack;
   /** A missed swing can be punished once, on its recovery clock only. */
   whiffOpen?: boolean;
+  duelGuard?: { elapsedMs: number; veteran: boolean; reply?: DuelReply };
+  nextEnemyParryMs?: number;
+  lastDuelAttackWasGrab?: boolean;
   parriedMs?: number;
   waiting?: boolean;
   counterWindowMs?: number;
-  aiState?: 'approach' | 'windup' | 'lunge' | 'recovery' | 'wince' | 'stagger' | 'prone' | 'getup' | 'grabbing';
+  aiState?: 'approach' | 'windup' | 'lunge' | 'recovery' | 'wince' | 'stagger' | 'prone' | 'getup' | 'grabbing' | 'guard';
   staggerKind?: 'face' | 'knee' | 'knockdown';
   winceMs?: number;
   winceGuardMs?: number;
@@ -256,7 +261,10 @@ export interface ArenaEvent {
   meleeObstacle?: { material: 'wood' | 'wall'; angle: number };
   /** Contact-frame outcomes only. Other safe events (e.g. invulnerability) are unrelated. */
   meleeMiss?: 'just-short' | 'enemy-whiff';
-  duelHit?: { zone?: 'edge' | 'haft'; counter: boolean; title: string };
+  duelHit?: {
+    zone?: 'edge' | 'haft'; counter: boolean; title: string;
+    defense?: 'block' | 'parry' | 'break' | 'low' | 'braced';
+  };
   aoeKnockback?: boolean;
   isProneFinish?: boolean;
   survivedFinish?: boolean;
@@ -296,7 +304,7 @@ export interface ArenaSlotEntry {
 
 export interface ArenaWaveDef {
   /** Real-time encounters separate time between attacks from the attack clock itself. */
-  realtime?: { meleeBreathMs: number; throwBreathMs: number; groupGapMs: number; duel?: boolean };
+  realtime?: { meleeBreathMs: number; throwBreathMs: number; groupGapMs: number; duel?: 'regular' | 'veteran' };
   room?: import('../../../combat-space/tactical-projection.ts').TacticalRoom;
   corridorRoom?: import('../../../combat-core/corridor-rooms.ts').CorridorRoomId;
   key: string;

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { SPECTRUM_RUN_WEAPONS } from '../../engine/fps-weapons';
 import { ImpactCamera, MeleeFeedback, type TrialSwing } from './melee-feedback';
+import { deflected, duelGuardPhase } from '../../engine/melee-duel';
 import MeleeHud from './MeleeHud.vue';
 import { strikeMotion } from './close-combat';
 import { preloadIndustrialGear } from './industrial-gear';
@@ -1209,7 +1210,8 @@ function handleUnifiedMeleeSettled(
     ? { tool: punching ? 'fist' : c.meleeSpec.kind, heavy: mode === 'thrust', frames }
     : undefined;
   heavySwing = mode === 'thrust';
-  meleeResult = heavySwing
+  const bounced = deflected(events[0].duelHit);
+  meleeResult = bounced ? { until: c.elapsedMs + 500, text: events[0].label } : heavySwing
     ? {
         until: c.elapsedMs + 500,
         text:
@@ -1221,7 +1223,7 @@ function handleUnifiedMeleeSettled(
       }
     : undefined;
   swingUnarmed = punching;
-  swingContact = events.some((e) => e.enemyUid)
+  swingContact = bounced ? 'solid' : events.some((e) => e.enemyUid)
     ? 'enemy'
     : events[0].kind === 'safe'
       ? 'miss'
@@ -3217,7 +3219,8 @@ onMounted(() => {
               ...(c.meleeDuel && { duel: true }),
               enemies: c.livingEnemies.map((e) => ({
                 uid: e.uid,
-                ...(c.meleeDuel && { whiffOpen: !!e.whiffOpen, slowMs: e.slowMs, actionId: e.attackActionId }),
+                ...(c.meleeDuel && { whiffOpen: !!e.whiffOpen, slowMs: e.slowMs, actionId: e.attackActionId,
+                  guard: duelGuardPhase(e), guardMs: e.duelGuard?.elapsedMs, reply: e.duelGuard?.reply }),
                 ...(realtime && { id: e.spec.id, pose: layouts.get(e.uid)?.pose, restMs: e.restMs }),
                 limbHits: e.limbHits,
                 ranged: e.spec.ranged,

@@ -16,8 +16,8 @@ function step(a: FpsArenaEngine, ms: number, aim?: MeleeAim, pattern = [10]) {
   return events;
 }
 
-function start(slot = 1) {
-  const a = arena('duel');
+function start(slot = 1, id: 'duel' | 'veteran' = 'duel') {
+  const a = arena(id);
   if (slot === -1) assert.ok(a.toggleHolster());
   else a.selectSlot(slot);
   return a;
@@ -361,8 +361,241 @@ test('货梯单挑 · 诱空后蓄力斧反击跨渲染帧率一致，无双扣�
     assert.ok(Math.abs(a.stamina - (100 - cost + 12)) < 1e-6);
     assert.equal(a.stats.counterHits, 1);
     const e = a.enemies[0];
+    assert.ok(e.downMs && !e.duelGuard);
     return [a.hp, e.hp, e.distance, a.stats, a.stamina, e.downMs, events];
   };
   assert.deepEqual(play([7, 13, 31, 9, 45]), play([10]));
   assert.deepEqual(play([1000 / 30]), play([1000 / 144]));
+});
+
+// Enter through the regular room and movement controls. No guard state or
+// attack timers are injected. The first pipe swing lands at 390 ms.
+function drawGuard(id: 'duel' | 'veteran' = 'duel', knife = false) {
+  const a = start(knife ? 0 : 1, id);
+  a.corridor!.key('KeyW', true);
+  step(a, knife ? 610 : 300);
+  assert.ok(a.requestMeleeAttack('light').started);
+  step(a, knife ? 340 : 480, pixel(a));
+  a.corridor!.key('KeyW', false);
+  assert.equal(a.enemies[0].aiState, 'guard');
+  return a;
+}
+
+test('货梯反制 · 四种武器顶着连打都先被抓，不能直接接踢飞或倒地重创', () => {
+  for (const id of ['duel', 'veteran'] as const) for (const slot of [-1, 0, 1, 2]) {
+    const a = start(slot, id);
+    const e = a.enemies[0];
+    const aim = pixel(a);
+    a.corridor!.key('KeyW', true);
+    for (let i = 0; i < 150 && !a.grabbedByUid && e.hp && a.hp; i++) {
+      assert.equal(a.getExecutionTarget(), null);
+      assert.equal(a.getProneFinishTarget(), null);
+      if (a.meleePreview(aim).targets.length) a.requestMeleeAttack('light');
+      step(a, 100, aim, [7, 13, 31, 9, 40]);
+    }
+    assert.equal(a.grabbedByUid, e.uid, id + ' ' + slot);
+    assert.equal(a.stats.executions, 0);
+  }
+});
+
+test('货梯反制 · 架防仍损少量韧性，敌方精防回韧且延长玩家收招，均弹刀不出血', () => {
+  for (const id of ['duel', 'veteran'] as const) {
+    const a = drawGuard(id);
+    const e = a.enemies[0];
+    const perfect = id === 'veteran';
+    assert.equal(e.spec.maxStance, 44);
+    assert.equal(e.hp, 232);
+    const stance = e.stance;
+    const defense = perfect ? 'parry' : 'block';
+    assert.equal(a.meleePreview().duel?.defense, defense);
+    assert.ok(a.requestMeleeAttack('light').started);
+    const [hit] = step(a, 90);
+    assert.equal(hit.duelHit?.defense, defense);
+    assert.equal(hit.label, perfect ? '被精防' : '被格挡');
+    assert.ok(hit.isArmor && !hit.isCrit && !hit.dmg);
+    assert.deepEqual([e.hp, a.stats.damageDealt, a.stats.parries, a.knife], [232, 18, 0, 56]);
+    assert.ok(perfect ? e.stance > stance : e.stance < stance && e.stance > stance - 6);
+    assert.equal(a.playerAction.active?.recoveryTotalMs, perfect ? 570 : 390);
+    const fx = new MeleeFeedback();
+    fx.contact([hit], false, [e], { tool: 'pipe', heavy: false, frames: [] });
+    assert.deepEqual([fx.weaponMs, fx.wounds.size, fx.reactions.size], [perfect ? 86 : 48, 0, 0]);
+  }
+});
+
+test('货梯反制 · 金色窗口以接触帧为界，停手能等架防自然结束', () => {
+  for (const wait of [110, 120]) {
+    const a = drawGuard('veteran');
+    step(a, wait);
+    const defense = wait === 110 ? 'parry' : 'block';
+    assert.equal(a.meleePreview().duel?.defense, defense);
+    assert.ok(a.requestMeleeAttack('light').started);
+    assert.equal(step(a, 90)[0].duelHit?.defense, defense);
+    assert.equal(a.enemies[0].tacticalAttack?.isGrab ?? false, wait === 120);
+  }
+  const a = drawGuard();
+  step(a, 1100);
+  const e = a.enemies[0];
+  assert.equal(e.duelGuard, undefined);
+  assert.ok(!e.tacticalAttack?.retaliation && !a.grabbedByUid);
+  assert.equal(e.hp, 232);
+});
+
+test('货梯反制 · 冲抓扛住后续轻击，锁招后下蹲和后撤均能躲过，不白送破势', () => {
+  for (const answer of ['attack', 'duckEarly', 'duck', 'retreat']) {
+    const a = drawGuard();
+    const e = a.enemies[0];
+    assert.ok(a.requestMeleeAttack('light').started);
+    step(a, 90);
+    assert.equal(e.duelGuard?.reply, 'grab');
+    if (answer === 'duckEarly') a.toggleCrouch();
+    step(a, 170);
+    assert.ok(e.tacticalAttack?.retaliation && e.tacticalAttack.isGrab);
+    if (answer === 'attack') {
+      step(a, 250);
+      assert.ok(a.requestMeleeAttack('light').started);
+      const [hit] = step(a, 100);
+      assert.equal(hit.duelHit?.defense, 'braced');
+      assert.ok(hit.dmg && hit.dmg < 18 && !hit.stoppedAttack);
+      step(a, 400);
+      assert.equal(a.grabbedByUid, e.uid);
+      assert.equal(e.stance, e.spec.maxStance);
+    } else {
+      if (answer === 'retreat') a.corridor!.key('KeyS', true);
+      if (answer === 'duck') a.toggleCrouch();
+      const events = step(a, 730);
+      assert.ok(!a.grabbedByUid && !e.whiffOpen);
+      assert.equal(a.hp, 100);
+      assert.ok(e.stance < e.spec.maxStance);
+      if (answer === 'retreat') assert.ok(events.some(ev => ev.label === '冲抓扑空'));
+      else {
+        assert.ok(e.grabMissMs);
+        assert.equal(a.stats.crouchEvades, answer === 'duck' ? 1 : 0);
+      }
+    }
+    assert.equal(a.getExecutionTarget(), null);
+  }
+});
+
+test('货梯反制 · 贴身不松手会被主动冲抓，连按 F 挣脱后不能一棍续踢，下一轮换反劈', () => {
+  const a = drawGuard();
+  const e = a.enemies[0];
+  a.corridor!.key('KeyW', true);
+  step(a, 770);
+  assert.ok(e.tacticalAttack?.retaliation && e.tacticalAttack.isGrab);
+  step(a, 650);
+  assert.equal(a.grabbedByUid, e.uid);
+  for (let i = 0; i < 24 && a.interaction; i++) {
+    if (a.canStruggle) a.triggerExecute();
+    step(a, 100);
+  }
+  assert.ok(!a.grabbedByUid && !a.interaction && a.hp < 100);
+  let sawCut = false;
+  for (let i = 0; i < 32; i++) {
+    if (a.meleePreview().targets.length) a.requestMeleeAttack('light');
+    step(a, 100);
+    assert.ok(!e.downMs && !a.getExecutionTarget() && !a.getProneFinishTarget());
+    if (e.tacticalAttack?.retaliation) {
+      assert.equal(e.tacticalAttack.name, '压身反劈');
+      sawCut = true;
+    }
+  }
+  assert.ok(sawCut && !a.grabbedByUid && a.stats.executions === 0);
+});
+
+test('货梯反制 · 提前蹲守或蹲着打架防会吃压身反劈，真实受伤后敌人才回满韧性', () => {
+  for (const hitGuard of [false, true]) {
+    const a = drawGuard();
+    const e = a.enemies[0];
+    a.toggleCrouch();
+    step(a, 200);
+    if (hitGuard) assert.ok(a.requestMeleeAttack('light').started);
+    step(a, 500);
+    assert.equal(e.tacticalAttack?.name, '压身反劈');
+    assert.ok(e.stance < e.spec.maxStance);
+    step(a, 650);
+    assert.deepEqual([a.hp, e.stance], [88, e.spec.maxStance]);
+  }
+});
+
+test('货梯反制 · 正面满蓄钢管和斧刃都留下少量韧性，不能一击破势', () => {
+  for (const slot of [1, 2]) {
+    const a = start(slot);
+    const e = a.enemies[0];
+    a.corridor!.key('KeyW', true);
+    step(a, 300);
+    a.corridor!.key('KeyW', false);
+    a.beginMeleeCharge();
+    step(a, 800);
+    assert.equal(a.meleeCharge?.power, 1);
+    assert.ok(a.requestMeleeAttack('thrust').started);
+    const [hit] = step(a, 150);
+    assert.ok(hit.dmg && !hit.duelHit?.counter && !e.downMs);
+    assert.equal(e.stance, slot === 1 ? 6 : 8);
+  }
+});
+
+test('货梯反制 · 钢管蓄力达到一半才能破防，破势后仍须走近才能踢', () => {
+  for (const wait of [500, 510]) {
+    const a = drawGuard();
+    const e = a.enemies[0];
+    a.beginMeleeCharge();
+    step(a, wait);
+    const defense = wait === 510 ? 'break' : 'block';
+    assert.equal(a.meleePreview().duel?.defense, defense);
+    assert.ok(a.requestMeleeAttack('thrust').started);
+    const [hit] = step(a, 230);
+    assert.equal(hit.duelHit?.defense, defense);
+    assert.equal(a.getExecutionTarget(), null);
+    if (wait === 510) {
+      assert.ok(e.downMs && !e.duelGuard && !e.tacticalAttack && e.hp < 232);
+      a.corridor!.key('KeyW', true);
+      step(a, 660);
+      assert.equal(a.getExecutionTarget(), e);
+    } else assert.ok(e.tacticalAttack?.isGrab && !e.downMs && e.hp === 232);
+  }
+});
+
+test('货梯反制 · 战术刀绕过两种架防刺腿，刺头被挡没有暴击、伤口或重复扣费', () => {
+  for (const id of ['duel', 'veteran'] as const) for (const part of ['head', 'legs'] as const) {
+    const a = drawGuard(id, true);
+    const e = a.enemies[0];
+    const aim = pixel(a, part);
+    const marks = e.decals.length;
+    const defense = part === 'legs' ? 'low' : id === 'veteran' ? 'parry' : 'block';
+    assert.equal(a.meleePreview(aim).duel?.defense, defense);
+    assert.ok(a.requestMeleeAttack('light').started);
+    const [hit] = step(a, 140, aim);
+    assert.equal(hit.duelHit?.defense, defense);
+    assert.deepEqual([a.knife, a.stats.headshots, a.stats.legHits], [56, 0, part === 'legs' ? 1 : 0]);
+    if (part === 'legs') {
+      assert.ok(e.slowMs && !e.duelGuard && !e.tacticalAttack && e.hp === 222);
+    } else {
+      assert.ok(!hit.isCrit && hit.isArmor);
+      assert.deepEqual([e.decals.length, e.hp], [marks, 236]);
+    }
+  }
+});
+
+test('货梯反制 · 被精防仍能格挡或精防反劈，吃刀后下次架防处于精防冷却', () => {
+  for (const answer of ['block', 'parry', 'none']) {
+    const a = drawGuard('veteran');
+    const e = a.enemies[0];
+    assert.ok(a.requestMeleeAttack('light').started);
+    step(a, answer === 'parry' ? 510 : 260);
+    assert.equal(e.tacticalAttack?.name, '精防反劈');
+    assert.equal(a.isEnemyInYellowWindow(e), answer === 'parry');
+    if (answer !== 'none') assert.ok(a.requestGuard());
+    step(a, 500);
+    assert.equal(a.hp, answer === 'none' ? 88 : 100);
+    assert.equal(a.stats.parries, answer === 'parry' ? 1 : 0);
+    assert.equal(a.getExecutionTarget(), answer === 'parry' ? e : null);
+    if (answer === 'block') assert.ok(e.stance < e.spec.maxStance);
+    if (answer === 'none') {
+      step(a, 660);
+      assert.ok(a.requestMeleeAttack('light').started);
+      step(a, 300);
+      assert.equal(e.duelGuard?.veteran, false);
+      assert.equal(a.meleePreview().duel?.defense, 'block');
+    }
+  }
 });

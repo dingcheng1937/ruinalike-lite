@@ -1,5 +1,6 @@
 import { slotReadout, type VisorHudRenderInput } from '../../../packages/modules/depth-combat/components/fps/visor-combat-hud.ts';
-import { MELEE } from '../../../packages/modules/depth-combat/engine/melee.ts';
+import { ATTACK_COST, MELEE } from '../../../packages/modules/depth-combat/engine/melee.ts';
+import { DUEL_GUARD, duelGuardPhase } from '../../../packages/modules/depth-combat/engine/melee-duel.ts';
 import { labels } from '../../../packages/modules/depth-combat/engine/track.ts';
 
 type Ink = CanvasRenderingContext2D;
@@ -125,17 +126,61 @@ function belt(c: Ink, input: VisorHudRenderInput, sheet: HTMLImageElement) {
   guard(c,input,sheet,x+8);
 }
 
+// Both visor layouts use the visible guard and the next actual contact.
+// A delayed heavy can arrive after the gold parry window has already closed.
+export function duelDefenseHint({ engine: a, melee }: VisorHudRenderInput):
+    { label: string; key?: string; tone: 'cold' | 'warm' | 'danger' } | undefined {
+  if (!a.meleeDuel) return;
+  const foe = a.livingEnemies[0];
+  if (!foe) return;
+  const attack = foe.tacticalAttack;
+  if (attack?.retaliation && !attack.isGrab) {
+    if (a.defenseLocked) return { label: '反劈 · 收招中', tone: 'danger' };
+    if (a.tactical?.guardHeld && (foe.defended === 'perfect' || a.stamina >= MELEE.block))
+      return { label: '反劈 · 保持格挡', tone: 'cold' };
+    const parry = a.guardRecoveryMs <= 0 && a.canAffordParry;
+    if (a.guardBrokenMs || a.guardNeedsRelease || (!parry && a.stamina < MELEE.block))
+      return { label: '反劈 · 拉开距离', tone: 'danger' };
+    if (parry && a.isEnemyInYellowWindow(foe))
+      return { label: '反劈 · 精防', key: '空格', tone: 'warm' };
+    if (a.stamina < MELEE.block) return { label: '反劈 · 等闪光', tone: 'warm' };
+    return { label: '反劈 · 格挡', key: '空格', tone: 'danger' };
+  }
+  const guard = duelGuardPhase(foe);
+  if (!guard || a.activeSlot.kind !== 'weapon' || a.playerAction.isSwitching) return;
+  const defense = melee?.duel?.defense;
+  if (foe.duelGuard?.reply) return { label: foe.duelGuard.reply === 'grab' ? '准备冲抓' : '准备反劈', tone: 'danger' };
+  if (defense === 'low' && melee?.ready) return { label: '腿部露出 · 刺击', tone: 'cold' };
+  if (defense === 'break' && melee?.ready) return { label: '松开右键破防', tone: 'cold' };
+  if (guard === 'parry') return { label: '敌方精防 · 收手', tone: 'warm' };
+  if (a.unarmed || melee?.action === a.fistAction) return { label: '架防 · 拉开距离', tone: 'cold' };
+  const kind = a.meleeSpec.kind;
+  const charge = a.meleeCharge;
+  if (charge && !defense) return;
+  const { heavy, full } = ATTACK_COST[kind];
+  const low = Math.floor(a.stamina) < heavy + Math.ceil((full - heavy) * DUEL_GUARD.breakPower);
+  if (melee?.duel?.zone === 'haft') return { label: '架防 · 退离斧柄区', tone: 'cold' };
+  if (kind === 'knife' && !charge) return { label: '架防 · 瞄准腿部', tone: 'cold' };
+  if (low) return { label: '架防 · 暂缓进攻', tone: 'cold' };
+  return charge ? { label: '架防 · 继续蓄力', tone: 'cold' }
+    : { label: '架防 · 蓄力破防', key: '右键', tone: 'cold' };
+}
+
 function actionHint(input: VisorHudRenderInput): [string, string] | undefined {
   const { engine: a, aim, weapon, grabWarning } = input;
   if (a.outcome || a.interaction || a.grabbedByUid) return;
   if (input.dodging) return ['闪避中', cyan];
-  if (grabWarning && !input.crouching) return ['扑抓　E 蹲避', red];
+  if (grabWarning && !input.crouching) return [a.meleeDuel && a.livingEnemies[0]?.tacticalAttack?.retaliation
+    ? '冲抓　E 蹲避' : '扑抓　E 蹲避', red];
   if (a.getExecutionTarget()) return ['F　反踢', cyan];
   if (a.getProneFinishTarget()) return [a.canFinish ? 'F　重创' : a.finishWarning, gold];
   if (a.incomingAxes.length && !input.crouching) {
     return input.hoveredAxe && aim.adsProgress > .5 && weapon.paradigm !== 'melee' ? ['左键截击　E 蹲避', gold] : ['飞斧　E 蹲避', gold];
   }
   if (a.meleeWarning) return [a.meleeWarning, red];
+  const defense = duelDefenseHint(input);
+  if (defense) return [defense.key ? defense.key + '　' + defense.label : defense.label,
+    defense.tone === 'danger' ? red : defense.tone === 'cold' ? cyan : gold];
   const prone = a.livingEnemies.find(e => e.proneMs && e.proneMs > 0);
   if (prone) return [prone.distance > 1.9 ? '靠近倒地敌人　F 重创' : '正对倒地敌人　F 重创', gold];
   if (a.meleeCharge) return [a.meleeCharge.ready ? '松开右键重击' : '重击蓄力', gold];
@@ -159,6 +204,11 @@ export function duelReadout({ engine: a, melee }: VisorHudRenderInput) {
   if (!a.meleeDuel || !melee || a.recoveringMelee || a.playerAction.isSwitching || a.tactical?.guardHeld) return;
   const { duel, part } = melee;
   if (!duel) return;
+  if (duel.defense === 'parry') return '精防';
+  if (duel.defense === 'block') return '架防';
+  if (duel.defense === 'break') return '可破防';
+  if (duel.defense === 'low') return '腿部 · 破绽';
+  if (duel.defense === 'braced') return '扛击';
   if (duel.zone === 'haft') return '过近 · 斧柄';
   if (duel.counter && melee.ready) return '反击';
   if (duel.zone === 'edge') return '斧刃';
@@ -179,7 +229,7 @@ function focus(c: Ink, input: VisorHudRenderInput, w: number) {
       : part === 'hand' && enemy.chargeMs ? '打断' : '';
     plate(c,0,0,310,78,slate,'#9eb2a8');
     text(c,enemy.spec.name,14,23,22);
-    text(c,enemy.distance.toFixed(1) + ' m',94,23,18,'#c3d6d0');
+    text(c,enemy.distance.toFixed(1) + ' m',enemy.spec.name.length > 3 ? 114 : 94,23,18,'#c3d6d0');
     text(c, duelReadout(input) ?? labels[part] + (advice ? ' · ' + advice : ''),295,23,22,gold,'right',134);
     meter(c,14,45,182,12,enemy.hp/enemy.spec.maxHp,'#f47651');
     meter(c,14,61,182,6,enemy.stance/enemy.spec.maxStance,gold);
