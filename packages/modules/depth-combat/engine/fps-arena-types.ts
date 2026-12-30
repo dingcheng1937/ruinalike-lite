@@ -2,6 +2,7 @@ import type { AttacheCaseBoard } from '../../../shared/case/engine/case-board.ts
 import type { TargetStatusState } from './fps-ballistics.ts';
 import type { Part } from './track.ts';
 import type { TacticalAttack, TacticalLane } from '../../../combat-core/tactical.ts';
+import type { MeleeToolKind } from './action-state-machine.ts';
 
 export type ArenaWaveKey = 'mixed' | 'near' | 'elite' | 'gauntlet';
 export type ArenaWeaponPack = 'rpd_case' | 're4_expanded' | 'v2_experimental' | 'grid_loadout';
@@ -162,6 +163,7 @@ export interface ArenaEnemy extends TargetStatusState {
   legStagger: number;
   decals: ArenaEnemyDecal[];
   recentHitPart?: Part;
+  recentMeleeTool?: MeleeToolKind;
   hitDirection?: number;
   hitPower?: number;
   defended: 'perfect' | 'normal' | null;
@@ -179,6 +181,8 @@ export interface ArenaEnemy extends TargetStatusState {
   visibleMs?: number;
   contactMs?: number;
   contactSwing?: TacticalAttack;
+  /** A missed swing can be punished once, on its recovery clock only. */
+  whiffOpen?: boolean;
   parriedMs?: number;
   waiting?: boolean;
   counterWindowMs?: number;
@@ -252,6 +256,7 @@ export interface ArenaEvent {
   meleeObstacle?: { material: 'wood' | 'wall'; angle: number };
   /** Contact-frame outcomes only. Other safe events (e.g. invulnerability) are unrelated. */
   meleeMiss?: 'just-short' | 'enemy-whiff';
+  duelHit?: { zone?: 'edge' | 'haft'; counter: boolean; title: string };
   aoeKnockback?: boolean;
   isProneFinish?: boolean;
   survivedFinish?: boolean;
@@ -291,7 +296,7 @@ export interface ArenaSlotEntry {
 
 export interface ArenaWaveDef {
   /** Real-time encounters separate time between attacks from the attack clock itself. */
-  realtime?: { meleeBreathMs: number; throwBreathMs: number; groupGapMs: number };
+  realtime?: { meleeBreathMs: number; throwBreathMs: number; groupGapMs: number; duel?: boolean };
   room?: import('../../../combat-space/tactical-projection.ts').TacticalRoom;
   corridorRoom?: import('../../../combat-core/corridor-rooms.ts').CorridorRoomId;
   key: string;

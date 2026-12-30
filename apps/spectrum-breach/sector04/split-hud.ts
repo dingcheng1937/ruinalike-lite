@@ -197,7 +197,8 @@ function reticle(c: Ink, input: Frame, state: HudState) {
   const inside = sight?.state === 'inside';
   const blocked = sight?.state === 'solid';
   const ready = sight?.ready ?? target?.interrupt;
-  const color = blocked || sight?.limited ? red : target?.interrupt ? cold : ready ? gold : muted;
+  const color = blocked || sight?.limited ? red : target?.interrupt ? cold : !ready ? muted
+    : sight?.zone === 'haft' ? '#ed9951' : sight?.counter ? cold : sight?.zone === 'edge' ? paper : gold;
   c.lineJoin = 'round';
   c.lineCap = 'round';
   function stroke(fg: string, thickness: number) {
@@ -228,6 +229,18 @@ function reticle(c: Ink, input: Frame, state: HudState) {
       else c.lineTo(gap, 4);
       c.lineTo(gap + 10, 14);
       stroke(color, ready ? 4.3 : 2.7);
+      if (ready && sight?.zone) {
+        c.beginPath();
+        if (sight.zone === 'edge') {
+          c.moveTo(28, -7);
+          c.lineTo(23, 0);
+          c.lineTo(28, 7);
+        } else {
+          c.moveTo(20, 0);
+          c.lineTo(29, 0);
+        }
+        stroke(color, 3);
+      }
     } else if (blocked) {
       c.beginPath();
       c.moveTo(10, -10);
@@ -261,7 +274,7 @@ function reticle(c: Ink, input: Frame, state: HudState) {
   if (state.action) {
     actionTag(c, state.action);
   } else if (target && !input.guarding && a.activeSlot.kind !== 'heal') {
-    const part = target.part + (target.advice ? ' · ' + target.advice : '');
+    const part = target.contact ?? target.part + (target.advice ? ' · ' + target.advice : '');
     const label = blocked ? '受阻' : sight?.state === 'side' ? '' : part;
     if (!label) return;
     const y = sight?.progress !== undefined || input.weaponRaised ? 54 : 37;

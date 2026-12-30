@@ -2,12 +2,14 @@ import {
   ATTACK_COST, AXE, DEFENSE_LOCK, EXECUTION_CONTACT_MS, FIST, KNIFE, MELEE,
   TRIAL_MELEE, chargedStrike, meleeCharge, sweepMelee, type MeleeAim, type ProneFinish, type Strike,
 } from './melee.ts';
+import { DUEL_CLEARANCE, DUEL_FIST, DUEL_MELEE, duelContact, duelHitTitle, duelStrike, duelSwing } from './melee-duel.ts';
 import {
   CombatClock, FIXED_STEP_MS, FIXED_STEP_SEC, type ClockSnapshot,
 } from './combat-clock.ts';
 import { CombatTimelineRecorder, type TimelineSummary } from './combat-timeline.ts';
 import {
   PlayerActionMachine,
+  MELEE_TIMING_TABLE,
   type ActivePlayerAction,
   type BufferedCommand,
   type MeleeSwingKind,
@@ -327,14 +329,16 @@ export class FpsArenaEngine {
 
   get meleeSpec() {
     const spec = this.activeSpecs[this.blade?.id ?? 'combat_knife']?.melee ?? KNIFE;
+    if (this.meleeDuel) return DUEL_MELEE[spec.kind];
     return this.meleeFeatures.useTrialSpecs ? TRIAL_MELEE[spec.kind] : spec;
   }
+  get fistAction() { return this.meleeDuel ? DUEL_FIST : FIST }
   private get perfectWindowMs() { return this.unarmed ? KNIFE.parryWindowMs : this.meleeSpec.parryWindowMs }
   meleeAction(mode: 'light' | 'thrust'): Strike {
     const spec = this.meleeSpec;
     const action = mode === 'light' ? spec.light : spec.heavy;
     const hitCost = this.fieldEquipment ? 1 : action.hitCost;
-    if (this.holstered || (mode === 'light' && this.knife < hitCost)) return FIST;
+    if (this.holstered || (mode === 'light' && this.knife < hitCost)) return this.fistAction;
     return this.fieldEquipment ? {...action, hitCost} : action;
   }
 
@@ -392,6 +396,7 @@ export class FpsArenaEngine {
   get realtime() {
     return this.customWave?.realtime;
   }
+  get meleeDuel() { return this.isUnified && !!this.realtime?.duel }
   private readonly baseEnemyMaxHp = new Map<string, number>();
   private pendingMeleeAim?: MeleeAim;
   private pendingFrameEvents: ArenaEvent[] = [];
@@ -1213,7 +1218,7 @@ export class FpsArenaEngine {
 
   get meleeExhausted() {
     return !!this.meleeFeatures.fatigueGripPose && this.activeWeapon.paradigm === 'melee' &&
-      this.stamina < (this.meleeAction('light') === FIST ? MELEE.fist : this.attackCost.light);
+      this.stamina < (this.meleeAction('light') === this.fistAction ? MELEE.fist : this.attackCost.light);
   }
 
   get livingEnemies(): ArenaEnemy[] {
@@ -1537,7 +1542,7 @@ export class FpsArenaEngine {
     }
     if (this.playerAction.isRecoveringMelee || this.playerAction.isSwitching) {
       const base = this.meleeAction('light');
-      const cost = base === FIST ? MELEE.fist : this.attackCost.light;
+      const cost = base === this.fistAction ? MELEE.fist : this.attackCost.light;
       if (this.stamina >= cost && this.knife >= base.hitCost) {
         this.playerAction.queueBuffer(mode === 'quick_knife' ? 'quick_knife' : 'melee_light', this.elapsedMs);
         return { started: false, buffered: true, events: [] };
@@ -1572,7 +1577,7 @@ export class FpsArenaEngine {
     if (this.grabbedByUid || this.interaction) return false;
     if (this.playerAction.isRecoveringMelee) return false;
     const base = this.meleeAction(mode);
-    const weak = base === FIST;
+    const weak = base === this.fistAction;
     if (this.knife < base.hitCost) {
       this.warnMelee('耐久不足');
       return false;
@@ -1627,12 +1632,12 @@ export class FpsArenaEngine {
       return [];
     }
     const mode: 'light' | 'thrust' = act.swingKind === 'thrust' ? 'thrust' : 'light';
-    const base = act.toolKind === 'fist' ? FIST : this.meleeAction(mode);
+    const base = act.toolKind === 'fist' ? this.fistAction : this.meleeAction(mode);
     const action =
       act.chargePower !== undefined
         ? chargedStrike(base, this.meleeSpec.light.push, act.chargePower)
         : base;
-    const weak = action === FIST;
+    const weak = action === this.fistAction;
     const staminaCost = act.staminaPaid ?? (weak ? MELEE.fist : this.attackCost.light);
     const { targets, box, obstacles, justShort } = this.sweep(action, aim);
     const precise = this.preciseStab;
@@ -1992,7 +1997,7 @@ export class FpsArenaEngine {
 
   get preciseStab() {
     return !!this.meleeFeatures.preciseKnifeAim && this.activeWeapon.paradigm === 'melee' &&
-      this.meleeSpec.kind === 'knife' && this.meleeAction('light') !== FIST;
+      this.meleeSpec.kind === 'knife' && this.meleeAction('light') !== this.fistAction;
   }
 
   private sweep(action: Strike, aim?: MeleeAim) {
@@ -2094,20 +2099,35 @@ export class FpsArenaEngine {
     const charge = this.meleeCharge;
     const swing = includeWindup && this.isUnified && this.playerAction.phase === 'windup'
       ? this.playerAction.active : undefined;
-    const action = this.meleeAction(charge || swing?.swingKind === 'thrust' ? 'thrust' : 'light');
+    const thrust = !!charge || swing?.swingKind === 'thrust';
+    const action = this.meleeAction(thrust ? 'thrust' : 'light');
     const sweep = this.sweep(action, aim);
-    const cost = swing?.staminaPaid ?? (action === FIST ? MELEE.fist : charge?.cost ?? this.attackCost.light);
+    const cost = swing?.staminaPaid ?? (action === this.fistAction ? MELEE.fist : charge?.cost ?? this.attackCost.light);
     const ready = (!this.meleeFeatures.preciseKnifeAim || (!this.paused && !this.outcome)) && !this.interaction && !this.grabbedByUid &&
       this.knife >= action.hitCost && !this.recoveringMelee && !this.tactical?.guardHeld && this.stamina >= cost &&
       (!charge || charge.ready);
     const part = this.preciseStab && sweep.targets.length ? aim?.hit?.part : undefined;
-    return { action, ready, cost, part, ...sweep };
+    const first = sweep.targets[0];
+    const duel = this.meleeDuel && first
+      ? duelContact(first.foe, action === this.fistAction ? 'fist' : this.meleeSpec.kind, thrust, first.distance, part)
+      : undefined;
+    if (duel) {
+      // Contact is processed before enemy timers on each fixed tick. Don't
+      // advertise a punish or hand interrupt that would land a tick too late.
+      const delay = swing ? swing.windupMs - this.playerAction.phaseElapsedMs
+        : MELEE_TIMING_TABLE[duel.tool][thrust ? 'thrust' : 'light'].windupMs;
+      const left = attackWindupMs(first.foe) - first.foe.chargeMs;
+      duel.counter &&= (first.foe.recoveryMs ?? 0) >= delay;
+      duel.interrupt &&= Math.ceil(left / FIXED_STEP_MS) * FIXED_STEP_MS >= delay;
+    }
+    return { action, ready, cost, part, ...sweep, duel };
   }
   get recoveringMelee() {
     return this.isUnified ? this.playerAction.isRecoveringMelee : this.elapsedMs < this.meleeReadyMs;
   }
 
-  private reactToStrike(target: ArenaEnemy, mode: 'light' | 'thrust', action: Strike, force = 1) {
+  private reactToStrike(target: ArenaEnemy, mode: 'light' | 'thrust', action: Strike, force = 1,
+      duel?: ReturnType<typeof duelContact>) {
     if (this.meleeFeatures.directionalImpact) {
       target.hitDirection = this.meleeSpec.kind === 'knife' ? 1 : -1;
       target.hitPower = (mode === 'thrust' ? 1.4 : 1) * force;
@@ -2115,8 +2135,11 @@ export class FpsArenaEngine {
     }
     target.swayVel = Math.max(-8, Math.min(8, target.swayVel + (mode === 'thrust' ? 7 : 5)));
     const inLunge = target.aiState === 'lunge';
-    const interrupted = target.chargeMs > 0 && !inLunge &&
-      (mode === 'thrust' || (!target.spec.elite && (!this.meleeFeatures.useTrialSpecs || !target.winceGuardMs)));
+    const interrupted = duel?.interrupt ?? (target.chargeMs > 0 && !inLunge &&
+      (mode === 'thrust' || (!target.spec.elite && (!this.meleeFeatures.useTrialSpecs || !target.winceGuardMs))));
+    // A non-interrupting poke must neither silently cancel a committed attack
+    // via wince nor push its contact out of reach. Breaking stance still wins.
+    const committed = !!duel && target.chargeMs > 0 && !interrupted;
     if (interrupted) {
       if (this.isUnified) {
         transitionEnemyState(target, 'recovery', `melee_${mode}_interrupt`, this.timeline, this.elapsedMs, 520);
@@ -2132,12 +2155,16 @@ export class FpsArenaEngine {
     if (target.hp > 0) {
       const stanceLoss = Math.round(action.stance * force);
       target.stance = Math.max(0, target.stance - stanceLoss);
-      const dest = target.distance + action.push * force;
+      const dest = target.distance + (committed ? 0 : action.push * force);
       if (this.corridor) this.corridor.push(target,dest);
       else target.distance = Math.min(12,dest);
       if (target.stance <= 0 && target.downMs <= 0 && (target.proneMs ?? 0) <= 0) {
         target.downMs = 2800;
-        target.staggerKind = 'face';
+        target.staggerKind = duel && target.recentHitPart === 'legs' ? 'knee' : 'face';
+        if (duel) {
+          if (committed) this.stats.interrupts++;
+          target.recoveryMs = target.winceMs = 0;
+        }
         if (this.isUnified) {
           transitionEnemyState(target, 'stagger', 'melee_stance_break', this.timeline, this.elapsedMs, 2800);
         } else {
@@ -2147,7 +2174,7 @@ export class FpsArenaEngine {
         }
         if (!this.corridor) target.distance = Math.max(target.distance, 2.25);
         target.stance = target.spec.maxStance;
-      } else if ((target.winceGuardMs ?? 0) <= 0 && !inLunge && (target.proneMs ?? 0) <= 0 && (target.getupMs ?? 0) <= 0 && target.downMs <= 0) {
+      } else if (!committed && (target.winceGuardMs ?? 0) <= 0 && !inLunge && (target.proneMs ?? 0) <= 0 && (target.getupMs ?? 0) <= 0 && target.downMs <= 0) {
         target.winceMs = 360;
         target.winceGuardMs = 950;
         if (!interrupted) {
@@ -2157,14 +2184,14 @@ export class FpsArenaEngine {
         }
       }
     }
-    return interrupted;
+    return interrupted || (committed && target.downMs > 0);
   }
 
   private primaryStrike(target: ArenaEnemy, mode: 'light' | 'thrust', action: Strike,
       distance: number, point?: MeleeAim['hit']): ArenaEvent {
-    const weak = action === FIST;
-    // A punch only deals chip damage. Stomping a prone target is a separate F action.
-    if (weak) {
+    const weak = action === this.fistAction;
+    // Outside the spacing drill a punch still deals chip damage only.
+    if (weak && !this.meleeDuel) {
       const dealt = Math.min(this.healthDamage(action.damage,target), target.hp);
       target.hp -= dealt;
       target.hitFlash = 1;
@@ -2176,12 +2203,33 @@ export class FpsArenaEngine {
       this.pushLog(`${label} (${target.uid})`);
       return { kind: 'hit', meleeStopMs:action.hitstopMs, enemyUid: target.uid, dmg: dealt, label, color: '#e2e8f0', isQuickKnife: true };
     }
-    const inOpening = (target.recoveryMs ?? 0) > 0 || (target.winceMs ?? 0) > 0;
+    const duel = this.meleeDuel
+      ? duelContact(target, weak ? 'fist' : this.meleeSpec.kind, mode === 'thrust', distance, point?.part)
+      : undefined;
+    if (duel) {
+      action = duelStrike(action, duel, point?.part);
+      target.recentMeleeTool = duel.tool;
+      // Once hit, the actor recovers from the blow, not a previous downswing.
+      if (!target.chargeMs) {
+        target.contactSwing = undefined;
+        target.contactMs = 0;
+      }
+      if (duel.counter) {
+        target.whiffOpen = false;
+        this.stats.counterHits++;
+      }
+      if (point?.part === 'legs') {
+        target.slowMs = Math.max(target.slowMs, 2200);
+        this.stats.legHits++;
+      }
+      if (point?.part === 'head') this.stats.headshots++;
+    }
+    const inOpening = duel ? duel.counter : (target.recoveryMs ?? 0) > 0 || (target.winceMs ?? 0) > 0;
     const finisher = target.downMs > 0 || (target.proneMs ?? 0) > 0 || target.stunMs > 0;
-    const tip = this.meleeSpec.kind === 'knife' && distance >= action.reach * .9 && distance <= action.reach;
+    const tip = !weak && this.meleeSpec.kind === 'knife' && distance >= action.reach * .9 && distance <= action.reach;
     let rawDmg = Math.round(action.damage * (tip ? 1.1 : 1));
-    if (mode === 'thrust' && inOpening) rawDmg = Math.round(rawDmg * 1.35);
-    if (finisher) rawDmg = Math.max(rawDmg, mode === 'thrust' ? 58 : 42);
+    if (!duel && mode === 'thrust' && inOpening) rawDmg = Math.round(rawDmg * 1.35);
+    if (finisher && !weak && duel?.zone !== 'haft') rawDmg = Math.max(rawDmg, mode === 'thrust' ? 58 : 42);
     const counter=this.fieldEquipment&&this.activeWeapon.id==='combat_knife'&&(target.counterWindowMs??0)>0;
     if(counter){target.counterWindowMs=0;this.stats.counterHits++;rawDmg=Math.max(rawDmg,65);this.pushLog('精防反刺')}
     rawDmg = this.healthDamage(rawDmg,target);
@@ -2194,9 +2242,14 @@ export class FpsArenaEngine {
       target.decals.push({ lx: point.lx, ly: point.ly, kind: 'blood' });
       if (target.decals.length > 32) target.decals.shift();
     }
-    const interrupted = this.reactToStrike(target, mode, action);
+    const interrupted = this.reactToStrike(target, mode, action, 1, duel);
     this.stats.damageDealt += dealt;
-    const label = this.meleeSpec.kind !== 'knife'
+    const duelHit = duel && {
+      zone: duel.zone, counter: duel.counter,
+      title: duelHitTitle(duel, interrupted, !finisher && target.downMs > 0, point?.part),
+    };
+    const label = duelHit ? duelHit.title + ' −' + dealt
+      : this.meleeSpec.kind !== 'knife'
       ? this.meleeName + (mode === 'thrust' ? '重击' : '轻击') + ' −' + dealt
       : interrupted
       ? `打断 −${dealt}!`
@@ -2210,14 +2263,15 @@ export class FpsArenaEngine {
     this.pushLog(`${label} (${target.uid})`);
     return {
         kind: 'hit',
-        meleeStopMs: interrupted ? this.meleeSpec.heavy.hitstopMs : action.hitstopMs,
+        meleeStopMs: interrupted && !duel ? this.meleeSpec.heavy.hitstopMs : action.hitstopMs,
+        ...(duelHit && { stoppedAttack: interrupted, duelHit }),
         enemyUid: target.uid,
         ...(point && { part: point.part, wx: point.wx, wy: point.wy }),
         dmg: dealt,
         label,
         color: mode === 'thrust' ? '#fde047' : '#e2e8f0',
-        big: interrupted || finisher || (mode === 'thrust' && inOpening),
-        isCrit: interrupted || (mode === 'thrust' && inOpening),
+        big: interrupted || finisher || (mode === 'thrust' && inOpening) || !!duel?.counter,
+        isCrit: interrupted || (mode === 'thrust' && inOpening) || !!duel?.counter || duel?.zone === 'edge',
         isQuickKnife: true,
         sfx: mode === 'thrust' ? 'stab' : 'slash',
       };
@@ -2537,6 +2591,7 @@ export class FpsArenaEngine {
       }
       prone.hitFlash = 1;
       prone.recentHitMs = 280;
+      prone.recentMeleeTool = undefined;
       prone.recentHitPart = 'head';
       this.stats.executions++;
       this.stats.damageDealt += dealt;
@@ -2592,6 +2647,7 @@ export class FpsArenaEngine {
     foe.hp = Math.max(0, foe.hp - rawDmg);
     foe.hitFlash = 1;
     foe.recentHitMs = 280;
+    foe.recentMeleeTool = undefined;
     foe.recentHitPart = 'body';
     this.stats.executions++;
     this.stats.damageDealt += dealt;
@@ -3698,7 +3754,12 @@ export class FpsArenaEngine {
     const priorDepths = corridor && this.enemies.map(e => corridor.z + e.distance);
     if (this.tactical && !this.grabbedByUid) {
       if (corridor) {
-        const dz = corridor.advance(this.tactical, this.drawTime>0&&!corridor.dodging ? dtSec*(this.activeWeapon.linkedPart==='sling'?.88:.62) : dtSec, this.frontEnemy?.distance ?? (corridor.yard ? corridor.yard.room.forwardWall-corridor.z : Infinity));
+        const dz = corridor.advance(
+          this.tactical,
+          this.drawTime > 0 && !corridor.dodging ? dtSec * (this.activeWeapon.linkedPart === 'sling' ? .88 : .62) : dtSec,
+          this.frontEnemy?.distance ?? (corridor.yard ? corridor.yard.room.forwardWall - corridor.z : Infinity),
+          this.meleeDuel ? DUEL_CLEARANCE : undefined,
+        );
         this.shiftPlayerDepth(dz);
         if (corridor.yard) corridor.yard.advance(dtSec);
         else corridor.updatePursuit(dz, clockMs);
@@ -3739,7 +3800,10 @@ export class FpsArenaEngine {
         foe.hitFlash = Math.max(0, foe.hitFlash - dtSec * 6.5);
         if (this.tactical && !foe.hitFlash) foe.decals.length = 0;
       }
-      if (foe.recentHitMs > 0) foe.recentHitMs = Math.max(0, foe.recentHitMs - dtMs);
+      if (foe.recentHitMs > 0) {
+        foe.recentHitMs = Math.max(0, foe.recentHitMs - dtMs);
+        if (!foe.recentHitMs && foe.recentMeleeTool) foe.recentMeleeTool = undefined;
+      }
       if (foe.slowMs > 0) foe.slowMs = Math.max(0, foe.slowMs - dtMs);
       if (foe.legStagger > 0) foe.legStagger = Math.max(0, foe.legStagger - dtSec * 3.8);
 
@@ -3815,12 +3879,15 @@ export class FpsArenaEngine {
         continue;
       }
       if ((foe.recoveryMs ?? 0) > 0) {
-        if (corridor && !foe.spec.ranged && foe.distance < 1.6) {
+        if (corridor && !foe.spec.ranged && !foe.whiffOpen && foe.distance < 1.6) {
           corridor.push(foe, Math.min(1.6, foe.distance + 2.6 * dtSec));
         }
         foe.recoveryMs = Math.max(0, (foe.recoveryMs ?? 0) - dtMs);
         foe.aiState = 'recovery';
-        if (foe.recoveryMs <= 0) foe.aiState = 'approach';
+        if (foe.recoveryMs <= 0) {
+          foe.aiState = 'approach';
+          if (foe.whiffOpen) foe.whiffOpen = false;
+        }
         continue;
       }
       if (foe.stunMs > 0) {
@@ -3895,18 +3962,22 @@ export class FpsArenaEngine {
       if (foe.chargeMs > 0) {
         const remMs = effWindupMs - foe.chargeMs;
         if (this.tactical && !foe.spec.ranged) {
-          foe.aiState = remMs <= 140 ? 'lunge' : 'windup';
+          const swing = this.meleeDuel && foe.smashBay === undefined ? duelSwing(foe.tacticalAttack) : undefined;
+          foe.aiState = remMs <= (swing?.stepMs ?? 140) ? 'lunge' : 'windup';
           if (remMs <= this.perfectWindowMs && !foe.glintFired && !(corridor && foe.tacticalAttack?.isGrab)) {
             foe.glintFired = true;
             events.push({ kind: 'safe', enemyUid: foe.uid, label: '', color: '#fef08a', sfx: 'windup_glint' });
           }
           if (corridor && foe.smashBay === undefined) {
             // Commit to a fixed stride along the locked line. Retreating buys real distance.
-            const phase = (left: number) => Math.max(0, Math.min(1, 1 - left / 200)) ** 2;
+            const phase = (left: number) => Math.max(0, Math.min(1, 1 - left / (swing?.stepMs ?? 200))) ** 2;
             const progress = phase(remMs - dtMs * enemyAtkMult) - phase(remMs);
             if (progress > 0 && foe.tacticalAttack) {
               const oldZ = corridor.z + foe.distance;
-              const stride = foe.tacticalAttack.pursuit ? 2.55 * legSlow * slowMult : .7;
+              // A wounded leg shortens only the remaining step, without
+              // rolling back movement or changing the blade's contact tick.
+              const stride = foe.tacticalAttack.pursuit ? 2.55 * legSlow * slowMult
+                : swing && foe.tacticalAttack.lungeDist ? foe.tacticalAttack.lungeDist * legSlow : .7;
               foe.distance = Math.max(.88, foe.distance - stride * progress);
               foe.lanePosition = approachPosition(foe.lanePosition ?? 0, foe.tacticalAttack.center, .35 * progress);
               corridor.resolveEnemy(foe, oldZ);
@@ -3993,6 +4064,11 @@ export class FpsArenaEngine {
             foe.smashBay = undefined;
             foe.tacticalAttack = undefined;
             if (locked && this.tactical) {
+              const swing = this.meleeDuel && foe.contactSwing ? duelSwing(locked) : undefined;
+              if (swing && (event.meleeMiss === 'enemy-whiff' || event.kind === 'dodge')) {
+                foe.whiffOpen = true;
+                foe.recoveryMs = swing.whiffMs;
+              }
               if (foe.aiState !== 'grabbing' && !foe.downMs && !foe.recoveryMs && !foe.grabMissMs) {
                 // Follow through within the existing rest interval after a connected strike.
                 foe.recoveryMs = 340;
@@ -4050,11 +4126,12 @@ export class FpsArenaEngine {
           const heavy = planned.windupKind === 'heavy';
           // Enemy tells have independent widths from the player sweep.
           const arc = weapon.kind === 'knife' ? 6 : weapon.kind === 'pipe' ? (heavy ? 27 : 55) : (heavy ? 21 : 32);
-          planned.halfWidth *= Math.sqrt(arc / (heavy ? 21 : 32));
+          const swing = this.meleeDuel ? duelSwing(planned) : undefined;
+          planned.halfWidth = swing?.halfWidth ?? planned.halfWidth * Math.sqrt(arc / (heavy ? 21 : 32));
           planned.name = weapon.kind === 'axe' ? (heavy ? '蓄力重劈' : '斜劈')
             : weapon.kind === 'knife' ? (heavy ? '突刺' : '挥刀') : (heavy ? '重砸' : '横扫');
         }
-        const canGrab = pursuit ? corridor.exitSide === 'rear' : moved;
+        const canGrab = pursuit ? corridor.exitSide === 'rear' : moved && !this.meleeDuel;
         const grab = canGrab && !foe.spec.ranged && !smash
           ? createEnemyAttack(this.tactical, kind, foe.spec.elite ? 2 : 3) : undefined;
         if (grab?.windupMs && wScale !== 1) {
@@ -4071,6 +4148,7 @@ export class FpsArenaEngine {
         if (corridor) foe.turns = (foe.turns ?? 0) + 1;
         foe.attackIndex = (foe.attackIndex ?? 0) + 1;
         if (this.isUnified) {
+          if (this.meleeDuel) foe.contactSwing = undefined;
           beginEnemyAttackWindup(
             foe,
             chosenAttack,
@@ -4324,7 +4402,8 @@ export class FpsArenaEngine {
     const move = attack?.windupKind === 'heavy' ? 'heavy' : 'light';
     // Enemy lunges retain their own reach at the end of the approach.
     const lunge = armed && armed.kind === 'knife' ? (move === 'heavy' ? 2.95 : 2.75) : armed && armed[move].reach;
-    const reach = lunge ? 1.12 * lunge / AXE[move].reach : 1.12;
+    const swing = this.meleeDuel ? duelSwing(attack) : undefined;
+    const reach = swing?.reach ?? (lunge ? 1.12 * lunge / AXE[move].reach : 1.12);
     const tooFar = this.corridor
       ? Math.hypot(foe.distance, (foe.lanePosition ?? 0) - this.corridor.x) > reach ||
         !this.corridor.reachable(foe)
@@ -4350,7 +4429,7 @@ export class FpsArenaEngine {
       return avoided;
     }
     const damageMultiplier = attack && this.tactical ? this.tactical.damageMultiplier(attack) : 1;
-    const damage = this.healthDamage(Math.ceil(foe.spec.damage * damageMultiplier));
+    const damage = this.healthDamage(Math.ceil(foe.spec.damage * damageMultiplier * (swing?.damage ?? 1)));
     const perfectCost = this.getGuardKnifeCost(true);
     const blockCost = this.getGuardKnifeCost(false);
     const laneSide = this.getEnemyLaneSide(foe.uid);

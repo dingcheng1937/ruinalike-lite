@@ -259,7 +259,7 @@ function tacticalLayout(
   const player = engine.tactical!;
   const hud = enemyToHudShape(e, engine);
   const { sheet } = resolveEnemyVisual(hud, false);
-  const motion = engine.realtime ? encounterMotion(e, engine.elapsedMs, age) : enemyMotion(e, age, !!engine.corridor);
+  const motion = engine.realtime ? encounterMotion(e, engine.elapsedMs, age, engine.meleeDuel) : enemyMotion(e, age, !!engine.corridor);
   if (motion.actionPose !== undefined) motion.pose = motion.actionPose;
   const p = projectTacticalEnemy(
     (e.lanePosition ?? 0) - player.position, e.visualDistance, worldW, worldH, player.crouchProgress, engine.corridor ? .85 : 1.2,
@@ -1502,7 +1502,10 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
           overlayCtx.restore();
         }
       }
-      const warn = alert > 0 && !e.downMs && !e.stunMs && !e.proneMs && !e.getupMs && !e.grabMissMs;
+      // A single defensive step is expected in the duel. Reserve the pursuit
+      // badge for sustained retreat and keep a missed cut visible.
+      const warn = (engine.meleeDuel ? alert >= .35 && !e.whiffOpen : alert > 0)
+        && !e.downMs && !e.stunMs && !e.proneMs && !e.getupMs && !e.grabMissMs;
       if (warn || (corridor && l.hud.executable && !engine.outcome)) {
         const { x, y: headY } = partPosition(l, spriteBank, 'head');
         const size = warn ? Math.max(.8, Math.min(1, l.height / 160)) : 1;
@@ -1529,8 +1532,8 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     if (engine.corridor && w.paradigm === 'melee' && engine.activeSlot.kind === 'weapon') {
       const sample = engine.preciseStab
         ? sampleStab(engine, spriteBank, worldAim, { layouts, reactions: ctx.reactions }) : undefined;
-      if (isVisor && ctx.visorHud?.integratedSight) melee = engine.meleePreview(sample, true);
-      else drawMeleeSight(overlayCtx, engine, width, height, sample);
+      if (isVisor && (ctx.visorHud?.integratedSight || engine.meleeDuel)) melee = engine.meleePreview(sample, true);
+      if (!isVisor || !ctx.visorHud?.integratedSight) drawMeleeSight(overlayCtx, engine, width, height, sample, melee);
     } else if (isVisor && (ctx.showReticle || (ctx.firearm && ctx.firearm.ready)) && !inScope) {
       const pool = engine.activeAmmo;
       drawDynamicReticle(overlayCtx, w, aim, screenAim, juice, {

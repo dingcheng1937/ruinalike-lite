@@ -1,5 +1,6 @@
 import { attackWindupMs } from '../../engine/fps-arena-engine.ts';
 import type { ArenaEnemy } from '../../engine/fps-arena-types.ts';
+import { duelSwing } from '../../engine/melee-duel.ts';
 import { enemyMotion } from './enemy-motion.ts';
 
 // The first five positions deliberately match the legacy hit, knee and prone overrides.
@@ -12,14 +13,15 @@ export const CEL = {
 const ease = (x: number) => .5 - .5 * Math.cos(Math.PI * Math.max(0, Math.min(1, x)));
 
 /** Animation follows combat phases. It never drives damage, defense or projectile release. */
-export function encounterMotion(e: ArenaEnemy, now: number, fallAge?: number) {
+export function encounterMotion(e: ArenaEnemy, now: number, fallAge?: number, duel = false) {
   const motion = enemyMotion(e, fallAge, true);
   motion.actionPose = undefined;
   motion.stride = 0;
   // Extra room for a raised weapon. An upright body fills 450 of the 520 source rows.
   motion.width *= (360 / 450) / (160 / 300);
   motion.height *= 520 / 450;
-  if (fallAge !== undefined || motion.pose === CEL.prone || e.downMs || e.getupMs || e.parriedMs || e.stunMs) {
+  const impact = duel && e.recentMeleeTool && e.recentHitMs > 0;
+  if (fallAge !== undefined || motion.pose === CEL.prone || (e.downMs && !impact) || e.getupMs || e.parriedMs || e.stunMs) {
     if (motion.pose === CEL.prone) motion.width *= 1.27;
     if (e.downMs > 0 && !e.parriedMs && e.recentHitMs <= 0 && fallAge === undefined) motion.pose = CEL.knee;
     return motion;
@@ -37,6 +39,23 @@ export function encounterMotion(e: ArenaEnemy, now: number, fallAge?: number) {
     const duration = attackWindupMs(e);
     const left = duration - e.chargeMs;
     const t = e.chargeMs / duration;
+    const cut = duel && e.smashBay === undefined ? duelSwing(attack) : undefined;
+    if (cut) {
+      // Keep the heel planted. The actual arena stride moves the whole
+      // silhouette, including the registered hand, blade and hit mask.
+      const high = attack.windupKind === 'heavy';
+      const load = ease(e.chargeMs / (high ? 280 : 155));
+      // Lead with the foot, then unwind the shoulder as the blade comes down.
+      const drive = ease(1 - left / (high ? 150 : 115));
+      const brace = load * (1 - drive);
+      const close = ease((1.55 - e.distance) / .45);
+      motion.pose = left <= 35 ? CEL.strike : left <= (high ? 125 : 95) ? CEL.swing
+        : e.chargeMs < 95 ? CEL.lift : high && e.chargeMs >= 220 ? CEL.high : CEL.ready;
+      motion.swayAngle = (high ? .57 : -1.18) * brace + (high ? .32 : 1.33) * drive;
+      motion.drift = (high ? .018 : -.039) * brace + (high ? -.02 : .037) * drive;
+      motion.height *= 1 + (high ? .042 - .115 * close : -.042) * brace - .035 * drive;
+      return motion;
+    }
     if (grab) {
       motion.pose = left > 180 ? CEL.open : CEL.reach;
     } else if (ranged) {
@@ -57,6 +76,34 @@ export function encounterMotion(e: ArenaEnemy, now: number, fallAge?: number) {
     motion.pose = CEL.reach;
   } else if (e.grabMissMs) {
     motion.pose = contact ? CEL.reach : CEL.follow;
+  } else if (duel && (e.winceMs || impact)) {
+    const pulse = Math.sin(Math.PI * Math.min(1, e.recentHitMs / 240)) * (e.hitPower ?? 1);
+    const thrust = e.recentMeleeTool === 'knife' || e.recentMeleeTool === 'fist';
+    const chop = e.recentMeleeTool === 'axe';
+    const low = e.recentHitPart === 'legs';
+    motion.pose = low ? CEL.knee : CEL.hit;
+    motion.swayAngle *= .6;
+    if (thrust) {
+      motion.width *= 1 - .065 * pulse;
+      motion.height *= 1 - (low ? .035 : .06) * pulse;
+      if (e.recentHitPart === 'hand') motion.swayAngle += .82 * pulse;
+    } else {
+      motion.swayAngle -= (chop ? .4 : .96) * pulse;
+      motion.height *= 1 - (chop ? .088 : .025) * pulse;
+      motion.width *= 1 + (chop ? .015 : .05) * pulse;
+    }
+  } else if (duel && e.whiffOpen && recovery) {
+    // The axe stays down for exactly the punish window. No retreat while
+    // off balance. The breathing cel means the opening is over.
+    const high = e.contactSwing?.windupKind === 'heavy';
+    const drop = ease((180 - contact) / 155) * ease(recovery / 190);
+    motion.pose = contact > 105 ? CEL.strike : CEL.follow;
+    motion.height *= 1 - drop * (high ? .128 : .065);
+    motion.swayAngle = (high ? .57 : 1.57) * drop;
+    motion.drift = (high ? -.015 : .042) * drop;
+  } else if (duel && recovery && !e.contactSwing) {
+    motion.pose = CEL.breath;
+    motion.swayAngle *= .4;
   } else if (contact || recovery) {
     motion.pose = e.contactSwing?.isGrab || (ranged && contact > 98) ? CEL.reach
       : contact > (ranged ? 0 : 96) ? CEL.strike : CEL.follow;

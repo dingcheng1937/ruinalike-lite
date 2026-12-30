@@ -23,6 +23,10 @@ export const encounters = {
     title: '持斧者', hint: '侧举快劈，过顶重劈。等斧刃闪光再格挡。',
     enemies: ACTION_MELEE_SINGLE_WAVE.enemies,
   },
+  duel: {
+    title: '近战 v2', hint: '侧举快劈，过顶重劈。后撤躲开，趁收招反击。',
+    enemies: [{ ...ACTION_MELEE_SINGLE_WAVE.enemies[0], distance: 3.1 }],
+  },
   hunter: {
     title: '猎杀者', hint: '看肩膀前送的瞬间，防住从低处刺来的刀。',
     enemies: [{ ...ACTION_MIXED_TRIO_WAVE.enemies[1], distance: 3.8 }],
@@ -34,16 +38,22 @@ export const encounters = {
 };
 export type EncounterId = keyof typeof encounters;
 
+export function isMeleeEncounter(id: EncounterId) {
+  return id === 'infected' || id === 'duel' || id === 'hunter';
+}
+
 export function sectorEncounter(id: EncounterId) {
   const encounter = encounters[id];
-  const close = id === 'infected' || id === 'hunter';
+  const close = isMeleeEncounter(id);
   const wave: ArenaWaveDef = {
     key: 'sector04_' + id, label: encounter.title, desc: encounter.hint,
     room: close ? 'corridor' : 'junction', props: [],
     enemies: encounter.enemies.map(enemy => enemy.spec.id !== 'infected' ? enemy : {
       ...enemy, spec: { ...enemy.spec, name: encounters.infected.title, parts: [...enemy.spec.parts, 'hand'] },
     }),
-    realtime: { meleeBreathMs: 2400, throwBreathMs: 4400, groupGapMs: 1550 },
+    realtime: id === 'duel'
+      ? { duel: true, meleeBreathMs: 1050, throwBreathMs: 4400, groupGapMs: 1550 }
+      : { meleeBreathMs: 2400, throwBreathMs: 4400, groupGapMs: 1550 },
   };
   return {
     wave, room: sectorRoom, loadout: close ? ACTION_MELEE_LOADOUT : ACTION_MIXED_LOADOUT,

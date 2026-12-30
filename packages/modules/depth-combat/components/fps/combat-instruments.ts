@@ -275,7 +275,8 @@ function drawBladeEye(
   const shape = enemy ? shapes.edge : blocked ? shapes.stop : shapes.eye;
   c.lineWidth = neutral ? 1.6 : 2.6;
   c.stroke(shape);
-  c.fillStyle = enemy ? '#ffda70' : blocked ? '#ff8c43' : '#dde7df';
+  c.fillStyle = preview.duel?.zone === 'haft' ? '#ed9951' : preview.duel?.counter ? '#73f1e1'
+    : preview.duel?.zone === 'edge' ? '#fff2d6' : enemy ? '#ffda70' : blocked ? '#ff8c43' : '#dde7df';
   c.fill(shape, 'evenodd');
   if (!neutral) {
     c.fillStyle = enemy ? '#fffcee' : '#ffc187';
@@ -297,8 +298,8 @@ export function drawMeleeSight(
   width: number,
   height: number,
   aim?: MeleeAim,
+  preview = engine.meleePreview(aim),
 ) {
-  const preview = engine.meleePreview(aim);
   if (engine.meleeFeatures.preciseKnifeAim) return drawBladeEye(c, engine, width, height, preview);
   const { action, targets, obstacles, ready } = preview;
   const stab = action.coneHalfAngleDeg < 10;

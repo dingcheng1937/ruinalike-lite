@@ -153,6 +153,23 @@ function actionHint(input: VisorHudRenderInput): [string, string] | undefined {
   }
 }
 
+// In the duel only the knife can pick a limb. Keep the reticle and the
+// original equipment strip on the same contact prediction as the engine.
+export function duelReadout({ engine: a, melee }: VisorHudRenderInput) {
+  if (!a.meleeDuel || !melee || a.recoveringMelee || a.playerAction.isSwitching || a.tactical?.guardHeld) return;
+  const { duel, part } = melee;
+  if (!duel) return;
+  if (duel.zone === 'haft') return '过近 · 斧柄';
+  if (duel.counter && melee.ready) return '反击';
+  if (duel.zone === 'edge') return '斧刃';
+  if (duel.tool === 'pipe') return '削势';
+  if (duel.tool === 'fist') return '拳击';
+  if (duel.tool === 'axe') return '斧劈';
+  if (part === 'head') return '头部 · 高伤';
+  if (part === 'legs') return '腿部 · 减速';
+  if (part === 'hand' && duel.interrupt && melee.ready) return '持械手 · 打断';
+}
+
 function focus(c: Ink, input: VisorHudRenderInput, w: number) {
   const { hoveredTarget: target, engine: a } = input;
   if (target && !a.interaction && !a.grabbedByUid) {
@@ -163,7 +180,7 @@ function focus(c: Ink, input: VisorHudRenderInput, w: number) {
     plate(c,0,0,310,78,slate,'#9eb2a8');
     text(c,enemy.spec.name,14,23,22);
     text(c,enemy.distance.toFixed(1) + ' m',94,23,18,'#c3d6d0');
-    text(c, labels[part] + (advice ? ' · ' + advice : ''),295,23,22,gold,'right',134);
+    text(c, duelReadout(input) ?? labels[part] + (advice ? ' · ' + advice : ''),295,23,22,gold,'right',134);
     meter(c,14,45,182,12,enemy.hp/enemy.spec.maxHp,'#f47651');
     meter(c,14,61,182,6,enemy.stance/enemy.spec.maxStance,gold);
     text(c, Math.ceil(enemy.hp)+'/'+enemy.spec.maxHp,295,54,20,paper,'right');

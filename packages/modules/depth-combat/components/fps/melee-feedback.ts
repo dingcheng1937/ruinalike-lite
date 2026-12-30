@@ -27,7 +27,7 @@ export class MeleeFeedback {
   readonly fragments: (StrikeMark & { angle: number })[] = [];
 
   contact(events: readonly ArenaEvent[], reduced: boolean,
-    enemies: readonly Pick<ArenaEnemy, 'uid' | 'recentHitPart'>[] = [], swing?: TrialSwing) {
+    enemies: readonly (Pick<ArenaEnemy, 'uid' | 'recentHitPart'> & { chargeMs?: number })[] = [], swing?: TrialSwing) {
     for (const ev of events) {
       const parry = ev.kind === 'parry' && ev.hitSource !== 'axe';
       const ms = parry ? 110 : ev.meleeStopMs;
@@ -44,11 +44,14 @@ export class MeleeFeedback {
       if (reduced) continue;
       if (!parry) this.weaponMs = Math.max(this.weaponMs, ms);
       if (ev.enemyUid) {
+        const target = enemies.find(e => e.uid === ev.enemyUid);
+        // A light stab can land without stopping the incoming axe. Keep its
+        // tell and glint in sync with the live contact tick.
+        if (ev.duelHit && target?.chargeMs) continue;
         const strikeMs = ev.kind === 'hit' && ev.isQuickKnife ? ms : undefined;
         // Only the primary strike updates recentHitPart. Secondary targets can
         // still carry an old headshot from a previous attack.
-        const headStrike = !!strikeMs && ev === events[0] &&
-          enemies.find(e => e.uid === ev.enemyUid)?.recentHitPart === 'head';
+        const headStrike = !!strikeMs && ev === events[0] && target?.recentHitPart === 'head';
         // Keep contact on the visible pose even if the hit just interrupted a wind-up.
         const frame = swing?.frames.find(l => l.enemy.uid === ev.enemyUid);
         this.reactions.set(ev.enemyUid, { ms, strikeMs, headStrike, frame });

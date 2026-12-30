@@ -1,8 +1,8 @@
 import { slotReadout, type VisorHudRenderInput } from '../../../packages/modules/depth-combat/components/fps/visor-combat-hud.ts';
 import type { ArenaEnemy, ArenaEvent, FpsArenaEngine } from '../../../packages/modules/depth-combat/engine/fps-arena-engine.ts';
-import { FIST, MELEE } from '../../../packages/modules/depth-combat/engine/melee.ts';
+import { MELEE } from '../../../packages/modules/depth-combat/engine/melee.ts';
 import { labels } from '../../../packages/modules/depth-combat/engine/track.ts';
-import { names } from './hud.ts';
+import { duelReadout, names } from './hud.ts';
 
 type Frame = VisorHudRenderInput;
 type Tone = 'warm' | 'cold' | 'danger' | 'muted' | 'plain';
@@ -20,7 +20,7 @@ function distance(a: FpsArenaEngine, enemy: ArenaEnemy) {
 
 export function equipment({ engine: a, aim, melee }: Frame) {
   const fists = a.holstered || (a.activeSlot.kind === 'weapon' && a.activeWeapon.paradigm === 'melee'
-    && (a.unarmed || melee?.action === FIST));
+    && (a.unarmed || melee?.action === a.fistAction));
   const items = a.slots.map((slot, index) => {
     const id = slot.weaponId ?? slot.kind;
     const read = slotReadout(a, slot, aim, 1);
@@ -68,6 +68,7 @@ function meleeSight({ engine: a, hoveredTarget, melee }: Frame) {
   const limited = !swinging && a.stamina < cost;
   return {
     state, cost, limited, ready: ready && !a.playerAction.isSwitching && !a.playerAction.isReloading,
+    zone: melee.duel?.zone, counter: melee.duel?.counter,
     left: sides.some(t => t.angle < 0), right: sides.some(t => t.angle > 0),
     progress: charge?.progress ?? (swinging ? a.meleeReturnProgress : undefined),
     charging: !!charge,
@@ -90,6 +91,7 @@ function targetInfo(input: Frame, shoot: boolean) {
   const advice = interrupt ? '打断' : !inRange ? '' : part === 'head' ? '高伤' : part === 'legs' ? '减速' : '';
   return {
     name: enemy.spec.name, metres, band: distanceBand(metres), part: labels[part], advice, interrupt,
+    contact: duelReadout(input),
     hp: Math.max(0, Math.ceil(enemy.hp)), maxHp: enemy.spec.maxHp, stance: enemy.stance / enemy.spec.maxStance,
   };
 }
@@ -134,6 +136,8 @@ function action(input: Frame, shoot: boolean, sight: ReturnType<typeof meleeSigh
     if (sight?.state === 'solid') return { label: prefix + ' · 受阻', tone: 'danger' };
     if (sight?.state === 'outside') return { label: prefix + ' · 够不着', tone: 'muted' };
     if (sight?.state === 'empty') return { label: prefix + ' · 未对准', tone: 'muted' };
+    if (sight?.zone === 'haft') return { label: '过近 · 斧柄推击', tone: 'warm' };
+    if (sight?.counter) return { label: '反击 · 松开右键', tone: 'cold' };
     return { label: prefix + ' · 松开右键', tone: 'warm' };
   }
   if (sight?.limited && sight.state !== 'empty') return { label: '体力不足 · 需 ' + sight.cost, tone: 'danger' };
@@ -158,9 +162,9 @@ export class SectorFeedback {
       if (hits.length) {
         const total = hits.reduce((sum, hit) => sum + (hit.dmg ?? 0), 0);
         const heavy = a.playerAction.active?.swingKind === 'thrust';
-        const label = hits.length > 1 ? '扫中 ' + hits.length + ' 人' : hits[0].part === 'head'
-          ? '命中头部' : heavy ? '重击命中' : '命中';
-        remember(label + '  −' + total, 'warm');
+        const label = hits[0].duelHit?.title ?? (hits.length > 1 ? '扫中 ' + hits.length + ' 人' : hits[0].part === 'head'
+          ? '命中头部' : heavy ? '重击命中' : '命中');
+        remember(label + '  −' + total, hits[0].duelHit?.counter ? 'cold' : 'warm');
       } else if (solid) remember(solid.material === 'wall' ? '触墙' : '击中木箱', 'muted');
       else remember(events.some(e => e.meleeMiss === 'just-short') ? '挥空 · 差一点' : '挥空', 'muted', 440);
     }

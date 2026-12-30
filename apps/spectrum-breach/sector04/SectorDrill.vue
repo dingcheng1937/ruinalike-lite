@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef } from 'vue';
 import SpectrumRunView from '../../../packages/modules/depth-combat/components/fps/SpectrumRunView.vue';
-import { encounters, sectorEncounter, type EncounterId } from './encounters';
+import { encounters, isMeleeEncounter, sectorEncounter, type EncounterId } from './encounters';
 import { loadSectorArt } from './art';
 import cover from './art/gate.webp?url';
 
@@ -13,7 +13,7 @@ const encounter = ref<EncounterId>(Object.hasOwn(encounters, initial) ? initial 
 const art = shallowRef<Awaited<ReturnType<typeof loadSectorArt>>>();
 const presentation = computed(() => art.value && { ...art.value, ...sectorEncounter(encounter.value) });
 const failed = ref(false);
-const close = computed(() => encounter.value === 'infected' || encounter.value === 'hunter');
+const close = computed(() => isMeleeEncounter(encounter.value));
 
 function layoutUrl() {
   const url = new URL(location.href);
@@ -72,7 +72,8 @@ onMounted(load);
                   <dd>{{ close ? '轻击 / 按住蓄力，松开重击' : '换武器或选药　V 徒手' }}</dd></div>
                 <div><dt>空格</dt><dd>格挡　精防后按 F 反踢</dd></div>
                 <div><dt>WASD</dt><dd>移动　Shift 闪避　E 蹲下</dd></div>
-                <div v-if="close"><dt>数字键</dt><dd>换武器或选药　V 徒手</dd></div>
+                <div v-if="encounter === 'duel'"><dt>近战换装</dt><dd>1 刀　2 钢管　3 短斧　V 徒手</dd></div>
+                <div v-else-if="close"><dt>数字键</dt><dd>换武器或选药　V 徒手</dd></div>
               </dl>
             </template>
             <template v-else>
@@ -81,7 +82,8 @@ onMounted(load);
                 <div><dt>击倒</dt><dd>{{ combat.enemies.length - combat.livingEnemies.length }} / {{ combat.enemies.length }}</dd></div>
                 <div><dt>剩余生命</dt><dd>{{ Math.max(0, Math.ceil(combat.hp)) }}</dd></div>
                 <div><dt>精防 / 格挡</dt><dd>{{ combat.stats.parries }} / {{ combat.stats.blocks }}</dd></div>
-                <div><dt>打断 / 爆头</dt><dd>{{ combat.stats.interrupts }} / {{ combat.stats.headshots }}</dd></div>
+                <div v-if="encounter === 'duel'"><dt>打断 / 反击</dt><dd>{{ combat.stats.interrupts }} / {{ combat.stats.counterHits }}</dd></div>
+                <div v-else><dt>打断 / 爆头</dt><dd>{{ combat.stats.interrupts }} / {{ combat.stats.headshots }}</dd></div>
               </dl>
             </template>
             <footer>

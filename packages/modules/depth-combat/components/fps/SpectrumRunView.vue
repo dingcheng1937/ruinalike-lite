@@ -1199,11 +1199,12 @@ function handleUnifiedMeleeSettled(
   action: ActivePlayerAction,
   events: ArenaEvent[],
   sample?: ReturnType<typeof stabAim>,
+  contactFrames?: ReturnType<typeof computeWorldEnemies>,
 ): void {
   if (!events.length) return;
   const mode: 'light' | 'thrust' = action.swingKind === 'thrust' ? 'thrust' : 'light';
   const punching = action.toolKind === 'fist';
-  const frames = c.meleeFeatures.preciseKnifeAim ? computeWorldEnemies(c, !juice.sway) : undefined;
+  const frames = contactFrames ?? (c.meleeFeatures.preciseKnifeAim ? computeWorldEnemies(c, !juice.sway) : undefined);
   const swing: TrialSwing | undefined = frames
     ? { tool: punching ? 'fist' : c.meleeSpec.kind, heavy: mode === 'thrust', frames }
     : undefined;
@@ -1784,6 +1785,7 @@ function tickFrame(now: number): void {
       const stepFrameMs = locked ? frameDt * 1000 : rawDt * 1000;
       const heldByBefore = c.grabbedByUid;
       let lookConsumed = false;
+      let contactFrames: ReturnType<typeof computeWorldEnemies> | undefined;
       const frameRes = c.advanceFrame(stepFrameMs, {
         onBeforeTick: (_tick, dt) => {
           const curW = c.activeWeapon;
@@ -1984,10 +1986,13 @@ function tickFrame(now: number): void {
         },
         sampleMeleeAim: () => {
           const frames = c.meleeFeatures.preciseKnifeAim ? computeWorldEnemies(c, true) : undefined;
+          // Hold the frame that was actually sampled, before knockback or a pose change.
+          if (c.meleeDuel) contactFrames = frames;
           return frames ? stabAim(c, frames) : undefined;
         },
         onMeleeStrikeSettled: (action, evs, sample) => {
-          handleUnifiedMeleeSettled(c, action, evs, sample);
+          handleUnifiedMeleeSettled(c, action, evs, sample, contactFrames);
+          contactFrames = undefined;
         },
         onReloadCompleted: () => {
           aim.reloading = false;
@@ -3209,8 +3214,10 @@ onMounted(() => {
                 return { x: rect.left + sp.x, y: rect.top + sp.y };
               },
               ...(realtime && { realtime: true, flightMs: c.incomingAxes.map(axe => axe.durationMs) }),
+              ...(c.meleeDuel && { duel: true }),
               enemies: c.livingEnemies.map((e) => ({
                 uid: e.uid,
+                ...(c.meleeDuel && { whiffOpen: !!e.whiffOpen, slowMs: e.slowMs, actionId: e.attackActionId }),
                 ...(realtime && { id: e.spec.id, pose: layouts.get(e.uid)?.pose, restMs: e.restMs }),
                 limbHits: e.limbHits,
                 ranged: e.spec.ranged,

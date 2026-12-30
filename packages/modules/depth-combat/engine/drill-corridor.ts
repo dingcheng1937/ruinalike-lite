@@ -222,9 +222,9 @@ export class DrillCorridor extends CorridorMovement {
     this.boxes = this.bays.filter((b) => this.solid(b));
   }
 
-  advance(player: TacticalPlayer, dt: number, nearest = Infinity) {
+  advance(player: TacticalPlayer, dt: number, nearest = Infinity, clearance = 1.55) {
     const { x, z } = this;
-    this.forwardLimit = z + Math.max(0, nearest - 1.55);
+    this.forwardLimit = z + Math.max(0, nearest - clearance);
     this.allowSlide = !player.crouching;
     const forward = (this.dodging || this.direction) === 'KeyW';
     this.step(dt);

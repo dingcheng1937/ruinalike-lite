@@ -15,6 +15,7 @@ import { checkMetaProfile } from './spectrum-profile.mjs';
 import { checkPrologue } from './spectrum-prologue.mjs';
 import { checkSector04 } from './spectrum-sector04.mjs';
 import { checkSectorHud } from './sector04-hud.mjs';
+import { checkSectorDuel } from './sector04-duel.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const isProduction = process.argv.includes('--production');
@@ -109,6 +110,7 @@ try {
   if (!prologueOnly) {
     await checkSector04(browser, url, runDir);
     await checkSectorHud(browser, url, runDir);
+    await checkSectorDuel(browser, url, runDir);
     console.log(`PASS sector04 (${isProduction ? 'prod' : 'dev'}), artifacts -> ${runDir}`);
   }
   if (!sectorOnly) {

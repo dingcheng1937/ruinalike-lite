@@ -183,6 +183,7 @@ export class TacticalFocusController {
     let aggPart: Part | undefined;
     let aggRefund = false;
     let stopped: boolean | undefined;
+    let duelHit: ArenaEvent['duelHit'];
 
     for (const ev of events) {
       if (this.seenEvents.has(ev)) continue;
@@ -244,6 +245,7 @@ export class TacticalFocusController {
           }),
         );
       } else if (ev.kind === 'hit') {
+        duelHit ??= ev.duelHit;
         aggHitCount++;
         aggHitDmg += ev.dmg ?? 0;
         if (ev.isCrit || ev.part === 'head' || ev.part === 'weak') aggCrit = true;
@@ -260,7 +262,12 @@ export class TacticalFocusController {
       const multiTag = aggHitCount > 1 ? ` ×${aggHitCount}` : '';
       const synTag = aggRefund ? ' · 星标联动' : '';
       const focusTag = gain > 0 ? ` · 专注 +${gain}` : '';
-      if (stopped) {
+      if (duelHit) {
+        added.push(this.pushCallout({
+          simTimeMs, category: aggCrit ? 'crit' : 'limb', title: duelHit.title,
+          detail: `${partLabel} -${aggHitDmg}`, accent: '#ffbf50', part: aggPart, dmg: aggHitDmg,
+        }));
+      } else if (stopped) {
         added.push(this.pushCallout({
           simTimeMs, category: 'limb', title: '打断', detail: `${partLabel} -${aggHitDmg}`,
           accent: '#ffbf50', part: aggPart, dmg: aggHitDmg,
