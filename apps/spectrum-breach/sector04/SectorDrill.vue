@@ -6,12 +6,21 @@ import { loadSectorArt } from './art';
 import cover from './art/gate.webp?url';
 
 defineEmits<{ exit: [] }>();
-const initial = new URLSearchParams(location.search).get('foe') ?? '';
+const params = new URLSearchParams(location.search);
+const initial = params.get('foe') ?? '';
+const split = params.get('hud') === 'split';
 const encounter = ref<EncounterId>(Object.hasOwn(encounters, initial) ? initial as EncounterId : 'mixed');
 const art = shallowRef<Awaited<ReturnType<typeof loadSectorArt>>>();
 const presentation = computed(() => art.value && { ...art.value, ...sectorEncounter(encounter.value) });
 const failed = ref(false);
 const close = computed(() => encounter.value === 'infected' || encounter.value === 'hunter');
+
+function layoutUrl() {
+  const url = new URL(location.href);
+  if (split) url.searchParams.delete('hud');
+  else url.searchParams.set('hud', 'split');
+  return url.href;
+}
 
 function select(id: EncounterId) {
   encounter.value = id;
@@ -24,7 +33,7 @@ function select(id: EncounterId) {
 async function load() {
   failed.value = false;
   try {
-    art.value = await loadSectorArt();
+    art.value = await loadSectorArt(split);
   } catch {
     failed.value = true;
   }
@@ -84,7 +93,12 @@ onMounted(load);
               <button v-if="result" class="back" type="button" @click="retry">重选遭遇</button>
               <button v-else class="back" type="button" @click="$emit('exit')">返回菜单</button>
             </footer>
-            <small v-if="!result">T 重开　·　Q 回正　·　Esc 释放鼠标</small>
+            <small v-if="!result">
+              T 重开　·　Q 回正　·　Esc 释放鼠标
+              <a class="layout" :href="layoutUrl()" data-testid="sector-hud">
+                {{ split ? '切回整排 HUD' : '试用双翼 HUD' }}
+              </a>
+            </small>
           </section>
         </div>
       </template>
@@ -155,6 +169,8 @@ footer { display: flex; align-items: center; gap: 1em; }
 .enter svg { width: 1.8em; stroke: currentColor; stroke-width: 3; fill: none; }
 .back { font-size: .9em; color: #c9d6d2; padding: .8em; }
 small { display: block; font-size: .8em; color: #adc3c2; margin-top: 1.4em; }
+.layout { display: inline-block; margin-left: 1.4em; color: var(--gold); text-underline-offset: .25em; }
+.layout:hover, .layout:focus-visible { color: #fff2cf; }
 @keyframes settle { from {opacity: 0} to {opacity: 1} }
 @media (max-aspect-ratio: 7/5) {
   .brief { background-position: 44% center; background-image: linear-gradient(90deg,#041217f5,#041217c0 48%,#04121714 100%),var(--poster); }

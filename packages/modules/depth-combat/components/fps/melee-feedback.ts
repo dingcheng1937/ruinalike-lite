@@ -101,25 +101,38 @@ function noise(phase: number) {
 
 export class ImpactCamera {
   trauma = 0;
-  private jolt?: { time: number; force: number; side: number; drop: number };
+  private jolt?: { time: number; force: number; side: number; drop: number; directional?: boolean; guard?: boolean };
 
   reset() {
     this.trauma = 0;
     this.jolt = undefined;
   }
 
-  contact(events: readonly ArenaEvent[], swing?: TrialSwing) {
+  contact(events: readonly ArenaEvent[], swing?: TrialSwing, directional = false) {
     if (swing && events.some(e => e.meleeStopMs)) {
       // One impulse per swing, regardless of the number of bodies or crates.
       const solid = !events.some(e => e.enemyUid);
       const { tool, heavy } = swing;
       const force = solid ? .5 : tool === 'fist' ? .32 : tool === 'knife' ? .62 : tool === 'pipe' ? .82 : 1;
       this.jolt = {
-        time: 0, force: force * (heavy ? 1.26 : 1),
+        time: 0, force: force * (heavy ? 1.26 : 1), directional,
         side: (solid ? -1 : 1) * (tool === 'knife' ? .52 : -1),
         drop: tool === 'pipe' ? .24 : tool === 'axe' ? 1 : -.75,
       };
       this.trauma = Math.max(this.trauma, solid ? .25 : force * .55);
+      return;
+    }
+    if (directional) {
+      // The initial guard request also emits a block event. Recoil requires actual contact.
+      const event = events.find(e => e.kind === 'hurt') ?? events.find(e =>
+        e.enemyUid && (e.kind === 'block' || e.kind === 'parry'));
+      if (event) {
+        const guard = event.kind !== 'hurt';
+        const side = event.laneSide === 'left' ? 1 : event.laneSide === 'right' ? -1 : 0;
+        this.jolt = { directional, guard, time: 0, side: guard ? 0 : side, drop: guard ? .38 : -.85,
+          force: guard ? .6 : event.hitSource === 'heavy' ? 1.4 : 1 };
+        this.trauma = guard ? .32 : .65;
+      }
       return;
     }
     let impulse = 0;
@@ -148,14 +161,16 @@ export class ImpactCamera {
     const phase = nowMs * 0.019;
     const jolt = this.jolt;
     if (!jolt && !k) return { yaw: 0, pitch: 0, roll: 0 };
-    const t = jolt ? Math.min(1, (jolt.time += dt) / .16) : 1;
+    const t = jolt ? Math.min(1, (jolt.time += dt) / (jolt.guard ? .085 : .16)) : 1;
+    if (jolt?.directional && t >= 1) this.reset();
     if (t >= 1) this.jolt = undefined;
     const pulse = jolt ? jolt.force * Math.sin(3 * Math.PI * t) * (1 - t) ** 2 * strength : 0;
     const side = pulse * (jolt?.side ?? 0);
+    const shake = jolt?.directional ? 0 : k;
     return {
-      yaw: k * noise(phase) * 2.3 + side * 2.4,
-      pitch: k * noise(phase + 34) * 2.8 + pulse * (jolt?.drop ?? 0) * 2.3,
-      roll: k * noise(phase + 68) * camera.maxRollDeg + side * 1.25,
+      yaw: shake * noise(phase) * 2.3 + side * 2.4,
+      pitch: shake * noise(phase + 34) * 2.8 + pulse * (jolt?.drop ?? 0) * 2.3,
+      roll: shake * noise(phase + 68) * camera.maxRollDeg + side * 1.25,
     };
   }
 }

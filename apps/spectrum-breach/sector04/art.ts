@@ -10,6 +10,7 @@ import extras from './art/special.webp?url';
 import steps from './art/steps.webp?url';
 import icons from './art/icons.webp?url';
 import { sectorHud } from './hud';
+import { splitHud } from './split-hud';
 
 const surfaces: DrillPresentation['surfaces'] = {
   fog: [5, 24, 29],
@@ -40,7 +41,7 @@ const surfaces: DrillPresentation['surfaces'] = {
   },
 };
 
-export async function loadSectorArt() {
+export async function loadSectorArt(split = false) {
   const background = new Image();
   background.src = wall;
   const special = new Image();
@@ -76,5 +77,5 @@ export async function loadSectorArt() {
       bank.cels.set(pose, readCel(id, motion, mark, pose, 430 / 407));
     }
   }
-  return { sprites, textures: { wall: background }, surfaces, visorHud: sectorHud(belt) };
+  return { sprites, textures: { wall: background }, surfaces, visorHud: split ? splitHud(belt) : sectorHud(belt) };
 }

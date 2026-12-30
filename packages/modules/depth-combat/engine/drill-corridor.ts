@@ -114,10 +114,14 @@ export class DrillCorridor extends CorridorMovement {
     return hit && { box: hit, fraction: first };
   }
 
+  withinFinishReach(e: ArenaEnemy) {
+    return Math.hypot((e.lanePosition ?? 0) - this.x, e.distance) <= 1.9;
+  }
+
   frontTarget(e: ArenaEnemy, others: ArenaEnemy[]) {
     const dx = (e.lanePosition ?? 0) - this.x;
     return (
-      Math.hypot(dx, e.distance) <= 1.9 &&
+      this.withinFinishReach(e) &&
       Math.abs(dx) <= 0.6 &&
       Math.abs((Math.atan2(dx, e.distance) * 180) / Math.PI - this.yaw) <= 28 &&
       this.reachable(e) &&

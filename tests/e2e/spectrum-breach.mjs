@@ -14,6 +14,7 @@ import { playThreeBattles } from './spectrum-victory.mjs';
 import { checkMetaProfile } from './spectrum-profile.mjs';
 import { checkPrologue } from './spectrum-prologue.mjs';
 import { checkSector04 } from './spectrum-sector04.mjs';
+import { checkSectorHud } from './sector04-hud.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const isProduction = process.argv.includes('--production');
@@ -107,6 +108,7 @@ try {
   const prologueOnly = process.argv.includes('--prologue-only');
   if (!prologueOnly) {
     await checkSector04(browser, url, runDir);
+    await checkSectorHud(browser, url, runDir);
     console.log(`PASS sector04 (${isProduction ? 'prod' : 'dev'}), artifacts -> ${runDir}`);
   }
   if (!sectorOnly) {

@@ -23,6 +23,8 @@ import {
 import {
   drawTacticalVisorHud,
   type VisorHoveredTarget,
+  type VisorHudRenderer,
+  type VisorHudRenderInput,
   type VisorSwitchNotice,
 } from './visor-combat-hud';
 import { axePoint } from '../../engine/drill-corridor';
@@ -139,7 +141,8 @@ export interface FpsEventFeedbackOptions {
 }
 
 export interface FpsRenderCanvasContext {
-  visorHud?: typeof drawTacticalVisorHud;
+  visorHud?: VisorHudRenderer;
+  worldImpact?: { yaw: number; pitch: number; roll: number };
   defenseResult?: string;
   worldHeight?: number;
   restX?: number;
@@ -914,7 +917,8 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
         down: !engine.tactical && e.downMs > 0,
         unknown: !e.revealed,
         legStagger: engine.tactical ? 0 : e.legStagger,
-        fogAmount: enemyFog,
+        fogAmount: ctx.visorHud?.integratedSight
+          ? enemyFog * Math.min(1, Math.max(0, (e.visualDistance - 2.5) / 2)) : enemyFog,
         fogColor: ctx.paperFog ?? atmSpec.fogColorCss,
         shieldActive: !engine.tactical && e.shieldHp > 0 && engine.blindMs <= 0,
         regenerating:
@@ -951,7 +955,11 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
       const point = held?.frame && wound.origin ? wound.origin
         : partPosition({ ...l, ...pose }, spriteBank, e.recentHitPart ?? 'body');
       if (!ctx.drillView?.covers(point.x, point.y, e.visualDistance)) {
-        drawStrikeMark(spriteCtx, wound, point.x, point.y, Math.min(1.35, l.height / 465), !!ctx.reducedMotion);
+        const size = Math.min(1.35, l.height / 465);
+        drawStrikeMark(spriteCtx, wound, point.x, point.y, size, !!ctx.reducedMotion);
+        if (ctx.visorHud?.directionalImpact && !ctx.reducedMotion && wound.age < 45) {
+          drawContactInk(spriteCtx, 'strike', 1 - wound.age / 45, point.x, point.y, (wound.heavy ? 90 : 57) * size);
+        }
       }
     } else if (stroke) {
       const atHead = stroke.kind === 'finish' || (stroke.kind === 'strike' && held?.headStrike);
@@ -1177,11 +1185,11 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
           screenAim,
           kind: ctx.fists || engine.unarmed ? 'unarmed' : engine.meleeSpec.kind,
           guarding: !!engine.tactical?.guardHeld,
-          charge: ctx.knifeThrustProgress ?? 0,
+          charge: ctx.visorHud?.integratedSight ? 0 : ctx.knifeThrustProgress ?? 0,
           remaining: ctx.meleePose?.remaining ?? 0,
           heavy: !!ctx.meleePose?.heavy,
           actionPhase: ctx.meleePose?.actionPhase,
-          phaseProgress: ctx.meleePose?.phaseProgress,
+          phaseProgress: ctx.visorHud?.integratedSight ? 0 : ctx.meleePose?.phaseProgress,
           impact,
           reducedMotion: !!ctx.reducedMotion,
           now,
@@ -1349,6 +1357,19 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
     if (spriteCtx !== overlayCtx && ctx.worldSpriteCanvas) {
       overlayCtx.save();
       overlayCtx.imageSmoothingEnabled = renderStyle !== 'ps1_retro';
+      // Apply recoil when composing the world, before the crisp screen-space pass.
+      // Leave the sight, health and slot keys fixed, including at ultrawide aspect ratios.
+      const kick = ctx.worldImpact;
+      if (kick && (kick.yaw || kick.pitch || kick.roll) && width && height) {
+        const angle = kick.roll * Math.PI / 180;
+        const x = kick.yaw * height * .005, y = kick.pitch * height * .006;
+        const bleed = Math.abs(Math.sin(angle)) * Math.max(width / height, height / width)
+          + 2 * Math.hypot(x, y) / Math.min(width, height);
+        overlayCtx.translate(width / 2 + x, height / 2 + y);
+        overlayCtx.rotate(angle);
+        overlayCtx.scale(1 + bleed, 1 + bleed);
+        overlayCtx.translate(-width / 2, -height / 2);
+      }
       overlayCtx.drawImage(ctx.worldSpriteCanvas, 0, 0, width, height);
       const pivot = wrist?.conditionPivot;
       if (pivot && wrist) {
@@ -1504,10 +1525,12 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
         impact.kind, impact.source, impact.side, impact.timer / .32, axeImg);
       drawContactCue(overlayCtx, width, height, impact);
     }
+    let melee: VisorHudRenderInput['melee'];
     if (engine.corridor && w.paradigm === 'melee' && engine.activeSlot.kind === 'weapon') {
       const sample = engine.preciseStab
         ? sampleStab(engine, spriteBank, worldAim, { layouts, reactions: ctx.reactions }) : undefined;
-      drawMeleeSight(overlayCtx, engine, width, height, sample);
+      if (isVisor && ctx.visorHud?.integratedSight) melee = engine.meleePreview(sample, true);
+      else drawMeleeSight(overlayCtx, engine, width, height, sample);
     } else if (isVisor && (ctx.showReticle || (ctx.firearm && ctx.firearm.ready)) && !inScope) {
       const pool = engine.activeAmmo;
       drawDynamicReticle(overlayCtx, w, aim, screenAim, juice, {
@@ -1626,6 +1649,8 @@ export function renderFpsCombatCanvas(ctx: FpsRenderCanvasContext): { x: number;
         now,
       });
       (ctx.visorHud ?? drawTacticalVisorHud)(overlayCtx, {
+        melee,
+        weaponRaised: ctx.showReticle,
         defenseResult: ctx.defenseResult,
         engine,
         weapon: w,

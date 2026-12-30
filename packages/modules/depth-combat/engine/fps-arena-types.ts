@@ -250,6 +250,8 @@ export interface ArenaEvent {
   isQuickKnife?: boolean;
   meleeStopMs?: number;
   meleeObstacle?: { material: 'wood' | 'wall'; angle: number };
+  /** Contact-frame outcomes only. Other safe events (e.g. invulnerability) are unrelated. */
+  meleeMiss?: 'just-short' | 'enemy-whiff';
   aoeKnockback?: boolean;
   isProneFinish?: boolean;
   survivedFinish?: boolean;

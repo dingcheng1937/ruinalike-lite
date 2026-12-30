@@ -13,7 +13,7 @@ export type DrillPresentation = {
   textures: TacticalCorridorTextures;
   surfaces: SurfaceTheme;
   sprites: SpriteAssetBank;
-  visorHud?: typeof import('./visor-combat-hud').drawTacticalVisorHud;
+  visorHud?: import('./visor-combat-hud').VisorHudRenderer;
 } & (
   | { preset: FpsRunPresetId; loadout?: never; firstWeapon?: never }
   | { loadout: ReadonlyArray<readonly [string, number, number, number?]>; firstWeapon: string }

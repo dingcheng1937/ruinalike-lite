@@ -236,7 +236,10 @@ function exitToTitle(): void {
   if (drill.value || url.searchParams.has('kit') || url.searchParams.has('demo') || url.searchParams.has('demos')) {
     drill.value = false;
     if (url.searchParams.get('drill') === 'ink') url.searchParams.delete('res');
-    if (url.searchParams.get('drill') === 'sector04') url.searchParams.delete('foe');
+    if (url.searchParams.get('drill') === 'sector04') {
+      url.searchParams.delete('hud');
+      url.searchParams.delete('foe');
+    }
     url.searchParams.delete('drill');
     url.searchParams.delete('kit');
     url.searchParams.delete('demo');

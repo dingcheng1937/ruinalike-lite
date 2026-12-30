@@ -475,7 +475,7 @@ export class FpsArenaEngine {
     return relativeSide(dx * Math.cos(yaw) - depth * Math.sin(yaw));
   }
 
-  private getEnemyLaneSide(uid?: string): 'left' | 'center' | 'right' {
+  getEnemyLaneSide(uid?: string): 'left' | 'center' | 'right' {
     if (this.tactical) {
       const enemy = this.enemies.find((foe) => foe.uid === uid);
       return enemy ? this.attackSide(enemy.lanePosition ?? this.tactical.position, enemy.distance) : 'center';
@@ -1634,7 +1634,7 @@ export class FpsArenaEngine {
         : base;
     const weak = action === FIST;
     const staminaCost = act.staminaPaid ?? (weak ? MELEE.fist : this.attackCost.light);
-    const { targets, box, obstacles } = this.sweep(action, aim);
+    const { targets, box, obstacles, justShort } = this.sweep(action, aim);
     const precise = this.preciseStab;
     const point = precise ? aim?.hit : undefined;
     if (targets.length && !weak) this.corridor?.openFiringLane(mode, act.recoveryTotalMs);
@@ -1707,6 +1707,7 @@ export class FpsArenaEngine {
       events.push({
         kind: 'safe',
         label: weak ? '挥空' : mode === 'thrust' ? '空刺' : '挥刀',
+        ...(justShort && this.realtime ? { meleeMiss: 'just-short' as const } : {}),
         color: '#cbd5e1',
         isQuickKnife: true,
         sfx: mode === 'thrust' ? 'stab' : 'slash',
@@ -2089,16 +2090,18 @@ export class FpsArenaEngine {
   }
 
   // Preview and impact query the same geometry, without consuming stamina or RNG.
-  meleePreview(aim?: MeleeAim) {
+  meleePreview(aim?: MeleeAim, includeWindup = false) {
     const charge = this.meleeCharge;
-    const action = this.meleeAction(charge ? 'thrust' : 'light');
+    const swing = includeWindup && this.isUnified && this.playerAction.phase === 'windup'
+      ? this.playerAction.active : undefined;
+    const action = this.meleeAction(charge || swing?.swingKind === 'thrust' ? 'thrust' : 'light');
     const sweep = this.sweep(action, aim);
-    const cost = action === FIST ? MELEE.fist : charge?.cost ?? this.attackCost.light;
+    const cost = swing?.staminaPaid ?? (action === FIST ? MELEE.fist : charge?.cost ?? this.attackCost.light);
     const ready = (!this.meleeFeatures.preciseKnifeAim || (!this.paused && !this.outcome)) && !this.interaction && !this.grabbedByUid &&
       this.knife >= action.hitCost && !this.recoveringMelee && !this.tactical?.guardHeld && this.stamina >= cost &&
       (!charge || charge.ready);
     const part = this.preciseStab && sweep.targets.length ? aim?.hit?.part : undefined;
-    return { action, ready, part, ...sweep };
+    return { action, ready, cost, part, ...sweep };
   }
   get recoveringMelee() {
     return this.isUnified ? this.playerAction.isRecoveringMelee : this.elapsedMs < this.meleeReadyMs;
@@ -4330,7 +4333,8 @@ export class FpsArenaEngine {
       this.stats.safeAvoids++;
       foe.recoveryMs = 520;
       foe.aiState = 'recovery';
-      return { kind: 'safe', label: '挥空 · 可反击', enemyUid: foe.uid, color: '#a7e6d4' };
+      return { kind: 'safe', label: '挥空 · 可反击', enemyUid: foe.uid, color: '#a7e6d4',
+        ...(this.realtime ? { meleeMiss: 'enemy-whiff' as const } : {}) };
     }
     const avoided = this.resolveTacticalAvoidance(attack, foe.uid);
     if (avoided) {

@@ -1,6 +1,6 @@
-import { slotReadout, type VisorHudRenderInput } from '../../../packages/modules/depth-combat/components/fps/visor-combat-hud';
-import { MELEE } from '../../../packages/modules/depth-combat/engine/melee';
-import { labels } from '../../../packages/modules/depth-combat/engine/track';
+import { slotReadout, type VisorHudRenderInput } from '../../../packages/modules/depth-combat/components/fps/visor-combat-hud.ts';
+import { MELEE } from '../../../packages/modules/depth-combat/engine/melee.ts';
+import { labels } from '../../../packages/modules/depth-combat/engine/track.ts';
 
 type Ink = CanvasRenderingContext2D;
 const paper = '#fff0d3';
@@ -10,13 +10,13 @@ const red = '#ff7863';
 const ink = '#08161b';
 const slate = '#09181df5';
 const edge = '#d5c8a9';
-const names: Record<string, string> = {
+export const names: Record<string, string> = {
   sls_pistol: '手枪', crossbow: '简易弩', bow: '木弓', combat_knife: '战术刀', steel_pipe: '钢管',
   hand_axe: '短斧', heal: '草药', unarmed: '徒手',
 };
 const iconIndex = ['sls_pistol', 'crossbow', 'bow', 'combat_knife', 'hand_axe', 'steel_pipe', 'heal', 'unarmed', 'guard'];
 
-function sprite(c: Ink, sheet: HTMLImageElement, id: string, x: number, y: number, w: number, h: number) {
+export function sprite(c: Ink, sheet: HTMLImageElement, id: string, x: number, y: number, w: number, h: number) {
   const index = iconIndex.indexOf(id);
   if (index < 0) return;
   const sw = sheet.naturalWidth / 3, sh = sheet.naturalHeight / 3;
@@ -43,7 +43,7 @@ function plate(c: Ink, x: number, y: number, w: number, h: number, color = slate
   c.stroke();
 }
 
-function text(c: Ink, s: string, x: number, y: number, size: number, color = paper,
+export function text(c: Ink, s: string, x: number, y: number, size: number, color = paper,
   align: CanvasTextAlign = 'left', maxWidth = 460) {
   c.fillStyle = color;
   c.font = '900 ' + size + 'px Arial, "Microsoft YaHei", sans-serif';
@@ -52,7 +52,7 @@ function text(c: Ink, s: string, x: number, y: number, size: number, color = pap
   c.fillText(s, x, y, maxWidth);
 }
 
-function meter(c: Ink, x: number, y: number, w: number, h: number, ratio: number, color: string) {
+export function meter(c: Ink, x: number, y: number, w: number, h: number, ratio: number, color: string) {
   c.fillStyle = '#394240';
   c.fillRect(x,y,w,h);
   c.fillStyle = color;

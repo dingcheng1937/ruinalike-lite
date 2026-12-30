@@ -234,6 +234,7 @@ export function sweepMelee(
   const dx = Math.sin(yaw), dz = Math.cos(yaw);
   const seen = new Set<string>();
   const targets = [];
+  let justShort = false;
   for (const foe of enemies) {
     const x = (foe.lanePosition ?? 0) - (room?.x ?? position);
     const z = foe.distance;
@@ -245,8 +246,15 @@ export function sweepMelee(
     // cone around the *centre* of the body. Reach and solid cover still apply.
     const aligned = aim ? aim.hit?.enemyUid === foe.uid
       : offset * Math.cos(angle) - depth * Math.sin(angle) <= .27 * size;
-    if (!aligned || depth <= 0 || seen.has(foe.uid) || distance > action.reach + .16 * size + 1e-8 ||
-        (room && !room.reachable(foe))) continue;
+    if (!aligned || depth <= 0 || seen.has(foe.uid)) continue;
+    const limit = action.reach + .16 * size;
+    // A near miss must pass the same angle, pixel and cover checks as a hit.
+    // Never extend the actual reach or add a target to the settled swing.
+    if (distance > limit + 1e-8) {
+      if (distance <= limit * 1.1 && (!room || room.reachable(foe))) justShort = true;
+      continue;
+    }
+    if (room && !room.reachable(foe)) continue;
     seen.add(foe.uid);
     targets.push({ foe, distance, offset, angle: Math.atan2(x * dz - z * dx, depth) });
   }
@@ -258,6 +266,7 @@ export function sweepMelee(
   return {
     targets: targets.slice(0, 1 + action.pierceFalloff.length),
     obstacles,
+    justShort: justShort && !targets.length && !obstacles.length,
     box: obstacles.find(hit => hit.box)?.box,
   };
 }

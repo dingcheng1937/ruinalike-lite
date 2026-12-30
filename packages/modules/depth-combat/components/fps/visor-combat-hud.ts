@@ -2,6 +2,7 @@ import {
   attackWindupMs,
   inspectPartRpgIntel,
   type ArenaEnemy,
+  type ArenaEvent,
   type ArenaIncomingAxe,
   type ArenaSlotEntry,
   type FpsArenaEngine,
@@ -52,9 +53,21 @@ export interface VisorHudRenderInput {
   grabWarning?: boolean;
   defenseResult?: string;
   switchNotice?: VisorSwitchNotice;
+  /** The same pixels, geometry and windup as the active strike. No second aim test in the skin. */
+  melee?: ReturnType<FpsArenaEngine['meleePreview']>;
+  weaponRaised?: boolean;
   hoveredTarget?: VisorHoveredTarget;
   hoveredAxe?: { axe: ArenaIncomingAxe; screenPos: { x: number; y: number }; inYellow: boolean };
   hoveredProp?: { kind: 'barrel' | 'electric_box'; screenPos: { x: number; y: number } };
+}
+
+/** Optional extensions for a drill that draws its own sight and transient contact cues. */
+export interface VisorHudRenderer {
+  (c: Ink, input: VisorHudRenderInput): void;
+  integratedSight?: boolean;
+  directionalImpact?: boolean;
+  observe?(engine: FpsArenaEngine, events: readonly ArenaEvent[]): void;
+  snapshot?(): unknown;
 }
 
 interface SlotTheme {

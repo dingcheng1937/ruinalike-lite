@@ -134,6 +134,7 @@ import {
   FPS_WORLD_W,
   computeWorldEnemies,
   computeWorldProps,
+  getAxeWorldState,
   getWorldEnemyCenter,
   hitTestWorldAll,
   sampleStab,
@@ -197,12 +198,17 @@ let weaponSwitchBanner: {
   durationMs: number;
 } | null = null;
 
+function switchClock(): number {
+  // A paused drill must not consume the time available to read the expanded belt.
+  return presentation?.visorHud?.integratedSight ? currentCombat()?.elapsedMs ?? 0 : performance.now();
+}
+
 function announceWeaponSwitch(label: string, hint: string, accent: string): void {
   weaponSwitchBanner = {
     label,
     hint,
     accent,
-    startMs: performance.now(),
+    startMs: switchClock(),
     durationMs: 850,
   };
 }
@@ -658,8 +664,9 @@ function toggleTimelinePanel(): void {
 
 function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: number, fy: number, swing?: TrialSwing): void {
   c.recordRpgEvents(events);
+  presentation?.visorHud?.observe?.(c, events);
   meleeFeedback.contact(events, reducedMotion.matches, c.enemies, swing);
-  if (!reducedMotion.matches) impactCamera.contact(events, swing);
+  if (!reducedMotion.matches) impactCamera.contact(events, swing, presentation?.visorHud?.directionalImpact);
   for (const ev of events) {
     if (ev.enemyUid && (ev.kind === 'parry' || ev.kind === 'block')) {
       const label = c.meleeFeatures.directionalImpact && ev.dmg && c.unarmed ? ev.label : ev.kind === 'parry' ? '精防成功' : '格挡成功';
@@ -2299,7 +2306,8 @@ function tickFrame(now: number): void {
         reducedMotion.matches || rmbDown || weaponRaised(c) || pauseCaseOpen.value);
       const {yaw,pitch,roll} = rotation;
       const margin = c.meleeFeatures.directionalImpact ? Math.min(.09, .018 * Math.abs(yaw) + .012 * Math.abs(pitch) + .034 * Math.abs(roll)) : 0;
-      cv.style.transform = impactCamera.trauma > 0
+      const worldImpact = presentation?.visorHud?.directionalImpact ? rotation : undefined;
+      cv.style.transform = !worldImpact && impactCamera.trauma > 0
         ? (margin ? 'scale(' + (1 + margin) + ') ' : '') +
           'perspective(100vh) rotateX('+pitch+'deg) rotateY('+yaw+'deg) rotateZ('+roll+'deg)'
         : '';
@@ -2314,9 +2322,11 @@ function tickFrame(now: number): void {
       const vp = getViewport();
       const cam = getCam();
       const screenAim = gun.sight;
-      const worldAim = screenToWorld(screenAim.x, screenAim.y, vp, cam);
+      const sightCam = presentation?.visorHud?.integratedSight ? getHitCam(c) : cam;
+      const worldAim = screenToWorld(screenAim.x, screenAim.y, vp, sightCam);
       lastMuzzle = renderFpsCombatCanvas({
         canvas: cv,
+        worldImpact,
         reducedMotion: reducedMotion.matches,
         drillView,
         worldSpriteCanvas,
@@ -2355,7 +2365,7 @@ function tickFrame(now: number): void {
           visorMode.value && weaponSwitchBanner
             ? (() => {
                 const rem =
-                  1 - (performance.now() - weaponSwitchBanner.startMs) / weaponSwitchBanner.durationMs;
+                  1 - (switchClock() - weaponSwitchBanner.startMs) / weaponSwitchBanner.durationMs;
                 if (rem <= 0) {
                   weaponSwitchBanner = null;
                   return undefined;
@@ -3072,6 +3082,7 @@ onMounted(() => {
         postFxActive: Boolean(fpsCanvasEl.value && renderStyle.value !== 'realistic'),
         industrial: drillView?.industrial ?? false,
         visorMode: visorMode.value,
+        visorHud: c && !c.interaction ? presentation?.visorHud?.snapshot?.() : undefined,
         rpgCombatMode: c?.rpgCombatMode ?? false,
         tacticalFocusActive: c?.rpgFocus.active ?? false,
         tacticalFocus: c?.rpgFocus.value ?? 100,
@@ -3191,6 +3202,12 @@ onMounted(() => {
                 };
               }),
               incomingAxes: c.incomingAxes.length,
+              axePoint: () => {
+                if (!rect || !c.incomingAxes[0]) return;
+                const axe = getAxeWorldState(c, c.incomingAxes[0], noSway);
+                const sp = worldToScreen(axe.x, axe.y, vp, cam);
+                return { x: rect.left + sp.x, y: rect.top + sp.y };
+              },
               ...(realtime && { realtime: true, flightMs: c.incomingAxes.map(axe => axe.durationMs) }),
               enemies: c.livingEnemies.map((e) => ({
                 uid: e.uid,
