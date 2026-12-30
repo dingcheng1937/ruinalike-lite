@@ -195,9 +195,13 @@ export function drawLabForeground(c: Ink, ctx: Foreground, lab: BarrelLab, base?
   if (!ctx.visorHands && !fist) drawPipe(c, ctx, pose, swing);
   c.restore();
   if (ctx.visorHands) paintHands(c, ctx, at, !!target, swing);
-  else if (fist) drawFists(c, width, height, {
-    hand: ctx.fists?.hand ?? 1, missed: !swing?.hit, remaining: swing ? 1 - swing.hand : 0,
-    guarding: !!a.tactical?.guardHeld, reduced: !!ctx.reducedMotion,
-  });
+  else if (fist) {
+    // The lab loads only the pipe. Reuse its glove without drawing the shaft.
+    const grip = ctx.spriteBank.meleeGrip('pipe');
+    drawFists(c, width, height, {
+      hand: ctx.fists?.hand ?? 1, missed: !swing?.hit, remaining: swing ? 1 - swing.hand : 0,
+      guarding: !!a.tactical?.guardHeld, reduced: !!ctx.reducedMotion,
+    }, true, { meleeGrip: () => grip });
+  }
   if (frame && base) drawBarrelContact(c, project(frame.hit), frame, !!ctx.reducedMotion);
 }

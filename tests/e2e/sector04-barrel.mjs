@@ -63,6 +63,27 @@ export async function checkSectorBarrel(browser, url, runDir) {
     return [x / pixels, y / pixels];
   });
   const movement = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  // Check the actual frame. A pose named 'fists' can still use the palm-facing cell.
+  const checkGloves = async () => {
+    const sides = await page.evaluate(async () => {
+      const proto = CanvasRenderingContext2D.prototype;
+      const draw = proto.drawImage;
+      const gloves = new Set();
+      proto.drawImage = function (image, ...args) {
+        const painted = image.src?.includes('/tools') && args.length === 8;
+        const grip = image.width === 480 && image.height === 1320;
+        if (painted || grip) {
+          const { a, e } = this.getTransform();
+          const back = !painted || (args[0] > image.width / 2 && args[1] > image.height / 2);
+          gloves.add(back && (e - this.canvas.width / 2) * a > 0 ? Math.sign(a) : 0);
+        }
+        return draw.call(this, image, ...args);
+      };
+      try { await window.advanceTime(1); } finally { proto.drawImage = draw; }
+      return [...gloves].sort();
+    });
+    assert.deepEqual(sides, [-1, 1]);
+  };
   try {
     await enter('&hud=split&hands=1');
     await step(10);
@@ -238,6 +259,30 @@ export async function checkSectorBarrel(browser, url, runDir) {
     await step(600);
     assert.equal((await state()).barrelLab.count, 1);
     assert.ok(!(await state()).buffered);
+
+    for (const hands of ['&hands=1', '']) {
+      await enter('&hud=split' + hands);
+      await key('v');
+      await step(300);
+      assert.ok((await state()).fists);
+      await checkGloves();
+      await shot(hands ? 'fists-painted' : 'fists');
+      for (const hand of [1, -1]) {
+        await fireMouse(page);
+        await step(80);
+        assert.equal((await state()).fistHand, hand);
+        await checkGloves();
+        await step(140);
+        await checkGloves();
+        await step(200);
+      }
+      await page.keyboard.down('Space');
+      await step(150);
+      assert.ok((await state()).tactical.guardHeld);
+      await checkGloves();
+      await page.keyboard.up('Space');
+      assert.equal((await state()).knife, initial.knife);
+    }
 
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 800, height: 450 });

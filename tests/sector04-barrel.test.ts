@@ -1,8 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { fistCel } from '../apps/spectrum-breach/sector04/fist-cel.ts';
 import { arena } from './sector04-fixture.ts';
 import { BarrelLab, barrelFrame, BARREL_LAYERS } from '../packages/modules/depth-combat/components/fps/barrel-lab.ts';
 import type { ArenaEvent } from '../packages/modules/depth-combat/engine/fps-arena-types.ts';
+
+test('货梯空手从待机到收拳始终露出手背，格挡沿用同一侧手套', () => {
+  for (const side of [-1, 1]) {
+    let last = Infinity;
+    for (const reach of [0, .35, .37, .8, 1]) {
+      const [cel, x, , , , flip] = fistCel(side, reach);
+      assert.equal(cel, 'punch');
+      assert.equal(flip, side < 0);
+      assert.ok(x * side > 0 && Math.abs(x) < last);
+      last = Math.abs(x);
+    }
+    assert.equal(last, 65);
+    const [cel, x, y, , , flip] = fistCel(side, 0, { rise: 1, y: 478 });
+    assert.deepEqual([cel, x, y, flip], ['punch', 152 * side, 478, side < 0]);
+  }
+});
 
 function setup(level = 0, audible = true) {
   const a = arena('barrel');

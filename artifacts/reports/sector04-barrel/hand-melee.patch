@@ -1,0 +1,19 @@
+diff --git a/apps/spectrum-breach/sector04/hand-melee.ts b/apps/spectrum-breach/sector04/hand-melee.ts
+index 83fe34f..9581dfc 100644
+--- a/apps/spectrum-breach/sector04/hand-melee.ts
++++ b/apps/spectrum-breach/sector04/hand-melee.ts
+@@ -2,2 +2,3 @@ import type { HandFrame } from '../../../packages/modules/depth-combat/component
+ import { clamp, ease, mix, stamp, type Cel, type Ink, type Sheets } from './hand-cels';
++import { fistCel } from './fist-cel';
+ import type { Motion } from './hand-motion';
+@@ -90,3 +91,3 @@ export function drawGuard(c: Ink, art: Sheets, frame: HandFrame, pipe: boolean,
+     for (const side of [-1, 1]) {
+-      stamp(c, art, 'fist', side * (284-132*rise), y, .72, side * -.11, side < 0);
++      stamp(c, art, ...fistCel(side, 0, { rise, y }));
+     }
+@@ -177,4 +178,3 @@ export function drawTool(c: Ink, art: Sheets, f: HandFrame, m: Motion) {
+       const out = side === hand ? reach : 0;
+-      stamp(c, art, out > .36 ? 'punch' : 'fist', side * (332-267*out), 536-129*out,
+-        .56+.19*out, side*(.24-.27*out), side < 0);
++      stamp(c, art, ...fistCel(side, out));
+     }
