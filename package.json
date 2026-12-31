@@ -26,6 +26,7 @@
     "lint": "oxlint packages games apps tools tests vite.config.ts && pnpm format:check",
     "format:check": "prettier --single-quote --print-width 100 --end-of-line auto --check packages/modules/depth-combat/engine/track.ts packages/modules/depth-combat/engine/belt.ts packages/modules/depth-combat/engine/track-result.ts packages/modules/depth-combat/components/BeltPanel.vue packages/modules/depth-combat/hooks.ts",
     "test": "node --experimental-strip-types --test \"tests/*.test.ts\"",
+    "test:features": "node --experimental-strip-types --test tests/feature-register.test.ts tests/action-combat-unified.test.ts \"tests/fps-*.test.ts\" \"tests/melee-*.test.ts\" \"tests/extraction-*.test.ts\" \"tests/sector04*.test.ts\" \"tests/spectrum-*.test.ts\" tests/corridor-movement.test.ts tests/prologue-save.test.ts tests/finite-pack-and-craft.test.ts tests/field-kit.test.ts tests/kit-swap.test.ts tests/stash-return.test.ts tests/demo-slices.test.ts \"tests/embers*.test.ts\" tests/survival.test.ts tests/sprint.test.ts",
     "test:combat:balance": "node --experimental-strip-types tests/combat-strategy.test.ts",
     "balance": "node --experimental-strip-types tools/balance/cli.ts",
     "test:walkthrough": "node --experimental-strip-types tools/walkthrough/run-walkthrough.ts",
