@@ -25,6 +25,7 @@ export async function playThreeBattles(page, runDir) {
 }
 
 async function playExtraction(page, runDir, testCrossbow) {
+  let sawContact = false;
   const debug = () => page.evaluate(() => window.__fpsRunDebug());
   const click = (id) => page.getByTestId(id).click();
   const step = (ms) => page.evaluate((t) => window.advanceTime(t), ms);
@@ -225,6 +226,10 @@ async function playExtraction(page, runDir, testCrossbow) {
     await lockMouse(page);
     const state = await debug();
     assert.equal(state.stageIndex, room);
+    assert.equal(state.visorMode, false);
+    assert.equal(state.rpgCombatMode, false, 'split wings must not enable RPG pacing');
+    assert.equal(state.combat.sfxEnabled, false);
+    assert.equal(state.combat.meleeFeatures.manualHolsterOnly, true);
     if (room === 0) {
       assert.equal(state.combat.props.length, 0, 'Room 1 must have zero explosive barrel/electric props');
     }
@@ -242,6 +247,9 @@ async function playExtraction(page, runDir, testCrossbow) {
       await page.keyboard.press('Digit' + (rangedSlotIdx + 1));
       await page.mouse.down({ button: 'right' });
       await step(520);
+      const wings = (await debug()).combat.extractionHud;
+      assert.equal(wings.gear.current.id, rangedId);
+      assert.ok(wings.gear.spare.some(item => item.key === 'V'));
       if (room >= 2) {
         const armed = (await debug()).combat;
         assert.equal(armed.activeWeaponId, 'sls_pistol');
@@ -314,6 +322,7 @@ async function playExtraction(page, runDir, testCrossbow) {
         const nearest = [...c.enemies].sort((a, b) => a.distance - b.distance)[0];
         const aimPt = nearest ? c.partPoint(nearest.uid, 'body') ?? c.partPoint(nearest.uid, 'head') : null;
         return {
+          contact: c.extractionImpacts?.find(hit => hit.number),
           hp: c.hp,
           stamina: c.stamina,
           moving: c.tactical?.moving,
@@ -336,6 +345,13 @@ async function playExtraction(page, runDir, testCrossbow) {
         };
       });
       if (!snap) break;
+      if (snap.contact && !sawContact) {
+        assert.ok(snap.contact.damage > 0);
+        assert.equal(snap.contact.guarded, false);
+        assert.equal(snap.contact.metal, false);
+        sawContact = true;
+        await shot('extraction-contact');
+      }
 
       if (snap.grabbed) {
         await page.keyboard.press('f');
@@ -427,6 +443,7 @@ async function playExtraction(page, runDir, testCrossbow) {
     await click(room === 0 ? 'run-draft-2' : 'run-draft-skip');
 
     if (room === 4) {
+      assert.ok(sawContact, 'the real five-room run must show a settled melee contact');
       // Room 5 cleared -> Extraction lift choice!
       await page.getByTestId('run-extract').waitFor({ state: 'visible', timeout: 5000 });
       const preview = await page.getByTestId('extraction-estimate').innerText();

@@ -26,8 +26,11 @@ export function equipment({ engine: a, aim, melee }: Frame) {
     const read = slotReadout(a, slot, aim, 1);
     return { id, name: names[id] ?? slot.label, key: String(index + 1), ...read };
   });
-  items.push({ id: 'unarmed', name: '徒手', key: 'V', text: '', empty: false });
-  const index = fists ? items.length - 1 : a.activeSlotIndex;
+  // With no equipped weapon the engine already provides a numbered fist
+  // slot. V cannot holster that slot, so don't advertise a second fist.
+  const unarmed = items.findIndex(item => item.id === 'unarmed');
+  if (unarmed < 0) items.push({ id: 'unarmed', name: '徒手', key: 'V', text: '', empty: false });
+  const index = fists ? (unarmed < 0 ? items.length - 1 : unarmed) : a.activeSlotIndex;
   return { current: items[index], spare: items.filter((_, i) => i !== index) };
 }
 
@@ -193,6 +196,20 @@ export class SectorFeedback {
     const age = a.elapsedMs - this.result.at;
     if (age >= 0 && age < this.result.duration) return this.result;
   }
+}
+
+// Share the real belt and V holster. The field keeps its own sight, tutorial
+// messages and action prompts, so no drill callouts or aim tests are needed.
+export function fieldState(input: Frame) {
+  const a = input.engine;
+  const gear = equipment(input);
+  const charge = a.meleeCharge;
+  return {
+    guard: defense(a), gear, pressure: pressure(a), expanded: false,
+    sight: charge ? {
+      charging: true, cost: charge.cost, limited: charge.cost > a.stamina,
+    } : undefined,
+  };
 }
 
 export function hudState(input: Frame, feedback: SectorFeedback) {

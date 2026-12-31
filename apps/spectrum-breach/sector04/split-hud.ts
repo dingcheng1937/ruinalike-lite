@@ -1,10 +1,13 @@
 import type { VisorHudRenderer, VisorHudRenderInput } from '../../../packages/modules/depth-combat/components/fps/visor-combat-hud.ts';
 import { MELEE } from '../../../packages/modules/depth-combat/engine/melee.ts';
 import { meter, sprite, text } from './hud.ts';
-import { hudState, SectorFeedback, type Cue, type HudState } from './hud-state.ts';
+import { fieldState, hudState, SectorFeedback, type Cue, type HudState } from './hud-state.ts';
 
 type Ink = CanvasRenderingContext2D;
 type Frame = VisorHudRenderInput;
+type WingState = Pick<HudState, 'gear' | 'guard' | 'expanded'> & {
+  sight?: Pick<NonNullable<HudState['sight']>, 'cost' | 'charging' | 'limited'> & { state?: string };
+};
 const paper = '#fff2d6';
 const gold = '#ffbb41';
 const cold = '#73f1e1';
@@ -52,7 +55,7 @@ function keycap(c: Ink, label: string, x: number, y: number, color: string, size
   return width;
 }
 
-function vitalWing(c: Ink, sheet: HTMLImageElement, input: Frame, state: HudState) {
+function vitalWing(c: Ink, sheet: HTMLImageElement, input: Frame, state: WingState) {
   const { engine: a } = input;
   const { guard, sight } = state;
   const hp = a.hp / a.maxHp;
@@ -88,7 +91,7 @@ function vitalWing(c: Ink, sheet: HTMLImageElement, input: Frame, state: HudStat
   }
 }
 
-function loadoutWing(c: Ink, sheet: HTMLImageElement, { gear, expanded }: HudState) {
+function loadoutWing(c: Ink, sheet: HTMLImageElement, { gear, expanded }: Pick<HudState, 'gear' | 'expanded'>) {
   const { current, spare } = gear;
   const columns = expanded ? (spare.length === 4 ? 2 : 3) : Math.max(spare.length, 5);
   const rows = Math.ceil(spare.length / columns);
@@ -151,7 +154,7 @@ function top(c: Ink, state: HudState, width: number) {
   }
 }
 
-function flanks(c: Ink, input: Frame, state: HudState, w: number, h: number) {
+function flanks(c: Ink, input: Frame, state: Pick<HudState, 'pressure'>, w: number, h: number) {
   const pressure = state.pressure;
   if (!pressure) return;
   for (const side of ['left', 'right'] as const) {
@@ -304,6 +307,37 @@ function actionTag(c: Ink, cue: Cue) {
   if (cue.progress !== undefined) meter(c, x + 4, y + 42, width - 4, 3, cue.progress, accent);
 }
 
+function drawWings(c: Ink, sheet: HTMLImageElement, input: Frame,
+  state: WingState, w: number, h: number) {
+  c.save();
+  c.translate(pad, h - pad);
+  vitalWing(c, sheet, input, state);
+  c.translate(w - 2 * pad, 0);
+  loadoutWing(c, sheet, state);
+  c.restore();
+}
+
+export function extractionHud(iconUrl: string): VisorHudRenderer {
+  let state: ReturnType<typeof fieldState> | undefined;
+  let sheet: HTMLImageElement | undefined;
+  const draw = (c: Ink, input: Frame) => {
+    const scale = Math.min(input.width / 1280, input.height / 720);
+    if (scale <= 0) return;
+    if (!sheet) {
+      sheet = new Image();
+      sheet.src = iconUrl;
+    }
+    state = fieldState(input);
+    const w = input.width / scale, h = input.height / scale;
+    c.save();
+    c.scale(scale, scale);
+    flanks(c, input, state, w, h);
+    drawWings(c, sheet, input, state, w, h);
+    c.restore();
+  };
+  return Object.assign(draw, { snapshot: () => state });
+}
+
 export function splitHud(sheet: HTMLImageElement): VisorHudRenderer {
   const feedback = new SectorFeedback();
   let state: HudState | undefined;
@@ -316,12 +350,7 @@ export function splitHud(sheet: HTMLImageElement): VisorHudRenderer {
     c.scale(scale, scale);
     flanks(c, input, state, w, h);
     top(c, state, w);
-    c.save();
-    c.translate(pad, h - pad);
-    vitalWing(c, sheet, input, state);
-    c.translate(w - 2 * pad, 0);
-    loadoutWing(c, sheet, state);
-    c.restore();
+    drawWings(c, sheet, input, state, w, h);
     c.translate(input.screenAim.x / scale, input.screenAim.y / scale);
     reticle(c, input, state);
     c.restore();

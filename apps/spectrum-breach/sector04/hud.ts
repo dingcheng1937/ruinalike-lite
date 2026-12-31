@@ -12,14 +12,17 @@ const ink = '#08161b';
 const slate = '#09181df5';
 const edge = '#d5c8a9';
 export const names: Record<string, string> = {
-  sls_pistol: '手枪', crossbow: '简易弩', bow: '木弓', combat_knife: '战术刀', steel_pipe: '钢管',
+  simple_knife: '小刀', flare: '闪光', sls_pistol: '手枪', crossbow: '简易弩', bow: '木弓', combat_knife: '战术刀', steel_pipe: '钢管',
   hand_axe: '短斧', heal: '草药', unarmed: '徒手',
 };
 const iconIndex = ['sls_pistol', 'crossbow', 'bow', 'combat_knife', 'hand_axe', 'steel_pipe', 'heal', 'unarmed', 'guard'];
 
 export function sprite(c: Ink, sheet: HTMLImageElement, id: string, x: number, y: number, w: number, h: number) {
-  const index = iconIndex.indexOf(id);
-  if (index < 0) return;
+  const index = iconIndex.indexOf(id === 'simple_knife' ? 'combat_knife' : id);
+  if (index < 0 || !sheet.naturalWidth) {
+    text(c, names[id] ?? '装备', x, y, 16, paper, 'center', w);
+    return;
+  }
   const sw = sheet.naturalWidth / 3, sh = sheet.naturalHeight / 3;
   const scale = Math.min(w / sw, h / sh);
   c.drawImage(sheet, (index % 3) * sw, Math.floor(index / 3) * sh, sw, sh,

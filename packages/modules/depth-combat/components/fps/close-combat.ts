@@ -394,7 +394,7 @@ function drawMeleeSmear(
 }
 
 export function drawMeleeGrip(c:Ink,w:number,h:number,kind:Tool,motion:GripMotion,
-  durability:number,layers: GripLayers | null = null, industrial = false): {
+  durability: number | undefined, layers: GripLayers | null = null, industrial = false): {
     x: number; y: number; tilt: number; conditionPivot?: DOMMatrix;
   } {
   let conditionPivot: DOMMatrix | undefined;
@@ -414,7 +414,7 @@ export function drawMeleeGrip(c:Ink,w:number,h:number,kind:Tool,motion:GripMotio
     const grip = -.13 - turn * fatigueWeight(motion);
     const visible = !motion.trial || motion.remaining <= 0 || motion.returnProgress >= .78;
     conditionPivot = drawGripLayers(c, layers, tilt, visible ? durability : undefined,
-      visible && motion.deferCondition, industrial, grip);
+      visible && durability !== undefined && motion.deferCondition, industrial, grip);
     // Full-charge golden-white steel glint at weapon tip
     if (motion.charge >= 0.94 && !motion.reduced) {
       c.save();

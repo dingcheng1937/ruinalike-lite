@@ -130,6 +130,7 @@ export function drawRightWristStamina(
   height: number,
   sleeve: boolean | { arm: CanvasImageSource; fingers: CanvasImageSource } = false,
   drainPulse = 0,
+  showMeter = true,
 ) {
   const scale = clamp(height / 720, 0.78, 1.35);
   const x = clamp(anchor.x, 74 * scale, width - 74 * scale);
@@ -165,6 +166,11 @@ export function drawRightWristStamina(
     c.stroke(new Path2D('M-48 45L62 0 M-26 62L75 19'));
   }
 
+  // The split HUD replaces the instrument, not the arm holding it.
+  if (!showMeter) {
+    c.restore();
+    return;
+  }
   const charge = engine.meleeCharge;
   const stamina = engine.stamina;
   const staminaRatio = clamp(stamina / Math.max(1, engine.maxStamina), 0, 1);

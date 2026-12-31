@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref } from 'vue';
+import { extractionHud } from './sector04/split-hud';
+import beltIcons from './sector04/art/icons.webp?url';
 import SpectrumRunView from '../../packages/modules/depth-combat/components/fps/SpectrumRunView.vue';
 import {
   prologueEntry,
@@ -51,6 +53,7 @@ const MovementDrill = defineAsyncComponent(() => import('./MovementDrill.vue'));
 const DemoHub = defineAsyncComponent(() => import('./DemoHub.vue'));
 const DemoPackSandbox = defineAsyncComponent(() => import('./DemoPackSandbox.vue'));
 const urlParams = new URLSearchParams(location.search);
+const fieldHud = extractionHud(beltIcons);
 const urlSeed = Number(urlParams.get('seed'));
 const demoParam = urlParams.get('demo');
 const demosHubParam = urlParams.has('demos');
@@ -638,6 +641,7 @@ function exitToTitle(): void {
       :key="runInstanceKey"
       industrial
       :standalone="true"
+      :extraction-hud="fieldHud"
       :drill="drill"
       :prologue="prologue"
       :demo-stage="demoEconomy ?? undefined"

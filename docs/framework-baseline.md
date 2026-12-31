@@ -59,7 +59,7 @@
 - 水平转角绝对值不超过 45° 时，W 沿走廊推进。超过 45° 时 WASD 随视角转向 90°，面向左侧时 D 推进，面向右侧时 A 推进。按住的方向键立即生效，闪避保持起步方向。箭头始终指向走廊前方。
 - 暂停、失焦和可操作的结算界面释放鼠标。失锁清空输入并暂停，主动恢复后继续。练习自动重开时保留锁定。整备、探索和菜单沿用可见光标。
 - 自动化验证不得锁定用户的系统鼠标。在隔离的无头浏览器中使用[虚拟鼠标锁定](../tests/e2e/corridor-controls.mjs)，未注入模拟器时走拖动输入。原生锁定手感仅由玩家手动验证。
-- 《封锁异域》将近战试验能力解耦为细粒度 `MeleeFeatureFlags`：`?drill=duel` 和 `?drill=combo` 开启完整 `FULL_MELEE_TRIAL_FLAGS`（试验配装、V 只收起武器、左键出拳）；`?drill=crowd`（4 / 6 人群战与 36 耐久初期小刀 + 4 发手枪稀缺配装）与正式五房搜打撤（`mode: 'extraction'`）开启 `EXTRACTION_MELEE_FLAGS`（双刃准星、匕首部位刺击、低体力压腕握姿、受击方向反馈与前排受击延迟补位开线），**保留正式版持枪 `V` 近战快击**（`manualHolsterOnly: false`，无额外收刀切刀负担）；经典三战（`?classic=1`）与原练习保持 `NO_MELEE_FLAGS` 零改动隔离（种子 17 纯近战三战剩 81 HP）。回归见[群战与合流单测](../tests/melee-trial.test.ts)及[近战实射与群战快击](../tests/e2e/spectrum-melee-trial.mjs)。
+- 《封锁异域》将近战试验能力解耦为细粒度 `MeleeFeatureFlags`：`?drill=duel` 和 `?drill=combo` 开启完整 `FULL_MELEE_TRIAL_FLAGS`（试验配装、V 只收起武器、左键出拳）；`?drill=crowd`（4 / 6 人群战与 36 耐久初期小刀 + 4 发手枪稀缺配装）与正式五房搜打撤（`mode: 'extraction'`）开启 `EXTRACTION_MELEE_FLAGS`（双刃准星、匕首部位刺击、低体力压腕握姿、受击方向反馈与前排受击延迟补位开线），**正式版 `V` 切换空手与持械，左键出拳**（`manualHolsterOnly: true`，弩射后自动上弦）；经典三战（`?classic=1`）与原练习保持 `NO_MELEE_FLAGS` 零改动隔离（种子 17 纯近战三战剩 81 HP）。回归见[群战与合流单测](../tests/melee-trial.test.ts)及[近战实射与群战](../tests/e2e/spectrum-melee-trial.mjs)。
 - 回归覆盖[统一瞄准与失锁恢复](../tests/e2e/spectrum-center-aim.mjs)、[分区移动与闪避](../tests/corridor-movement.test.ts)和[正式三战](../tests/e2e/spectrum-victory.mjs)。
 
 ### 《封锁异域》走廊画风

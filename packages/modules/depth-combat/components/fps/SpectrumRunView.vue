@@ -5,7 +5,9 @@ import { deflected, duelGuardPhase } from '../../engine/melee-duel';
 import MeleeHud from './MeleeHud.vue';
 import BarrelPanel from './BarrelPanel.vue';
 import { BarrelLab, barrelFrame } from './barrel-lab';
-import { duelImpactFrame, readDuelImpact, type DuelStrike } from './duel-impact';
+import { archeryReadout, ammoReadout } from './combat-readouts';
+import { contactPoint } from './contact-points';
+import { duelImpactFrame, extractionContacts, readDuelImpact, type DuelStrike } from './duel-impact';
 import { strikeMotion } from './close-combat';
 import { preloadIndustrialGear } from './industrial-gear';
 import { FirearmMotion, firearmModel, manualCycleDelay } from '../../engine/firearm-motion';
@@ -138,7 +140,6 @@ import {
   FPS_WORLD_W,
   computeWorldEnemies,
   computeWorldProps,
-  duelContactPoint,
   getAxeWorldState,
   getWorldEnemyCenter,
   hitTestWorldAll,
@@ -163,6 +164,7 @@ const props = withDefaults(
     standalone?: boolean;
     industrial?: boolean;
     drill?: boolean;
+    extractionHud?: import('./visor-combat-hud').VisorHudRenderer;
     presentation?: import('./drill-presentation').DrillPresentation;
     worldHeight?: number;
     renderStyle?: CorridorStylePresetId;
@@ -232,6 +234,7 @@ function resolveWeaponIconImage(weaponId: string, weaponName: string): HTMLImage
 
 function toggleVisorMode(): void {
   if (classicModeParam) return;
+  fieldContacts = [];
   visorMode.value = !visorMode.value;
   const c = currentCombat();
   if (c) {
@@ -300,10 +303,13 @@ const sfxEnabled = ref(false);
 const barrelLab = presentation?.wave.realtime?.fixedBarrel ? new BarrelLab() : undefined;
 const barrelSettings = shallowRef(barrelLab?.settings());
 const duelImpact = !!presentation?.duelImpact;
+let fieldContacts: DuelStrike[] = [];
 let duelContact: DuelStrike | undefined;
-function currentDuelImpact(c: FpsArenaEngine) {
-  if (!duelContact) return;
-  return duelImpactFrame(duelContact, c, reducedMotion.matches, (fallAge.get(duelContact.uid) ?? 0) * 1000);
+function currentImpact(c: FpsArenaEngine, hit: DuelStrike | undefined) {
+  if (hit) return duelImpactFrame(hit, c, reducedMotion.matches, (fallAge.get(hit.uid) ?? 0) * 1000);
+}
+function fieldImpacts(c: FpsArenaEngine) {
+  return fieldContacts.map(hit => currentImpact(c, hit)).filter(f => f !== undefined);
 }
 const juice: FpsJuiceConfig = { ...FPS_JUICE_PRESETS.tactical, flash: false, vfx: false, hitstop: false };
 
@@ -919,6 +925,7 @@ function startRunCombat(): void {
   fallAge.clear();
   meleeFeedback.reset();
   barrelLab?.reset();
+  fieldContacts = [];
   duelContact = undefined;
   sfx.stopContact();
   fistHand = -1;
@@ -1259,9 +1266,13 @@ function handleUnifiedMeleeSettled(
     uiTick.value++;
     return;
   }
+  if (fieldHud.value && frames) {
+    fieldContacts = extractionContacts(c, action, events,
+      event => contactPoint(c, spriteBank, frames, event, FPS_WORLD_W), fistHand);
+  }
   if (duelImpact) {
     const hit = events.find(ev => ev.duelHit);
-    const point = hit && frames && duelContactPoint(c, spriteBank, frames, hit);
+    const point = hit && frames && contactPoint(c, spriteBank, frames, hit, FPS_WORLD_W);
     duelContact = hit && point ? readDuelImpact(c, action, hit, point, fistHand) : undefined;
     if (duelContact && swing && hit) {
       swing.impact = { event: hit, direction: duelContact.direction };
@@ -2027,7 +2038,7 @@ function tickFrame(now: number): void {
         sampleMeleeAim: () => {
           const frames = c.meleeFeatures.preciseKnifeAim ? computeWorldEnemies(c, true) : undefined;
           // Hold the frame that was actually sampled, before knockback or a pose change.
-          if (c.meleeDuel) contactFrames = frames;
+          if (c.meleeDuel || fieldHud.value) contactFrames = frames;
           return frames ? stabAim(c, frames) : undefined;
         },
         onMeleeStrikeSettled: (action, evs, sample) => {
@@ -2351,8 +2362,9 @@ function tickFrame(now: number): void {
         reducedMotion.matches || rmbDown || weaponRaised(c) || pauseCaseOpen.value);
       const {yaw,pitch,roll} = rotation;
       const margin = c.meleeFeatures.directionalImpact ? Math.min(.09, .018 * Math.abs(yaw) + .012 * Math.abs(pitch) + .034 * Math.abs(roll)) : 0;
-      const duelFrame = currentDuelImpact(c);
-      const worldImpact = barrelLab || duelFrame || presentation?.visorHud?.directionalImpact ? rotation : undefined;
+      const duelFrame = currentImpact(c, duelContact);
+      const wings = fieldHud.value;
+      const worldImpact = wings || barrelLab || duelFrame || presentation?.visorHud?.directionalImpact ? rotation : undefined;
       cv.style.transform = !worldImpact && impactCamera.trauma > 0
         ? (margin ? 'scale(' + (1 + margin) + ') ' : '') +
           'perspective(100vh) rotateX('+pitch+'deg) rotateY('+yaw+'deg) rotateZ('+roll+'deg)'
@@ -2373,6 +2385,8 @@ function tickFrame(now: number): void {
       lastMuzzle = renderFpsCombatCanvas({
         canvas: cv,
         barrelLab,
+        fieldHud: wings,
+        fieldImpacts: wings && fieldContacts.length ? fieldImpacts(c) : undefined,
         duelImpact: duelImpact ? { frame: duelFrame } : undefined,
         worldImpact,
         reducedMotion: reducedMotion.matches,
@@ -2489,70 +2503,11 @@ const archeryGuide = computed(() => {
   if ((!showFieldGuide && !trial.value) || run.stageIndex >= 2 || !c || c.outcome || c.interaction ||
       c.activeSlot.kind !== 'weapon' || c.activeItem?.durability === 0 ||
       c.tactical?.guardHeld || c.corridor?.dodging || knifeSlashTimer > 0 || kickTimer > 0) return;
-  const bow = !!c.activeWeapon.drawSeconds;
-  if (!bow && c.activeWeapon.id !== 'crossbow') return;
-  if (!bow && aim.reloading) {
-    return { label: '上弦中', progress: 1 - aim.reloadTimer / aim.reloadDuration };
-  }
-  const ammo = c.activeAmmo;
-  if (!ammo?.mag) {
-    if (!bow && ammo?.reserve) return { label: '自动上弦中' };
-    return;
-  }
-  if (aim.fireCooldown > 0) return;
-  if (!weaponRaised(c)) {
-    if (c.stats.shotsFired) return;
-    return { label: canRaise(c) ? '瞄准中…' : '按住右键瞄准' };
-  }
-  if (archeryButtonHeld && !mouseDown) return { label: bow ? '松开左键，再按住拉弓' : '松开左键，再按发射' };
-  if (!bow) return c.stats.shotsFired ? undefined : { label: '左键发射' };
-  const progress = c.drawFraction;
-  if (!progress) return c.stats.shotsFired ? undefined : { label: '按住左键拉弓' };
-  return { label: progress >= 1 ? '满弓 · 松开放箭' : '拉弓中', progress };
+  return archeryReadout(c, aim, weaponRaised(c), canRaise(c), archeryButtonHeld && !mouseDown);
 });
 const activeAmmoReadout = computed(() => {
   void uiTick.value;
-  const c = currentCombat();
-  if (!c) return { main: '--', sub: '', empty: false };
-  const w = c.activeWeapon;
-  if (c.activeSlot.kind === 'heal') {
-    return { main: String(c.activeSlot.count ?? 0), sub: '份', empty: !c.activeSlot.count };
-  }
-  if (w.resType === 'ammo') {
-    const pool = c.activeAmmo;
-    const durability = c.activeItem?.durability;
-    let sub = pool ? `/ ${pool.reserve}` : '';
-    if (durability === 0) {
-      sub = c.meleeFeatures.manualHolsterOnly ? '数字键换武器 · V 徒手' : showFieldGuide ? '换武器 · 战后修理' : '换武器或撤退修理';
-    } else if (w.drawSeconds) {
-      const arrows = Math.min(durability ?? 0, (pool?.mag ?? 0) + (pool?.reserve ?? 0));
-      const percent = showFieldGuide ? Math.floor(c.drawFraction * 100) : Math.round(c.drawFraction * 100);
-      sub = (showFieldGuide || c.meleeFeatures.manualHolsterOnly) && !arrows
-        ? c.meleeFeatures.manualHolsterOnly ? '无木箭 · 1–3 换近战' : '无木箭 · 按 V 近战'
-        : `耐 ${durability ?? 0} · 可射 ${arrows} · 蓄力 ${percent}%`;
-    } else if (w.id === 'crossbow') {
-      const empty = c.meleeFeatures.manualHolsterOnly ? '无弩矢 · 切武器或 V 空手' : showFieldGuide ? '无弩矢 · 切武器' : '自动上弦';
-      const status = aim.reloading
-        ? `自动上弦 ${Math.round((1 - aim.reloadTimer / aim.reloadDuration) * 100)}%`
-        : pool?.mag ? '已上弦' : pool?.reserve ? '准备自动上弦' : empty;
-      sub = `${w.ap ? '破甲 · ' : ''}${status} · 耐 ${durability}`;
-    }
-    return {
-      main: durability === 0 ? '已损坏' : String(pool?.mag ?? 0).padStart(2, '0'),
-      sub,
-      empty: !!pool && pool.mag <= 0,
-    };
-  }
-  if (w.resType === 'heat') {
-    return { main: `${Math.round(aim.heat)}%`, sub: aim.overheated ? '过热' : 'HEAT', empty: aim.overheated };
-  }
-  if (w.resType === 'mana') {
-    return { main: String(Math.round(aim.mana)), sub: 'MANA', empty: aim.mana < 10 };
-  }
-  if (w.resType === 'consumable') {
-    return { main: String(c.flashCount), sub: '枚', empty: c.flashCount <= 0 };
-  }
-  return { main: c.meleePercent + '%', sub: '耐久', empty: c.knife < 2 };
+  return ammoReadout(currentCombat(), aim, showFieldGuide);
 });
 
 const runPhase = computed(() => {
@@ -2563,6 +2518,13 @@ const runStageIndex = computed(() => {
   void uiTick.value;
   return run.stageIndex;
 });
+// Keep the deeper cycle, prologue, drills and optional F4 view on their own HUD.
+const fieldHud = computed(() =>
+  run.isExtractionMode && runStageIndex.value < run.extractionInterval &&
+  !props.demoStage && !presentation && !lesson.value && !visorMode.value
+    ? props.extractionHud
+    : undefined,
+);
 const runSeed = computed(() => {
   void uiTick.value;
   return run.seed;
@@ -3244,7 +3206,9 @@ onMounted(() => {
               struggleGoal: CORRIDOR_GRAB.goal,
               sfxEnabled: sfxEnabled.value,
               barrelLab: barrelLab?.snapshot(c, reducedMotion.matches),
-              duelImpact: currentDuelImpact(c),
+              extractionImpacts: fieldHud.value ? fieldImpacts(c) : undefined,
+              extractionHud: fieldHud.value?.snapshot?.(),
+              duelImpact: currentImpact(c, duelContact),
               reloading: aim.reloading,
               backstepCooldown: c.tactical?.backstepCooldown ?? 0,
               slots: c.slots.map((s) => s.key),
@@ -3690,7 +3654,7 @@ onUnmounted(() => {
           <span :class="{ active: runActiveCombat.holstered }"><kbd>V</kbd>徒手</span>
         </div>
       </div>
-      <footer v-else-if="!visorMode && !trial && !pauseCaseOpen && !runActiveCombat.outcome" class="fr-bottom">
+      <footer v-else-if="!visorMode && !trial && !pauseCaseOpen && !runActiveCombat.outcome" class="fr-bottom" :class="{ 'fr-between-wings': fieldHud }">
         <span><template v-if="!drillHud">生命 {{ runActiveCombat.hp }}</template>
           <span v-if="runActiveCombat.unarmed" class="fr-unarmed">{{ runActiveCombat.holstered ? '已收起武器（空手）' : runActiveCombat.blade ? '武器已损坏' : '赤手空拳' }} · 徒手防御会扣血</span>
           <template v-else-if="!drillHud && runActiveCombat.activeWeapon.paradigm !== 'melee'">{{ runActiveCombat.meleeName }} {{ runActiveCombat.knife }}</template>
@@ -3698,7 +3662,7 @@ onUnmounted(() => {
         <span v-if="runActiveCombat.unarmed && runActiveCombat.activeWeapon.paradigm === 'melee'">
           {{ runActiveCombat.meleeFeatures.manualHolsterOnly ? '左键出拳 · V 切换持械 · 空格防御' : '左键 / V 出拳 · 空格防御' }}
         </span>
-        <span v-else-if="!isFirearm(runActiveCombat) && (!drillHud || runActiveCombat.activeSlot.kind === 'heal')" class="fr-ammo-num" :class="{ 'is-empty': activeAmmoReadout.empty }">
+        <span v-else-if="!fieldHud && !isFirearm(runActiveCombat) && (!drillHud || runActiveCombat.activeSlot.kind === 'heal')" class="fr-ammo-num" :class="{ 'is-empty': activeAmmoReadout.empty }">
           {{ runActiveCombat.activeSlot.label }}
           <strong>{{ activeAmmoReadout.main }}</strong><span>{{ activeAmmoReadout.sub }}</span>
         </span>
@@ -4598,6 +4562,15 @@ onUnmounted(() => {
   display: flex; justify-content: space-between; align-items: baseline;
   font-variant-numeric: tabular-nums; font-size: 14px; color: #e2e8f0;
   text-shadow: 0 1px 3px #000, 0 0 6px #000;
+}
+.fr-between-wings {
+  left: 30%;
+  right: 30%;
+  display: grid;
+  gap: 3px;
+  font-size: clamp(11px, 1.1vw, 14px);
+  justify-content: center;
+  text-align: center;
 }
 .fr-belt { display: flex; gap: 6px; flex-wrap: wrap; }
 .fr-slot {
