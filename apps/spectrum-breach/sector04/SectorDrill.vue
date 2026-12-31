@@ -8,9 +8,10 @@ import cover from './art/gate.webp?url';
 defineEmits<{ exit: [] }>();
 const params = new URLSearchParams(location.search);
 const initial = params.get('foe') ?? '';
+const withHands = params.get('hands') === '1';
 const split = params.get('hud') === 'split';
 const encounter = ref<EncounterId>(Object.hasOwn(encounters, initial) ? initial as EncounterId : 'mixed');
-const art = shallowRef<Awaited<ReturnType<typeof loadSectorArt>>>();
+const art = shallowRef<Awaited<ReturnType<typeof prepareArt>>>();
 const duelImpact = computed(() => encounter.value === 'duel' && params.get('impact') !== '0');
 const presentation = computed(() => art.value && {
   ...art.value, ...sectorEncounter(encounter.value), duelImpact: duelImpact.value,
@@ -25,18 +26,32 @@ function layoutUrl() {
   return url.href;
 }
 
-function select(id: EncounterId) {
-  encounter.value = id;
+function encounterUrl(id: EncounterId, hands: boolean) {
   const url = new URL(location.href);
   if (id === 'mixed') url.searchParams.delete('foe');
   else url.searchParams.set('foe', id);
-  history.replaceState(null, '', url);
+  if (hands) url.searchParams.set('hands', '1');
+  else url.searchParams.delete('hands');
+  return url.href;
+}
+
+function select(id: EncounterId) {
+  encounter.value = id;
+  history.replaceState(null, '', encounterUrl(id, withHands));
+}
+
+async function prepareArt() {
+  const [scene, visorHands] = await Promise.all([
+    loadSectorArt(split),
+    withHands ? import('./hands').then(m => m.loadHands()) : undefined,
+  ]);
+  return { ...scene, visorHands };
 }
 
 async function load() {
   failed.value = false;
   try {
-    art.value = await loadSectorArt(split);
+    art.value = await prepareArt();
   } catch {
     failed.value = true;
   }
@@ -58,7 +73,13 @@ onMounted(load);
         <div v-else-if="result || mode === 'idle' || mode === 'requesting'" class="brief"
           :class="{ report: result }" @pointerdown.stop @mousedown.stop>
           <section>
-            <header><i aria-hidden="true"></i> 封锁异域 <span>/</span> 实时战斗演练</header>
+            <header>
+              <i aria-hidden="true"></i> 封锁异域 <span>/</span> {{ withHands ? '手绘持械' : '实时战斗演练' }}
+              <a v-if="!result" :href="encounterUrl(encounter, !withHands)" data-testid="sector-compare">
+                <svg viewBox="0 0 20 16" aria-hidden="true"><path d="M1 5h17l-4-4M19 11H2l4 4"/></svg>
+                {{ withHands ? '切至原版' : '手绘持械版' }}
+              </a>
+            </header>
             <h1 v-if="!result"><em>04</em> 号货梯</h1>
             <h1 v-else>{{ combat.outcome === 'victory' ? '清场完成' : '行动失败' }}</h1>
             <template v-if="!result">
@@ -156,6 +177,13 @@ header i {
   background: repeating-linear-gradient(90deg, var(--gold) 0 21%, transparent 21% 34%);
 }
 header span { color: var(--gold); }
+header a {
+  display: inline-flex; align-items: center; gap: .45em; padding: .22em .65em;
+  text-decoration: none; letter-spacing: .04em; color: var(--gold);
+  background: #07171bde; border: 1px solid #deab585e;
+}
+header a:hover, header a:focus-visible { color: var(--ink); background: var(--gold); }
+header svg { width: 1em; fill: none; stroke: currentColor; stroke-width: 1.7; }
 h1 { margin: .26em 0 .4em; font: 1000 4.2em/1.1 'Microsoft YaHei', sans-serif; letter-spacing: -.045em; transform: skewX(-7deg); }
 h1 em { color: var(--gold); font: 1000 1.26em/.95 Impact, 'Arial Black', sans-serif; letter-spacing: -.045em; vertical-align: -.028em; }
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; transition: color .16s, background .16s, transform .16s; }

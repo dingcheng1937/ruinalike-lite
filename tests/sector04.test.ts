@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { arena } from './sector04-fixture.ts';
+import { handMotion } from '../apps/spectrum-breach/sector04/hand-motion.ts';
 import type { FpsArenaEngine } from '../packages/modules/depth-combat/engine/fps-arena-engine.ts';
 
 function until(engine: FpsArenaEngine, predicate: () => boolean) {
@@ -114,4 +115,90 @@ test('04 · 仅在前摇中射中持械手才提示打断，已经离手的飞�
   assert.equal(a.incomingAxes[0], axe);
   until(a, () => !a.incomingAxes.length);
   assert.ok(a.hp < a.maxHp);
+});
+
+test('04 · 钢管姿势跟随真实起手和接触，跨过防御锁定后收势进度保持连续', () => {
+  for (const mode of ['light', 'thrust'] as const) {
+    const a = arena('infected');
+    assert.deepEqual(handMotion(a), { kind: 'ready', weapon: 'steel_pipe' });
+    if (mode === 'thrust') {
+      a.beginMeleeCharge();
+      until(a, () => a.meleeCharge?.power === 1);
+      assert.deepEqual(handMotion(a), { kind: 'charge', weapon: 'steel_pipe', progress: 1 });
+    }
+    const start = a.elapsedMs;
+    assert.equal(a.requestMeleeAttack(mode).started, true);
+    const active = a.playerAction.active!;
+    assert.equal(handMotion(a).kind, 'windup');
+    until(a, () => active.settled);
+    assert.equal(a.elapsedMs-start, active.windupMs);
+    for (let ms = 0; ms < active.recoveryTotalMs; ms+=10) {
+      const motion = handMotion(a);
+      assert.equal(motion.kind, 'swing');
+      assert.equal(motion.heavy, mode === 'thrust');
+      assert.equal(motion.contactMs, ms);
+      assert.equal(motion.progress, ms/active.recoveryTotalMs);
+      a.advanceFrame(10);
+    }
+    assert.equal(handMotion(a).kind, 'ready');
+  }
+});
+
+test('04 · 刚够重击、部分蓄力或体力见底时，钢管都从松手前的高度挥下', () => {
+  for (const [hold, stamina] of [[220, 100], [450, 100], [800, 35]]) {
+    const a = arena('infected');
+    a.stamina = stamina;
+    a.beginMeleeCharge();
+    until(a, () => a.elapsedMs >= hold);
+    const before = handMotion(a);
+    assert.equal(before.kind, 'charge');
+    assert.ok(before.progress > 0 && before.progress < 1);
+    assert.ok(a.requestMeleeAttack('thrust').started);
+    const after = handMotion(a);
+    assert.equal(after.kind, 'windup');
+    assert.equal(after.lift, before.progress);
+  }
+});
+
+test('04 · 格挡和换装取消钢管蓄力，旧武器先降下、切换后才抬起新武器', () => {
+  const a = arena('hunter');
+  a.beginMeleeCharge();
+  until(a, () => !!a.meleeCharge?.ready);
+  a.requestGuard();
+  assert.equal(handMotion(a).kind, 'guard');
+  assert.equal(a.meleeCharge, undefined);
+  a.releaseGuard();
+  assert.equal(a.requestMeleeAttack('thrust').started, false);
+  a.beginMeleeCharge();
+  until(a, () => !!a.meleeCharge?.ready);
+  assert.ok(a.requestSlotSwitch(0));
+  assert.deepEqual(handMotion(a), { kind: 'switch', weapon: 'steel_pipe', lowered: 0 });
+  until(a, () => a.activeWeapon.id === 'combat_knife');
+  assert.deepEqual(handMotion(a), { kind: 'switch', weapon: 'combat_knife', lowered: 1 });
+  until(a, () => !a.playerAction.isSwitching);
+  assert.deepEqual(handMotion(a), { kind: 'ready', weapon: 'combat_knife' });
+  assert.equal(a.meleeCharge, undefined);
+  assert.equal(a.stamina, 100);
+});
+
+test('04 · 后坐与装填读取真实枪械状态，格挡中断换弹不会补发或补弹', () => {
+  const a = arena('thrower');
+  assert.ok(a.commitUnifiedRangedFire(a.activeWeapon, []).fired);
+  assert.deepEqual(handMotion(a), { kind: 'cycle', weapon: 'sls_pistol', age: 0 });
+  until(a, () => !a.playerAction.fireCooldownMs);
+  assert.ok(a.requestReload());
+  until(a, () => a.actionSnapshot().phaseProgress > .45);
+  const reload = handMotion(a);
+  assert.equal(reload.kind, 'reload');
+  assert.equal(reload.progress, a.actionSnapshot().phaseProgress);
+  a.requestGuard();
+  assert.equal(handMotion(a).kind, 'guard');
+  assert.equal(a.playerAction.isReloading, false);
+  assert.equal(a.activeAmmo?.mag, 9);
+  a.releaseGuard();
+  assert.ok(a.requestReload());
+  until(a, () => !a.playerAction.isReloading);
+  assert.equal(a.activeAmmo?.mag, 10);
+  assert.equal(a.stats.shotsFired, 1);
+  assert.equal(handMotion(a).kind, 'ready');
 });

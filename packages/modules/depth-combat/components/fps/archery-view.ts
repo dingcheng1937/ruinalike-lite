@@ -25,6 +25,7 @@ export interface ArcheryRenderInput {
   bowImage: HTMLImageElement | null;
   crossbowImage: HTMLImageElement | null;
   handLayers: HandLayers | null;
+  drawHand?: typeof drawGlovedHand;
   industrial: boolean;
 }
 
@@ -176,6 +177,7 @@ export function drawArcheryViewmodel(c: Ink, input: ArcheryRenderInput): Archery
     industrial,
   } = input;
 
+  const drawHand = input.drawHand ?? drawGlovedHand;
   const isBow = !!weapon.drawSeconds;
   const s = height / 720;
   const kick = reducedMotion ? 0 : aim.vmKick;
@@ -242,7 +244,7 @@ export function drawArcheryViewmodel(c: Ink, input: ArcheryRenderInput): Archery
     const drawBackY = restMidY + (44 * draw + 32 * (1 - ads)) * s + fullStrain * 0.4;
 
     // 1. Left support arm holding the bow riser (behind bow body)
-    const leftWrist = drawGlovedHand(
+    const leftWrist = drawHand(
       c,
       riserGrip.x - 16 * s,
       riserGrip.y + 18 * s,
@@ -328,7 +330,7 @@ export function drawArcheryViewmodel(c: Ink, input: ArcheryRenderInput): Archery
         ? drawBackY + 24 * s + releaseSnap * 22 * s
         : height * 0.8 + bob + releaseSnap * 24 * s;
     const rightTilt = draw > 0.04 ? -0.72 - draw * 0.22 : -0.34 - releaseSnap * 0.28;
-    const rightWrist = drawGlovedHand(
+    const rightWrist = drawHand(
       c,
       rightHandX,
       rightHandY,
@@ -377,7 +379,7 @@ export function drawArcheryViewmodel(c: Ink, input: ArcheryRenderInput): Archery
   // 1. Left support hand cradling the wooden fore-end (lower-left)
   const leftHandX = cx - cbW * 0.24 - 18 * s + hurtDir * hurtAmt * 42 * s + lowHpTremor;
   const leftHandY = cy + cbH * 0.42 - hurtAmt * 55 * s;
-  const leftWrist = drawGlovedHand(
+  const leftWrist = drawHand(
     c,
     leftHandX,
     leftHandY,
@@ -451,7 +453,7 @@ export function drawArcheryViewmodel(c: Ink, input: ArcheryRenderInput): Archery
       ? cy + (stringCenterY + 34 * s) * Math.cos(tilt)
       : cy + cbH * 0.56 + kick * 1.1 * s;
   const rightTilt = cocking ? -0.68 - tension * 0.18 : -0.34 + tilt;
-  const rightWrist = drawGlovedHand(
+  const rightWrist = drawHand(
     c,
     pullX,
     pullY,

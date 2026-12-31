@@ -36,19 +36,17 @@ export async function checkSectorHud(browser, url, runDir) {
   try {
     await page.goto(url + '?drill=sector04');
     await ready();
-    const painted = Boolean(await page.getByTestId('sector-compare').count());
+    assert.equal((await state()).handPose, undefined, 'the original entrance stays unpainted');
     await page.getByTestId('sector-infected').click();
     await ready();
     await page.getByTestId('sector-hud').click();
     await ready();
     assert.equal(new URL(page.url()).searchParams.get('foe'), 'infected');
     assert.equal(new URL(page.url()).searchParams.get('hud'), 'split');
-    if (painted) {
-      await page.getByTestId('sector-compare').click();
-      await ready();
-      assert.equal(new URL(page.url()).searchParams.get('hud'), 'split');
-      assert.equal((await state()).handPose, 'pipe-carry');
-    }
+    await page.getByTestId('sector-compare').click();
+    await ready();
+    assert.equal(new URL(page.url()).searchParams.get('hud'), 'split');
+    assert.equal((await state()).handPose, 'pipe-carry');
     await capture('brief');
     await page.getByTestId('sector-hud').click();
     await ready();
@@ -56,7 +54,7 @@ export async function checkSectorHud(browser, url, runDir) {
     assert.equal(await hud(), undefined);
 
     const baseline = [];
-    for (const [split, hands] of [[false, false], [true, false], ...(painted ? [[true, true]] : [])]) {
+    for (const [split, hands] of [[false, false], [true, false], [true, true]]) {
       let index = 0;
       const compare = async () => {
         const current = await checkpoint();
@@ -189,7 +187,7 @@ export async function checkSectorHud(browser, url, runDir) {
       if (split) assert.equal(index, baseline.length);
     }
 
-    await enter('thrower', true, painted);
+    await enter('thrower', true, true);
     await step(2810);
     await page.mouse.down({ button: 'right' });
     const trackAxe = async () => {
@@ -232,7 +230,7 @@ export async function checkSectorHud(browser, url, runDir) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     for (const [width, height] of [[800, 450], [2560, 1080]]) {
       await page.setViewportSize({ width, height });
-      await enter('mixed', true, painted);
+      await enter('mixed', true, true);
       await step(260);
       await capture('layout-' + width);
       await key('5');
@@ -243,7 +241,7 @@ export async function checkSectorHud(browser, url, runDir) {
       assert.ok(s.expanded);
       await capture('expanded-' + width);
     }
-    await enter('infected', true, painted);
+    await enter('infected', true, true);
     await step(5750);
     const hurt = await state();
     assert.equal(hurt.combat.hp, 88);

@@ -15,6 +15,7 @@ export type DrillPresentation = {
   sprites: SpriteAssetBank;
   duelImpact?: boolean;
   visorHud?: import('./visor-combat-hud').VisorHudRenderer;
+  visorHands?: import('./fps-stage-helpers').VisorHands;
 } & (
   | { preset: FpsRunPresetId; loadout?: never; firstWeapon?: never }
   | { loadout: ReadonlyArray<readonly [string, number, number, number?]>; firstWeapon: string }

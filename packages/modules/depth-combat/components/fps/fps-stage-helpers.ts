@@ -136,9 +136,21 @@ export interface FpsEventFeedbackOptions {
   onDamageDealt?: (dmg: number) => void;
 }
 
+/** A practice foreground consumes the actual action frame. It never owns timing or hit tests. */
+export type HandFrame = Pick<FpsRenderCanvasContext,
+  'engine' | 'aim' | 'screenAim' | 'width' | 'height' | 'now' | 'impact' | 'kickTimer' |
+  'meleePose' | 'fists' | 'reducedMotion' | 'visorHud'
+>;
+
+export interface VisorHands {
+  readonly pose: string;
+  draw(c: CanvasRenderingContext2D, frame: HandFrame): { x: number; y: number } | undefined;
+}
+
 export interface FpsRenderCanvasContext {
   visorHud?: VisorHudRenderer;
   worldImpact?: { yaw: number; pitch: number; roll: number };
+  visorHands?: VisorHands;
   defenseResult?: string;
   worldHeight?: number;
   restX?: number;
@@ -1188,6 +1200,7 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
   } else if (strike?.live) {
     drawDuelForeground(spriteCtx, ctx, strike, at);
   } else if (isVisor) {
+    const handMuzzle = ctx.visorHands?.draw(spriteCtx, ctx);
     nextMuzzle = drawVisorWeaponDischarge(
       spriteCtx,
       width,
@@ -1199,6 +1212,7 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
       !!engine.activeAmmo?.mag,
       !!ctx.reducedMotion,
       !!ctx.visorHud,
+      handMuzzle,
     );
     if (!engine.grabbedByUid && !engine.interaction) {
       const showMeleeVfx = Boolean(
@@ -1218,13 +1232,14 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
           height,
           screenAim,
           kind: ctx.fists || engine.unarmed ? 'unarmed' : engine.meleeSpec.kind,
-          guarding: !!engine.tactical?.guardHeld,
+          // A custom foreground owns the shield and slash. Render only one charge cue.
+          guarding: !ctx.visorHands && !!engine.tactical?.guardHeld,
           charge: ctx.visorHud?.integratedSight ? 0 : ctx.knifeThrustProgress ?? 0,
-          remaining: ctx.meleePose?.remaining ?? 0,
+          remaining: ctx.visorHands ? 0 : ctx.meleePose?.remaining ?? 0,
           heavy: !!ctx.meleePose?.heavy,
           actionPhase: ctx.meleePose?.actionPhase,
           phaseProgress: ctx.visorHud?.integratedSight ? 0 : ctx.meleePose?.phaseProgress,
-          impact,
+          impact: ctx.visorHands ? undefined : impact,
           reducedMotion: !!ctx.reducedMotion,
           now,
         });

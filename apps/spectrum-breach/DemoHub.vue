@@ -30,7 +30,8 @@ const CARDS: DemoCard[] = [
     priority: true,
     focus: '等斧刃闪光再格挡，或在敌人举斧时射击持械手。可以单练三种敌人，也可以直接迎战三人。',
     actions: [
-      { label: '进入 04 号货梯', testid: 'demo-launch-sector04', target: { kind: 'drill', drill: 'sector04' } },
+      { label: '手绘持械版', testid: 'demo-launch-sector04-hands', target: { kind: 'drill', drill: 'sector04', extra: { hands: '1' } } },
+      { label: '原版目镜', testid: 'demo-launch-sector04', target: { kind: 'drill', drill: 'sector04' } },
     ],
   },
   {

@@ -242,6 +242,7 @@ function exitToTitle(): void {
     if (url.searchParams.get('drill') === 'sector04') {
       url.searchParams.delete('hud');
       url.searchParams.delete('foe');
+      url.searchParams.delete('hands');
     }
     url.searchParams.delete('drill');
     url.searchParams.delete('kit');

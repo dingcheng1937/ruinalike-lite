@@ -60,7 +60,6 @@ export async function checkSectorDuel(browser, url, runDir) {
   try {
     await page.goto(url + '?drill=sector04&foe=infected&hud=split');
     await ready();
-    const painted = Boolean(await page.getByTestId('sector-compare').count());
     assert.ok(!(await state()).combat.duel);
     await page.getByTestId('sector-duel').click();
     await ready();
@@ -234,8 +233,9 @@ export async function checkSectorDuel(browser, url, runDir) {
 
     // Bait a whiff. A follow-up F requires the subsequent stance break and an approach.
     const traces = [];
-    for (const query of ['&hud=split&impact=0', '&hud=split', '', ...(painted ? ['&hud=split&hands=1'] : [])]) {
+    for (const query of ['&hud=split&impact=0', '&hud=split', '', '&hud=split&hands=1', '&hud=split&hands=1&impact=0']) {
       await enter(query);
+      assert.equal((await state()).handPose, query.includes('hands=1') ? 'pipe-carry' : undefined);
       const baseline = query.includes('impact=0');
       await key('3');
       await step(4030);

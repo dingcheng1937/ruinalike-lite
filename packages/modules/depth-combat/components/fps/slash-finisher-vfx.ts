@@ -58,15 +58,16 @@ export function drawVisorWeaponDischarge(
   loaded: boolean,
   reducedMotion = false,
   hideLabels = false,
+  paintedMuzzle?: { x: number; y: number },
 ): { x: number; y: number } {
   const ads = clamp01(aim.adsProgress);
-  const muzzleX = screenAim.x + (1 - ads) * width * 0.08;
-  const muzzleY = height * (0.92 - ads * 0.05);
+  const muzzleX = paintedMuzzle?.x ?? screenAim.x + (1 - ads) * width * 0.08;
+  const muzzleY = paintedMuzzle?.y ?? height * (0.92 - ads * 0.05);
   const cx = screenAim.x;
   const cy = screenAim.y;
 
   // 1. Distinct Shot Discharge: warm gold off-camera muzzle bloom + tracer streak
-  if (aim.flashTimer > 0 && !reducedMotion) {
+  if (!paintedMuzzle && aim.flashTimer > 0 && !reducedMotion) {
     const alpha = clamp01(aim.flashTimer / 0.065);
     const color = weapon.flashColor || '#ffbe63';
     c.save();
