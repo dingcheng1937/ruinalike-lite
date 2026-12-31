@@ -653,7 +653,8 @@ export function strikeMotion(action: FpsArenaEngine['interaction'], reduced = fa
   const wind = ease(1 + after / (kick ? 215 : 300));
   const rush = wind * (1 - ease(after / 125));
   const push = wind * (1 - ease(after / (kick ? 320 : 430)));
-  // This displacement is local to the executing limb, never the camera.
+  // The default renderer applies this to the executing limb. Paired hands
+  // also transfer the impulse to their view after the contact tick.
   const shock = after < 0 ? 0 : (1 - unit(after / 190)) ** 2;
   return {
     rush, zoom: 1 + push * (kick ? .105 : .15),
@@ -711,10 +712,12 @@ export function drawInteraction(
     const chamber = ease(a.ms / (contact * 0.65));
     const thrust = ease((a.ms - contact * 0.45) / (contact * 0.55)) * (1 - ease((a.ms - contact - 40) / (a.duration - contact - 40)));
     const k = Math.max(chamber * 0.35, thrust);
-    const bootX = 215 - 155 * thrust - 20 * chamber;
-    const bootY = 890 - 525 * thrust - 95 * chamber + Math.sin(Math.PI * k) * -36;
-    if (!reduced && a.ms >= contact - 35 && a.ms <= contact + 180) {
-      const p = unit((a.ms - (contact - 35)) / 215);
+    const reachY = engine.paired && anchor ? Math.max(264, Math.min(565, (anchor.y - originY) * 720 / h)) + 36 : 270;
+    const bootX = 215 - (engine.paired ? 177 : 155) * thrust - 20 * chamber;
+    const bootY = 890 - (795 - reachY) * thrust - 95 * chamber + Math.sin(Math.PI * k) * -36;
+    const cue = engine.paired ? contact : contact - 35;
+    if (!reduced && a.ms >= cue && a.ms <= contact + 180) {
+      const p = unit((a.ms - cue) / (contact + 180 - cue));
       c.save();
       c.strokeStyle = `rgba(255, 240, 200, ${(1 - p) * 0.72})`;
       c.lineWidth = 7 * (1 - p) + 1.5;
@@ -726,7 +729,7 @@ export function drawInteraction(
     boot(c, bootX, bootY, k, industrial);
     const lx = -275 - 118 * k;
     const ly = 755 - 235 * k;
-    arm(c, lx, ly, -1, 0.62, 1.04, bank);
+    if (!engine.paired) arm(c, lx, ly, -1, 0.62, 1.04, bank);
     cuffLeft = { x: lx + Math.sin(0.62) * 114, y: ly + Math.cos(0.62) * 114, tilt: -0.62 };
   } else if (a.kind === 'finish') {
     const kind = (a.finish ?? engine.proneFinish).kind;
@@ -751,9 +754,9 @@ export function drawInteraction(
       boot(c, 210 - 142 * lift - 66 * drive, y, lift - .42 * drive, industrial);
       const lx = -280 - 84 * drive;
       const ly = 825 - 285 * lift;
-      arm(c, lx, ly, -1, .42, 1.02, bank);
+      if (!engine.paired) arm(c, lx, ly, -1, .42, 1.02, bank);
       cuffLeft = { x: lx + Math.sin(0.42) * 112, y: ly + Math.cos(0.42) * 112, tilt: -0.42 };
-    } else {
+    } else if (!engine.paired || kind !== 'knife') {
       const knife = kind === 'knife';
       const down = knife ? ease(t / 0.28) * (1 - ease((t - 0.72) / 0.28)) : lift;
       const lx = -280 + (knife ? 190 : 54) * down;
@@ -813,7 +816,7 @@ export function drawInteraction(
     cuffLeft = { x: -handX - Math.sin(.58)*118, y: handY + Math.cos(.58)*118, tilt: .58 };
   }
   c.restore();
-  if (engine.corridor) {
+  if (engine.corridor && !engine.paired) {
     if (cuffLeft && cuffLeft.y < 760) {
       drawLeftWristHealth(
         c,

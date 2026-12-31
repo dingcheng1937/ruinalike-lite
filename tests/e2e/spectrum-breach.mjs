@@ -16,6 +16,7 @@ import { checkMelee } from './spectrum-melee.mjs';
 import { checkMetaProfile } from './spectrum-profile.mjs';
 import { checkPrologue } from './spectrum-prologue.mjs';
 import { checkSector04 } from './spectrum-sector04.mjs';
+import { checkAnatomy } from './sector04-anatomy.mjs';
 import { checkSectorHud } from './sector04-hud.mjs';
 import { checkSectorDuel } from './sector04-duel.mjs';
 import { checkDuel3d } from './sector04-3d.mjs';
@@ -128,6 +129,7 @@ try {
     await checkSectorHud(browser, url, runDir);
     await checkSectorDuel(browser, url, runDir);
     await checkSectorBarrel(browser, url, runDir);
+    await checkAnatomy(browser, url, runDir);
     console.log(`PASS sector04 (${isProduction ? 'prod' : 'dev'}), artifacts -> ${runDir}`);
   }
   if (!only || only === '--prologue-only') {

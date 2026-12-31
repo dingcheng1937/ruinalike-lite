@@ -12,6 +12,47 @@ export const CEL = {
 
 const ease = (x: number) => .5 - .5 * Math.cos(Math.PI * Math.max(0, Math.min(1, x)));
 
+/** The same pose drives billboarding, hit masks and the four anatomical sight anchors. */
+export function pairedMotion(e: ArenaEnemy, now: number, fallAge?: number) {
+  const frame = encounterMotion(e, now, fallAge);
+  if (fallAge !== undefined || e.hp <= 0 || e.proneMs || e.getupMs || e.spec.ranged ||
+      e.stunMs || e.tacticalAttack?.isGrab || e.aiState === 'grabbing') return frame;
+  if (e.downMs) {
+    if (e.staggerKind === 'knee') {
+      frame.pose = CEL.knee;
+      frame.height *= 1 - .055 * Math.sin(ease((260 - e.recentHitMs) / 200) * Math.PI);
+    } else if (e.staggerKind === 'face') {
+      // Keep the steel in contact for 60 ms, then carry the shoulder past the lead foot.
+      const after = 320 - (e.parriedMs ?? 0);
+      frame.pose = after < 60 ? CEL.strike : after < 250 ? CEL.follow : CEL.breath;
+      frame.swayAngle = 1.85 * ease((after - 60) / 140) + .12 * Math.sin(now * .008);
+      frame.height *= 1 - .13 * ease((after - 60) / 175);
+      frame.drift = .045 * ease((after - 60) / 130);
+    }
+  } else if (e.recentHitPart === 'hand' && e.recentHitMs && !e.chargeMs) {
+    // The hand is still gripping the lowered axe. The open-handed grab cel
+    // would read as permanent disarm even though the next swing is live.
+    frame.pose = CEL.hit;
+    frame.swayAngle = -1.8 * ease(e.recentHitMs / 210);
+    frame.drift = -.05;
+  } else {
+    const weak = e.stance / e.spec.maxStance < .65;
+    if (weak) {
+      const wobble = Math.sin(now * .019);
+      frame.height *= .937 + .012 * wobble;
+      frame.drift += .029 * wobble;
+      frame.swayAngle += .32 * wobble;
+      frame.stride += .55 * wobble;
+    }
+    if (e.chargeMs && e.legStagger) {
+      // A flinch still has a live windup. Never show the kneeling cel before a break.
+      frame.height *= 1 - .086 * Math.sin(e.legStagger * Math.PI);
+      frame.swayAngle -= .6 * e.legStagger;
+    }
+  }
+  return frame;
+}
+
 /** Animation follows combat phases. It never drives damage, defense or projectile release. */
 export function encounterMotion(e: ArenaEnemy, now: number, fallAge?: number, duel = false) {
   const motion = enemyMotion(e, fallAge, true);

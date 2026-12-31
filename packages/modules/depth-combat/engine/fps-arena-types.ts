@@ -306,13 +306,21 @@ export interface ArenaSlotEntry {
 
 export interface ArenaWaveDef {
   /** Real-time encounters separate time between attacks from the attack clock itself. */
-  realtime?: { meleeBreathMs: number; throwBreathMs: number; groupGapMs: number; duel?: 'regular' | 'veteran'; fixedBarrel?: boolean };
+  realtime?: {
+    meleeBreathMs: number;
+    throwBreathMs: number;
+    groupGapMs: number;
+    duel?: 'regular' | 'veteran';
+    fixedBarrel?: boolean;
+    /** Two equipped one-handed tools share one action and one inventory. */
+    paired?: { gun: string; blade: string; kickCost: number; focus: boolean };
+  };
   room?: import('../../../combat-space/tactical-projection.ts').TacticalRoom;
   corridorRoom?: import('../../../combat-core/corridor-rooms.ts').CorridorRoomId;
   key: string;
   label: string;
   desc: string;
-  enemies: Array<{ spec: ArenaEnemySpec; distance: number }>;
+  enemies: Array<{ spec: ArenaEnemySpec; distance: number; openingStance?: number }>;
   mutator?: CorridorMutatorId;
   props?: ArenaEnvPropSpec[];
 }

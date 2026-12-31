@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>枪刀交锋 · 逐帧回看</title>
+<style>
+:root{color-scheme:dark;--paper:#f2eddd;--dim:#acbcbc;--rule:#304144;--mint:#8ce5d1;--gold:#ffc258}
+*{box-sizing:border-box}
+body{margin:0;background:#071216;color:var(--paper);font:15px/1.55 "Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1640px;width:95%;margin:auto;padding:24px 0}
+header,nav,footer,.play{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header{gap:16px;margin-bottom:20px}
+header b{background:var(--gold);color:#09171c;padding:4px 10px;letter-spacing:.08em}
+header span,small,footer,output{color:var(--dim);font-size:13px}
+h1,h2,p{margin:0}h1{font-size:24px}h2{font-size:19px}
+a{color:var(--mint);text-decoration:none}a:hover{text-decoration:underline}
+header a,footer a,#time{margin-left:auto}
+button,a,select{font:inherit}
+button,select{cursor:pointer;padding:8px 14px;color:var(--paper);background:#132328;border:1px solid var(--rule);border-radius:4px}
+button:hover,select:hover,button:focus-visible{border-color:var(--mint)}
+button[aria-pressed=true],#play{color:#0d2021;background:var(--gold);border-color:transparent;font-weight:bold}
+nav{border-bottom:1px solid var(--rule);padding-bottom:13px}
+section{display:grid;grid-template-columns:minmax(0,1fr) 282px;gap:24px;margin-top:20px}
+video{display:block;background:#000;width:100%;max-height:72vh;aspect-ratio:16/9;cursor:pointer}
+input{accent-color:var(--gold);width:100%;margin:14px 0;cursor:pointer}
+#time{font:15px Consolas,monospace}
+aside p{color:var(--dim);margin:6px 0 14px;min-height:50px}
+#events{display:grid;gap:4px}
+#events button{background:transparent;border-color:transparent;padding:6px 9px;display:flex;align-items:center;justify-content:space-between}
+#events button:hover{border-color:var(--rule)}
+#events button[aria-current=true]{background:#163a3b;color:var(--mint)}
+#events small{font:14px Consolas,monospace}
+#data{padding:12px;border:1px solid var(--rule);background:#0c1c21;display:grid;gap:6px;margin-top:16px}
+#data div{display:flex;justify-content:space-between;color:var(--dim);gap:8px}
+#data b{color:var(--paper)}
+footer{border-top:1px solid var(--rule);padding:12px 0;margin-top:16px}
+#problem{color:#ff9d84}
+#blind{margin-left:auto}
+main.blind #events,main.blind #data,main.blind aside p{display:none}
+main:not(.blind) .question{display:none}
+.question{margin-top:12px;color:var(--dim)}
+@media(min-width:1001px) and (max-height:835px){
+ main{padding:12px 0}header{margin-bottom:9px}nav{padding-bottom:9px}section{margin-top:12px}
+ button,select{padding:6px 12px}video{max-height:calc(100vh - 220px)}input{margin:9px 0}
+ #events button{padding:4px 9px}#data{gap:3px;margin-top:8px}aside p{margin-bottom:6px}
+ footer{margin-top:8px;padding:6px 0}
+}
+@media(max-width:1000px){section{grid-template-columns:1fr} #events{grid-template-columns:1fr 1fr}aside p{min-height:0}header span{display:none} #time{margin-left:0}}
+@media(max-width:520px){#events{grid-template-columns:1fr}nav button{padding:7px}h1{font-size:19px}}
+</style>
+<main>
+<header><b>S09</b><h1>枪刀交锋 · 逐帧回看</h1><span>04 号货梯　/　1280 × 720　/　50 帧每秒</span><a href="http://127.0.0.1:5176/?drill=sector04&foe=anatomy">进入本机试验 ↗</a></header>
+<nav aria-label="选择片段"><button id="blind" aria-pressed="false">隐藏判定</button></nav>
+<section>
+<div>
+<video muted playsinline preload="auto" aria-label="战斗实机回放"></video>
+<div id="problem"></div>
+<input id="position" type="range" min="0" value="0" step="1" aria-label="视频帧">
+<div class="play">
+<button id="play">播放</button><button id="back">← 上一帧</button><button id="next">下一帧 →</button>
+<select aria-label="播放速度"><option value=".25">0.25 倍</option><option value=".5">0.5 倍</option><option value="1" selected>原速</option></select>
+<output id="time"></output>
+</div>
+</div>
+<aside>
+<h2></h2><p></p>
+<div class="question">先看肩膀、重心和刀的位置。暂停后预判下一次攻击会不会落下、能否追踢，再显示判定核对。切片保留了原有的游戏界面。</div>
+<div id="events" aria-label="关键帧"></div>
+<div id="data"></div>
+</aside>
+</section>
+<footer>空格播放或暂停　·　左右键逐帧　·　每帧 20 毫秒　·　时间从每次接敌开始，专注会减慢游戏时钟<a id="csv">逐帧 CSV ↗</a><a id="file">打开视频 ↗</a></footer>
+</main>
+<script id="takes" type="application/json"><!--takes--></script>
+<script>
+const $ = selector => document.querySelector(selector);
+const video = $('video'),
+  slider = $('#position'),
+  speed = $('select');
+const takes = JSON.parse($('#takes').textContent);
+const notes = [
+  ['击膝追踢', '他什么时候才可以被踢？', '看准膝盖落地和靴底接触。开枪、踢中和补刀分别结算。'],
+  ['手与腿', '同一枪，哪一斧还会落下？', '前两次满韧，第三次换伤腿，最后一次拉远。每次独立重开。'],
+  ['格挡与精防', '斧头碰到刀，还是碰到人？', '连看早挡、晚挡、精防和反踢。最后在同一只箱子上试刀与子弹。'],
+  ['前后截击', '一发子弹怎样挡住两人？', '截击机芯在打断时返还两发。看两次开枪后的弹匣和备用弹。'],
+  ['补刀代价', '补刀时，谁还在行动？', '投掷手仍在逼近。看斧子离手、短刀命中和受伤的先后。'],
+  ['短刺距离', '刀尖真的碰到了吗？', '先看右手何时提刀。向前一步再刺，命中后斧手会立刻后退。按 ← 回看接触前的距离。'],
+];
+let frames = [],
+  index = 0,
+  marks = [];
+function add(frame, label) {
+  const btn = document.createElement('button');
+  btn.textContent = label;
+  const time = document.createElement('small');
+  time.textContent = (frame / 50).toFixed(2) + ' s';
+  btn.append(time);
+  btn.onclick = () => seek(frame);
+  $('#events').append(btn);
+  marks.push({ btn, frame });
+}
+function events() {
+  marks = [];
+  $('#events').replaceChildren();
+  frames.forEach((f, n) => {
+    const last = frames[n - 1];
+    if (!last || last.case !== f.case) return;
+    if (f.axes > last.axes) add(n, '后排飞斧离手');
+    if (f.interact === 'finish' && !last.interact) add(n, '开始补刀');
+    if (f.enemyHP < last.enemyHP) {
+      const label =
+        f.interact === 'finish' || f.case === 'reach'
+          ? '刀尖命中'
+          : f.interact === 'kick'
+            ? '靴底命中'
+            : f.hit === 'hand'
+              ? '斧手被打断'
+              : f.down > 0
+                ? '击膝跪地'
+                : '击膝后仍在蓄力';
+      add(n, label);
+    }
+    if (f.targetHP < last.targetHP) add(n, '投掷手被打断');
+    if (f.impact !== last.impact && f.impact === 'block') add(n, '普通格挡');
+    if (f.parry > last.parry) add(n, '精防接触');
+    if (f.hp < last.hp) add(n, last.axes ? '飞斧命中玩家' : '斧手砍中玩家');
+    if (f.reason && last.reason !== f.reason) add(n, f.case === 'reach' ? '短刺未及' : '追踢距离不足');
+    if (f.crate < last.crate) add(n, f.mag === last.mag ? '刀尖碰箱' : '子弹击箱');
+    if (f.reserve < last.reserve) add(n, '换弹完成');
+  });
+}
+function show(n) {
+  index = Math.min(frames.length - 1, Math.max(0, n));
+  const f = frames[index];
+  slider.value = index;
+  $('#time').textContent = (index / 50).toFixed(2) + ' s　#' + index + ' / ' + (frames.length - 1);
+  const active = marks.findLast(m => m.frame <= index);
+  for (const m of marks) m.btn.setAttribute('aria-current', String(m === active));
+  const rows = [
+    ['接敌 / 游戏', f.ms + ' / ' + f.sim + ' ms'],
+    ['生命 / 体力', f.hp + ' / ' + f.stamina],
+    ['弹匣 / 备用', f.mag + ' / ' + f.reserve],
+    ['短刀耐久', f.knife],
+    ['斧手生命', f.enemyHP],
+  ];
+  if (f.targetHP != null) rows.push(['投掷手生命', f.targetHP], ['飞行中的斧子', f.axes]);
+  if (f.case === 'box') rows.push(['左侧木箱', f.crate]);
+  if (f.case === 'reach') rows.push(['当前距离', f.range.toFixed(2) + ' 米'], ['提刀预备', f.stabReady ? '是' : '否']);
+  rows.push(['可否追踢', f.canKick ? '可以' : '不可']);
+  $('#data').replaceChildren(
+    ...rows.map(([label, value]) => {
+      const row = document.createElement('div'),
+        data = document.createElement('b');
+      row.textContent = label;
+      data.textContent = value;
+      row.append(data);
+      return row;
+    }),
+  );
+}
+function seek(n) {
+  video.pause();
+  show(n);
+  video.currentTime = (index + 0.5) / 50;
+}
+function choose(i) {
+  const take = takes[i],
+    names = take.keys.split(',');
+  video.pause();
+  frames = take.rows.map(r => Object.fromEntries(names.map((k, j) => [k, r[j]])));
+  document
+    .querySelectorAll('nav button:not(#blind)')
+    .forEach((btn, j) => btn.setAttribute('aria-pressed', String(i === j)));
+  $('h2').textContent = notes[i][1];
+  $('p').textContent = notes[i][2];
+  slider.max = frames.length - 1;
+  $('#problem').textContent = '';
+  $('#csv').href = take.name + '.csv';
+  $('#file').href = video.src = take.name + '.mp4';
+  video.playbackRate = Number(speed.value);
+  events();
+  show(0);
+}
+function toggle() {
+  if (video.paused) video.play().catch(() => {});
+  else video.pause();
+}
+for (const [i, note] of notes.entries()) {
+  const button = document.createElement('button');
+  button.textContent = '0' + (i + 1) + '　' + note[0];
+  button.onclick = () => choose(i);
+  $('#blind').before(button);
+}
+$('#blind').onclick = () => {
+  const blind = $('main').classList.toggle('blind');
+  $('#blind').setAttribute('aria-pressed', String(blind));
+  $('#blind').textContent = blind ? '显示判定' : '隐藏判定';
+};
+video.onerror = () =>
+  ($('#problem').textContent = '无法解码本地视频，请在 Edge 或 Chrome 中打开回看页，或直接打开 MP4。');
+video.onpause = () => ($('#play').textContent = '播放');
+video.onplay = () => ($('#play').textContent = '暂停');
+video.onended = () => show(frames.length - 1);
+$('#play').onclick = video.onclick = toggle;
+$('#next').onclick = () => seek(index + 1);
+$('#back').onclick = () => seek(index - 1);
+slider.oninput = () => seek(Number(slider.value));
+speed.onchange = () => (video.playbackRate = Number(speed.value));
+document.onkeydown = e => {
+  if (e.target === speed || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.code === 'Space') {
+    e.preventDefault();
+    toggle();
+  }
+  if (['ArrowLeft', 'ArrowRight'].includes(e.code)) {
+    e.preventDefault();
+    seek(index + (e.code === 'ArrowRight' ? 1 : -1));
+  }
+};
+function update() {
+  if (!video.paused && !video.seeking) {
+    const n = Math.floor(50 * video.currentTime);
+    if (n !== index) show(n);
+  }
+  requestAnimationFrame(update);
+}
+choose(0);
+update();
+</script>
+</html>

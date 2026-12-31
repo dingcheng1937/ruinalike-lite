@@ -6,7 +6,8 @@ import MeleeHud from './MeleeHud.vue';
 import BarrelPanel from './BarrelPanel.vue';
 import { BarrelLab, barrelFrame } from './barrel-lab';
 import { archeryReadout, ammoReadout } from './combat-readouts';
-import { contactPoint } from './contact-points';
+import { contactPoint, partPosition } from './contact-points';
+import { PartFocus } from './part-focus';
 import { duelImpactFrame, extractionContacts, readDuelImpact, type DuelStrike } from './duel-impact';
 import { strikeMotion } from './close-combat';
 import { preloadIndustrialGear } from './industrial-gear';
@@ -308,6 +309,7 @@ if (!run.isExtractionMode && props.initialPreset && props.initialPreset !== 'pre
 const aim = createFpsAimState(FPS_WORLD_W, FPS_WORLD_H);
 const vfx = new FpsVfxPool();
 const presentation = props.presentation;
+const partFocus = presentation?.wave.realtime?.paired ? new PartFocus() : undefined;
 const spriteBank = presentation?.sprites ?? new SpriteAssetBank();
 const corridorTextures: TacticalCorridorTextures = presentation?.textures ?? {};
 const sfx = new PlaceholderSfx();
@@ -381,7 +383,7 @@ let lastTimelineRefreshMs = 0;
 let yard: MeleeYard | undefined;
 let drillView: DrillView | undefined;
 watch(() => props.worldHeight, height => { if (height) drillView?.resize(height); });
-const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const reducedMotion = presentation?.reducedMotion ? { matches: true } : window.matchMedia('(prefers-reduced-motion: reduce)');
 function secondsLeft(ms: number) {
   return (Math.ceil(Math.max(0, ms - 1e-6) / 100) / 10).toFixed(1);
 }
@@ -601,10 +603,21 @@ let cycleRemaining = 0;
  * Strictly excludes reducedMotion-gated pulse zoom, strike zoom, and visual shake
  * so display preferences can never alter hit detection or spread.
  */
+function sightZoom(zoom: number) {
+  const c = currentCombat();
+  if (!c?.paired) return Math.min(1.16, zoom);
+  // Preserve the shoulder and weapon at melee range. At distance, 58° narrows to ~56°.
+  const depth = c.frontEnemy?.visualDistance ?? 3;
+  const room = Math.min(1, Math.max(0, (depth - 1.6) / 1.1));
+  const low = Math.min(1, Math.max(0, (-(c.corridor?.pitch ?? 0) - 8) / 14));
+  const close = Math.min(1, Math.max(0, (1.66 - depth) / .62));
+  return Math.min(1 + .045 * room, zoom) - (1 - room) * (.26 * low + .14 * close * (1 - low));
+}
+
 function getLogicCam(): FpsCamera {
   const weapon = currentWeapon();
   const zoom = computeZoom(weapon, aim.adsProgress);
-  const normal = Math.min(1.16, zoom);
+  const normal = sightZoom(zoom);
   const scope = weapon.id === 'm24_sniper' && !aim.reloading && aim.adsProgress > 0.58;
   const viewZoom = scope ? zoom : normal;
   const vp = getViewport();
@@ -624,10 +637,48 @@ function getLogicCam(): FpsCamera {
 }
 
 function getCam(): FpsCamera {
-  const motion = strikeMotion(currentCombat()?.interaction, reducedMotion.matches);
+  const engine = currentCombat();
+  const action = engine?.interaction;
+  const motion = strikeMotion(action, reducedMotion.matches);
+  if (engine?.paired) {
+    const cam = getLogicCam();
+    if (action?.kind === 'kick' || action?.kind === 'finish') {
+      const actor = computeWorldEnemies(engine, true).find(frame => frame.enemy === action.foe);
+      if (actor) {
+        const p = partPosition(actor, spriteBank, action.kind === 'kick' ? 'body' : 'head');
+        const rise = Math.min(1, action.ms / 168, (action.duration - action.ms) / 202);
+        const weight = rise * rise * (3 - 2 * rise);
+        cam.camX += (p.x - cam.camX) * weight;
+        cam.camY += (p.y - cam.camY) * weight;
+      }
+      cam.zoom *= motion.zoom;
+      cam.shakeX = motion.x;
+      cam.shakeY = motion.y;
+    } else if (!action && !canRaise(engine)) {
+      // A plunging swing lands below the sight line. Follow it on defense only,
+      // and clear the offset before any new aim or knife sample is accepted.
+      const guard = engine.tactical?.guardHeld || engine.parryCommitted;
+      const age = impact && (impact.kind === 'parry' || impact.kind === 'block')
+        ? .32 - impact.timer : Infinity;
+      const front = engine.frontEnemy;
+      const incoming = guard && front?.chargeMs && !front.spec.ranged && !front.tacticalAttack?.isGrab
+        ? 1 - (attackWindupMs(front) - front.chargeMs) / 165 : 0;
+      const returning = 1 - (age - .055) / .16;
+      const t = Math.max(0, Math.min(1, Math.max(incoming, returning)));
+      if (t && engine.playerAction.active?.kind !== 'melee' && !engine.playerAction.isReloading) {
+        const ease = t * t * (3 - 2 * t);
+        const pitch = engine.corridor?.pitch ?? 0;
+        cam.camY += Math.max(-100, Math.min(228, 150 + pitch * 11)) * ease;
+        if (!reducedMotion.matches && impact?.kind === 'parry' && age > .06) {
+          cam.zoom *= 1 + .043 * Math.sin(Math.PI * t);
+        }
+      }
+    }
+    return cam;
+  }
   const weapon = currentWeapon();
   const zoom = computeZoom(weapon, aim.adsProgress);
-  const normal = Math.min(1.16, zoom);
+  const normal = sightZoom(zoom);
   const scope = weapon.id === 'm24_sniper' && !aim.reloading && aim.adsProgress > 0.58;
   const vp = getViewport();
   const viewZoom = motion.zoom * (scope ? zoom : normal) * (reducedMotion.matches ? 1 : 1 - .074 * Math.sin((currentCombat()?.corridor?.pulse ?? 0) * Math.PI));
@@ -696,7 +747,9 @@ function toggleTimelinePanel(): void {
 function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: number, fy: number, swing?: TrialSwing): void {
   c.recordRpgEvents(events);
   presentation?.visorHud?.observe?.(c, events);
-  meleeFeedback.contact(events, reducedMotion.matches, c.enemies, swing);
+  // pairedMotion holds the registered edge on the strike cel itself. An extra
+  // legacy 110 ms freeze here would leave the displayed axe behind its hit mask.
+  meleeFeedback.contact(events, reducedMotion.matches, c.enemies, swing, c.paired ? 0 : undefined);
   const registered = swing?.impact?.event;
   if (!reducedMotion.matches) impactCamera.contact(events, swing,
     !!presentation?.visorHud?.directionalImpact || !!registered);
@@ -710,7 +763,7 @@ function emitFeedback(c: FpsArenaEngine, events: readonly ArenaEvent[], fx: numb
       aim.focusProgress = 1;
       aim.bloom = 0;
     }
-    if (!c.interaction && ev.hitSource !== 'wood' && ev.strikeHeight && ['hurt','block','parry','dodge','crouch_evade','safe'].includes(ev.kind)) {
+    if ((!c.interaction || (c.paired && ev.kind === 'hurt')) && ev.hitSource !== 'wood' && ev.strikeHeight && ['hurt','block','parry','dodge','crouch_evade','safe'].includes(ev.kind)) {
       impact = {source:ev.hitSource,kind:ev.kind, side:ev.laneSide ?? 'center', height:ev.strikeHeight, timer:.32};
     }
   }
@@ -955,7 +1008,7 @@ function startRunCombat(): void {
   Object.assign(aim, createFpsAimState(FPS_WORLD_W, FPS_WORLD_H));
   releaseCombatInputs();
   lastShot = null;
-  const magazines = lesson.value || inherited.value ? prologueMagazines(run.board) : undefined;
+  const magazines = lesson.value || inherited.value ? prologueMagazines(run.board) : presentation?.magazines;
   const mode =
     isActionDrill.value || realtime
       ? 'action-drill'
@@ -1351,7 +1404,7 @@ function performKnifeAttack(c: FpsArenaEngine, mode: 'light' | 'thrust', isQuick
 function canRaise(c: FpsArenaEngine): boolean {
   if (c.isUnified) {
     return (
-      rmbDown &&
+      (rmbDown || (!!c.paired && c.rpgFocus.active)) &&
       !c.paused &&
       !c.outcome &&
       !c.playerAction.isReloading &&
@@ -1361,6 +1414,7 @@ function canRaise(c: FpsArenaEngine): boolean {
       !c.corridor?.dodging &&
       !c.tactical?.dashRemaining &&
       !c.tactical?.guardHeld &&
+      !c.parryCommitted &&
       !c.meleeCharge &&
       !c.interaction &&
       c.activeSlot.kind !== 'heal' &&
@@ -1823,7 +1877,7 @@ function tickFrame(now: number): void {
   lastFrameTs = now;
   const locked = !!currentCombat()?.interaction;
   // Result screens release the mouse while the last hit and fall finish playing.
-  const rawDt = (!pointer.ready() && !currentCombat()?.outcome) || locked ? 0 : frameDt;
+  const rawDt = (!pointer.ready() && !currentCombat()?.outcome) || (locked && !currentCombat()?.paired) ? 0 : frameDt;
   if (impact && !pauseCaseOpen.value) impact.timer = Math.max(0, impact.timer - rawDt);
   if (damageArc && !pauseCaseOpen.value && (damageArc.timer -= rawDt) <= 0) damageArc = undefined;
   if (kickTimer > 0 && !pauseCaseOpen.value) kickTimer = Math.max(0, kickTimer - rawDt);
@@ -1850,6 +1904,7 @@ function tickFrame(now: number): void {
     const noSway = c.isUnified ? true : !juice.sway;
 
     if (c.isUnified && !pauseCaseOpen.value && !waitingForMouse.value && !c.outcome) {
+      const movedMouse = deltaX !== 0 || deltaY !== 0;
       const stepFrameMs = locked ? frameDt * 1000 : rawDt * 1000;
       const heldByBefore = c.grabbedByUid;
       let lookConsumed = false;
@@ -1867,7 +1922,7 @@ function tickFrame(now: number): void {
           const shifting = Boolean(c.corridor?.dodging || c.tactical?.dashRemaining);
           aim.strafing = !shifting && (c.corridor?.moved ?? Boolean(c.tactical?.moving));
           if (!curLocked) {
-            const aimDt = c.rpgFocus.active ? dt / c.rpgFocus.worldScale : dt;
+            const aimDt = c.rpgFocus.active && !c.paired ? dt / c.rpgFocus.worldScale : dt;
             const aimStep = stepFpsAim(
               aim,
               curW,
@@ -2090,10 +2145,11 @@ function tickFrame(now: number): void {
         c.corridor.lookRelative(deltaX, deltaY, lookSensitivity(c.activeWeapon));
         deltaX = deltaY = 0;
       }
+      partFocus?.update(c, spriteBank, getViewport(), getLogicCam(), frameDt, movedMouse);
       if (c.outcome || c.corridor?.cleared) checkCombatEnd(c);
       if (c.interaction) {
         releaseCombatInputs();
-        impact = undefined;
+        if (!c.paired || impact?.kind !== 'hurt') impact = undefined;
       } else if (heldByBefore !== c.grabbedByUid) {
         releaseCombatInputs();
         interruptReload();
@@ -2382,6 +2438,12 @@ function tickFrame(now: number): void {
       // firing, so it never enters movement, cover traces or inverse projection.
       const rotation = impactCamera.step(frameDt, now,
         reducedMotion.matches || rmbDown || weaponRaised(c) || pauseCaseOpen.value);
+      if (c.paired && impact?.kind === 'hurt' && impact.timer > 0 && !reducedMotion.matches &&
+          !canRaise(c) && !pauseCaseOpen.value) {
+        const t = Math.min(1, (.32 - impact.timer) / .285);
+        const side = impact.side === 'right' ? -1 : 1;
+        rotation.roll += side * 5.2 * Math.sin(1.45 * Math.PI * t) * (1 - t);
+      }
       const {yaw,pitch,roll} = rotation;
       const margin = c.meleeFeatures.directionalImpact ? Math.min(.09, .018 * Math.abs(yaw) + .012 * Math.abs(pitch) + .034 * Math.abs(roll)) : 0;
       const duelFrame = currentImpact(c, duelContact);
@@ -2418,6 +2480,7 @@ function tickFrame(now: number): void {
         restX: presentation?.restX,
         visorHud: presentation?.visorHud,
         visorHands: presentation?.visorHands,
+        focusTarget: partFocus?.target,
         duelScene: presentation?.duelScene,
         defenseResult: meleeResult && meleeResult.until > c.elapsedMs ? meleeResult.text : undefined,
         paperFog: presentation ? 'rgb(' + presentation.surfaces.fog.join(',') + ')' : undefined,
@@ -2800,7 +2863,7 @@ function onKeyDown(e: KeyboardEvent): void {
   const c = currentCombat();
   if (!c || (c.outcome && !props.drill)) return;
   if (realtime && waitingForMouse.value) return;
-  if (realtime && ['F3', 'F4', 'KeyX', 'Tab', 'Escape'].includes(e.code)) {
+  if (realtime && (['F3', 'F4', 'Tab', 'Escape'].includes(e.code) || (e.code === 'KeyX' && !c.paired?.focus))) {
     if (e.code === 'Escape' && mouseMode.value === 'drag') pointer.suspend();
     if (!waitingForMouse.value && e.code !== 'Escape') e.preventDefault();
     return;
@@ -2914,7 +2977,10 @@ function onKeyDown(e: KeyboardEvent): void {
     }
   } else if (e.code === 'KeyV') {
     e.preventDefault();
-    if (c.meleeFeatures.manualHolsterOnly) {
+    if (c.paired) {
+      cancelTrigger();
+      performKnifeAttack(c, 'light', true);
+    } else if (c.meleeFeatures.manualHolsterOnly) {
       if (c.toggleHolster()) {
         resetWeaponInput();
         rmbDown = false;
@@ -2937,7 +3003,8 @@ function onKeyDown(e: KeyboardEvent): void {
       uiTick.value++;
     }
   } else if (e.key >= '1' && e.key <= '8') {
-    selectCombatSlot(Number(e.key) - 1);
+    if (partFocus && c.rpgFocus.active && e.key <= '4') partFocus.select(Number(e.key) - 1);
+    else selectCombatSlot(Number(e.key) - 1);
   } else if (e.code === 'KeyR') {
     if (!barrelLab) sfx.play('reload');
     startReload();
@@ -2989,6 +3056,10 @@ function onKeyUp(e: KeyboardEvent): void {
   held.delete(e.code);
   if (e.code === 'KeyC') breathDown = false;
   if (e.code === 'Space') currentCombat()?.releaseGuard();
+  if (e.code === 'KeyX' && partFocus) {
+    currentCombat()?.rpgFocus.deactivate();
+    partFocus.reset();
+  }
 }
 
 function releaseCombatInputs(): void {
@@ -2996,6 +3067,8 @@ function releaseCombatInputs(): void {
   archeryButtonHeld = false;
   meleeFeedback.cancel();
   const c = currentCombat();
+  if (c?.paired) c.rpgFocus.deactivate();
+  partFocus?.reset();
   if (c?.corridor && c.tactical) {
     c.corridor.release();
     c.corridor.moved = false;
@@ -3149,6 +3222,7 @@ onMounted(() => {
         visorMode: visorMode.value,
         visorHud: c && !c.interaction ? presentation?.visorHud?.snapshot?.() : undefined,
         handPose: presentation?.visorHands?.pose,
+        focusTarget: partFocus?.target,
         duelScene: presentation?.duelScene?.snapshot(),
         rpgCombatMode: c?.rpgCombatMode ?? false,
         tacticalFocusActive: c?.rpgFocus.active ?? false,
@@ -3196,6 +3270,8 @@ onMounted(() => {
               hp: c.hp,
               knife: c.knife,
               stamina: c.stamina,
+              ...(c.paired && { hands: c.hands, kickCost: c.kickCost, kickReady: c.kickReady,
+                parryCommitted: c.parryCommitted }),
               meleeCharge: c.meleeCharge,
               meleeWarning: c.meleeWarning,
               defenseLocked: c.defenseLocked,
@@ -3486,7 +3562,7 @@ onUnmounted(() => {
         :mode="mouseMode" :capture="pointer.capture" :result="roomResult" :lines="drillHud?.lines"
         :retry="() => { if (realtime) pointer.release(); startDrill(drillMode) }" :combat="runActiveCombat" />
       <CorridorLookHud v-if="drillHud && !pauseCaseOpen && !runActiveCombat.outcome && (!presentation || !waitingForMouse)"
-        :custom-sight="trial && runActiveCombat.activeWeapon.paradigm === 'melee'"
+        :custom-sight="!!runActiveCombat.paired || (trial && runActiveCombat.activeWeapon.paradigm === 'melee')"
         :yard="!!drillHud.yard" :mode="mouseMode" :yaw="drillHud.position.yaw" @capture="pointer.capture">
         <template v-if="trial" #briefing>
           <div class="fr-briefing fr-trial-intro" data-testid="trial-briefing">
@@ -3622,8 +3698,8 @@ onUnmounted(() => {
         </div>
       </template>
       <template v-if="drillHud?.lines && practiceRoom && (roomId || trial || battle || presentation) && !pauseCaseOpen && !partsResult">
-        <div v-if="!roomResult && (drillHud.lines.guardBrokenMs || drillHud.lines.guardNeedsRelease)"
-          class="guard-stagger" data-testid="guard-stagger">
+        <div v-if="!roomResult && !presentation?.hideResultHints && (drillHud.lines.guardBrokenMs || drillHud.lines.guardNeedsRelease)"
+          class="guard-stagger" :class="{ 'paired-stagger': !!partFocus }" data-testid="guard-stagger">
           <strong v-if="drillHud.lines.guardBrokenMs">踉跄 · {{ secondsLeft(drillHud.lines.guardBrokenMs) }} 秒</strong>
           <span v-if="drillHud.lines.guardNeedsRelease">松开空格再按以防御</span>
         </div>
@@ -4363,6 +4439,7 @@ onUnmounted(() => {
   border-left: 3px solid #ff754a; padding: 6px 12px; pointer-events: none;
   font-size: clamp(12px, 1.3vw, 18px); font-variant-numeric: tabular-nums;
 }
+.guard-stagger.paired-stagger { bottom: 6%; white-space: nowrap; }
 .exit-result {
   position: absolute; inset: 0; z-index: 6; background: #051317d9; display: grid; place-content: center;
   text-align: center; gap: 20px; font-size: 24px; color: #aaffec; cursor: default;

@@ -30,7 +30,16 @@ export interface VisorSwitchNotice {
   remainingRatio: number; // 1 -> 0
 }
 
+export interface FocusTarget {
+  uid: string;
+  part: 'head' | 'hand' | 'body' | 'legs';
+  x: number;
+  y: number;
+  aligned: boolean;
+}
+
 export interface VisorHudRenderInput {
+  focusTarget?: FocusTarget;
   engine: FpsArenaEngine;
   weapon: FpsWeaponSpec;
   weaponIcon?: HTMLImageElement | null;

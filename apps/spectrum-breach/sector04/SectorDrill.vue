@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import SpectrumRunView from '../../../packages/modules/depth-combat/components/fps/SpectrumRunView.vue';
 import { encounters, isDuel, isMeleeEncounter, sectorEncounter, type EncounterId } from './encounters';
 import { loadSectorArt } from './art';
@@ -8,6 +8,14 @@ import cover from './art/gate.webp?url';
 defineEmits<{ exit: [] }>();
 const params = new URLSearchParams(location.search);
 const initial = params.get('foe') ?? '';
+const anatomy = initial === 'anatomy';
+const AnatomyDrill = defineAsyncComponent(() => import('./AnatomyDrill.vue'));
+function anatomyUrl() {
+  const url = new URL(location.href);
+  for (const key of ['hands', 'hud', 'duel3d', 'impact']) url.searchParams.delete(key);
+  url.searchParams.set('foe', 'anatomy');
+  return url.href;
+}
 // Keep Three out of the production graph and all ordinary practice sessions.
 const canCompare = import.meta.env.DEV;
 const p0 = canCompare && initial === 'duel' && params.get('duel3d') === 'p0';
@@ -78,7 +86,7 @@ async function load() {
     failed.value = true;
   }
 }
-onMounted(load);
+onMounted(() => { if (!anatomy) void load(); });
 onUnmounted(() => {
   disposed = true;
   art.value?.duelScene?.dispose();
@@ -86,8 +94,9 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <main class="sector" :style="{ '--poster': 'url(' + cover + ')' }">
-    <SpectrumRunView v-if="presentation && !viewError" :key="encounter" standalone drill
+  <main class="sector" :class="{ anatomy }" :style="{ '--poster': 'url(' + cover + ')' }">
+    <AnatomyDrill v-if="anatomy" @exit="$emit('exit')" />
+    <SpectrumRunView v-else-if="presentation && !viewError" :key="encounter" standalone drill
       :presentation="presentation" render-style="realistic" @exit-title="$emit('exit')">
       <template #drill-overlay="{ mode, capture, result, retry, combat }">
         <div v-if="mode === 'lost' && !result" class="lost" @pointerdown.stop @mousedown.stop>
@@ -161,6 +170,7 @@ onUnmounted(() => {
             </footer>
             <small v-if="!result">
               <span v-if="duelImpact">M 音效　·　</span>T 重开　·　Q 回正　·　Esc 释放鼠标
+              <a v-if="!spatial" class="layout" :href="anatomyUrl()" data-testid="anatomy-link">枪刀交锋</a>
               <a class="layout" :href="layoutUrl()" data-testid="sector-hud">
                 {{ split ? '切回整排 HUD' : '试用双翼 HUD' }}
               </a>
@@ -189,6 +199,8 @@ onUnmounted(() => {
 }
 .sector :deep(.fr-forward) { top: 1.5%; font-size: clamp(13px, 1.95vh, 20px); }
 .sector :deep(.fr-forward svg) { width: clamp(28px, 5.3vh, 58px); }
+.sector.anatomy :deep(.fr-forward) { left: 2.5%; top: 3%; transform: none; flex-direction: row; gap: .5em; opacity: .8; }
+.sector.anatomy :deep(.fr-forward svg) { width: clamp(22px, 3.7vh, 45px); }
 .sector :deep(.fr-grab) {
   bottom: 6%; width: min(45%, 24em); font-size: clamp(16px, 2.7vh, 26px);
   border-top: 3px solid var(--gold); background: #08161bf5;

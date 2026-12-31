@@ -177,11 +177,12 @@ function magazine(c: Ink, art: Sheets, t: number) {
 }
 
 // Positions are in the same 720-high optical frame as the hand drawings.
-export function drawPistol(c: Ink, art: Sheets, f: HandFrame, m: Motion, sx: number, sy: number) {
+export function drawPistol(c: Ink, art: Sheets, f: HandFrame, m: Motion, sx: number, sy: number, oneHand = false) {
   const { aim, reducedMotion } = f;
   const t = m.kind === 'reload' ? m.progress : 0;
   const swap = ease(t/.20)*(1-ease((t-.79)/.21));
-  const single = t > .115 && t < .85;
+  const swapping = t > .115 && t < .85;
+  const single = oneHand || swapping;
   const ads = ease(aim.adsProgress/WEAPON_RAISED)*(1-swap);
   const age = m.kind === 'cycle' ? m.age : Infinity;
   const flash = reducedMotion ? 0 : clamp(aim.flashTimer / .045);
@@ -189,14 +190,14 @@ export function drawPistol(c: Ink, art: Sheets, f: HandFrame, m: Motion, sx: num
   const travel = 1-ease(age/91);
   const yaw = 1 - ads + swap*.14;
   const x = mix(335, sx, ads) + 7*swap + kick*4;
-  const y = mix(472, sy+47, ads) - 142*swap - kick*15 + Math.sin(t*Math.PI*4)*5;
+  const y = mix(472, sy+(oneHand ? 24 : 47), ads) - 142*swap - kick*15 + Math.sin(t*Math.PI*4)*5;
   const tilt = -.035*(1-ads) + swap*.32 - kick*.045;
   c.save();
   c.translate(x,y);
   c.rotate(tilt);
   c.lineJoin = 'round';
   if (single) {
-    magazine(c, art, t);
+    if (swapping) magazine(c, art, t);
     const handle = metal(c,-68,103,18,136,['#302b27','#51483d','#1a1c21','#3d3834']);
     poly(c,handle,3,[-64,53],[26,52],[-8,179],[-70,176],[-62,121]);
     for (let i=0;i<15;i++) {
@@ -205,7 +206,7 @@ export function drawPistol(c: Ink, art: Sheets, f: HandFrame, m: Motion, sx: num
     }
     poly(c,'#161d1f',3,[-72,168],[-6,173],[-7,186],[-75,181]);
     poly(c,'#838071',0,[-71,169],[-8,174],[-66,172]);
-    stamp(c,art,'grip',-6,89,.59,-.21);
+    stamp(c,art,'grip',-6,89,oneHand ? .68 : .59,oneHand ? -.075 : -.21);
   } else if (ads < .54) {
     stamp(c,art,'cradle',-21,62,.72,.04);
   } else {
@@ -220,6 +221,6 @@ export function drawPistol(c: Ink, art: Sheets, f: HandFrame, m: Motion, sx: num
   return {
     x:x + mx*Math.cos(tilt) - my*Math.sin(tilt),
     y:y + my*Math.cos(tilt) + mx*Math.sin(tilt),
-    pose: t ? single ? 'reload-swap' : 'reload' : age < 180 ? 'recoil' : ads >= .99 ? 'sights' : ads > .04 ? 'raise' : 'low',
+    pose: t ? swapping ? 'reload-swap' : 'reload' : age < 180 ? 'recoil' : ads >= .99 ? 'sights' : ads > .04 ? 'raise' : 'low',
   };
 }

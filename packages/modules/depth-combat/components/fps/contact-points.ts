@@ -10,7 +10,7 @@ export function partPosition(l: WorldEnemyLayout, spriteBank: SpriteAssetBank, p
   return spritePoint(l, point);
 }
 
-function spritePoint(l: WorldEnemyLayout, point: { lx: number; ly: number }) {
+export function spritePoint(l: WorldEnemyLayout, point: { lx: number; ly: number }) {
   const rise = l.height * (1 - legY(point.lx / 160, point.ly / 300, l.stride, false, l.crouchDrop));
   const angle = l.swayAngle * .08;
   const dx = (point.lx / 160 - .5) * l.width;

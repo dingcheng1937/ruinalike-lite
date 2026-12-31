@@ -43,12 +43,13 @@ import {
 } from './combat-instruments';
 import { drawFirearm } from '../hud/firearm-view';
 import { CUT_HANDOFF_MS, enemyMotion, FALL_SECONDS, liftedWeaponPoint } from './enemy-motion';
-import { CEL, encounterMotion } from './encounter-motion';
+import { CEL, encounterMotion, pairedMotion } from './encounter-motion';
 import { drawBladeTrail, drawFlyingEdge } from './encounter-ink';
-import { bracerPoint, partPosition, sweepPoint, visibleContact } from './contact-points';
+import { bracerPoint, partPosition, spritePoint, sweepPoint, visibleContact } from './contact-points';
 import { rotateAnchor, sceneFor, type DrillView } from './drill-view';
 import type { ArenaEnemy, ArenaEnvProp, ArenaEvent, ArenaIncomingAxe, FpsArenaEngine } from '../../engine/fps-arena-engine';
 import { attackWindupMs } from '../../engine/fps-arena-engine';
+import { EXECUTION_CONTACT_MS } from '../../engine/melee';
 import {
   computeEffectiveSpread,
   screenToWorld,
@@ -144,7 +145,8 @@ export type HandFrame = Pick<FpsRenderCanvasContext,
 
 export interface VisorHands {
   readonly pose: string;
-  draw(c: CanvasRenderingContext2D, frame: HandFrame): { x: number; y: number } | undefined;
+  draw(c: CanvasRenderingContext2D, frame: HandFrame, contact?: { x: number; y: number },
+    blade?: VisorHudRenderInput['melee']): { x: number; y: number } | undefined;
 }
 
 /** A practice scene supplies surfaces and precise picks, never damage or reach. */
@@ -163,6 +165,7 @@ export interface FpsRenderCanvasContext {
   visorHud?: VisorHudRenderer;
   worldImpact?: { yaw: number; pitch: number; roll: number };
   visorHands?: VisorHands;
+  focusTarget?: VisorHudRenderInput['focusTarget'];
   defenseResult?: string;
   worldHeight?: number;
   restX?: number;
@@ -283,7 +286,8 @@ function tacticalLayout(
   const player = engine.tactical!;
   const hud = enemyToHudShape(e, engine);
   const { sheet } = resolveEnemyVisual(hud, false);
-  const motion = engine.realtime ? encounterMotion(e, engine.elapsedMs, age, engine.meleeDuel) : enemyMotion(e, age, !!engine.corridor);
+  const motion = engine.paired ? pairedMotion(e, engine.elapsedMs, age)
+    : engine.realtime ? encounterMotion(e, engine.elapsedMs, age, engine.meleeDuel) : enemyMotion(e, age, !!engine.corridor);
   if (motion.actionPose !== undefined) motion.pose = motion.actionPose;
   const p = projectTacticalEnemy(
     (e.lanePosition ?? 0) - player.position, e.visualDistance, worldW, worldH, player.crouchProgress, engine.corridor ? .85 : 1.2,
@@ -325,9 +329,18 @@ function tacticalLayout(
       motion.swayAngle *= 1 - pull;
     }
     if (a?.foe === e && a.kind === 'finish') motion.pose = 4;
-    if (a?.foe === e && a.kind === 'kick' && a.ms >= 220 && a.ms < 365) {
-      motion.pose = 2;
-      motion.swayAngle = (a.ms - 220) / 30;
+    if (a?.foe === e && a.kind === 'kick' && a.ms >= EXECUTION_CONTACT_MS.kick && a.ms < 365) {
+      const after = a.ms - EXECUTION_CONTACT_MS.kick;
+      if (engine.paired) {
+        const airborne = Math.max(0, (after - 40) / 105);
+        motion.pose = airborne > 0 ? CEL.hit : a.entryStagger === 'knee' ? CEL.knee : CEL.breath;
+        motion.swayAngle = airborne * 4.6;
+        motion.width = (360 / 450) / (160 / 300);
+        motion.height = 520 / 450 * (.91 - .09 * airborne);
+      } else {
+        motion.pose = CEL.hit;
+        motion.swayAngle = after / 30;
+      }
     }
   }
   return {
@@ -870,6 +883,12 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
   const fxCfg = resolvePostFxConfig(usePostFx ? renderStyle : 'realistic', ps1Tier);
   const props = computeWorldProps(engine, worldW, worldH);
   const layouts = computeWorldEnemies(engine, noSway, worldW, worldH);
+  // Preview the same visible pixel and radial reach that a short stab will
+  // sample again at contact. Never store a predicted hit on the action.
+  const blade = engine.paired && engine.preciseStab && !engine.parryCommitted &&
+    (engine.playerAction.phase === 'windup' || (!ctx.showReticle && engine.playerAction.phase === 'idle'))
+    ? engine.meleePreview(sampleStab(engine, spriteBank, worldAim, { layouts, reactions: ctx.reactions }), true)
+    : undefined;
   // Share the sight preview for the last part of a painted pipe swing.
   // This only guides the foreground. No hit data is saved until settlement.
   const windup = isVisor && ctx.duelImpact && ctx.visorHands &&
@@ -893,7 +912,7 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
     ctx.drillView.draw(spriteCtx, engine.corridor, crouch, vp, cam);
     const front = engine.frontEnemy;
     if (engine.corridor.yard && !ctx.barrelLab) ctx.drillView.drawScale(spriteCtx,engine.corridor,crouch);
-    else if (front && front.distance > 0) ctx.drillView.drawFront(spriteCtx, engine.corridor, crouch, front.distance);
+    else if (!engine.paired && front && front.distance > 0) ctx.drillView.drawFront(spriteCtx, engine.corridor, crouch, front.distance);
   } else if (!ctx.duelScene && engine.tactical) {
     drawTacticalCorridor(spriteCtx, worldW, worldH, engine.mutator?.atmosphere ?? 'standard', renderStyle, ctx.corridorTextures, engine.tactical, engine.room);
   }
@@ -1216,7 +1235,17 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
   } else if (strike?.live) {
     drawDuelForeground(spriteCtx, ctx, strike, at);
   } else if (isVisor) {
-    const handMuzzle = ctx.visorHands?.draw(spriteCtx, ctx);
+    let contact;
+    if (engine.paired && (impact?.kind === 'parry' || impact?.kind === 'block')) {
+      const attacker = layouts.find(l => l.enemy.contactMs && l.enemy.contactSwing && !l.enemy.spec.ranged);
+      const edge = attacker && spriteBank.forEnemy(attacker.enemy.spec.id).cels.get(attacker.pose)?.edge;
+      if (attacker && edge) {
+        const p = spritePoint(attacker, edge);
+        contact = worldToScreen(p.x, p.y, vp, cam);
+        contact.y -= dy;
+      }
+    }
+    const handMuzzle = ctx.visorHands?.draw(spriteCtx, ctx, contact, blade);
     nextMuzzle = drawVisorWeaponDischarge(
       spriteCtx,
       width,
@@ -1241,7 +1270,7 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
               w.paradigm === 'melee')) ||
           (impact && (impact.kind === 'parry' || impact.kind === 'block') && impact.timer > 0),
       );
-      if (showMeleeVfx) {
+      if (showMeleeVfx && !engine.paired) {
         drawVisorMeleeVfx(spriteCtx, {
           hideLabels: !!ctx.visorHud,
           width,
@@ -1455,15 +1484,19 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
     vfx.drawShells(overlayCtx);
     if (engine.interaction) {
       const actor = layouts.find(l=>l.enemy===engine.interaction?.foe);
-      const anchor = actor && (engine.interaction.kind === 'finish'
+      const anchor = actor && (engine.paired && engine.interaction.kind === 'kick'
+        ? partPosition(actor, spriteBank, 'body') : engine.interaction.kind === 'finish'
         ? partPosition(actor, spriteBank, 'head')
         : { x: actor.x, y: actor.y - actor.height * .63 });
       const screenAnchor = anchor && worldToScreen(anchor.x, anchor.y, vp, cam);
-      if (isVisor) {
+      if (isVisor && !engine.paired) {
         drawVisorInteractionVfx(overlayCtx, engine, width, height, screenAnchor, !!ctx.reducedMotion);
       } else {
         drawInteraction(overlayCtx, engine, width, height,
-          screenAnchor, ctx.reducedMotion, industrial, spriteBank);
+          screenAnchor, ctx.reducedMotion, industrial || !!engine.paired, spriteBank);
+        if (engine.paired && impact?.kind === 'hurt' && impact.timer > 0) {
+          drawContactCue(overlayCtx, width, height, impact);
+        }
       }
       return nextMuzzle;
     }
@@ -1599,15 +1632,15 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
     if (impact && impact.timer > 0) {
       if (!industrial && !engine.realtime && engine.corridor && impact.source) drawStrike(overlayCtx, width, height,
         impact.kind, impact.source, impact.side, impact.timer / .32, axeImg);
-      drawContactCue(overlayCtx, width, height, impact);
+      if (!engine.paired || impact.kind === 'hurt') drawContactCue(overlayCtx, width, height, impact);
     }
-    let melee: VisorHudRenderInput['melee'];
+    let melee: VisorHudRenderInput['melee'] = blade;
     if (engine.corridor && w.paradigm === 'melee' && engine.activeSlot.kind === 'weapon') {
       const sample = engine.preciseStab
         ? ctx.duelScene?.pick(engine) ?? sampleStab(engine, spriteBank, worldAim, { layouts, reactions: ctx.reactions }) : undefined;
       if (isVisor && (ctx.visorHud?.integratedSight || engine.meleeDuel)) melee = labPreview ?? windup ?? engine.meleePreview(sample, true);
       if (!isVisor || !ctx.visorHud?.integratedSight) drawMeleeSight(overlayCtx, engine, width, height, sample, melee);
-    } else if (isVisor && (ctx.showReticle || (ctx.firearm && ctx.firearm.ready)) && !inScope) {
+    } else if (isVisor && !engine.paired && (ctx.showReticle || (ctx.firearm && ctx.firearm.ready)) && !inScope) {
       const pool = engine.activeAmmo;
       drawDynamicReticle(overlayCtx, w, aim, screenAim, juice, {
         inScope: false,
@@ -1654,7 +1687,7 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
               hoveredHit.layout.enemy.stunMs > 0,
           ),
         };
-      } else if (engine.rpgFocus.active && layouts.length > 0) {
+      } else if (engine.rpgFocus.active && !engine.paired && layouts.length > 0) {
         // In Tactical Focus (0.30x scan mode), snap scanner to closest visible enemy part near reticle
         let bestDist = 84;
         for (const l of layouts) {
@@ -1749,6 +1782,7 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
         grabWarning,
         switchNotice: ctx.switchNotice,
         hoveredTarget: visorHoveredTarget,
+        focusTarget: ctx.focusTarget,
         hoveredAxe: visorHoveredAxe,
         hoveredProp: visorHoveredProp,
       });

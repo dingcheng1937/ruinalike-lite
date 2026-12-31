@@ -38,10 +38,11 @@ export class MeleeFeedback {
   readonly fragments: (StrikeMark & { angle: number })[] = [];
 
   contact(events: readonly ArenaEvent[], reduced: boolean,
-    enemies: readonly (Pick<ArenaEnemy, 'uid' | 'recentHitPart'> & { chargeMs?: number })[] = [], swing?: TrialSwing) {
+    enemies: readonly (Pick<ArenaEnemy, 'uid' | 'recentHitPart'> & { chargeMs?: number })[] = [], swing?: TrialSwing,
+    parryStopMs = 110) {
     for (const ev of events) {
       const parry = ev.kind === 'parry' && ev.hitSource !== 'axe';
-      const ms = parry ? 110 : ev.meleeStopMs;
+      const ms = parry ? parryStopMs : ev.meleeStopMs;
       if (!ms) continue;
       if (deflected(ev.duelHit)) {
         // The attacker rebounds. The defender neither bleeds nor freezes on

@@ -13,6 +13,9 @@ export type DrillPresentation = {
   textures: TacticalCorridorTextures;
   surfaces: SurfaceTheme;
   sprites: SpriteAssetBank;
+  magazines?: Record<string, number>;
+  reducedMotion?: boolean;
+  hideResultHints?: boolean;
   duelImpact?: boolean;
   duelScene?: import('./fps-stage-helpers').DuelScene;
   visorHud?: import('./visor-combat-hud').VisorHudRenderer;

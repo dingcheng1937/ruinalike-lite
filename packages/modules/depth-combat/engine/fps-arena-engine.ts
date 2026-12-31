@@ -234,6 +234,7 @@ export class FpsArenaEngine {
   interaction?: {
     kind: 'kick' | 'finish' | 'grab' | 'escape';
     finish?: ProneFinish;
+    entryStagger?: ArenaEnemy['staggerKind'];
     foe: ArenaEnemy; start: number; ms: number; duration: number;
     swept?: { foe: ArenaEnemy; start: number; at: number }[];
   };
@@ -380,7 +381,7 @@ export class FpsArenaEngine {
   private readonly perfectMeleeMs = 185;
   private readonly perfectProjectileMs = 350;
   private readonly guardDurationMs = 520;
-  private readonly guardCooldownMs = 720;
+  readonly guardCooldownMs = 720;
   private readonly executeCost = 8;
   private readonly executeDamage = 105;
   readonly dashStaminaCost = 24;
@@ -398,6 +399,24 @@ export class FpsArenaEngine {
   rpgCombatMode = false;
   get realtime() {
     return this.customWave?.realtime;
+  }
+  get paired() { return this.isUnified ? this.realtime?.paired : undefined }
+  /** A tap has committed the blade to an incoming edge, even after keyup. */
+  get parryCommitted() {
+    return !!this.paired && (this.enemies.some(e => e.hp > 0 && e.defended === 'perfect') ||
+      this.incomingAxes.some(e => e.defended === 'perfect'));
+  }
+  get hands() {
+    const pair = this.paired;
+    if (!pair) return;
+    const right = this.playerAction.isReloading ? 'magazine'
+      : this.knife > 0 && this.blade?.id === pair.blade ? 'knife' : 'empty';
+    return { left: 'pistol', right, capacity: 2, occupied: right === 'empty' ? 1 : 2 } as const;
+  }
+  get kickCost() { return this.paired?.kickCost ?? 0 }
+  get kickReady() {
+    return this.stamina >= this.kickCost && (!this.paired || (!this.defenseLocked && !this.parryCommitted)) &&
+      !!this.getExecutionTarget();
   }
   get meleeDuel() { return this.isUnified && !!this.realtime?.duel }
   private readonly baseEnemyMaxHp = new Map<string, number>();
@@ -495,8 +514,8 @@ export class FpsArenaEngine {
   room: TacticalRoom = 'corridor';
   private lead?: ArenaEnemy;
 
-  private coordinateSquad(player: TacticalPlayer, dt: number): void {
-    const living = this.livingEnemies;
+  private coordinateSquad(player: TacticalPlayer, dt: number, occupied?: ReadonlySet<ArenaEnemy>): void {
+    const living = occupied ? this.livingEnemies.filter(e => !occupied.has(e)) : this.livingEnemies;
     if (this.grabbedByUid) return;
     if (this.corridor) {
       const approachScale = this.realtime && this.rpgCombatMode ? RPG_COMBAT_PACING.enemySpeedMult : 1;
@@ -1099,6 +1118,7 @@ export class FpsArenaEngine {
 
   holsterWeapon(): boolean {
     if (
+      this.paired ||
       !this.meleeFeatures.manualHolsterOnly ||
       this.holstered ||
       this.paused ||
@@ -1146,6 +1166,7 @@ export class FpsArenaEngine {
 
   selectSlot(index: number): ArenaSlotEntry | null {
     if (this.interaction?.kind === 'finish' || index < 0 || index >= this.slots.length) return null;
+    if (this.paired && this.slots[index].key !== this.paired.gun) return null;
     if (index !== this.activeSlotIndex || this.holstered) this.cancelMeleeCharge();
     this.handsFree = false;
     if (this.meleeFeatures.fatigueGripPose) this.meleeNotice = undefined;
@@ -1261,7 +1282,7 @@ export class FpsArenaEngine {
         spec,
         limbHits: spec.limbBreakHits ? { hand: 0, legs: 0 } : undefined,
         hp: scaledMaxHp,
-        stance: maxStance,
+        stance: Math.min(maxStance, item.openingStance ?? maxStance),
         distance: item.distance,
         visualDistance: item.distance,
         chargeMs: 0,
@@ -1445,13 +1466,19 @@ export class FpsArenaEngine {
   }
 
   private chargeStartMs?: number;
-  private meleeNotice?: { text: string; until: number };
+  private meleeNotice?: { text: string; until: number; source?: 'stab' };
   get meleeWarning() {
-    return this.meleeNotice && this.elapsedMs < this.meleeNotice.until ? this.meleeNotice.text : '';
+    return this.meleeWarningFor(false);
   }
 
-  private warnMelee(text: string) {
-    this.meleeNotice = { text, until: this.elapsedMs + 750 };
+  meleeWarningFor(stabReady: boolean) {
+    const note = this.meleeNotice;
+    if (!note || this.elapsedMs >= note.until || (stabReady && note.source === 'stab')) return '';
+    return note.text;
+  }
+
+  private warnMelee(text: string, source?: 'stab') {
+    this.meleeNotice = { text, until: this.elapsedMs + 750, source };
   }
 
   get meleeCharge() {
@@ -1528,7 +1555,7 @@ export class FpsArenaEngine {
           : this.triggerQuickKnife('light', aim);
       return { started: evs.length > 0, buffered: false, events: evs };
     }
-    if (this.paused || this.outcome || !this.tactical || this.grabbedByUid || this.interaction) {
+    if (this.paused || this.outcome || !this.tactical || this.grabbedByUid || this.interaction || this.parryCommitted) {
       return { started: false, buffered: false, events: [] };
     }
     if (mode === 'thrust') {
@@ -1576,8 +1603,13 @@ export class FpsArenaEngine {
   ): boolean {
     if (this.paused || this.outcome || !this.tactical) return false;
     const mode: 'light' | 'thrust' = swingKind === 'thrust' ? 'thrust' : 'light';
+    const offhand = this.paired && swingKind === 'quick_knife';
+    if (offhand && !this.preciseStab) {
+      this.warnMelee('刀刃已损，无法短刺');
+      return false;
+    }
     if (
-      this.meleeFeatures.manualHolsterOnly &&
+      !offhand && this.meleeFeatures.manualHolsterOnly &&
       (this.activeWeapon.paradigm !== 'melee' || (this.holstered && mode !== 'light'))
     ) {
       return false;
@@ -1647,7 +1679,8 @@ export class FpsArenaEngine {
         : base;
     const weak = action === this.fistAction;
     const staminaCost = act.staminaPaid ?? (weak ? MELEE.fist : this.attackCost.light);
-    const { targets, box, obstacles, justShort } = this.sweep(action, aim);
+    // Missing a sample must never turn a paired knife stab into a horizontal sweep.
+    const { targets, box, obstacles, justShort } = this.sweep(action, this.paired ? aim ?? {} : aim);
     const precise = this.preciseStab;
     const point = precise ? aim?.hit : undefined;
     if (targets.length && !weak) this.corridor?.openFiringLane(mode, act.recoveryTotalMs);
@@ -1725,6 +1758,12 @@ export class FpsArenaEngine {
       }
     }
     if (!events.length) {
+      if (this.paired && point && this.corridor) {
+        // The ray reached a visible body, but the shared sweep rejected the
+        // path or distance. An empty ray must never suggest stepping closer.
+        const foe = this.livingEnemies.find(e => e.uid === point.enemyUid);
+        if (foe) this.warnMelee(this.corridor.reachable(foe) ? '短刺够不到 · 再靠近些' : '前方有掩体', 'stab');
+      }
       events.push({
         kind: 'safe',
         label: weak ? '挥空' : mode === 'thrust' ? '空刺' : '挥刀',
@@ -1746,6 +1785,7 @@ export class FpsArenaEngine {
       this.interaction ||
       this.grabbedByUid ||
       this.tactical?.guardHeld ||
+      this.parryCommitted ||
       this.playerAction.isReloading ||
       this.playerAction.defenseLocked ||
       this.playerAction.isSwitching ||
@@ -1777,6 +1817,7 @@ export class FpsArenaEngine {
 
   requestSlotSwitch(index: number, instant = false): boolean {
     if (
+      this.paired ||
       this.interaction ||
       this.outcome ||
       index < 0 ||
@@ -1823,7 +1864,8 @@ export class FpsArenaEngine {
     if (this.paused || this.outcome || this.interaction || this.grabbedByUid) {
       return { fired: false, buffered: false, events: [] };
     }
-    if (this.playerAction.isReloading || this.playerAction.isSwitching || this.playerAction.defenseLocked) {
+    if (this.playerAction.isReloading || this.playerAction.isSwitching || this.playerAction.defenseLocked ||
+        (this.paired && (this.tactical?.guardHeld || this.parryCommitted || !this.playerAction.canRaiseWeapon))) {
       return { fired: false, buffered: false, events: [] };
     }
     if (this.playerAction.fireCooldownMs > 0) {
@@ -1866,7 +1908,7 @@ export class FpsArenaEngine {
       this.playerAction.interruptToIdle('guard', this.elapsedMs);
     }
     const ev = this.triggerGuard();
-    if (ev && (this.tactical?.guardHeld || this.guardRemainingMs > 0)) {
+    if ((ev || this.paired) && (this.tactical?.guardHeld || this.guardRemainingMs > 0)) {
       this.playerAction.enterGuard(this.elapsedMs);
       this.timeline.record({
         tick: Math.round(this.elapsedMs / FIXED_STEP_MS),
@@ -1875,7 +1917,7 @@ export class FpsArenaEngine {
         channel: 'defense',
         phase: 'guard',
         stamina: Math.round(this.stamina),
-        detail: ev.label,
+        detail: ev?.label ?? '普通格挡',
       });
     }
     return ev;
@@ -1956,7 +1998,7 @@ export class FpsArenaEngine {
   }
 
   toggleTacticalFocus(): boolean {
-    if (this.realtime) return false;
+    if (this.realtime && !this.paired?.focus) return false;
     return this.rpgFocus.toggle(
       !this.paused && !this.outcome && !this.grabbedByUid && !this.interaction,
     );
@@ -1982,7 +2024,7 @@ export class FpsArenaEngine {
     }
     const effectiveFrameMs = this.rpgFocus.stepRealFrameMs(
       rawFrameMs,
-      Boolean(this.realtime || this.grabbedByUid || this.interaction),
+      Boolean((this.realtime && !this.paired?.focus) || this.grabbedByUid || this.interaction),
     );
     const collected: ArenaEvent[] = [];
     this.inFixedAdvance = true;
@@ -2012,7 +2054,8 @@ export class FpsArenaEngine {
   }
 
   get preciseStab() {
-    return !!this.meleeFeatures.preciseKnifeAim && this.activeWeapon.paradigm === 'melee' &&
+    return !!this.meleeFeatures.preciseKnifeAim &&
+      (this.activeWeapon.paradigm === 'melee' || (!!this.paired && this.blade?.id === this.paired.blade)) &&
       this.meleeSpec.kind === 'knife' && this.meleeAction('light') !== this.fistAction;
   }
 
@@ -2359,6 +2402,7 @@ export class FpsArenaEngine {
   }
 
   isEnemyInYellowWindow(e: ArenaEnemy): boolean {
+    if (this.paired && this.guardRecoveryMs > 0) return false;
     if (this.guardBrokenMs || this.guardNeedsRelease) return false;
     if (e.smashBay !== undefined || (this.corridor && e.tacticalAttack?.isGrab)) return false;
     if (e.hp <= 0 || e.downMs > 0 || (e.proneMs ?? 0) > 0 || e.chargeMs <= 0 || e.defended) return false;
@@ -2375,6 +2419,7 @@ export class FpsArenaEngine {
   }
 
   isAxeInYellowWindow(axe: ArenaIncomingAxe): boolean {
+    if (this.paired && this.guardRecoveryMs > 0) return false;
     if (this.guardBrokenMs || this.guardNeedsRelease) return false;
     const f = axe.flight;
     const reach = this.corridor && f ? (f.z - this.corridor.z) / (f.z - f.tz) : 1;
@@ -2497,7 +2542,6 @@ export class FpsArenaEngine {
     }
     if (this.guardRecoveryMs > 0) return null;
     this.guardRemainingMs = this.guardDurationMs;
-    this.guardRecoveryMs = this.guardCooldownMs;
     this.meleeNotice = undefined;
     let markedPerfect = false;
     for (const e of this.livingEnemies) {
@@ -2514,6 +2558,7 @@ export class FpsArenaEngine {
         if (perfect) markedPerfect = true;
       }
     }
+    this.guardRecoveryMs = this.guardCooldownMs;
     return {
       kind: 'block',
       label: this.tactical && this.stamina < MELEE.block && !markedPerfect ? '体力低 · 仅可精防' :
@@ -2562,16 +2607,34 @@ export class FpsArenaEngine {
     const foe = this.getExecutionTarget();
     const prone = foe ? null : this.getProneFinishTarget();
     const target = foe ?? prone;
+    if (this.paired && this.corridor && !target && !this.interaction && !this.paused && !this.outcome) {
+      const opening = this.livingEnemies.find(e => (e.downMs > 0 && !e.grabMissMs) || e.proneMs);
+      if (opening) this.warnMelee(!this.corridor.withinFinishReach(opening) ? '距离太远 · 再靠近些'
+        : !this.corridor.reachable(opening) ? '前方有掩体' : '正面路线不通');
+      return null;
+    }
     const finish = prone ? this.proneFinish : undefined;
     if (finish && !this.canFinish) {
       return { kind: 'block', label: this.finishWarning, color: '#f87171', sfx: 'dry_fire' };
     }
     if (this.corridor && target) {
+      if (this.paired) {
+        if (this.defenseLocked || this.parryCommitted) return null;
+        if (foe && this.stamina < this.kickCost) {
+          this.warnMelee(`体力不足 · 追踢需 ${this.kickCost}`);
+          return null;
+        }
+        if (this.playerAction.isReloading) this.interruptReload('interaction');
+        this.meleeNotice = undefined;
+        this.releaseGuard();
+        this.rpgFocus.deactivate();
+        if (foe) this.stamina -= this.kickCost;
+      }
       // Keep the starting tool through recovery even if the hit consumes its last durability.
       const kind = foe ? 'kick' : 'finish';
       const duration = foe ? 550 : 850;
       this.interaction = {kind, foe: target, start: target.distance,
-        ms: 0, duration, finish};
+        ms: 0, duration, finish, ...(this.paired && { entryStagger: target.staggerKind })};
       if (this.isUnified) this.playerAction.enterInteraction(kind, duration, this.elapsedMs);
       return null;
     }
@@ -3781,15 +3844,24 @@ export class FpsArenaEngine {
   private stepCombat(dtSec: number, clockMs = dtSec * 1000): ArenaEvent[] {
     const dtMs = dtSec * 1000;
     this.guardBrokenMs = Math.max(0, this.guardBrokenMs - clockMs);
-    if (this.interaction) return this.advanceInteraction(dtMs);
+    // In the paired drill only the participants in a kick or finisher are
+    // committed. Other actors and already released axes stay on the same clock.
+    const contact = this.interaction;
+    if (contact && (!this.paired || (contact.kind !== 'kick' && contact.kind !== 'finish'))) {
+      return this.advanceInteraction(dtMs);
+    }
     this.elapsedMs += dtMs;
-    const events: ArenaEvent[] = [];
+    const events: ArenaEvent[] = contact ? this.advanceInteraction(dtMs) : [];
+    if (this.outcome) return events;
+    const occupied = contact && new Set([contact.foe, ...(contact.swept?.map(hit => hit.foe) ?? [])]);
 
     if (!this.corridor && this.knife <= 0 && this.tactical?.guardHeld) this.releaseGuard();
     const priorPosition = this.tactical?.position;
     const corridor = this.corridor;
     const priorDepths = corridor && this.enemies.map(e => corridor.z + e.distance);
-    if (this.tactical && !this.grabbedByUid) {
+    if (occupied && this.tactical) {
+      this.coordinateSquad(this.tactical, dtSec, occupied);
+    } else if (this.tactical && !this.grabbedByUid) {
       if (corridor) {
         const dz = corridor.advance(
           this.tactical,
@@ -3809,7 +3881,7 @@ export class FpsArenaEngine {
       this.advanceGrab(dtMs, events);
       if (this.outcome) return events;
     }
-    this.stamina = Math.min(this.maxStamina, this.stamina + dtSec * 10);
+    if (!contact) this.stamina = Math.min(this.maxStamina, this.stamina + dtSec * 10);
     this.guardRemainingMs = this.tactical?.guardHeld ? this.guardDurationMs : Math.max(0, this.guardRemainingMs - dtMs);
     this.guardRecoveryMs = Math.max(0, this.guardRecoveryMs - dtMs);
     this.blindMs = Math.max(0, this.blindMs - dtMs);
@@ -3827,7 +3899,7 @@ export class FpsArenaEngine {
     }
 
     for (const foe of this.enemies) {
-      if (foe.hp <= 0) continue;
+      if (foe.hp <= 0 || occupied?.has(foe)) continue;
       if (foe.walkWeight) foe.walkWeight = Math.max(0, foe.walkWeight - dtSec * 5);
       if (foe.contactMs) foe.contactMs = Math.max(0, foe.contactMs - dtMs);
       if (foe.parriedMs) foe.parriedMs = Math.max(0, foe.parriedMs - dtMs);
@@ -3849,6 +3921,8 @@ export class FpsArenaEngine {
       if (
         this.tactical &&
         foe.recentHitMs <= 0 &&
+        // In a paired opening comparison keep the selected stance until first blood.
+        !(this.paired && foe.hp === foe.spec.maxHp) &&
         foe.downMs <= 0 &&
         (foe.proneMs ?? 0) <= 0 &&
         foe.stance < foe.spec.maxStance
@@ -4131,7 +4205,7 @@ export class FpsArenaEngine {
             }
             event.hitSource ??= locked?.windupKind === 'heavy' ? 'heavy' : 'slash';
             events.push(event);
-            if (this.interaction) return events;
+            if (this.interaction && this.interaction !== contact) return events;
           }
         }
         continue;
@@ -4231,10 +4305,13 @@ export class FpsArenaEngine {
     }
 
     if (corridor && priorDepths) {
-      this.enemies.forEach((e, i) => corridor.resolveEnemy(e, priorDepths[i]));
+      this.enemies.forEach((e, i) => {
+        if (!occupied?.has(e)) corridor.resolveEnemy(e, priorDepths[i]);
+      });
     }
     if (this.tactical) {
       for (const e of this.livingEnemies) {
+        if (occupied?.has(e)) continue;
         e.visualDistance = e.distance <= e.visualDistance ? e.distance
           : approachPosition(e.visualDistance, e.distance, dtSec * 9);
       }
@@ -4274,6 +4351,10 @@ export class FpsArenaEngine {
       }
     }
 
+    if (contact && this.hp <= 0 && this.interaction === contact) {
+      this.interaction = undefined;
+      this.playerAction.exitInteraction(this.elapsedMs);
+    }
     this.checkVictory();
     return events;
   }
