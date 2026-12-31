@@ -357,7 +357,7 @@ export function buildWildcardRouteForStage(params: {
         room: 'junction',
         corridorRoom: 'junction',
         label: `第 ${roomNum} 房 · 器材室交叉口`,
-        desc: '三敌交替逼近，利用掩体与 V 快击开线控制前排节奏。',
+        desc: '三敌交替逼近，利用掩体靠近，切刀击退前排后射击后排。',
         mutator,
         props: [{ kind: 'barrel', distance: 6.8, lane: -1 }],
         enemies: [

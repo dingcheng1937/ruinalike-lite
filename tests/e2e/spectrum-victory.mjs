@@ -163,7 +163,7 @@ async function playExtraction(page, runDir, branch) {
           const slot = (await debug()).combat.slots.indexOf('crossbow');
           assert.ok(slot >= 0, 'crafted crossbow must be usable in room 2');
           const tips = await page.getByTestId('extraction-controls').innerText();
-          assert.match(tips, new RegExp((slot + 1) + '\\s+简易弩\\s+按住右键.*左键发射.*R 上弦'));
+          assert.match(tips, new RegExp((slot + 1) + '\\s+简易弩\\s+按住右键.*左键发射.*自动上弦'));
           await click('opening-slot-' + (slot + 1));
           assert.equal((await debug()).combat.activeWeaponId, 'crossbow');
           await step(0);

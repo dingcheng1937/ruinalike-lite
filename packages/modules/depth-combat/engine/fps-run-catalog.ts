@@ -585,7 +585,7 @@ export function createFpsRunCatalog(options?: { baselineOnly?: boolean }): GridC
       id: 'crossbow',
       name: '简易弩',
       type: 'weapon',
-      description: '弩机+木板制成：R 键上弦，命中远程必打断，可装填破甲弩矢直击护盾（耐久 8，铁片修 +4）。',
+      description: '弩机+木板制成，射后自动上弦，命中远程必打断，可装填破甲弩矢直击护盾（耐久 8，铁片修 +4）。',
       shapePattern: '▣▣▣\n▣▣▣',
       glyph: '简易弩',
       color: '#b5844c',
@@ -976,7 +976,7 @@ export function createFpsRunCatalog(options?: { baselineOnly?: boolean }): GridC
       resultId: 'crossbow',
       ingredients: ['trigger', 'plank'],
       label: '弩机 + 木板 → 简易弩',
-      description: 'R 上弦，高破势且可打断投掷手（耐久 8）',
+      description: '自动上弦，高破势且可打断投掷手（耐久 8）',
     },
     {
       id: 'craft_bolt',

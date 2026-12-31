@@ -89,6 +89,7 @@ export async function checkPrologue(browser, url, runDir) {
     await click('spectrum-start-run');
     const initial = await ready('unarmed');
     assert.ok(initial.fists);
+    assert.match(await byId('prologue-briefing').innerText(), /左键出拳/);
     await shot('unarmed');
     await lockMouse(page);
     await fireMouse(page);
@@ -114,6 +115,7 @@ export async function checkPrologue(browser, url, runDir) {
       assert.ok(await depart.isEnabled(), 'complete guided preparation for ' + weapon);
       await click('run-start-combat');
       const armed = await ready(weapon);
+      if (weapon === 'crossbow') assert.match(await byId('prologue-briefing').innerText(), /自动上弦/);
       const total = armed.ammo.mag + armed.ammo.reserve;
       assert.ok(total > 0, weapon + ' must have usable ammunition');
       expectedAmmo.set(armed.ammoId, total - 1);

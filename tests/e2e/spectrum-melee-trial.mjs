@@ -286,6 +286,9 @@ export async function exerciseMeleeTrial(page, { open, ready, step }) {
   await open('?drill=crowd');
   await ready();
   await frame();
+  const briefing = await page.getByTestId('trial-briefing').innerText();
+  assert.match(briefing, /切刀.*刺中前排/);
+  assert.match(briefing, /V 切换空手与持械/);
   await lockMouse(page);
   c = await frame();
   assert.equal(c.enemies.length, 4);

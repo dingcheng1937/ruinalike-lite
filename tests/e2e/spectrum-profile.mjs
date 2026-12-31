@@ -148,7 +148,7 @@ export async function checkMetaProfile(browser, url) {
     assert.equal(empty.ammo.mag + empty.ammo.reserve, 0);
     assert.equal(empty.stats.shotsFired, 4);
     await page.keyboard.press('Tab');
-    assert.match(await controls.innerText(), /没有可用木箭.*V 近战/);
+    assert.match(await controls.innerText(), /没有可用木箭.*V 切换空手/);
     await page.keyboard.press('Tab');
     await page.waitForFunction(() => !!window.__fpsVirtualLock.element);
     await page.keyboard.press('KeyV');

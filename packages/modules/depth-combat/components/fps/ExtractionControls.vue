@@ -28,11 +28,11 @@ const shortcuts = computed(() => {
       usable = item?.durability !== 0 && !!spec.caseAmmoId && combat.countGridAmmo(spec.caseAmmoId) > 0;
       if (item?.durability === 0) action = '已损坏，换武器后再战，整备时可修理';
       else if (!usable) {
-        action = bow ? '没有可用木箭，换武器或按 V 近战' : '没有可用弩矢，换武器或按 V 近战';
+        action = bow ? '没有可用木箭，换武器或按 V 切换空手' : '没有可用弩矢，换武器或按 V 切换空手';
       } else {
         action = bow
           ? '按住右键等准星出现，再按住左键蓄力，松开左键放箭'
-          : '按住右键等准星出现，左键发射，射后按 R 上弦';
+          : '按住右键等准星出现，左键发射，射后自动上弦';
       }
     } else if (spec.paradigm === 'melee' && !hasMelee) {
       hasMelee = true;
@@ -46,7 +46,7 @@ const shortcuts = computed(() => {
       hasGun = true;
       usable = !spec.caseAmmoId || combat.countGridAmmo(spec.caseAmmoId) > 0;
       action = !usable
-        ? '没有随身弹药，换武器或按 V 近战'
+        ? '没有随身弹药，换武器或按 V 切换空手'
         : '按住右键等准星出现，左键射击，按 R 换弹';
     } else return;
     rows.push({ key: index + 1, name, action, usable });

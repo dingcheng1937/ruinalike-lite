@@ -46,7 +46,7 @@ const CARDS: DemoCard[] = [
   {
     code: 'D2',
     title: '近战攻防与节奏（历史专项）',
-    focus: '只看挥砍/蓄力重击、双刃准星、空格格挡与精防、E 躲扑抓、F 反踢处决及持枪 V 快击开线。',
+    focus: '只看挥砍/蓄力重击、双刃准星、空格格挡与精防、E 躲扑抓、F 反踢处决及切刀命中前排后开线射击。',
     actions: [
       { label: '单挑校准 (1v1)', testid: 'demo-launch-duel', target: { kind: 'drill', drill: 'duel' } },
       { label: '4 敌群战快击', testid: 'demo-launch-crowd4', target: { kind: 'drill', drill: 'crowd' } },
@@ -65,7 +65,7 @@ const CARDS: DemoCard[] = [
   {
     code: 'D3',
     title: '弓、弩与枪械射击（4 靶位）',
-    focus: '跳过序章直测木弓蓄力、简易弩发射+按 R 上弦、手枪/霰弹收束、破盾与油桶/电箱机关。',
+    focus: '跳过序章直测木弓蓄力、简易弩射后自动上弦、手枪/霰弹收束、破盾与油桶/电箱机关。',
     actions: [
       { label: '弓弩枪械靶场 (Z/X 切靶)', testid: 'demo-launch-ranged', target: { kind: 'drill', drill: 'ranged' } },
       { label: '四枪实战靶场', testid: 'demo-launch-firearms', target: { kind: 'drill', drill: 'firearms' } },

@@ -630,13 +630,13 @@ function exitToTitle(): void {
             <h4>键鼠操作速查</h4>
             <ul class="sb-keymap">
               <li><kbd>鼠标 / Q</kbd><span>锁定鼠标后转头，准星居中。Q 回正</span></li>
-              <li v-if="!classicMode"><kbd>木弓 / 弩</kbd><span>按住右键瞄准。弓按住左键蓄力，松开放箭。弩左键发射，按 R 上弦</span></li>
+              <li v-if="!classicMode"><kbd>木弓 / 弩</kbd><span>按住右键瞄准。弓按住左键蓄力，松开放箭。弩左键发射，射后自动上弦</span></li>
               <li><kbd>鼠标左键</kbd><span>近战轻击 / 举枪射击 / 击落飞斧 / 引爆机关</span></li>
               <li><kbd>鼠标右键</kbd><span>近战按住蓄力，松开重击。持枪时按住瞄准</span></li>
               <li><kbd>WASD</kbd><span>转头超过 45° 时方向随之转动 90°，贴箱半速绕行</span></li>
               <li><kbd>Shift + WASD</kbd><span>向指定方向闪避一次</span></li>
               <li><kbd>SPACE</kbd><span>格挡消耗 20 体力，闪光时精防只需 5。徒手防御仍会扣血</span></li>
-              <li><kbd>V</kbd><span>快速轻击，持枪时也可使用。武器损坏后出拳</span></li>
+              <li><kbd>V</kbd><span>{{ classicMode ? '快速轻击，持枪时也可使用。武器损坏后出拳' : '切换空手与持械。空手时左键出拳' }}</span></li>
               <li><kbd>E</kbd><span>蹲下躲飞斧或扑抓，扑抓无法格挡或精防</span></li>
               <li><kbd>被抓</kbd><span>快速连按 F 挣脱，停手后进度会回落，生命会持续减少</span></li>
               <li><kbd>F</kbd><span>精防后反踢，靠近倒地目标再按 F 用刀、斧或钢管处决，徒手时踩踏</span></li>

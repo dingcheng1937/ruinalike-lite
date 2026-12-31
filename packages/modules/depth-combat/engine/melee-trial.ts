@@ -69,7 +69,7 @@ export function meleeCrowdWave(count: 4 | 6 = 4): ArenaWaveDef {
     key: count === 6 ? 'melee_crowd_6' : 'melee_crowd_4',
     room: 'junction',
     label: count === 6 ? '六敌 · 双排群战与初期耐久' : '四敌 · 快击开线与初期耐久',
-    desc: '保留正式 V 近战快击：持枪按 V 刺断前排后侧移开火拔除后排，验证 36 耐久小刀与稀缺弹药配合。',
+    desc: '切刀刺中前排，侧移后换枪射击后排。V 切换空手与持械，保留 36 耐久小刀与稀缺弹药。',
     enemies,
     props: [],
   };

@@ -23,7 +23,7 @@ const scenes: Scene[] = [
       enemies: [{ spec: { ...foes.infected, maxHp: 40 }, distance: 6 }], props: [],
     },
     intro: '卷帘门在身后落下。你的装备全在门外，前面只剩一条通往维修间的窄道。',
-    tip: '鼠标转头，WASD 移动，Shift 加方向键闪避。靠近后用左键或 V 出拳，空格格挡。',
+    tip: '鼠标转头，WASD 移动，Shift 加方向键闪避。靠近后用左键出拳，空格格挡。',
     after: '维修间的柜门开着。里面有两个基础包和一堆零件，够做一把刀和一张弓。',
   },
   {
@@ -34,19 +34,19 @@ const scenes: Scene[] = [
     },
     weapon: 'bow',
     intro: '门外又有脚步声。先用木弓争取距离，等它逼近再拔刀。',
-    tip: '按住右键瞄准，再按住左键拉弓，松开放箭。射腿减速，近身按 V 用刀。',
+    tip: '按住右键瞄准，再按住左键拉弓，松开放箭。射腿减速，近身用数字键切刀。',
     after: '货架后压着一把弩和三支短弩矢。收起用不到的武器，给弩腾出连续六格。',
   },
   {
     wave: {
       key: 'freight', label: '货运通道', room: 'loading', corridorRoom: 'wide_hall',
-      desc: '装上简易弩和短弩矢。射击后按 R 上弦。',
+      desc: '装上简易弩和短弩矢。射击后自动上弦。',
       enemies: [{ spec: { ...foes.thrower, maxHp: 52 }, distance: 7.5 }],
       props: [{ kind: 'electric_box', distance: 6.4, lane: 1 }],
     },
     weapon: 'crossbow', supplies: [['crossbow', 1], ['bolt', 3]],
     intro: '投斧手守着货道。绕过掩体，射击电箱能短暂麻痹附近的敌人。',
-    tip: '右键瞄准，左键发射，R 再次上弦。飞斧来时按 E 蹲下，也可将它击落。',
+    tip: '右键瞄准，左键发射，射后自动上弦。飞斧来时按 E 蹲下，也可将它击落。',
     after: '警卫岗里有一把空枪、四发子弹和一个瞄具。枪和弹药都要装进装备栏。',
   },
   {
