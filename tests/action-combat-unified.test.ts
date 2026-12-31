@@ -416,6 +416,26 @@ test('DOOM & Barony guard, reload interrupt, slot switch, and formal V quick-kni
   }
 });
 
+test('统一近战 · 解锁前松开只撤回待执行的防御，解锁后能再次出招', () => {
+  for (const dt of [[10], [7, 13, 20]]) {
+    const c = buildScenario('melee');
+    c.selectSlot(c.slots.findIndex(s => s.key === 'steel_pipe'));
+    assert.ok(c.requestMeleeAttack('light').started);
+    advanceAtFps(c, 120, dt);
+    c.requestGuard();
+    advanceAtFps(c, 20, dt);
+    assert.equal(c.actionSnapshot().buffered, 'guard');
+    c.releaseGuard();
+    assert.equal(c.actionSnapshot().buffered, null);
+    advanceAtFps(c, 510, dt);
+    assert.equal(c.tactical?.guardHeld, false);
+    assert.ok(c.requestMeleeAttack('light').started);
+    c.playerAction.queueBuffer('melee_light', c.elapsedMs);
+    c.releaseGuard();
+    assert.equal(c.actionSnapshot().buffered, 'melee_light');
+  }
+});
+
 test('统一近战 · 被打断的起手在硬直结束后不能复活，下一招必须有新编号', () => {
   const c = buildScenario('melee');
   const foe = c.enemies[0];

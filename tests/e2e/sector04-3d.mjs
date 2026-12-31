@@ -18,7 +18,9 @@ export async function checkDuel3d(noGL, url, runDir) {
   } finally {
     await fallback.close();
   }
-  const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
+  // Use Chromium's full headless mode. The lightweight shell can lack WebGL
+  // even with SwiftShader enabled, which would exercise only the fallback twice.
+  const browser = await chromium.launch({ channel: 'chromium', args: ['--enable-unsafe-swiftshader'] });
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -86,6 +88,28 @@ export async function checkDuel3d(noGL, url, runDir) {
       await key('f');
       await step(180);
       assert.equal((await state()).combat.interaction.kind, 'kick');
+      for (const loseLock of [false, true]) {
+        await key('t');
+        await page.keyboard.down('w');
+        await step(380);
+        await page.keyboard.up('w');
+        await fireMouse(page);
+        await step(120);
+        await page.keyboard.down('Space');
+        await step(20);
+        assert.equal((await state()).combat.action.buffered, 'guard');
+        if (loseLock) await release();
+        await page.keyboard.up('Space');
+        if (loseLock) await lockMouse(page);
+        await step(510);
+        const before = (await state()).combat;
+        assert.equal(before.tactical.guardHeld, false);
+        await fireMouse(page);
+        await step(140);
+        const next = (await state()).combat;
+        assert.ok(next.action.actionId && next.action.actionId !== before.action.actionId);
+        assert.ok(next.stamina < before.stamina);
+      }
       await key('t');
       await page.keyboard.down('w');
       await step(300);

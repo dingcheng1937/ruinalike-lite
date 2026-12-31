@@ -612,6 +612,11 @@ export class FpsArenaEngine {
 
   releaseGuard(): void {
     this.guardNeedsRelease = false;
+    // Letting go before the defense lock ends cancels only the pending hold.
+    // A parry already marked on an incoming strike survives a short tap.
+    if (this.isUnified && this.playerAction.buffered?.kind === 'guard') {
+      this.playerAction.clearBuffer(this.elapsedMs, 'release');
+    }
     if (this.tactical) {
       this.tactical.guardHeld = false;
       this.guardRemainingMs = 0;
