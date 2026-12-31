@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef } from 'vue';
+import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import SpectrumRunView from '../../../packages/modules/depth-combat/components/fps/SpectrumRunView.vue';
 import { encounters, isDuel, isMeleeEncounter, sectorEncounter, type EncounterId } from './encounters';
 import { loadSectorArt } from './art';
@@ -8,7 +8,10 @@ import cover from './art/gate.webp?url';
 defineEmits<{ exit: [] }>();
 const params = new URLSearchParams(location.search);
 const initial = params.get('foe') ?? '';
-const withHands = params.get('hands') === '1';
+// Keep Three out of the production graph and all ordinary practice sessions.
+const canCompare = import.meta.env.DEV;
+const spatial = canCompare && initial === 'duel' && params.get('duel3d') === '1';
+const withHands = !spatial && params.get('hands') === '1';
 const split = params.get('hud') === 'split';
 const encounter = ref<EncounterId>(Object.hasOwn(encounters, initial) ? initial as EncounterId : 'mixed');
 const art = shallowRef<Awaited<ReturnType<typeof prepareArt>>>();
@@ -18,6 +21,15 @@ const presentation = computed(() => art.value && {
 });
 const failed = ref(false);
 const close = computed(() => isMeleeEncounter(encounter.value));
+const viewError = ref(false);
+let disposed = false;
+
+function compareUrl() {
+  const url = new URL(location.href);
+  if (spatial) url.searchParams.delete('duel3d');
+  else url.searchParams.set('duel3d', '1');
+  return url.href;
+}
 
 function layoutUrl() {
   const url = new URL(location.href);
@@ -45,37 +57,49 @@ async function prepareArt() {
     loadSectorArt(split),
     withHands ? import('./hands').then(m => m.loadHands()) : undefined,
   ]);
-  return { ...scene, visorHands };
+  const duelScene = import.meta.env.DEV && spatial
+    ? (await import('./duel3d/scene')).createDuelScene(scene.textures.wall!, () => { viewError.value = true; })
+    : undefined;
+  return { ...scene, visorHands, duelScene };
 }
 
 async function load() {
   failed.value = false;
   try {
-    art.value = await prepareArt();
-  } catch {
+    const next = await prepareArt();
+    if (disposed) next.duelScene?.dispose();
+    else art.value = next;
+  } catch (error) {
+    console.error(error);
     failed.value = true;
   }
 }
 onMounted(load);
+onUnmounted(() => {
+  disposed = true;
+  art.value?.duelScene?.dispose();
+});
 </script>
 
 <template>
   <main class="sector" :style="{ '--poster': 'url(' + cover + ')' }">
-    <SpectrumRunView v-if="presentation" :key="encounter" standalone drill
+    <SpectrumRunView v-if="presentation && !viewError" :key="encounter" standalone drill
       :presentation="presentation" render-style="realistic" @exit-title="$emit('exit')">
       <template #drill-overlay="{ mode, capture, result, retry, combat }">
         <div v-if="mode === 'lost' && !result" class="lost" @pointerdown.stop @mousedown.stop>
           <strong>鼠标已释放</strong>
           <button type="button" class="enter" data-testid="capture-mouse" @click="capture">继续战斗</button>
           <button type="button" class="back" @click="retry">放弃本局 · 重新选择</button>
+          <a v-if="canCompare && encounter === 'duel'" class="layout" :href="compareUrl()">{{ spatial ? '原版单挑' : '真 3D 单挑' }}</a>
         </div>
 
         <div v-else-if="result || mode === 'idle' || mode === 'requesting'" class="brief"
-          :class="{ report: result }" @pointerdown.stop @mousedown.stop>
+          :class="{ report: result, spatial }" @pointerdown.stop @mousedown.stop>
           <section>
             <header>
-              <i aria-hidden="true"></i> 封锁异域 <span>/</span> {{ withHands ? '手绘持械' : '实时战斗演练' }}
-              <a v-if="!result" :href="encounterUrl(encounter, !withHands)" data-testid="sector-compare">
+              <i aria-hidden="true"></i> 封锁异域 <span>/</span> {{ spatial ? '真 3D · 近战对照' : withHands ? '手绘持械' : '实时战斗演练' }}
+              <a v-if="canCompare && encounter === 'duel'" :href="compareUrl()" data-testid="duel-compare">{{ spatial ? '切回原版' : '真 3D 单挑' }}</a>
+              <a v-if="!result && !spatial" :href="encounterUrl(encounter, !withHands)" data-testid="sector-compare">
                 <svg viewBox="0 0 20 16" aria-hidden="true"><path d="M1 5h17l-4-4M19 11H2l4 4"/></svg>
                 {{ withHands ? '切至原版' : '手绘持械版' }}
               </a>
@@ -83,13 +107,14 @@ onMounted(load);
             <h1 v-if="!result"><em>04</em> 号货梯</h1>
             <h1 v-else>{{ combat.outcome === 'victory' ? '清场完成' : '行动失败' }}</h1>
             <template v-if="!result">
-              <nav aria-label="选择遭遇">
+              <nav v-if="!spatial" aria-label="选择遭遇">
                 <button v-for="(item,id) in encounters" :key="id" type="button"
                   :data-testid="'sector-' + id" :aria-pressed="encounter === id" @click="select(id)">
                   {{ item.title }}
                 </button>
               </nav>
-              <p class="hint">{{ encounters[encounter].hint }}</p>
+              <p v-if="spatial" class="hint">侧举快劈，过顶重劈。斧刃闪金时格挡。<br>蓝光架防时蓄力破防，冲抓时按 E 蹲避。</p>
+              <p v-else class="hint">{{ encounters[encounter].hint }}</p>
               <dl v-if="encounter === 'barrel'">
                 <div><dt>左键 / 右键</dt><dd>轻击 / 按住蓄力，松开重击</dd></div>
                 <div><dt>[　] 切档</dt><dd>Home 基础　End 完整</dd></div>
@@ -122,7 +147,7 @@ onMounted(load);
                 {{ mode === 'requesting' ? '正在进入' : result ? '再战一次' : encounter === 'barrel' ? '开始实验' : '进入战斗' }}
                 <svg viewBox="0 0 44 20" aria-hidden="true"><path d="M1 10h39M29 1l11 9-11 9" /></svg>
               </button>
-              <button v-if="result" class="back" type="button" @click="retry">重选遭遇</button>
+              <button v-if="result" class="back" type="button" @click="retry">{{ spatial ? '返回说明' : '重选遭遇' }}</button>
               <button v-else class="back" type="button" @click="$emit('exit')">返回菜单</button>
             </footer>
             <small v-if="!result">
@@ -135,6 +160,10 @@ onMounted(load);
         </div>
       </template>
     </SpectrumRunView>
+    <div v-else-if="spatial && (viewError || failed)" class="lost">
+      <strong>3D 场景不可用，请检查 WebGL 与硬件加速</strong>
+      <a class="layout" :href="compareUrl()">返回原版单挑</a>
+    </div>
     <div v-else class="lost">
       <strong>{{ failed ? '画面载入失败' : '进入 04 号货梯…' }}</strong>
       <button v-if="failed" class="enter" type="button" @click="load">重新载入</button>
@@ -168,6 +197,8 @@ onMounted(load);
     #031418 var(--poster) center / cover no-repeat;
 }
 .report { animation: settle .38s ease-out .26s both; }
+.brief.spatial { background-image: linear-gradient(90deg,#001015f5,#001015c9 37%,transparent 65%),var(--poster); }
+.report.spatial { animation-delay: .54s; }
 .lost { flex-direction: column; justify-content: center; gap: 1.5em; background: #051419; }
 .lost strong { font-size: 1.65em; }
 section { margin: auto 0; padding: 1.4em 0 1.4em 5.6vw; letter-spacing: .03em; }

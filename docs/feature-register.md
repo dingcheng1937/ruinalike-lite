@@ -20,6 +20,7 @@
 | 功能表、入口增删或移动 | `node --experimental-strip-types --test tests/feature-register.test.ts` | 旧编号、源码、用例、链接和去向 |
 | 共用视图、菜单、URL、整备或五房边界 | `pnpm test:e2e:spectrum -- --preservation-only` | 逐个打开检视台与练习，回到新档。经典整备、目镜往返、实战深入第六房、冻结的两张独立页面 |
 | 货梯、手绘、受击、单挑或木桶 | `pnpm test:e2e:spectrum -- --sector04-only` | 旧目镜与手绘，整排与双翼，新旧反馈。同输入核对战斗结果 |
+| 仅开发服的 3D 单挑 | `pnpm test:e2e:spectrum -- --duel3d-only` | 需要 WebGL。开发服货梯回归包含此项，生产图仍排除 Three.js |
 | 近战、武器切换、体力和反制 | `pnpm test:e2e:spectrum -- --melee-only` | 经典三战、演武场、单挑、部位判定、群战开线和练习 V 键差异 |
 | 序章、背包交接或存档 | `pnpm test:e2e:spectrum -- --prologue-only` | 新档、重试、整备中途试玩、刷新、首战核销与重温 |
 
@@ -77,6 +78,7 @@
 | S04 | [近战 v2](http://127.0.0.1:5176/?drill=sector04&foe=duel)、[老练斧手](http://127.0.0.1:5176/?drill=sector04&foe=veteran) | 实验完成 | 保留控距、挥空反击、架防、冲抓、敌方精防和反劈。普通与老练各自配置，禁止套给所有敌人。 | [单挑规则](../packages/modules/depth-combat/engine/melee-duel.ts) | [反制窗口](../tests/sector04-duel.test.ts)、[实战](../tests/e2e/sector04-duel.mjs) |
 | S05 | [普通斧手新反馈](http://127.0.0.1:5176/?drill=sector04&foe=duel&hud=split&hands=1)、[原反馈](http://127.0.0.1:5176/?drill=sector04&foe=duel&hud=split&hands=1&impact=0) | 实验完成 | 只切 `impact` 对照，不改实扣、动作和 AI。返菜单清理临时参数。M 占位音默认关闭，听感单独验。 | [受击](../packages/modules/depth-combat/components/fps/duel-impact.ts)、[前景](../packages/modules/depth-combat/components/fps/duel-ink.ts) | [新旧反馈与手绘组合](../tests/e2e/sector04-duel.mjs) |
 | S06 | [木桶十档](http://127.0.0.1:5176/?drill=sector04&foe=barrel&hud=split) | 实验完成 | 0 档基准、1–10 档逐项叠加。H 单项、M 静音、T 重练，动作时钟和耐久一致。与 D07 分开保留。 | [木桶](../packages/modules/depth-combat/components/fps/barrel-lab.ts) | [状态](../tests/sector04-barrel.test.ts)、[十一组输入](../tests/e2e/sector04-barrel.mjs) |
+| S07 | [3D 单挑](http://127.0.0.1:5176/?drill=sector04&foe=duel&hud=split&duel3d=1)、[原版同场](http://127.0.0.1:5176/?drill=sector04&foe=duel&hud=split) | 实验完成 | 仅开发服普通斧手按参数加载 Three.js。立体模型取点，保留 S04 的移动、攻击时钟、距离、格挡和结算。开战前或释放鼠标后切换，重新开局。全面转向待试玩决定。 | [入口](../apps/spectrum-breach/sector04/SectorDrill.vue)、[场景](../apps/spectrum-breach/sector04/duel3d/scene.ts) | [对照、部位与退出](../tests/e2e/sector04-3d.mjs) |
 
 ## 其他入口、探索与开发工具
 

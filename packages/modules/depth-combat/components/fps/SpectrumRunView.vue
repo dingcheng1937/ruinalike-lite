@@ -1227,6 +1227,7 @@ function fireLockedMissiles(c: FpsArenaEngine): void {
 
 function stabAim(c: FpsArenaEngine, layouts: ReturnType<typeof computeWorldEnemies>) {
   if (!c.preciseStab) return;
+  if (presentation?.duelScene) return presentation.duelScene.pick(c);
   const centre = screenToWorld(mouseX, mouseY, getViewport(), getHitCam(c));
   return sampleStab(c, spriteBank, centre, { layouts, reactions: meleeFeedback.reactions });
 }
@@ -1284,7 +1285,8 @@ function handleUnifiedMeleeSettled(
   }
   if (duelImpact) {
     const hit = events.find(ev => ev.duelHit);
-    const point = hit && frames && contactPoint(c, spriteBank, frames, hit, FPS_WORLD_W);
+    const point = hit && (presentation?.duelScene?.contact(c, hit)
+      ?? (frames && contactPoint(c, spriteBank, frames, hit, FPS_WORLD_W)));
     duelContact = hit && point ? readDuelImpact(c, action, hit, point, fistHand) : undefined;
     if (duelContact && swing && hit) {
       swing.impact = { event: hit, direction: duelContact.direction };
@@ -1807,6 +1809,7 @@ function updateSizes(): void {
 
 // A fallen enemy is visual only, even during the delay before the combat report.
 const fallAge = new Map<string, number>();
+let lastSpatialFrame: FpsArenaEngine | undefined;
 function lookSensitivity(w: FpsWeaponSpec) {
   const adsGain = w.optic === 'scope' ? .35 : w.id === 'm870_shotgun' ? .7 : .65;
   return LOOK_SENSITIVITY * (1 - (1 - adsGain) * aim.adsProgress);
@@ -2367,7 +2370,12 @@ function tickFrame(now: number): void {
       gripFatigue = reducedMotion.matches ? goal
         : gripFatigue + Math.max(-speed, Math.min(speed, goal - gripFatigue));
     }
-    if (cv) {
+    // The opaque practice menu covers the canvas. Warm up one WebGL frame
+    // per new duel, then suspend it until capture. Let the final fall play.
+    const spatialIdle = presentation?.duelScene && lastSpatialFrame === c && waitingForMouse.value &&
+      (!c.outcome || c.enemies.every(e => e.hp > 0 || (fallAge.get(e.uid) ?? 0) > 1));
+    if (cv && !spatialIdle) {
+      if (presentation?.duelScene) lastSpatialFrame = c;
       // Rotate the complete frame together. Aiming neutralizes the effect before
       // firing, so it never enters movement, cover traces or inverse projection.
       const rotation = impactCamera.step(frameDt, now,
@@ -2408,6 +2416,7 @@ function tickFrame(now: number): void {
         restX: presentation?.restX,
         visorHud: presentation?.visorHud,
         visorHands: presentation?.visorHands,
+        duelScene: presentation?.duelScene,
         defenseResult: meleeResult && meleeResult.until > c.elapsedMs ? meleeResult.text : undefined,
         paperFog: presentation ? 'rgb(' + presentation.surfaces.fog.join(',') + ')' : undefined,
         propScratchCanvas,
@@ -3138,6 +3147,7 @@ onMounted(() => {
         visorMode: visorMode.value,
         visorHud: c && !c.interaction ? presentation?.visorHud?.snapshot?.() : undefined,
         handPose: presentation?.visorHands?.pose,
+        duelScene: presentation?.duelScene?.snapshot(),
         rpgCombatMode: c?.rpgCombatMode ?? false,
         tacticalFocusActive: c?.rpgFocus.active ?? false,
         tacticalFocus: c?.rpgFocus.value ?? 100,
@@ -3301,12 +3311,18 @@ onMounted(() => {
               })),
               partAt: (x: number, y: number) => {
                 if (!rect) return null;
+                if (presentation?.duelScene) return presentation.duelScene.partAt(
+                  (x - rect.left) / rect.width, (y - rect.top) / rect.height);
                 const point = screenToWorld(x - rect.left, y - rect.top, vp, cam);
                 return hitTestWorldAll(c, spriteBank, point.x, point.y, false, noSway).hits[0]?.part ?? null;
               },
               partPoint: (uid: string, part: Part) => {
                 const l = layouts.get(uid);
                 if (!l || !rect) return null;
+                if (presentation?.duelScene) {
+                  const p = presentation.duelScene.partPoint(part);
+                  return { x: rect.left + rect.width * p.x, y: rect.top + rect.height * p.y };
+                }
                 const local = spriteBank.forEnemy(l.enemy.spec.id).getPartLocalCenter(l.sheet, l.pose, l.parts, part);
                 const rx = (local.lx / 160 - 0.5) * l.width;
                 const ry = (legY(local.lx / 160, local.ly / 300, l.stride, false, l.crouchDrop) - 1) * l.height;

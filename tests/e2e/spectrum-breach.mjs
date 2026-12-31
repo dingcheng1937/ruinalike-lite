@@ -18,6 +18,7 @@ import { checkPrologue } from './spectrum-prologue.mjs';
 import { checkSector04 } from './spectrum-sector04.mjs';
 import { checkSectorHud } from './sector04-hud.mjs';
 import { checkSectorDuel } from './sector04-duel.mjs';
+import { checkDuel3d } from './sector04-3d.mjs';
 import { checkSectorBarrel } from './sector04-barrel.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -110,8 +111,13 @@ try {
   });
   const filters = process.argv.filter(arg => arg.endsWith('-only'));
   const [only] = filters;
-  assert.ok(filters.length <= 1 && (!only || ['--sector04-only', '--prologue-only', '--preservation-only', '--melee-only'].includes(only)),
+  assert.ok(filters.length <= 1 && (!only || ['--sector04-only', '--prologue-only', '--preservation-only', '--melee-only', '--duel3d-only'].includes(only)),
     'choose one supported Spectrum test filter');
+  assert.ok(!isProduction || only !== '--duel3d-only', 'Three.js duel is a dev-only comparison');
+  if (!isProduction && (!only || only === '--duel3d-only' || only === '--sector04-only')) {
+    await checkDuel3d(browser, url, runDir);
+    console.log('PASS Three.js duel and original');
+  }
   if (!only || only === '--preservation-only') {
     await checkSpectrumEntries(browser, url, isProduction);
     await playIsolatedBranch(browser, url, runDir, 'deep');

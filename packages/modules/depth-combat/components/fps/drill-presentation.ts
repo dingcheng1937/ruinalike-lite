@@ -14,6 +14,7 @@ export type DrillPresentation = {
   surfaces: SurfaceTheme;
   sprites: SpriteAssetBank;
   duelImpact?: boolean;
+  duelScene?: import('./fps-stage-helpers').DuelScene;
   visorHud?: import('./visor-combat-hud').VisorHudRenderer;
   visorHands?: import('./fps-stage-helpers').VisorHands;
 } & (

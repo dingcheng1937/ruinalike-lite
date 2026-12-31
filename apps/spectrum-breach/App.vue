@@ -258,6 +258,7 @@ function exitToTitle(): void {
       url.searchParams.delete('foe');
       url.searchParams.delete('hands');
       url.searchParams.delete('impact');
+      url.searchParams.delete('duel3d');
     }
     url.searchParams.delete('drill');
     url.searchParams.delete('kit');

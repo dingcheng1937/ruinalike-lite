@@ -16,7 +16,7 @@ const active = rows.filter(row => row[2] !== '明确废弃');
 test('功能总表 · 既有编号不可删除，新增编号与总表一起登记，退役仍留原行', () => {
   // Keep this independent of the live entries. A feature without a dedicated
   // URL (such as collision or stash settlement) can otherwise disappear silently.
-  const registeredThrough = { F: 8, C: 6, D: 10, S: 6, X: 8, T: 4 };
+  const registeredThrough = { F: 8, C: 6, D: 10, S: 7, X: 8, T: 4 };
   const protectedIds = Object.entries(registeredThrough).flatMap(([prefix, last]) =>
     Array.from({ length: last }, (_, i) => prefix + String(i + 1).padStart(2, '0')),
   );
@@ -59,6 +59,7 @@ test('功能总表 · 保留检视台、练习直达、旧整备与各货梯遭�
     '', '?seed=17', '?kit', '?kit=melee', '?classic=1', '?visor=1', '?demos=1', '?drill=ink',
     '?drill=action-mixed&model=legacy', '?drill=sector04&hud=split',
     '?drill=sector04&foe=duel&hud=split&hands=1',
+    '?drill=sector04&foe=duel&hud=split&duel3d=1', '?drill=sector04&foe=duel&hud=split',
     '?drill=sector04&foe=duel&hud=split&hands=1&impact=0',
     ...Object.values(demoEntries),
     ...Object.keys(drillEntries).map(name => name ? '?drill=' + name : '?drill'),

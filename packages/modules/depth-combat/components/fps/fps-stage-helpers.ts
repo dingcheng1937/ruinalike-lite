@@ -147,7 +147,19 @@ export interface VisorHands {
   draw(c: CanvasRenderingContext2D, frame: HandFrame): { x: number; y: number } | undefined;
 }
 
+/** A practice scene supplies surfaces and precise picks, never damage or reach. */
+export interface DuelScene {
+  draw(c: CanvasRenderingContext2D, frame: FpsRenderCanvasContext): VisorHoveredTarget | undefined;
+  pick(engine: FpsArenaEngine): MeleeAim;
+  partAt(x: number, y: number): Part | null;
+  partPoint(part: Part): { x: number; y: number };
+  contact(engine: FpsArenaEngine, event: ArenaEvent): import('./duel-impact').ImpactPoint;
+  snapshot(): unknown;
+  dispose(): void;
+}
+
 export interface FpsRenderCanvasContext {
+  duelScene?: DuelScene;
   visorHud?: VisorHudRenderer;
   worldImpact?: { yaw: number; pitch: number; roll: number };
   visorHands?: VisorHands;
@@ -835,7 +847,7 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
   const labPreview = ctx.barrelLab ? engine.meleePreview(undefined, true) : undefined;
   let barrelView: BarrelView | undefined;
   const hoverCheck: WorldHitTestResult =
-    engine.tactical && !isVisor
+    ctx.duelScene || (engine.tactical && !isVisor)
       ? { hits: [] }
       : hitTestWorldAll(
           engine,
@@ -870,18 +882,19 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
   const axeImg = propImgs.flyingAxe;
 
   // ============== PASS A: WORLD SPRITES + VIEWMODEL (enters Post-FX Shader) ==============
+  const spatialTarget = ctx.duelScene?.draw(spriteCtx, ctx);
   spriteCtx.save();
   spriteCtx.translate(width / 2 + cam.shakeX, height / 2 + cam.shakeY);
   spriteCtx.scale(scale, scale);
   spriteCtx.translate(-cam.camX, -cam.camY);
 
-  if (engine.corridor && ctx.drillView) {
+  if (!ctx.duelScene && engine.corridor && ctx.drillView) {
     const crouch = engine.tactical?.crouchProgress ?? 0;
     ctx.drillView.draw(spriteCtx, engine.corridor, crouch, vp, cam);
     const front = engine.frontEnemy;
     if (engine.corridor.yard && !ctx.barrelLab) ctx.drillView.drawScale(spriteCtx,engine.corridor,crouch);
     else if (front && front.distance > 0) ctx.drillView.drawFront(spriteCtx, engine.corridor, crouch, front.distance);
-  } else if (engine.tactical) {
+  } else if (!ctx.duelScene && engine.tactical) {
     drawTacticalCorridor(spriteCtx, worldW, worldH, engine.mutator?.atmosphere ?? 'standard', renderStyle, ctx.corridorTextures, engine.tactical, engine.room);
   }
 
@@ -1059,7 +1072,7 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
     spriteCtx.restore();
   };
 
-  if (engine.tactical) {
+  if (engine.tactical && !ctx.duelScene) {
     // Corpses never enter computeWorldEnemies or obscure a live target.
     for (const e of engine.enemies) {
       const age = ctx.fallAge?.get(e.uid);
@@ -1101,7 +1114,7 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
       layer.draw();
       spriteCtx.restore();
     }
-  } else {
+  } else if (!ctx.duelScene) {
     props.forEach(drawProp);
     layouts.forEach(drawEnemy);
   }
@@ -1190,7 +1203,10 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
     spriteCtx.save();
     spriteCtx.translate(0, dy);
   }
-  if (isVisor && ctx.barrelLab) {
+  if (ctx.duelScene) {
+    // The spatial viewmodel is already composited; keep the normal HUD and impact pass.
+    nextMuzzle = screenAim;
+  } else if (isVisor && ctx.barrelLab) {
     const ray = labPreview?.obstacles.find(o => o.point && o.box);
     const approach = labPreview && ray?.point && ray.box && engine.playerAction.phase === 'windup'
       ? barrelSurface(engine, { ...ray.point, bay: ray.box.bay, power: labPreview.action.damage }) : undefined;
@@ -1588,7 +1604,7 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
     let melee: VisorHudRenderInput['melee'];
     if (engine.corridor && w.paradigm === 'melee' && engine.activeSlot.kind === 'weapon') {
       const sample = engine.preciseStab
-        ? sampleStab(engine, spriteBank, worldAim, { layouts, reactions: ctx.reactions }) : undefined;
+        ? ctx.duelScene?.pick(engine) ?? sampleStab(engine, spriteBank, worldAim, { layouts, reactions: ctx.reactions }) : undefined;
       if (isVisor && (ctx.visorHud?.integratedSight || engine.meleeDuel)) melee = labPreview ?? windup ?? engine.meleePreview(sample, true);
       if (!isVisor || !ctx.visorHud?.integratedSight) drawMeleeSight(overlayCtx, engine, width, height, sample, melee);
     } else if (isVisor && (ctx.showReticle || (ctx.firearm && ctx.firearm.ready)) && !inScope) {
@@ -1622,7 +1638,7 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
       }
     }
     if (isVisor) {
-      let visorHoveredTarget: VisorHoveredTarget | undefined;
+      let visorHoveredTarget: VisorHoveredTarget | undefined = spatialTarget;
       if (hoveredHit) {
         const pWorld = partPosition(hoveredHit.layout, spriteBank, hoveredHit.part);
         const hWorld = partPosition(hoveredHit.layout, spriteBank, 'head');
