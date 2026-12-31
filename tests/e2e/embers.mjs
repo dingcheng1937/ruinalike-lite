@@ -288,9 +288,20 @@ try {
   assert.equal(c.ammo.reserve, 2);
   await p.keyboard.press('q');
   await p.keyboard.down('s');
-  for (let i = 0; i < 12 && !c.outcome; i++) c = await step(1000);
+  // A grab pauses the retreat clock even beyond the rear line. Escape it
+  // with real inputs and leave the surviving enemy for the reload check.
+  for (let i = 0; i < 12 && !c.outcome; i++) {
+    c = await step(1000);
+    if (!c.grabbed) continue;
+    assert.equal(c.movement.lines.retreatPaused, true);
+    for (let tap = 0; tap < 10 && c.grabbed; tap++) {
+      await p.keyboard.press('f');
+      c = await step(45);
+    }
+  }
   await p.keyboard.up('s');
   assert.equal(c.outcome, 'evacuated');
+  assert.ok(c.remainingEnemies.length > 0);
   await p.waitForSelector('[data-testid=run-prep]');
   const snapshot = await state();
   assert.equal(snapshot.stage, 2);
@@ -299,6 +310,7 @@ try {
   assert.deepEqual((await state()).stock, snapshot.stock);
   const rematch = await fight();
   assert.equal(rematch.ammo.mag, 1);
+  assert.equal(rematch.ammo.reserve, 2);
   assert.equal(rematch.durability, 3);
   assert.deepEqual(
     rematch.enemies.map((e) => [e.uid, e.hp]),

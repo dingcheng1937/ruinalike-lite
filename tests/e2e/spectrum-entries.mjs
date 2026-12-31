@@ -32,7 +32,7 @@ async function checkLegacyDemo(browser, url) {
 
 // Keep one fresh save throughout the trip. All changes come from the actual menu,
 // comparison links and keyboard. A drill must never replace the next formal run.
-export async function checkSpectrumEntries(browser, url) {
+export async function checkSpectrumEntries(browser, url, isProduction = false) {
   await checkLegacyDemo(browser, url);
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const errors = [];
@@ -41,6 +41,17 @@ export async function checkSpectrumEntries(browser, url) {
   page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
   const byId = id => page.getByTestId(id);
   const click = id => byId(id).click();
+  const checkControls = async classic => {
+    await click('spectrum-open-settings');
+    const modal = byId('spectrum-settings-modal');
+    const text = await modal.innerText();
+    if (classic) assert.match(text, /快速轻击，持枪时也可使用/);
+    else {
+      assert.match(text, /切换空手与持械.*左键出拳/);
+      assert.match(text, /弩左键发射.*自动上弦/);
+    }
+    await modal.getByRole('button', { name: '关闭' }).click();
+  };
   const query = () => new URL(page.url()).searchParams;
   const state = () => page.evaluate(() => JSON.parse(window.render_game_to_text()));
   const ready = async () => {
@@ -106,6 +117,7 @@ export async function checkSpectrumEntries(browser, url) {
     await page.reload();
     assert.match(await byId('title-mode-classic').getAttribute('class'), /\bis-active\b/);
     assert.equal(query().get('seed'), '17');
+    await checkControls(true);
     await click('spectrum-start-run');
     await byId('run-prep').waitFor();
     assert.equal((await state()).mode, 'classic');
@@ -127,6 +139,7 @@ export async function checkSpectrumEntries(browser, url) {
 
     await page.goto(url + '?seed=42');
     const initial = await saved();
+    await checkControls(false);
     await byId('title-advanced').locator('summary').click();
     await click('spectrum-open-demos');
     await byId('demo-hub').waitFor();
@@ -145,6 +158,10 @@ export async function checkSpectrumEntries(browser, url) {
         assert.equal(s.combat.enemies.length, 3);
       } else if (drill === 'movement') {
         await byId('movement-drill').waitFor();
+        // This screen mounts before its textures decode. Its snapshot and the
+        // Escape listener are installed together only when the scene is ready.
+        await page.waitForFunction(() => window.render_game_to_text &&
+          JSON.parse(window.render_game_to_text()).mode === 'movement');
       } else if (drill) {
         await checkDrill(drill, drill === 'action-mixed');
       } else if (expected.has('scenario')) {
@@ -178,7 +195,9 @@ export async function checkSpectrumEntries(browser, url) {
       else if (drill === 'movement') await page.keyboard.press('Escape');
       else if (drill) await page.getByRole('button', { name: /返回 DEMO 检视台/ }).click();
       else await click('demo-back-hub');
-      await byId('demo-hub').waitFor();
+      await byId('demo-hub').waitFor().catch(cause => {
+        throw new Error('Failed to return from ' + id + ' at ' + page.url(), { cause });
+      });
       assert.deepEqual(Object.fromEntries(query()), { seed: '42', demos: '1' }, 'leaked options from ' + id);
       assert.deepEqual(await saved(), initial, 'save changed in ' + id);
     }
@@ -220,6 +239,20 @@ export async function checkSpectrumEntries(browser, url) {
     await click('empty-start');
     await byId('run-prep').waitFor();
     assert.equal((await state()).phase, 'prep');
+    const currentEmbers = () => page.evaluate(() => localStorage.getItem('embers.field.v1'));
+    const stock = await currentEmbers();
+    assert.ok(stock, 'empty start creates a real expedition checkpoint');
+    await page.goto(url + 'embers.html?legacy');
+    if (isProduction) {
+      await byId('empty-start').waitFor();
+      assert.equal(await page.locator('#begin').count(), 0, 'the historical JS demo is development-only');
+    } else {
+      await page.locator('#begin').click();
+      await page.locator('#make-knife').waitFor();
+      await page.locator('#fight').waitFor();
+      assert.equal(await byId('run-prep').count(), 0);
+    }
+    assert.equal(await currentEmbers(), stock, 'the old bookmark must preserve the shared expedition save');
     await page.goto(url + 'survival.html?seed=42');
     await page.locator('#start-btn').click();
     const defense = await ready();

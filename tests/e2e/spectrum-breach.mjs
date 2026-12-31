@@ -113,7 +113,7 @@ try {
   assert.ok(filters.length <= 1 && (!only || ['--sector04-only', '--prologue-only', '--preservation-only', '--melee-only'].includes(only)),
     'choose one supported Spectrum test filter');
   if (!only || only === '--preservation-only') {
-    await checkSpectrumEntries(browser, url);
+    await checkSpectrumEntries(browser, url, isProduction);
     await playIsolatedBranch(browser, url, runDir, 'deep');
     console.log(`PASS spectrum entries and deep route (${isProduction ? 'prod' : 'dev'}), artifacts -> ${runDir}`);
   }
