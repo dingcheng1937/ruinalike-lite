@@ -10,7 +10,9 @@ import { checkCorridorLines } from './spectrum-lines.mjs';
 import { checkInk } from './spectrum-ink.mjs';
 import { checkCenterAim } from './spectrum-center-aim.mjs';
 import { checkCaseDrag } from './spectrum-case.mjs';
-import { playThreeBattles } from './spectrum-victory.mjs';
+import { playIsolatedBranch, playThreeBattles } from './spectrum-victory.mjs';
+import { checkSpectrumEntries } from './spectrum-entries.mjs';
+import { checkMelee } from './spectrum-melee.mjs';
 import { checkMetaProfile } from './spectrum-profile.mjs';
 import { checkPrologue } from './spectrum-prologue.mjs';
 import { checkSector04 } from './spectrum-sector04.mjs';
@@ -106,23 +108,28 @@ try {
     headless: true,
     args: ['--disable-webgl'],
   });
-  const sectorOnly = process.argv.includes('--sector04-only');
-  const prologueOnly = process.argv.includes('--prologue-only');
-  if (!prologueOnly) {
+  const filters = process.argv.filter(arg => arg.endsWith('-only'));
+  const [only] = filters;
+  assert.ok(filters.length <= 1 && (!only || ['--sector04-only', '--prologue-only', '--preservation-only', '--melee-only'].includes(only)),
+    'choose one supported Spectrum test filter');
+  if (!only || only === '--preservation-only') {
+    await checkSpectrumEntries(browser, url);
+    await playIsolatedBranch(browser, url, runDir, 'deep');
+    console.log(`PASS spectrum entries and deep route (${isProduction ? 'prod' : 'dev'}), artifacts -> ${runDir}`);
+  }
+  if (!only || only === '--sector04-only') {
     await checkSector04(browser, url, runDir);
     await checkSectorHud(browser, url, runDir);
     await checkSectorDuel(browser, url, runDir);
     await checkSectorBarrel(browser, url, runDir);
     console.log(`PASS sector04 (${isProduction ? 'prod' : 'dev'}), artifacts -> ${runDir}`);
   }
-  if (!sectorOnly) {
+  if (!only || only === '--prologue-only') {
     await checkPrologue(browser, url, runDir);
-    if (prologueOnly) {
-      console.log(`PASS spectrum prologue (${isProduction ? 'prod' : 'dev'}), artifacts -> ${runDir}`);
-    } else {
-      await checkRegularRuns(browser, url);
-    }
+    console.log(`PASS spectrum prologue (${isProduction ? 'prod' : 'dev'}), artifacts -> ${runDir}`);
   }
+  if (!only || only === '--melee-only') await checkMelee(browser, url);
+  if (!only) await checkRegularRuns(browser, url);
 } finally {
   await browser?.close();
   server?.kill('SIGTERM');

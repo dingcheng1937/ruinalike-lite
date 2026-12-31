@@ -28,6 +28,10 @@ export async function checkPrologue(browser, url, runDir) {
       await page.waitForFunction(() => window.__fpsRunDebug().assetsReady);
       const state = await debug();
       assert.equal(state.combat.activeWeaponId, weapon);
+      assert.equal(state.combat.extractionHud, undefined);
+      assert.equal(state.combat.extractionImpacts, undefined);
+      assert.equal(state.handPose, undefined);
+      assert.equal(state.rpgCombatMode, false);
       assert.equal(state.combat.enemies.length, 1);
       assert.equal(state.record.runs, 0);
       assert.equal(state.meta.unlocked, false);
@@ -162,6 +166,21 @@ export async function checkPrologue(browser, url, runDir) {
     for (const [id, remaining] of expectedAmmo) assert.equal(count(id), remaining, id);
     assert.equal(count('arrow'), 3);
 
+    await page.reload();
+    // Neither a full demo bag nor leaving an optional practice run may consume
+    // the real one-time handoff. Reload to verify the persisted receipt as well.
+    await byId('title-advanced').locator('summary').click();
+    await click('spectrum-open-demos');
+    await click('demo-launch-pack-overflow');
+    await byId('demo-pack-sandbox').waitFor();
+    await click('demo-pack-starter');
+    await click('demo-back-hub');
+    await click('demo-launch-sector04-hands');
+    await byId('capture-mouse').waitFor();
+    await page.getByText('返回菜单', { exact: true }).click();
+    await click('demo-hub-exit');
+    assert.deepEqual(JSON.parse(await receipt()), pending);
+    assert.match(await byId('spectrum-start-run').innerText(), /继续整备/);
     await page.reload();
     await click('spectrum-start-run');
     await byId('run-prep').waitFor();

@@ -81,6 +81,27 @@ export const META_UPGRADE_DEFS: readonly MetaUpgradeDef[] = [
 
 const RECORD_KEY = 'ruinalike_fps_run_record_v1';
 const META_KEY = 'ruinalike_spectrum_meta_v2';
+
+export type ProfileStorage = Pick<Storage, 'getItem' | 'setItem'>;
+
+/** Start demos from the same two save records, but keep all subsequent writes
+ * (including legacy migration) private to this instance. Never swap global storage. */
+export function createDemoProfileStorage(): ProfileStorage {
+  const snapshot = new Map<string, string>();
+  try {
+    for (const key of [META_KEY, RECORD_KEY]) {
+      const value = localStorage.getItem(key);
+      if (value !== null) snapshot.set(key, value);
+    }
+  } catch {
+    // With browser storage blocked, start from the same defaults as a new player.
+    snapshot.clear();
+  }
+  return {
+    getItem: key => snapshot.get(key) ?? null,
+    setItem(key, value) { snapshot.set(key, value); },
+  };
+}
 const GRADE_RANK: Record<SavedRunRecord['bestGrade'], number> = { C: 1, B: 2, A: 3, S: 4 };
 
 export function defaultMetaProfile(): SpectrumMetaProfile {
@@ -135,9 +156,9 @@ function hasLegacyProgress(profile: SpectrumMetaProfile, saved: Partial<Spectrum
   });
 }
 
-export function loadMetaProfile(): SpectrumMetaProfile {
+export function loadMetaProfile(storage?: ProfileStorage): SpectrumMetaProfile {
   try {
-    const raw = localStorage.getItem(META_KEY);
+    const raw = (storage ?? localStorage).getItem(META_KEY);
     if (!raw) return defaultMetaProfile();
     const parsed = JSON.parse(raw) as Partial<SpectrumMetaProfile>;
     const up = (parsed.upgrades ?? {}) as Partial<Required<FpsRunMetaBonuses>>;
@@ -176,7 +197,7 @@ export function loadMetaProfile(): SpectrumMetaProfile {
     };
     if (typeof parsed.unlocked !== 'boolean') {
       profile.unlocked = hasLegacyProgress(profile, parsed);
-      saveMetaProfile(profile);
+      saveMetaProfile(profile, storage);
     }
     return profile;
   } catch {
@@ -184,9 +205,9 @@ export function loadMetaProfile(): SpectrumMetaProfile {
   }
 }
 
-export function saveMetaProfile(profile: SpectrumMetaProfile): SpectrumMetaProfile | null {
+export function saveMetaProfile(profile: SpectrumMetaProfile, storage?: ProfileStorage): SpectrumMetaProfile | null {
   try {
-    localStorage.setItem(META_KEY, JSON.stringify(profile));
+    (storage ?? localStorage).setItem(META_KEY, JSON.stringify(profile));
   } catch {
     return null;
   }
@@ -201,12 +222,12 @@ interface MetaChange {
 
 const LOCKED = '首次从搜打撤主线成功撤离后解锁局外仓库与养成';
 
-function saveFailed(): MetaChange {
-  return { ok: false, reason: '局外档案保存失败，请检查浏览器存储空间', profile: loadMetaProfile() };
+function saveFailed(storage?: ProfileStorage): MetaChange {
+  return { ok: false, reason: '局外档案保存失败，请检查浏览器存储空间', profile: loadMetaProfile(storage) };
 }
 
-export function buyMetaUpgrade(key: MetaUpgradeKey): MetaChange {
-  const profile = loadMetaProfile();
+export function buyMetaUpgrade(key: MetaUpgradeKey, storage?: ProfileStorage): MetaChange {
+  const profile = loadMetaProfile(storage);
   if (!profile.unlocked) return { ok: false, reason: LOCKED, profile };
   const def = META_UPGRADE_DEFS.find((d) => d.key === key);
   if (!def) return { ok: false, reason: '未知升级项', profile };
@@ -218,7 +239,7 @@ export function buyMetaUpgrade(key: MetaUpgradeKey): MetaChange {
   }
   profile.supplyPoints -= cost;
   profile.upgrades[key] = tier + 1;
-  if (!saveMetaProfile(profile)) return saveFailed();
+  if (!saveMetaProfile(profile, storage)) return saveFailed(storage);
   return { ok: true, profile };
 }
 
@@ -236,8 +257,8 @@ export function availableStash(profile: SpectrumMetaProfile, pending?: Pending):
   });
 }
 
-export function sellStashItem(stashUid: string, pending?: Pending): MetaChange & { gained: number } {
-  const profile = loadMetaProfile();
+export function sellStashItem(stashUid: string, pending?: Pending, storage?: ProfileStorage): MetaChange & { gained: number } {
+  const profile = loadMetaProfile(storage);
   if (!profile.unlocked) return { ok: false, reason: LOCKED, gained: 0, profile };
   const sale = availableStash(profile, pending).find((s) => s.stashUid === stashUid);
   if (!sale) return { ok: false, gained: 0, profile };
@@ -246,13 +267,13 @@ export function sellStashItem(stashUid: string, pending?: Pending): MetaChange &
   if (held) profile.stash[idx] = { ...sale, ...held };
   else profile.stash.splice(idx, 1);
   profile.supplyPoints += sale.value;
-  if (!saveMetaProfile(profile)) return { ...saveFailed(), gained: 0 };
+  if (!saveMetaProfile(profile, storage)) return { ...saveFailed(storage), gained: 0 };
   return { ok: true, gained: sale.value, profile };
 }
 
 /** Check the latest save again, so two open tabs cannot both depart with the same item. */
-export function commitStashWithdrawals(pending: Pending): MetaChange {
-  const profile = loadMetaProfile();
+export function commitStashWithdrawals(pending: Pending, storage?: ProfileStorage): MetaChange {
+  const profile = loadMetaProfile(storage);
   if (!pending.size) return { ok: true, profile };
   if (!profile.unlocked) return { ok: false, reason: LOCKED, profile };
   for (const [uid, held] of pending) {
@@ -263,7 +284,7 @@ export function commitStashWithdrawals(pending: Pending): MetaChange {
     }
   }
   profile.stash = availableStash(profile, pending);
-  if (!saveMetaProfile(profile)) return saveFailed();
+  if (!saveMetaProfile(profile, storage)) return saveFailed(storage);
   pending.clear();
   return { ok: true, profile };
 }
@@ -295,8 +316,8 @@ export function planExtractionSettlement(
   return { pointsGained, stashedItems };
 }
 
-export function settleRunExtractionToMeta(summary: RunSummary): MetaChange & SettlementPlan {
-  const profile = loadMetaProfile();
+export function settleRunExtractionToMeta(summary: RunSummary, storage?: ProfileStorage): MetaChange & SettlementPlan {
+  const profile = loadMetaProfile(storage);
   const extracted = summary.outcome === 'victory' &&
     (summary.extractionStatus === 'extracted' || summary.extractionStatus === 'deep_extracted');
   if (extracted) {
@@ -328,13 +349,13 @@ export function settleRunExtractionToMeta(summary: RunSummary): MetaChange & Set
     });
   }
   profile.supplyPoints += pointsGained;
-  if (!saveMetaProfile(profile)) return { ...saveFailed(), pointsGained: 0, stashedItems: [] };
+  if (!saveMetaProfile(profile, storage)) return { ...saveFailed(storage), pointsGained: 0, stashedItems: [] };
   return { ok: true, profile, pointsGained, stashedItems };
 }
 
-export function loadRecord(): SavedRunRecord {
+export function loadRecord(storage?: ProfileStorage): SavedRunRecord {
   try {
-    const raw = localStorage.getItem(RECORD_KEY);
+    const raw = (storage ?? localStorage).getItem(RECORD_KEY);
     if (!raw) return { bestGrade: 'C', wins: 0, runs: 0 };
     const parsed = JSON.parse(raw) as Partial<SavedRunRecord>;
     return {
@@ -347,15 +368,15 @@ export function loadRecord(): SavedRunRecord {
   }
 }
 
-export function saveRunResult(grade: SavedRunRecord['bestGrade'], won: boolean): SavedRunRecord {
-  const cur = loadRecord();
+export function saveRunResult(grade: SavedRunRecord['bestGrade'], won: boolean, storage?: ProfileStorage): SavedRunRecord {
+  const cur = loadRecord(storage);
   const next: SavedRunRecord = {
     bestGrade: GRADE_RANK[grade] > GRADE_RANK[cur.bestGrade] ? grade : cur.bestGrade,
     wins: cur.wins + (won ? 1 : 0),
     runs: cur.runs + 1,
   };
   try {
-    localStorage.setItem(RECORD_KEY, JSON.stringify(next));
+    (storage ?? localStorage).setItem(RECORD_KEY, JSON.stringify(next));
   } catch {
     /* ignore storage errors */
   }

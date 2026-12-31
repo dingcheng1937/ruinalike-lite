@@ -3,23 +3,18 @@ import { exerciseMeleeTrial } from './spectrum-melee-trial.mjs';
 import { lockMouse, fireMouse, turnMouse } from './corridor-controls.mjs';
 // Run after pnpm build:spectrum. Exercise public controls only, in a fresh context.
 import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
 
-const server = await preview({
-  configFile: 'apps/spectrum-breach/vite.config.ts',
-  preview: { host: '127.0.0.1', port: 0, open: false },
-});
-let browser;
-try {
-  browser = await chromium.launch({ args: ['--disable-webgl'] });
+export async function checkMelee(browser, url) {
   const page = await browser.newPage({ viewport: { width: 1100, height: 660 } });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  const url = server.resolvedUrls.local[0];
   const open = (query) => page.goto(url + query, { waitUntil: 'networkidle' });
   const ready = () => page.waitForFunction(() => window.__fpsRunDebug().assetsReady);
   const click = (id) => page.getByTestId(id).click({ timeout: 5000 });
@@ -254,12 +249,13 @@ try {
   await press('v');
   assert.match((await step(16)).combat.meleeWarning, /体力不足/);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await open('?kit=melee&classic=1');
+  await open('?kit=melee');
   assert.equal((await step(0)).activePreset, 'melee');
   const battles = [];
   for (let stage = 0; stage < 3; stage++) {
     await click('run-start-combat');
     await ready();
+    await page.evaluate(() => window.advanceTime(0));
     await lockMouse(page);
     let state = await step(20);
     await page.keyboard.down('w');
@@ -307,10 +303,26 @@ try {
   const end = await step(0);
   assert.equal(end.outcome, 'victory');
   assert.equal(end.stagesCleared, 3);
+  assert.equal(end.seed, 17);
+  assert.equal(battles.at(-1)[1], 81, 'P1 seed 17 classic melee baseline');
   await exerciseMeleeTrial(page, { open, ready, step });
   assert.deepEqual(errors, []);
+  await page.close();
   console.log('PASS melee', end.seed, battles);
-} finally {
-  await browser?.close();
-  await server.close();
+}
+
+// Keep the historical command working as well as the shared Spectrum runner.
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const server = await preview({
+    configFile: 'apps/spectrum-breach/vite.config.ts',
+    preview: { host: '127.0.0.1', port: 0, open: false },
+  });
+  let browser;
+  try {
+    browser = await chromium.launch({ args: ['--disable-webgl'] });
+    await checkMelee(browser, server.resolvedUrls.local[0]);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
 }

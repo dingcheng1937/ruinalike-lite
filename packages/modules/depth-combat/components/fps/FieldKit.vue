@@ -45,12 +45,13 @@ import {
   sellStashItem,
   STASH_CAPACITY,
   type MetaUpgradeKey,
+  type ProfileStorage,
   type SpectrumMetaProfile,
 } from './spectrum-profile';
 
 type KitSession = Pick<FpsRunController, 'board'|'catalog'|'lockedIngredients'|'nextWave'|'hp'|'knife'|'stageIndex'|'seed'> &
   Partial<Pick<FpsRunController,'activePreset'|'salvageTrayItem'|'maxKnife'|'isExtractionMode'|'roomsUntilExtraction'|'pendingWithdrawals'|'importStashItemToTray'|'previewStashReturn'|'exportItemToStash'|'quickCraftStarterGear'|'repairWeaponWithMaterial'|'milestoneNote'>> & {totalStages:number};
-const props = defineProps<{ run: KitSession; standalone: boolean; custom?:boolean; revision?:number; onRecipe?:(f:Formula)=>string; blocked?:boolean; lesson?:number; inherited?:boolean }>();
+const props = defineProps<{ run: KitSession; standalone: boolean; custom?:boolean; revision?:number; onRecipe?:(f:Formula)=>string; blocked?:boolean; lesson?:number; inherited?:boolean; profileStorage?: ProfileStorage }>();
 const emit = defineEmits<{
   change: [];
   metaChange: [profile: SpectrumMetaProfile];
@@ -90,8 +91,8 @@ const selected = ref('');
 const locked = ref(run.lockedIngredients);
 const message = ref('');
 const panel = ref<'recipes' | 'options' | 'intel' | 'stash' | ''>('');
-const metaProfile = ref(loadMetaProfile());
-function reloadMeta(profile = loadMetaProfile()) {
+const metaProfile = ref(loadMetaProfile(props.profileStorage));
+function reloadMeta(profile = loadMetaProfile(props.profileStorage)) {
   metaProfile.value = { ...profile, stash: availableStash(profile, run.pendingWithdrawals) };
   emit('metaChange', metaProfile.value);
 }
@@ -126,7 +127,7 @@ function stowSelectedToStash() {
 }
 function depart() {
   if (run.pendingWithdrawals?.size) {
-    const res = commitStashWithdrawals(run.pendingWithdrawals);
+    const res = commitStashWithdrawals(run.pendingWithdrawals, props.profileStorage);
     reloadMeta(res.profile);
     if (!res.ok) {
       message.value = res.reason ?? '未能保存出发物资';
@@ -136,12 +137,12 @@ function depart() {
   emit('start');
 }
 function cashOutStash(stashUid: string) {
-  const res = sellStashItem(stashUid, run.pendingWithdrawals);
+  const res = sellStashItem(stashUid, run.pendingWithdrawals, props.profileStorage);
   reloadMeta(res.profile);
   message.value = res.ok ? `已变现局外物资 +◆${res.gained}` : (res.reason ?? '变现失败');
 }
 function upgradeMetaInPrep(key: MetaUpgradeKey) {
-  const res = buyMetaUpgrade(key);
+  const res = buyMetaUpgrade(key, props.profileStorage);
   reloadMeta(res.profile);
   message.value = res.ok ? '特勤养成升级成功（下局/新整备全面生效）' : (res.reason ?? '升级失败');
 }

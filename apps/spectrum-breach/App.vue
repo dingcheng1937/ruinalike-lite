@@ -9,6 +9,7 @@ import {
 } from '../../packages/modules/depth-combat/components/fps/prologue-save';
 import {
   buyMetaUpgrade,
+  defaultMetaProfile,
   loadMetaProfile,
   loadRecord,
   loadSpectrumStyle,
@@ -53,6 +54,8 @@ const MovementDrill = defineAsyncComponent(() => import('./MovementDrill.vue'));
 const DemoHub = defineAsyncComponent(() => import('./DemoHub.vue'));
 const DemoPackSandbox = defineAsyncComponent(() => import('./DemoPackSandbox.vue'));
 const urlParams = new URLSearchParams(location.search);
+// F4 writes a shareable URL during practice. Keep the title's choice for the return trip.
+let visorBeforePractice = urlParams.get('visor');
 const fieldHud = extractionHud(beltIcons);
 const urlSeed = Number(urlParams.get('seed'));
 const demoParam = urlParams.get('demo');
@@ -92,7 +95,8 @@ const settingsOpen = ref(false);
 const metaOpen = ref(false);
 const metaFeedback = ref('');
 const localRecord = ref<SavedRunRecord>(loadRecord());
-const metaProfile = ref<SpectrumMetaProfile>(loadMetaProfile());
+// Reading a pre-unlock profile also migrates it. Only the real title needs this copy.
+const metaProfile = ref<SpectrumMetaProfile>(mode.value === 'title' ? loadMetaProfile() : defaultMetaProfile());
 
 const extractionOverview = computed(() => {
   if (prologue.value === 'first') return {
@@ -160,6 +164,7 @@ function startRun(entry?: PrologueMode): void {
 }
 
 function startDrillRun(): void {
+  visorBeforePractice = new URLSearchParams(location.search).get('visor');
   drill.value = true;
   startRun();
 }
@@ -188,6 +193,7 @@ function launchDemoTarget(target: DemoLaunchTarget): void {
   // The title may have a first-time or pending prologue. A drill always owns its start.
   prologue.value = undefined;
   const url = new URL(location.href);
+  visorBeforePractice = url.searchParams.get('visor');
   url.searchParams.delete('demos');
   url.searchParams.delete('drill');
   url.searchParams.delete('demo');
@@ -237,12 +243,21 @@ function exitToTitle(): void {
   demoEconomy.value = null;
   const url = new URL(location.href);
   if (drill.value || url.searchParams.has('kit') || url.searchParams.has('demo') || url.searchParams.has('demos')) {
+    if (drill.value || url.searchParams.has('demo')) {
+      if (visorBeforePractice === null) url.searchParams.delete('visor');
+      else url.searchParams.set('visor', visorBeforePractice);
+    }
+    if (drill.value) {
+      url.searchParams.delete('loadout');
+      url.searchParams.delete('room');
+    }
     drill.value = false;
     if (url.searchParams.get('drill') === 'ink') url.searchParams.delete('res');
     if (url.searchParams.get('drill') === 'sector04') {
       url.searchParams.delete('hud');
       url.searchParams.delete('foe');
       url.searchParams.delete('hands');
+      url.searchParams.delete('impact');
     }
     url.searchParams.delete('drill');
     url.searchParams.delete('kit');
@@ -254,11 +269,17 @@ function exitToTitle(): void {
     url.searchParams.delete('from');
     if (returnToHub) url.searchParams.set('demos', '1');
     else url.searchParams.delete('demos');
+    // A demo runs without classic rules, but the returning title and its URL
+    // must agree so that refreshing does not change the selected campaign.
+    if (classicMode.value) url.searchParams.set('classic', '1');
+    else url.searchParams.delete('classic');
     history.replaceState(null, '', url);
   }
-  localRecord.value = loadRecord();
-  metaProfile.value = loadMetaProfile();
-  prologue.value = prologueEntry();
+  if (!returnToHub) {
+    localRecord.value = loadRecord();
+    metaProfile.value = loadMetaProfile();
+    prologue.value = prologueEntry();
+  }
   fromDemoHub.value = false;
   mode.value = returnToHub ? 'demos' : 'title';
 }

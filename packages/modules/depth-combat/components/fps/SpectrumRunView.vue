@@ -46,6 +46,7 @@ import { lastInjuryReview } from './injury-review';
 import { useRelativeMouse } from './use-relative-mouse';
 import {
   buyMetaUpgrade,
+  createDemoProfileStorage,
   loadMetaProfile,
   loadRecord,
   loadSpectrumStyle,
@@ -193,9 +194,14 @@ for (const item of Object.values(runCatalog.items)) {
   item.icon = resolveSpectrumItemArt(item.id, item.name);
 }
 
-const classicModeParam = new URLSearchParams(location.search).has('classic');
+const entryParams = new URLSearchParams(location.search);
+// A standalone kit is the original classic prep. Inside a drill, kit=melee
+// only selects equipment and must not change the drill's rules or F4 access.
+const standaloneKit = props.standalone && !props.drill && !props.battle &&
+  !props.demoStage && !props.prologue && entryParams.has('kit');
+const classicModeParam = entryParams.has('classic') || standaloneKit;
 const realtime = !!props.presentation?.wave.realtime;
-const visorMode = ref(realtime || (!classicModeParam && new URLSearchParams(location.search).get('visor') === '1'));
+const visorMode = ref(realtime || (!classicModeParam && entryParams.get('visor') === '1'));
 const weaponIconCache = new Map<string, HTMLImageElement>();
 let weaponSwitchBanner: {
   label: string;
@@ -249,7 +255,8 @@ function toggleVisorMode(): void {
   }
   uiTick.value++;
 }
-const metaState = ref<SpectrumMetaProfile>(loadMetaProfile());
+let profileStorage = props.demoStage || props.drill ? createDemoProfileStorage() : undefined;
+const metaState = ref<SpectrumMetaProfile>(loadMetaProfile(profileStorage));
 const extractionSettlement = ref<{ pointsGained: number; stashedCount: number } | null>(null);
 const metaError = ref('');
 const selectedShopOffers = ref<string[]>([]);
@@ -273,6 +280,11 @@ if (props.demoStage) {
 }
 function switchDemoEconomyStage(next: EconomyDemoStage) {
   activeDemoStage.value = next;
+  profileStorage = createDemoProfileStorage();
+  metaState.value = loadMetaProfile(profileStorage);
+  record.value = loadRecord(profileStorage);
+  resultRecordedForRun = false;
+  metaError.value = '';
   const fresh = buildEconomyDemoRun(next, props.initialSeed);
   for (const item of Object.values(fresh.catalog.items)) {
     item.icon = resolveSpectrumItemArt(item.id, item.name);
@@ -320,17 +332,17 @@ const uiTick = ref(0);
 const caseRev = ref(0);
 const packView = ref<InstanceType<typeof FieldKit>>();
 const packKey = ref(0);
-const meleeKit = new URLSearchParams(location.search).get('kit') === 'melee';
+const meleeKit = entryParams.get('kit') === 'melee';
 const pointer = useRelativeMouse(stageEl, releaseCombatInputs);
 const { waiting: waitingForMouse, mode: mouseMode } = pointer;
 let deltaX = 0, deltaY = 0;
 let travelX = 0, travelY = 0;
 if (meleeKit && !props.drill && !props.battle) run.applyPreset('melee');
-const kitEntry = props.standalone && !meleeKit && new URLSearchParams(location.search).has('kit');
+const kitEntry = standaloneKit && !meleeKit;
 if (!props.drill && !props.battle && !run.isExtractionMode) run.prepareKit(kitEntry);
 const stageSize = ref({ width: 960, height: 640 });
 const baseScale = ref(1);
-const record = ref<SavedRunRecord>(loadRecord());
+const record = ref<SavedRunRecord>(loadRecord(profileStorage));
 let impact: {source?: string; kind: string; side: string; height: string; timer: number} | undefined;
 let damageArc: { side: 'left' | 'center' | 'right'; timer: number } | undefined;
 let kickTimer = 0;
@@ -734,7 +746,7 @@ function selectPreset(id: FpsRunPresetId | null): void {
 
 function switchSeed(seed: number) {
   const preset = run.activePreset;
-  metaState.value = loadMetaProfile();
+  metaState.value = loadMetaProfile(profileStorage);
   run.restart(seed, metaState.value.upgrades);
   if (preset) run.applyPreset(preset);
   run.prepareKit(!preset);
@@ -989,10 +1001,10 @@ function settleEndedRunIfNeeded(): void {
   if (run.phase === 'ended' && !resultRecordedForRun) {
     resultRecordedForRun = true;
     const sum = run.buildRunSummary();
-    if (classicModeParam && props.standalone && !run.isExtractionMode) rememberUnplayedPrologue();
-    record.value = saveRunResult(sum.grade, sum.outcome === 'victory');
+    if (!profileStorage && classicModeParam && props.standalone && !run.isExtractionMode) rememberUnplayedPrologue();
+    record.value = saveRunResult(sum.grade, sum.outcome === 'victory', profileStorage);
     if (run.isExtractionMode) {
-      const settled = settleRunExtractionToMeta(sum);
+      const settled = settleRunExtractionToMeta(sum, profileStorage);
       metaState.value = settled.profile;
       metaError.value = settled.reason ?? '';
       extractionSettlement.value = settled.ok ? {
@@ -1000,7 +1012,7 @@ function settleEndedRunIfNeeded(): void {
         stashedCount: settled.stashedItems.length,
       } : null;
     }
-    emit('record-updated', record.value);
+    if (!profileStorage) emit('record-updated', record.value);
   }
 }
 
@@ -1101,7 +1113,7 @@ function confirmPushDeeper(): void {
 }
 
 function buyUpgradeAtEnd(key: MetaUpgradeKey): void {
-  const res = buyMetaUpgrade(key);
+  const res = buyMetaUpgrade(key, profileStorage);
   metaState.value = res.profile;
   metaError.value = res.reason ?? '';
   uiTick.value++;
@@ -2584,7 +2596,7 @@ const extractionPreview = computed(() => {
   void caseRev.value;
   const preview = run.previewExtraction();
   // Prep may have changed the stash since the title screen loaded.
-  return { ...preview, ...planExtractionSettlement(preview.items, loadMetaProfile().stash.length) };
+  return { ...preview, ...planExtractionSettlement(preview.items, loadMetaProfile(profileStorage).stash.length) };
 });
 const runRoutes = computed(() => {
   void uiTick.value;
@@ -3411,6 +3423,7 @@ onUnmounted(() => {
       @retry="retryLesson" @advance="advanceLesson" @finish="finishLesson"
       @back="atExit = false" @exit="exitToTitle" />
     <FieldKit v-else-if="runPhase === 'prep'" ref="packView" :key="packKey"
+      :profile-storage="profileStorage"
       :lesson="lesson?.index" :inherited="inherited" @retry="retryLesson"
       :run="run" :standalone="standalone" @start="startRunCombat"
       @preset="selectPreset" @seed="switchSeed" @exit="exitToTitle" @change="caseRev++"

@@ -5,9 +5,12 @@ import {
   buyMetaUpgrade,
   availableStash,
   commitStashWithdrawals,
+  createDemoProfileStorage,
   loadMetaProfile,
+  loadRecord,
   planExtractionSettlement,
   saveMetaProfile,
+  saveRunResult,
   sellStashItem,
   settleRunExtractionToMeta,
   STASH_CAPACITY,
@@ -45,6 +48,51 @@ function summary(extractionStatus: RunSummary['extractionStatus']): RunSummary {
     extractedItems: extractionStatus === 'kia' ? [] : [spray, drive],
   };
 }
+
+test('经济演示使用正常撤离、升级和战绩规则，不解锁新档，也不改变另一场演示', (t) => {
+  const local = localProfile(t);
+  const demo = createDemoProfileStorage();
+  const parallel = createDemoProfileStorage();
+  const before = loadMetaProfile();
+  const result = settleRunExtractionToMeta(summary('extracted'), demo);
+  assert.ok(result.ok);
+  assert.deepEqual(result.stashedItems, [spray]);
+  assert.equal(loadMetaProfile(demo).supplyPoints, before.supplyPoints + drive.value);
+  assert.equal(loadMetaProfile(demo).stash.length, before.stash.length + 1);
+  assert.equal(loadMetaProfile(demo).extractions, 1);
+  assert.ok(buyMetaUpgrade('bladeTier', demo).ok);
+  assert.equal(loadMetaProfile(demo).upgrades.bladeTier, 1);
+  assert.deepEqual(saveRunResult('A', true, demo), { bestGrade: 'A', wins: 1, runs: 1 });
+  assert.equal(loadRecord(demo).runs, 1);
+  assert.deepEqual(loadMetaProfile(parallel), before);
+  assert.equal(loadRecord(parallel).runs, 0);
+  assert.equal(local.getItem(metaKey), null);
+  assert.equal(local.getItem('ruinalike_fps_run_record_v1'), null);
+  assert.deepEqual(loadMetaProfile(), before);
+});
+
+test('背包演示只在本次副本迁移、变现、扣仓，不覆盖旧档或后来发生的正式结算', (t) => {
+  const local = localProfile(t);
+  const legacy = JSON.stringify({ ...loadMetaProfile(), unlocked: undefined, extractions: 1 });
+  local.setItem(metaKey, legacy);
+  saveRunResult('B', true);
+  const demo = createDemoProfileStorage();
+  const original = loadMetaProfile(demo);
+  assert.ok(original.unlocked);
+  assert.equal(local.getItem(metaKey), legacy);
+  assert.equal(loadRecord(demo).runs, 1);
+  const [sale, withdrawal] = original.stash;
+  const run = new FpsRunController(17, undefined, undefined, { mode: 'extraction' });
+  assert.ok(run.importStashItemToTray(withdrawal).uid);
+  assert.equal(sellStashItem(sale.stashUid, run.pendingWithdrawals, demo).gained, sale.value);
+  assert.equal(local.getItem(metaKey), legacy);
+  const live = settleRunExtractionToMeta(summary('extracted'));
+  assert.ok(live.ok);
+  assert.ok(commitStashWithdrawals(run.pendingWithdrawals, demo).ok);
+  assert.equal(loadMetaProfile(demo).stash.length, 0);
+  assert.deepEqual(loadMetaProfile(), live.profile);
+  assert.deepEqual(loadMetaProfile(createDemoProfileStorage()), live.profile);
+});
 
 test('starter credits and gear stay unavailable before a first extraction, even after defeat or classic victory', (t) => {
   localProfile(t);

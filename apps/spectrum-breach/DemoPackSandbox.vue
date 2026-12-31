@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, shallowRef } from 'vue';
 import FieldKit from '../../packages/modules/depth-combat/components/fps/FieldKit.vue';
+import { createDemoProfileStorage } from '../../packages/modules/depth-combat/components/fps/spectrum-profile';
 import { resolveSpectrumItemArt } from '../../packages/modules/depth-combat/components/hud/combat-art/spectrum';
 import {
   buildPackDemoRun,
@@ -47,6 +48,7 @@ function createPackRun(sc: PackDemoScenario) {
 }
 
 const scenario = ref<PackDemoScenario>(props.initialScenario);
+let profileStorage = createDemoProfileStorage();
 const run = shallowRef(createPackRun(props.initialScenario));
 const kitKey = ref(0);
 const rev = ref(0);
@@ -54,6 +56,7 @@ const startNotice = ref('');
 
 function selectScenario(next: PackDemoScenario) {
   scenario.value = next;
+  profileStorage = createDemoProfileStorage();
   run.value = createPackRun(next);
   startNotice.value = '';
   kitKey.value++;
@@ -97,6 +100,7 @@ function onMockStart() {
       <FieldKit
         :key="kitKey"
         :run="run"
+        :profile-storage="profileStorage"
         :standalone="true"
         :revision="rev"
         @change="rev++"

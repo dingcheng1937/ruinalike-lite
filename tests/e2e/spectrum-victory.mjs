@@ -7,30 +7,41 @@ import path from 'node:path';
 // Verifies clean Room-1 bow/knife starter crafting (zero barrel props, bounded room),
 // bow draw & melee combat, Room-2 scarce pistol milestone, high-markup barter shop,
 // Room-5 sealed Warden Boss gate, safe extraction, and meta stash persistence.
-export async function playThreeBattles(page, runDir) {
-  // Repeat the same opening in isolation. Firing the crossbow consumes materials
-  // needed for the original bow/pistol run, so do not reuse that inventory.
-  const branch = await page.context().browser().newPage({
-    viewport: page.viewportSize(),
-    storageState: afterPrologueStorage(page.url()),
+// Each alternative spends real resources or declines extraction. Give it its own
+// fresh save so it cannot affect the original five-room victory and stash checks.
+export async function playIsolatedBranch(browser, url, runDir, branch) {
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 800 },
+    storageState: afterPrologueStorage(url),
   });
+  const errors = [];
+  page.setDefaultTimeout(10000);
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
   try {
-    await branch.goto(page.url(), { waitUntil: 'networkidle' });
-    await branch.getByTestId('title-mode-extraction').click();
-    await playExtraction(branch, runDir, true);
+    await page.goto(url, { waitUntil: 'networkidle' });
+    await page.getByTestId('title-mode-extraction').click();
+    await playExtraction(page, runDir, branch);
+    assert.deepEqual(errors, []);
   } finally {
-    await branch.close();
+    await page.close();
   }
-  return playExtraction(page, runDir, false);
 }
 
-async function playExtraction(page, runDir, testCrossbow) {
+export async function playThreeBattles(page, runDir) {
+  await playIsolatedBranch(page.context().browser(), page.url(), runDir, 'crossbow');
+  return playExtraction(page, runDir, 'extract');
+}
+
+async function playExtraction(page, runDir, branch) {
+  const testCrossbow = branch === 'crossbow';
   let sawContact = false;
   const debug = () => page.evaluate(() => window.__fpsRunDebug());
   const click = (id) => page.getByTestId(id).click();
   const step = (ms) => page.evaluate((t) => window.advanceTime(t), ms);
   const shot = async (name) => {
     if (testCrossbow && !name.startsWith('crossbow')) return;
+    if (branch === 'deep' && !name.startsWith('deep-')) return;
     if (name.startsWith('draft') || name.startsWith('route')) {
       const images = page.locator('.fr-draft-art, .fr-route-img');
       assert.equal(await images.count(), 3);
@@ -48,6 +59,7 @@ async function playExtraction(page, runDir, testCrossbow) {
   await page.getByTestId('run-prep').waitFor({ state: 'visible', timeout: 5000 });
   const initial = await debug();
   assert.equal(initial.mode, 'extraction');
+  assert.equal(initial.carryMax, 16);
   assert.equal(initial.seed, 17);
   assert.equal(initial.meta.unlocked, false);
 
@@ -154,6 +166,7 @@ async function playExtraction(page, runDir, testCrossbow) {
           assert.match(tips, new RegExp((slot + 1) + '\\s+简易弩\\s+按住右键.*左键发射.*R 上弦'));
           await click('opening-slot-' + (slot + 1));
           assert.equal((await debug()).combat.activeWeaponId, 'crossbow');
+          await step(0);
           await lockMouse(page);
           await page.mouse.down({ button: 'right' });
           await step(520);
@@ -223,15 +236,46 @@ async function playExtraction(page, runDir, testCrossbow) {
 
     await click('run-start-combat');
     await page.waitForFunction(() => window.__fpsRunDebug().assetsReady);
+    // Stop the real animation loop before the click, including on a slow machine.
+    await step(0);
     await lockMouse(page);
     const state = await debug();
     assert.equal(state.stageIndex, room);
     assert.equal(state.visorMode, false);
     assert.equal(state.rpgCombatMode, false, 'split wings must not enable RPG pacing');
+    assert.equal(state.handPose, undefined);
     assert.equal(state.combat.sfxEnabled, false);
     assert.equal(state.combat.meleeFeatures.manualHolsterOnly, true);
     if (room === 0) {
       assert.equal(state.combat.props.length, 0, 'Room 1 must have zero explosive barrel/electric props');
+      if (branch === 'deep') {
+        const resources = s => [s.hp, s.knife, s.ammoInCase, s.combat.durability,
+          s.combat.stamina, s.combat.activeWeaponId, s.combat.enemies.map(e => e.hp)];
+        await page.keyboard.press('F4');
+        await page.keyboard.press('x');
+        await step(100);
+        const visor = await debug();
+        assert.ok(visor.visorMode && visor.rpgCombatMode && visor.tacticalFocusActive);
+        assert.equal(visor.combat.extractionHud, undefined);
+        assert.equal(visor.combat.extractionImpacts, undefined);
+        assert.equal(visor.combat.clock.simTimeMs - state.combat.clock.simTimeMs, 30);
+        await shot('deep-visor');
+        await page.keyboard.press('F4');
+        await page.keyboard.press('v');
+        await step(100);
+        const empty = await debug();
+        assert.equal(empty.visorMode, false);
+        assert.equal(empty.rpgCombatMode, false);
+        assert.equal(empty.tacticalFocusActive, false);
+        assert.equal(empty.combat.extractionHud.gear.current.id, 'unarmed');
+        assert.equal(empty.combat.clock.simTimeMs - visor.combat.clock.simTimeMs, 100);
+        await page.keyboard.press('v');
+        await step(100);
+        const restored = await debug();
+        assert.deepEqual(resources(restored), resources(state), 'F4 and V must preserve the real loadout and HP');
+        assert.equal(restored.combat.extractionHud.gear.current.id, state.combat.activeWeaponId);
+        await shot('deep-restored');
+      }
     }
     if (room === 4) await shot('room5-boss-gate');
 
@@ -451,6 +495,34 @@ async function playExtraction(page, runDir, testCrossbow) {
       assert.ok(prices, preview);
       estimate = prices.slice(1).map(Number);
       await shot('room5-extraction-lift');
+      if (branch === 'deep') {
+        await click('run-extract-deeper');
+        await click('run-shop-leave');
+        await click('run-route-0');
+        await page.getByTestId('run-prep').waitFor();
+        const prep = await debug();
+        assert.equal(prep.stageIndex, 5);
+        assert.equal(prep.stagesCleared, 5);
+        assert.deepEqual(prep.meta, initial.meta, 'deferring extraction must not award the stash');
+        assert.deepEqual(prep.record, initial.record);
+        await click('run-start-combat');
+        await page.waitForFunction(() => window.__fpsRunDebug().assetsReady);
+        await step(0);
+        await lockMouse(page);
+        await step(150);
+        const next = await debug();
+        assert.equal(next.stageIndex, 5);
+        assert.equal(next.mode, 'extraction');
+        assert.equal(next.visorMode, false);
+        assert.equal(next.rpgCombatMode, false);
+        assert.equal(next.handPose, undefined);
+        assert.equal(next.combat.extractionHud, undefined, 'room 6 restores wrist instruments');
+        assert.equal(next.combat.extractionImpacts, undefined);
+        assert.ok(next.combat.enemies.length > 0);
+        assert.deepEqual(next.ammoInCase, prep.ammoInCase);
+        await shot('deep-room6');
+        return;
+      }
       await click('run-extract-now');
       break;
     }
@@ -535,6 +607,20 @@ async function playExtraction(page, runDir, testCrossbow) {
   await page.getByTestId('spectrum-meta-modal').waitFor({ state: 'visible', timeout: 3000 });
   await shot('title-meta');
   await page.getByRole('button', { name: '关闭' }).click();
+  // A demo can sell and upgrade a private copy of the actual winner's stash.
+  // Opening the real kit afterwards must still show exactly what was extracted.
+  await page.getByTestId('title-advanced').locator('summary').click();
+  await click('spectrum-open-demos');
+  await click('demo-launch-pack-starter');
+  await click('kit-open-stash');
+  const sales = page.getByRole('button', { name: /^变现 \+◆/ });
+  assert.equal(await sales.count(), won.meta.stash.length);
+  await sales.first().click();
+  assert.equal(await sales.count(), won.meta.stash.length - 1);
+  await click('prep-upgrade-bladeTier');
+  await page.locator('.panel .close').click();
+  await click('demo-back-hub');
+  await click('demo-hub-exit');
   await click('spectrum-start-run');
   const restored = await debug();
   assert.deepEqual(restored.record, won.record);

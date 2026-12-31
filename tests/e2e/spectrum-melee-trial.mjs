@@ -92,18 +92,21 @@ export async function exerciseMeleeTrial(page, { open, ready, step }) {
   assert.deepEqual(c.fragments, ['wall']);
   assert.deepEqual(c.wounds, []);
 
-  // An explicit holster keeps even the current slot usable, including from
-  // the charge/reload states. Repeated V never swings or draws the tool.
+  // V cancels a charge and toggles the same slot. Neither direction swings.
   await fresh();
   await page.mouse.down(right);
   assert.ok((await frame(240)).meleeCharge);
   await press('v');
-  await press('v');
   await page.mouse.up(right);
   c = await frame();
   assert.ok(c.holstered && c.fists && !c.meleeCharge && !c.fistHand);
+  await press('v');
+  c = await frame();
+  assert.ok(!c.holstered && !c.fists && !c.meleeCharge && !c.knifeSlashTimer);
+  assert.equal(c.activeWeaponId, 'simple_knife');
   assert.equal(c.stamina, 100);
   assert.equal(c.knife, 36);
+  await press('v');
   assert.equal((await fire()).fistHand, 1);
   await press('1');
   c = await fire();
@@ -252,13 +255,20 @@ export async function exerciseMeleeTrial(page, { open, ready, step }) {
     assert.equal(c.incomingAxes, Number(inFlight), 'a released axe continues independently of its thrower');
   }
 
+  // The last stab is still defense-locked. Holstering must not skip that
+  // window, and a rejected input must not be queued for after the lock.
+  assert.ok(c.defenseLocked);
   await press('v');
+  for (let i = 0; i < 25 && c.defenseLocked; i++) c = await frame(20);
+  assert.ok(!c.defenseLocked && !c.holstered);
+  await press('v');
+  assert.ok((await frame()).holstered);
   await press('Tab');
   await page.setViewportSize({ width: 860, height: 480 });
   const panel = page.locator('.fr-trial-pause');
   assert.ok(await panel.evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth),
     'short screens must fit the weapon slots and resume button without scrolling');
-  assert.match(await panel.innerText(), /V 收起武器/);
+  assert.match(await panel.innerText(), /V 切换空手/);
   assert.equal(await panel.locator('details[open]').count(), 0);
   assert.equal(await page.locator('.fr-belt .is-active').count(), 0);
   assert.equal(await page.locator('.fr-belt .fr-slot img').count(), 6);
@@ -271,8 +281,8 @@ export async function exerciseMeleeTrial(page, { open, ready, step }) {
   assert.ok(!c.meleeTrial && !c.holstered && c.knifeSlashTimer > 0);
   assert.equal(c.activeWeaponId, 'sls_pistol');
 
-  // Stage 1 crowd drill (?drill=crowd): 4 enemies, 36-durability knife + 4-round pistol,
-  // preserving formal V quick-melee while holding sls_pistol to open a sidestep firing lane.
+  // The crowd uses the extraction controls. V keeps the pistol loaded, while
+  // selecting the actual knife and attacking opens a lane to the ranged enemy.
   await open('?drill=crowd');
   await ready();
   await frame();
@@ -286,16 +296,27 @@ export async function exerciseMeleeTrial(page, { open, ready, step }) {
   assert.equal(c.ammo.mag + c.ammo.reserve, 4);
   const crowdFront = c.enemies[0];
   const crowdRear = c.enemies.find(e => e.ranged);
-  await focus(crowdFront.uid, 'body', 2);
+  const loaded = c.ammo;
   await press('v');
-  c = await frame(80);
+  c = await frame();
+  assert.ok(c.holstered && c.fists && !c.knifeSlashTimer);
+  assert.equal(c.knife, 36);
+  await press('v');
+  c = await frame();
   assert.equal(c.holstered, false);
   assert.equal(c.activeWeaponId, 'sls_pistol');
+  assert.deepEqual(c.ammo, loaded);
+  await press('1');
+  await focus(crowdFront.uid, 'body', 2);
+  c = await fire();
   assert.ok(c.knifeSlashTimer > 0);
+  assert.deepEqual(c.wounds, [crowdFront.uid]);
   assert.equal(c.knife, 34);
   await page.keyboard.down('a');
+  await frame(230);
+  await press('2');
   await page.mouse.down(right);
-  await frame(620);
+  await frame(390);
   await page.keyboard.up('a');
   c = await focus(crowdRear.uid, 'head', 3);
   c = await fire();
