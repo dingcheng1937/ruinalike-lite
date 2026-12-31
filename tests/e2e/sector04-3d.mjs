@@ -6,12 +6,15 @@ import { aimAt, fireMouse, lockMouse, turnMouse } from './corridor-controls.mjs'
 export async function checkDuel3d(noGL, url, runDir) {
   const original = url + '?drill=sector04&foe=duel&hud=split';
   const demo = original + '&duel3d=1';
+  const p0 = original + '&duel3d=p0';
   const fallback = await noGL.newPage();
   try {
-    await fallback.goto(demo);
-    await fallback.getByText('返回原版单挑').click();
-    await fallback.getByTestId('capture-mouse').waitFor();
-    assert.equal(fallback.url(), original);
+    for (const version of [demo, p0]) {
+      await fallback.goto(version);
+      await fallback.getByText('返回原版单挑').click();
+      await fallback.getByTestId('capture-mouse').waitFor();
+      assert.equal(fallback.url(), original);
+    }
   } finally {
     await fallback.close();
   }
@@ -38,9 +41,11 @@ export async function checkDuel3d(noGL, url, runDir) {
   try {
     await page.goto(original);
     const traces = [];
-    for (const spatial of [false, true]) {
+    for (const route of [original, demo, p0]) {
+      const spatial = route !== original;
+      const prefix = route === p0 ? 'p0-' : '';
       await ready();
-      assert.equal(page.url(), spatial ? demo : original);
+      assert.equal(page.url(), route);
       const trace = [];
       await lockMouse(page);
       await step(300);
@@ -52,7 +57,8 @@ export async function checkDuel3d(noGL, url, runDir) {
         assert.ok(start.duelScene.draws > 0);
         assert.equal(start.duelScene.part, 'body');
         assert.equal(start.visorHud.target.hp, 250);
-        await shot('room');
+        assert.equal(!!start.duelScene.exchange, route === p0);
+        await shot(prefix + 'room');
       }
       for (const [dt, kind] of [
         [3790, 'fast'],
@@ -64,12 +70,17 @@ export async function checkDuel3d(noGL, url, runDir) {
         assert.ok(e.parryWindow);
         assert.equal(e.attack.windupKind, kind);
         trace.push([c.hp, e.chargeMs, e.distance, e.hp]);
-        if (spatial) await shot(kind);
+        if (spatial) await shot(prefix + kind);
       }
       await page.keyboard.down('Space');
       await step(210);
       await page.keyboard.up('Space');
-      const parry = (await state()).combat;
+      const after = await state();
+      const parry = after.combat;
+      if (route === p0) {
+        assertClash(after.duelScene.exchange.clash, true, true);
+        await shot('p0-heavy-parry');
+      }
       assert.equal(parry.stats.parries, 1);
       trace.push([parry.stats.parries, parry.hp, parry.stamina]);
       await key('f');
@@ -87,15 +98,78 @@ export async function checkDuel3d(noGL, url, runDir) {
       trace.push([hit.hp, hit.enemies[0].hp, hit.stamina, hit.duelImpact.stop]);
       await fireMouse(page);
       await step(140);
-      assert.equal((await state()).combat.duelImpact.kind, 'guard');
+      const blocked = (await state()).combat;
+      assert.equal(blocked.duelImpact.kind, 'guard');
+      trace.push([blocked.hp, blocked.enemies[0].hp, blocked.stamina, blocked.duelImpact.damage]);
       traces.push(trace);
       if (!spatial) {
         await release();
         await page.getByRole('link', { name: '真 3D 单挑' }).click();
         await page.waitForURL(demo);
+      } else if (route === demo) {
+        await release();
+        await page.getByRole('link', { name: '3D 交锋 P0' }).click();
+        await page.waitForURL(p0);
       }
     }
     assert.deepEqual(traces[1], traces[0]);
+    assert.deepEqual(traces[2], traces[0]);
+    await checkExchange(page, key, step, state, shot);
+    await checkWeaponsAndVictory('p0-');
+    await release();
+    await page.getByRole('link', { name: '上版 3D' }).click();
+    await page.waitForURL(demo);
+    await ready();
+    await lockMouse(page);
+    assert.equal((await state()).duelScene.exchange, undefined);
+    await checkWeaponsAndVictory('');
+    await release();
+    await page.getByRole('link', { name: '原版单挑' }).click();
+    await page.waitForURL(original);
+    await ready();
+    assert.equal((await state()).duelScene, undefined);
+    await page.getByTestId('duel-compare').click();
+    await page.waitForURL(demo);
+    await ready();
+    await page.getByText('返回菜单').click();
+    await page.waitForFunction(() => !location.search.includes('drill='));
+    assert.ok(!page.url().includes('duel3d'));
+    const prefs = '&classic=1&seed=17&visor=1';
+    await page.goto(p0 + prefs);
+    await ready();
+    await page.reload();
+    await ready();
+    assert.ok((await state()).duelScene.exchange);
+    await page.getByTestId('duel-p0').click();
+    await page.waitForURL(demo + prefs);
+    await ready();
+    await page.getByTestId('duel-p0').click();
+    await page.waitForURL(p0 + prefs);
+    await ready();
+    await page.getByText('返回菜单').click();
+    await page.waitForFunction(() => !location.search.includes('drill='));
+    const remaining = new URL(page.url()).searchParams;
+    assert.equal(remaining.has('duel3d'), false);
+    for (const [key, value] of new URLSearchParams(prefs)) assert.equal(remaining.get(key), value, key);
+    await page.goto(p0 + '&impact=0');
+    await ready();
+    await lockMouse(page);
+    await page.keyboard.down('w');
+    await step(300);
+    await fireMouse(page);
+    await step(100);
+    await page.keyboard.up('w');
+    const plain = await state();
+    assert.equal(plain.combat.duelImpact, undefined);
+    assert.equal(plain.combat.enemies[0].hp, 232);
+    assert.equal(plain.duelScene.exchange.swing.weight, 1, '关闭受击特效时仍有钢管接触');
+    await release();
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+
+  async function checkWeaponsAndVictory(prefix) {
     for (const [zone, damage] of [
       ['body', 14],
       ['head', 24],
@@ -136,7 +210,7 @@ export async function checkDuel3d(noGL, url, runDir) {
     await step(650);
     await page.keyboard.up('d');
     assert.ok((await state()).duelScene.camera[0] > 1);
-    await shot('strafe');
+    await shot(prefix + 'strafe');
     // Knife picks the visible crate, not the nearby enemy. T restores both.
     await key('t');
     await key('1');
@@ -157,7 +231,7 @@ export async function checkDuel3d(noGL, url, runDir) {
       [1, 60],
     ]);
     assert.equal(crate.combat.enemies[0].hp, 250);
-    await shot('crate');
+    await shot(prefix + 'crate');
     await key('t');
     await key('3');
     await step(590);
@@ -194,23 +268,114 @@ export async function checkDuel3d(noGL, url, runDir) {
     assert.equal((await state()).combat.outcome, 'victory');
     await step(650);
     await page.getByTestId('sector-result').waitFor();
-    await shot('victory');
+    await page.getByTestId('duel-p0').waitFor();
+    await shot(prefix + 'victory');
     await lockMouse(page);
     await step(100);
     assert.equal((await state()).combat.enemies[0].hp, 250);
-    await release();
-    await page.getByRole('link', { name: '原版单挑' }).click();
-    await page.waitForURL(original);
-    await ready();
-    assert.equal((await state()).duelScene, undefined);
-    await page.getByTestId('duel-compare').click();
-    await page.waitForURL(demo);
-    await ready();
-    await page.getByText('返回菜单').click();
-    await page.waitForFunction(() => !location.search.includes('drill='));
-    assert.ok(!page.url().includes('duel3d'));
-    assert.deepEqual(errors, []);
-  } finally {
-    await browser.close();
+    assert.equal(!!(await state()).duelScene.exchange, !!prefix);
   }
+}
+
+function assertClash(clash, parry, heavy) {
+  assert.ok(clash, '斧刃到达钢管');
+  assert.equal(clash.parry, parry);
+  assert.equal(clash.heavy, heavy);
+  assert.ok(clash.depth > 0.3, '接触时斧刃留在镜头前方');
+  assert.ok(clash.gap < 0.005, '斧刃到钢管表面小于 5 毫米');
+  assert.ok(clash.x > 0.2 && clash.x < 0.8 && clash.y > 0.15 && clash.y < 0.75, '接触点留在画面内');
+}
+
+function assertPipe(frame, kind, damage) {
+  const { swing } = frame.duelScene.exchange;
+  assert.equal(frame.combat.duelImpact.kind, kind);
+  assert.equal(frame.combat.duelImpact.damage, damage);
+  assert.equal(swing.blocked, kind === 'guard');
+  assert.equal(swing.weight, 1);
+  const error = Math.hypot(1280 * (swing.impact.x - swing.collar.x), 720 * (swing.impact.y - swing.collar.y));
+  assert.ok(error < 2, '钢管与实际受击反馈对齐');
+}
+
+async function checkExchange(page, key, step, state, shot) {
+  for (const [delay, parry, turn] of [[4090, true, 0], [3560, false, 0], [4250, true, -120], [4090, true, 120]]) {
+    await key('t');
+    await step(delay);
+    if (turn) await turnMouse(page, turn);
+    await page.keyboard.down('Space');
+    if (turn > 0) {
+      await step(30);
+      await page.keyboard.up('Space');
+      await step(4290 - delay - 30);
+    } else {
+      await step(4290 - delay);
+      await page.keyboard.up('Space');
+    }
+    const first = await state();
+    assertClash(first.duelScene.exchange.clash, parry, false);
+    assert.equal(first.combat.stats[parry ? 'parries' : 'blocks'], 1);
+    assert.equal(first.combat.hp, 100);
+    if (parry && !turn) await shot('p0-fast-parry');
+    await step(40);
+    assertClash((await state()).duelScene.exchange.clash, parry, false);
+    await step(60);
+    assert.ok((await state()).duelScene.exchange.clash.gap > 0.06, '斧刃受阻后弹离');
+  }
+  // Even an in-window press cannot catch a swing that falls short.
+  await key('t');
+  await step(4090);
+  await page.keyboard.down('s');
+  await page.keyboard.down('Space');
+  await step(200);
+  const retreat = await state();
+  assert.equal(retreat.combat.enemies[0].whiffOpen, true);
+  assert.equal(retreat.combat.hp, 100);
+  assert.equal(retreat.combat.stats.parries, 0);
+  assert.equal(retreat.duelScene.exchange.clash, undefined);
+  await page.keyboard.up('s');
+  await page.keyboard.up('Space');
+  await key('t');
+  await fireMouse(page);
+  await step(110);
+  const miss = await state();
+  assert.equal(miss.combat.enemies[0].hp, 250);
+  assert.equal(miss.combat.swingContact, 'miss');
+  assert.deepEqual(miss.duelScene.exchange, {});
+  for (const turn of [0, -55, 55]) {
+    await key('t');
+    await page.keyboard.down('w');
+    await step(300);
+    await fireMouse(page);
+    await step(90);
+    assertPipe(await state(), 'hit', 18);
+    await step(390);
+    await page.keyboard.up('w');
+    if (turn) await turnMouse(page, turn);
+    await fireMouse(page);
+    await step(90);
+    const block = await state();
+    assertPipe(block, 'guard', 0);
+    assert.equal(block.combat.enemies[0].hp, 232);
+    if (!turn) await shot('p0-block');
+    await step(40);
+    assertPipe(await state(), 'guard', 0);
+    await step(80);
+    assert.ok((await state()).duelScene.exchange.swing.weight < 0.3);
+  }
+  await key('t');
+  await page.keyboard.down('w');
+  await step(470);
+  await page.keyboard.up('w');
+  await fireMouse(page);
+  await step(470);
+  await page.mouse.down({ button: 'right' });
+  await step(620);
+  await page.mouse.up({ button: 'right' });
+  await step(110);
+  assertPipe(await state(), 'break', 50);
+  await shot('p0-break');
+  await key('t');
+  await step(90);
+  const fresh = await state();
+  assert.equal(fresh.combat.enemies[0].hp, 250);
+  assert.deepEqual(fresh.duelScene.exchange, {});
 }

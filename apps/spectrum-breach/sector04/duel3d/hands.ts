@@ -4,7 +4,7 @@ import { handMotion } from '../hand-motion';
 import { EXECUTION_CONTACT_MS } from '../../../../packages/modules/depth-combat/engine/melee';
 import { clamp, group, hatchet, smooth, type Shapes } from './models';
 
-export function playerRig(parent: T.Scene, s: Shapes) {
+export function playerRig(parent: T.Scene, s: Shapes, articulated = false) {
   const { tube, box, oval } = s;
   const dark = 0x16191a,
     glove = 0x393334,
@@ -37,12 +37,15 @@ export function playerRig(parent: T.Scene, s: Shapes) {
     function place(x: number, y: number, z: number, pitch: number, yaw: number, roll: number) {
       hand.position.set(x, y, z);
       hand.rotation.set(pitch, yaw, roll, 'YXZ');
+      fitSleeve();
+    }
+    function fitSleeve() {
       sleeve.position.set(side * 0.36, -0.42, -0.085);
       direction.subVectors(hand.position, sleeve.position);
       sleeve.scale.y = direction.length();
       sleeve.quaternion.setFromUnitVectors(axis, direction.normalize());
     }
-    return { hand, place, arm };
+    return { hand, place, arm, fitSleeve };
   });
   const [left, right] = arms;
   const pipe = group(right.hand);
@@ -131,7 +134,8 @@ export function playerRig(parent: T.Scene, s: Shapes) {
     herb.visible = weapon === 'herb';
     const lift =
       motion.kind === 'charge' ? 0.25 + 0.75 * motion.progress : motion.kind === 'windup' ? motion.lift : 0;
-    const guard = motion.kind === 'guard' ? smooth(motion.age / 85) : 0;
+    const directed = articulated && pipe.visible;
+    const guard = !directed && motion.kind === 'guard' ? smooth(motion.age / 85) : 0;
     const lower = motion.kind === 'switch' ? motion.lowered : 0;
     const wind = motion.kind === 'windup' ? motion.progress : 0;
     const swing = motion.kind === 'swing' ? motion.progress : 0;
@@ -143,7 +147,8 @@ export function playerRig(parent: T.Scene, s: Shapes) {
         : motion.kind === 'swing'
           ? 1 - smooth(swing / 0.85)
           : 0;
-    const through = motion.kind === 'swing' ? Math.sin(smooth(swing) * Math.PI) * 1.25 : 0;
+    const through = motion.kind === 'swing' && !(directed && f.meleePose?.contact === 'solid')
+      ? Math.sin(smooth(swing) * Math.PI) * 1.25 : 0;
     const punchLeft = bare && f.fists?.hand === -1;
     let drive = 0;
     if (action && (action.kind === 'kick' || action.kind === 'finish')) {
@@ -179,7 +184,7 @@ export function playerRig(parent: T.Scene, s: Shapes) {
     );
     boot.visible = kick > 0;
     boot.position.set(0.089, -0.49 + 0.39 * kick, -0.54 - 0.41 * kick);
-    return motion.kind;
+    return motion;
   }
-  return pose;
+  return { pose, left, right, pipe };
 }

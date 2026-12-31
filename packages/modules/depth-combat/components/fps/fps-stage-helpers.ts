@@ -149,7 +149,7 @@ export interface VisorHands {
 
 /** A practice scene supplies surfaces and precise picks, never damage or reach. */
 export interface DuelScene {
-  draw(c: CanvasRenderingContext2D, frame: FpsRenderCanvasContext): VisorHoveredTarget | undefined;
+  draw(c: CanvasRenderingContext2D, frame: FpsRenderCanvasContext, impact?: { x: number; y: number }): VisorHoveredTarget | undefined;
   pick(engine: FpsArenaEngine): MeleeAim;
   partAt(x: number, y: number): Part | null;
   partPoint(part: Part): { x: number; y: number };
@@ -882,7 +882,7 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
   const axeImg = propImgs.flyingAxe;
 
   // ============== PASS A: WORLD SPRITES + VIEWMODEL (enters Post-FX Shader) ==============
-  const spatialTarget = ctx.duelScene?.draw(spriteCtx, ctx);
+  const spatialTarget = ctx.duelScene?.draw(spriteCtx, ctx, at);
   spriteCtx.save();
   spriteCtx.translate(width / 2 + cam.shakeX, height / 2 + cam.shakeY);
   spriteCtx.scale(scale, scale);

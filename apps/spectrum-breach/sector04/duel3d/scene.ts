@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { CORRIDOR_CAMERA_SPEC } from '../../../../packages/combat-space/tactical-projection';
+import type { DuelFrame } from '../../../../packages/modules/depth-combat/components/fps/duel-impact';
 import type { DuelScene } from '../../../../packages/modules/depth-combat/components/fps/fps-stage-helpers';
 import type { FpsArenaEngine } from '../../../../packages/modules/depth-combat/engine/fps-arena-engine';
 import type { Part } from '../../../../packages/modules/depth-combat/engine/track';
@@ -7,24 +8,26 @@ import { shapes } from './models';
 import { freightHall } from './room';
 import { axeman } from './axeman';
 import { playerRig } from './hands';
+import type { createEngagement } from './engagement';
 
 const radians = Math.PI / 180;
 const center = new T.Vector2();
 const vertical = CORRIDOR_CAMERA_SPEC.fovDeg;
 
-export function createDuelScene(sheet: HTMLImageElement, lost: () => void): DuelScene {
-  const renderer = new T.WebGLRenderer({ antialias: false, alpha: false });
+export function createDuelScene(sheet: HTMLImageElement, lost: () => void, engage?: typeof createEngagement): DuelScene {
+  const renderer = new T.WebGLRenderer({ antialias: !!engage, alpha: false });
   const canvas = renderer.domElement;
   canvas.addEventListener('webglcontextlost', lost);
   renderer.autoClear = false;
   const scene = new T.Scene(),
     arms = new T.Scene();
   const camera = new T.PerspectiveCamera(vertical, 16 / 9, 0.035, 35);
-  const firstPerson = new T.PerspectiveCamera(vertical, 16 / 9, 0.025, 4);
+  const firstPerson = engage ? camera.clone() : new T.PerspectiveCamera(vertical, 16 / 9, 0.025, 4);
   const s = shapes();
   const covers = freightHall(scene, s, sheet);
-  const foe = axeman(scene, s);
-  const hands = playerRig(arms, s);
+  const foe = axeman(scene, s, !!engage);
+  const hands = playerRig(arms, s, !!engage);
+  const exchange = engage?.(foe, hands, camera, firstPerson);
   s.finish();
   const ray = new T.Raycaster();
   const targets: T.Object3D[] = [];
@@ -63,13 +66,14 @@ export function createDuelScene(sheet: HTMLImageElement, lost: () => void): Duel
 
   // Corridor coordinates advance toward +Z, Three cameras look down -Z.
   // Resample the rig on the simulation tick too, before the next animation frame.
-  function sync(a: FpsArenaEngine, fall = 0) {
+  function sync(a: FpsArenaEngine, fall = 0, hit?: DuelFrame) {
     const p = a.corridor!;
     camera.position.set(p.x, CORRIDOR_CAMERA_SPEC.eyeY - 0.47 * (a.tactical?.crouchProgress ?? 0), -p.z);
     camera.rotation.set(p.pitch * radians, -p.yaw * radians, 0, 'YXZ');
     camera.updateMatrixWorld();
     targets.length = 0;
     foe.pose(a, fall, reduced);
+    exchange?.stance(a, reduced, hit);
     foe.root.updateMatrixWorld(true);
     if (a.enemies[0].hp > 0) targets.push(foe.root);
     for (const { crate, b } of covers) {
@@ -109,7 +113,7 @@ export function createDuelScene(sheet: HTMLImageElement, lost: () => void): Duel
   }
 
   return {
-    draw(c, f) {
+    draw(c, f, impact) {
       const a = f.engine;
       reduced = !!f.reducedMotion;
       const w = c.canvas.width,
@@ -118,17 +122,21 @@ export function createDuelScene(sheet: HTMLImageElement, lost: () => void): Duel
       sizeForFrame(w, h);
       camera.aspect = firstPerson.aspect = f.width / f.height;
       camera.zoom = (f.cam.zoom * f.baseScale * 720) / f.height;
-      firstPerson.zoom = (f.baseScale * 720) / f.height;
+      firstPerson.zoom = exchange ? camera.zoom : (f.baseScale * 720) / f.height;
       camera.updateProjectionMatrix();
       firstPerson.updateProjectionMatrix();
-      sync(a, f.fallAge?.get(a.enemies[0].uid));
+      sync(a, f.fallAge?.get(a.enemies[0].uid), f.duelImpact?.frame);
+      const motion = hands.pose(f);
+      pose = motion.kind;
+      exchange?.animate(f, motion, impact);
       const hovered = sample(a);
-      pose = hands(f);
       renderer.clear();
       renderer.render(scene, camera);
-      renderer.clearDepth();
+      // P0's pipe and the opponent share one depth buffer and projection.
+      if (!exchange || !hands.pipe.visible) renderer.clearDepth();
       renderer.render(arms, firstPerson);
       c.drawImage(canvas, 0, 0, f.width, f.height);
+      exchange?.paintContact(c, f);
       const vignette = c.createRadialGradient(
         f.width / 2,
         f.height / 2,
@@ -186,10 +194,10 @@ export function createDuelScene(sheet: HTMLImageElement, lost: () => void): Duel
               : target === 'hand'
                 ? foe.hand
                 : foe.body;
-      const hit =
+      const hit = exchange?.pipeContact(a, event) ?? (
         a.preciseStab && lastPoint
           ? lastPoint
-          : anchor.localToWorld(new T.Vector3(0, anchor === foe.body ? 0.42 : anchor === foe.head ? 0.13 : 0, 0.09));
+          : anchor.localToWorld(new T.Vector3(0, anchor === foe.body ? 0.42 : anchor === foe.head ? 0.13 : 0, 0.09)));
       return { x: hit.x, y: hit.y, z: -hit.z, labelSide: hit.x > a.corridor!.x ? 1 : -1 };
     },
     snapshot() {
@@ -201,6 +209,7 @@ export function createDuelScene(sheet: HTMLImageElement, lost: () => void): Duel
         part,
         bay,
         covers: covers.filter(({ crate }) => crate.visible).length,
+        exchange: exchange?.snapshot(),
         position: foe.root.position.toArray(),
         camera: camera.position.toArray(),
       };

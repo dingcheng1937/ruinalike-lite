@@ -10,7 +10,8 @@ const params = new URLSearchParams(location.search);
 const initial = params.get('foe') ?? '';
 // Keep Three out of the production graph and all ordinary practice sessions.
 const canCompare = import.meta.env.DEV;
-const spatial = canCompare && initial === 'duel' && params.get('duel3d') === '1';
+const p0 = canCompare && initial === 'duel' && params.get('duel3d') === 'p0';
+const spatial = p0 || (canCompare && initial === 'duel' && params.get('duel3d') === '1');
 const withHands = !spatial && params.get('hands') === '1';
 const split = params.get('hud') === 'split';
 const encounter = ref<EncounterId>(Object.hasOwn(encounters, initial) ? initial as EncounterId : 'mixed');
@@ -24,10 +25,10 @@ const close = computed(() => isMeleeEncounter(encounter.value));
 const viewError = ref(false);
 let disposed = false;
 
-function compareUrl() {
+function compareUrl(version = spatial ? '' : '1') {
   const url = new URL(location.href);
-  if (spatial) url.searchParams.delete('duel3d');
-  else url.searchParams.set('duel3d', '1');
+  if (version) url.searchParams.set('duel3d', version);
+  else url.searchParams.delete('duel3d');
   return url.href;
 }
 
@@ -58,7 +59,10 @@ async function prepareArt() {
     withHands ? import('./hands').then(m => m.loadHands()) : undefined,
   ]);
   const duelScene = import.meta.env.DEV && spatial
-    ? (await import('./duel3d/scene')).createDuelScene(scene.textures.wall!, () => { viewError.value = true; })
+    ? (await import('./duel3d/scene')).createDuelScene(
+        scene.textures.wall!, () => { viewError.value = true; },
+        p0 ? (await import('./duel3d/engagement')).createEngagement : undefined,
+      )
     : undefined;
   return { ...scene, visorHands, duelScene };
 }
@@ -90,15 +94,19 @@ onUnmounted(() => {
           <strong>鼠标已释放</strong>
           <button type="button" class="enter" data-testid="capture-mouse" @click="capture">继续战斗</button>
           <button type="button" class="back" @click="retry">放弃本局 · 重新选择</button>
-          <a v-if="canCompare && encounter === 'duel'" class="layout" :href="compareUrl()">{{ spatial ? '原版单挑' : '真 3D 单挑' }}</a>
+          <div v-if="canCompare && encounter === 'duel'">
+            <a class="layout" :href="compareUrl()">{{ spatial ? '原版单挑' : '真 3D 单挑' }}</a>
+            <a class="layout" :href="compareUrl(p0 ? '1' : 'p0')">{{ p0 ? '上版 3D' : '3D 交锋 P0' }}</a>
+          </div>
         </div>
 
         <div v-else-if="result || mode === 'idle' || mode === 'requesting'" class="brief"
           :class="{ report: result, spatial }" @pointerdown.stop @mousedown.stop>
           <section>
             <header>
-              <i aria-hidden="true"></i> 封锁异域 <span>/</span> {{ spatial ? '真 3D · 近战对照' : withHands ? '手绘持械' : '实时战斗演练' }}
+              <i aria-hidden="true"></i> 封锁异域 <span>/</span> {{ p0 ? '钢管交锋 · P0' : spatial ? '真 3D · 近战对照' : withHands ? '手绘持械' : '实时战斗演练' }}
               <a v-if="canCompare && encounter === 'duel'" :href="compareUrl()" data-testid="duel-compare">{{ spatial ? '切回原版' : '真 3D 单挑' }}</a>
+              <a v-if="canCompare && encounter === 'duel'" :href="compareUrl(p0 ? '1' : 'p0')" data-testid="duel-p0">{{ p0 ? '上版 3D' : '3D 交锋 P0' }}</a>
               <a v-if="!result && !spatial" :href="encounterUrl(encounter, !withHands)" data-testid="sector-compare">
                 <svg viewBox="0 0 20 16" aria-hidden="true"><path d="M1 5h17l-4-4M19 11H2l4 4"/></svg>
                 {{ withHands ? '切至原版' : '手绘持械版' }}
@@ -113,7 +121,8 @@ onUnmounted(() => {
                   {{ item.title }}
                 </button>
               </nav>
-              <p v-if="spatial" class="hint">侧举快劈，过顶重劈。斧刃闪金时格挡。<br>蓝光架防时蓄力破防，冲抓时按 E 蹲避。</p>
+              <p v-if="p0" class="hint">侧举是快劈，过顶是重劈。斧刃闪金时按空格精防。<br>护腕亮蓝时，轻击会被弹开。按住右键蓄力破防，按 E 躲冲抓。</p>
+              <p v-else-if="spatial" class="hint">侧举快劈，过顶重劈。斧刃闪金时格挡。<br>蓝光架防时蓄力破防，冲抓时按 E 蹲避。</p>
               <p v-else class="hint">{{ encounters[encounter].hint }}</p>
               <dl v-if="encounter === 'barrel'">
                 <div><dt>左键 / 右键</dt><dd>轻击 / 按住蓄力，松开重击</dd></div>
@@ -202,7 +211,7 @@ onUnmounted(() => {
 .lost { flex-direction: column; justify-content: center; gap: 1.5em; background: #051419; }
 .lost strong { font-size: 1.65em; }
 section { margin: auto 0; padding: 1.4em 0 1.4em 5.6vw; letter-spacing: .03em; }
-header { display: flex; align-items: center; gap: .7em; letter-spacing: .18em; font-size: .86em; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: .7em; letter-spacing: .18em; font-size: .86em; }
 header i {
   width: 2.1em; height: 1em; transform: skewX(-24deg); margin-right: .3em;
   background: repeating-linear-gradient(90deg, var(--gold) 0 21%, transparent 21% 34%);

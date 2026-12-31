@@ -3,10 +3,18 @@ import {
   attackWindupMs,
   type FpsArenaEngine,
 } from '../../../../packages/modules/depth-combat/engine/fps-arena-engine';
-import { duelGuardPhase } from '../../../../packages/modules/depth-combat/engine/melee-duel';
+import { DUEL_GUARD, duelGuardPhase } from '../../../../packages/modules/depth-combat/engine/melee-duel';
 import { bright, clamp, group, hatchet, smooth, wash, type Shapes } from './models';
 
-export function axeman(scene: T.Scene, s: Shapes) {
+export function axeman(scene: T.Scene, s: Shapes, articulated = false) {
+  // Rigid armour follows the bones directly, including the meshes used by picking.
+  function joint(parent: T.Object3D, x = 0, y = 0, z = 0) {
+    if (!articulated) return group(parent, x, y, z);
+    const bone = new T.Bone();
+    bone.position.set(x, y, z);
+    parent.add(bone);
+    return bone;
+  }
   const { tube, oval, box } = s;
   const rubber = 0x191d21,
     iron = 0x414a4d,
@@ -17,9 +25,9 @@ export function axeman(scene: T.Scene, s: Shapes) {
     tape = 0xebb35e;
   const shadow = wash(scene, 0x000000, 1.75, 1.27);
   const root = group(scene);
-  const hips = group(root, 0, 0.87);
+  const hips = joint(root, 0, 0.87);
   hips.name = 'legs';
-  const body = group(hips);
+  const body = joint(hips);
   body.name = 'body';
   tube(body, rubber, 0, 0.29, 0, 0.297, 0.175, 0.57, 0, 0, 10, 0.66);
   tube(body, suit, 0, 0.32, -0.027, 0.312, 0.207, 0.46, 0, 0, 10, 0.63);
@@ -35,7 +43,7 @@ export function axeman(scene: T.Scene, s: Shapes) {
   tube(body, leather, 0, 0.081, 0, 0.24, 0.238, 0.102, 0, 0, 10, 0.81);
   box(body, edge, 0, 0.08, 0.2, 0.116, 0.082, 0.029);
   box(body, rubber, 0, 0.08, 0.217, 0.078, 0.046, 0.006);
-  const head = group(body, 0, 0.585, 0.037);
+  const head = joint(body, 0, 0.585, 0.037);
   head.name = 'head';
   oval(head, rubber, 0, 0.137, 0.019, 0.151, 0.184, 0.143);
   oval(head, 0x354046, 0, 0.194, 0.021, 0.171, 0.154, 0.174);
@@ -63,34 +71,36 @@ export function axeman(scene: T.Scene, s: Shapes) {
     box(body, edge, 0.153 * sign, 0.119, 0.227, 0.021, 0.021, 0.011);
   }
   const legs = [-1, 1].map((side) => {
-    const thigh = group(hips, side * 0.128, 0);
+    const thigh = joint(hips, side * 0.128, 0);
     tube(thigh, 0x383635, 0, -0.202, 0, 0.121, 0.093, 0.414);
     box(thigh, leather, side * 0.074, -0.196, 0.025, 0.114, 0.176, 0.145);
     tube(thigh, rubber, 0, -0.281, 0, 0.117, 0.115, 0.055);
-    const shin = group(thigh, 0, -0.419);
+    const shin = joint(thigh, 0, -0.419);
     oval(shin, iron, 0, 0, 0.047, 0.108, 0.123, 0.099);
     tube(shin, 0x343336, 0, -0.19, 0, 0.099, 0.073, 0.358);
     tube(shin, tape, 0, -0.161, 0, 0.103, 0.099, 0.029);
     tube(shin, rubber, 0, -0.29, 0, 0.105, 0.102, 0.219);
-    box(shin, 0x232225, 0, -0.376, 0.055, 0.202, 0.129, 0.34);
-    box(shin, 0x121718, 0, -0.428, 0.055, 0.209, 0.043, 0.357);
+    const ankle = articulated ? joint(shin, 0, -0.35) : shin;
+    const offset = articulated ? 0.35 : 0;
+    box(ankle, 0x232225, 0, -0.376 + offset, 0.055, 0.202, 0.129, 0.34);
+    box(ankle, 0x121718, 0, -0.428 + offset, 0.055, 0.209, 0.043, 0.357);
     const sole = wash(scene, 0x000000, 0.46, 0.62);
-    return { thigh, shin, side, sole };
+    return { thigh, shin, side, sole, ankle };
   });
   const arms = [-1, 1].map((side) => {
-    const upper = group(body, 0.291 * side, 0.488);
+    const upper = joint(body, 0.291 * side, 0.488);
     oval(upper, suit, 0, -0.112, 0, 0.12, 0.229, 0.121);
     oval(upper, side < 0 ? iron : 0xb05625, 0, 0.013, 0, 0.147, 0.124, 0.15);
     tube(upper, 0x29282b, 0, -0.069, 0, 0.148, 0.129, 0.047);
     tube(upper, tape, 0, -0.154, 0, 0.123, 0.12, 0.038);
     tube(upper, fabric, 0, -0.236, 0, 0.119, 0.087, 0.129);
     oval(upper, rubber, 0, -0.304, 0, 0.102, 0.104, 0.107);
-    const elbow = group(upper, 0, -0.31);
+    const elbow = joint(upper, 0, -0.31);
     if (side < 0) elbow.name = 'hand';
     tube(elbow, iron, 0, -0.144, 0, 0.117, 0.074, 0.266);
     for (let j = 0; j < 3; j++)
       tube(elbow, j === 1 ? leather : edge, 0, -0.045 - 0.091 * j, 0, 0.121 - 0.014 * j, 0.118 - 0.014 * j, 0.026);
-    const glove = group(elbow, 0, -0.345);
+    const glove = joint(elbow, 0, -0.345);
     oval(glove, rubber, 0, 0, 0, 0.094, 0.107, 0.098);
     for (let j = 0; j < 4; j++) box(glove, 0x433e39, side * 0.029, -0.063 + j * 0.04, 0.069, 0.117, 0.034, 0.051);
     oval(glove, leather, -side * 0.058, 0.035, 0.041, 0.04, 0.057, 0.063);
@@ -126,7 +136,10 @@ export function axeman(scene: T.Scene, s: Shapes) {
     const hit = clamp(e.hitFlash) * (reduced ? 0.25 : 1);
     const stagger = clamp(((e.parriedMs ?? 0) + e.stunMs + (e.winceMs ?? 0) + e.downMs) / 260);
     const close = clamp((1.6 - e.visualDistance) / 0.72);
-    const guard = duelGuardPhase(e) ? 1 : 0;
+    const blocking = !!duelGuardPhase(e);
+    const raise = articulated && e.duelGuard && duelGuardPhase(e, 100)
+      ? smooth(1 - (DUEL_GUARD.raiseMs - e.duelGuard.elapsedMs) / 100) : 0;
+    const guard = blocking ? 1 : raise;
     const attack = e.chargeMs ? e.tacticalAttack : e.contactMs ? e.contactSwing : undefined;
     const grab = attack?.isGrab || e.aiState === 'grabbing';
     const heavy = attack?.windupKind === 'heavy';
@@ -139,13 +152,19 @@ export function axeman(scene: T.Scene, s: Shapes) {
     const reach = grab ? Math.max(raised, follow, e.aiState === 'grabbing' ? 1 : 0) : 0;
     root.position.set(x, 0, z);
     root.rotation.y = Math.atan2(p.x - x, e.visualDistance);
+    if (articulated) {
+      hips.position.set(0, 0, 0);
+      hips.rotation.set(0, 0, 0);
+      right.elbow.rotation.set(0, 0, 0);
+      for (const { ankle } of legs) ankle.quaternion.identity();
+    }
     shadow.position.set(x, 0.012, z);
     shadow.material.opacity = 0.93;
     hips.position.y = 0.87 + Math.abs(walk) * 0.021 - down * 0.68 - 0.045 * stagger;
     hips.rotation.x = -down * 1.47;
     for (const { thigh, shin, side, sole } of legs) {
       thigh.rotation.set(-0.13 + side * (0.16 + 0.41 * walk), 0, 0.087 * side);
-      shin.rotation.x = 0.24 + Math.max(0, -walk * side) * 0.44;
+      shin.rotation.set(0.24 + Math.max(0, -walk * side) * 0.44, 0, 0);
       shin.updateWorldMatrix(true, false);
       foot.set(0, -0.425, 0.055).applyMatrix4(shin.matrixWorld);
       sole.position.set(foot.x, 0.019, foot.z);
@@ -200,10 +219,10 @@ export function axeman(scene: T.Scene, s: Shapes) {
     axe.edge.scale.setScalar(yellow ? 1.5 : 1);
     glint.visible = yellow;
     glint.material.opacity = reduced ? 0.4 : 0.83;
-    brace.visible = !!guard;
-    flash.color.setHex(guard ? 0x009aff : 0xff3a0c);
-    flash.intensity = guard ? 1.3 : hit * 2.5;
+    brace.visible = blocking;
+    flash.color.setHex(blocking ? 0x009aff : 0xff3a0c);
+    flash.intensity = blocking ? 1.3 : hit * 2.5;
     eyes.visible = e.hp > 0;
   }
-  return { root, pose, head, body, leg: legs[0].thigh, hand: right.glove, brace };
+  return { root, pose, head, body, leg: legs[0].thigh, hand: right.glove, brace, hips, legs, left, right, axe, shadow };
 }

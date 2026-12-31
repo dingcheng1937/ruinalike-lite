@@ -1283,9 +1283,11 @@ function handleUnifiedMeleeSettled(
     fieldContacts = extractionContacts(c, action, events,
       event => contactPoint(c, spriteBank, frames, event, FPS_WORLD_W), fistHand);
   }
+  // A spatial rig also needs the settled surface when optional ink effects are off.
+  const hit = (duelImpact || presentation?.duelScene) ? events.find(ev => ev.duelHit) : undefined;
+  const spatialPoint = hit && presentation?.duelScene?.contact(c, hit);
   if (duelImpact) {
-    const hit = events.find(ev => ev.duelHit);
-    const point = hit && (presentation?.duelScene?.contact(c, hit)
+    const point = hit && (spatialPoint
       ?? (frames && contactPoint(c, spriteBank, frames, hit, FPS_WORLD_W)));
     duelContact = hit && point ? readDuelImpact(c, action, hit, point, fistHand) : undefined;
     if (duelContact && swing && hit) {
