@@ -286,11 +286,11 @@ function exitToTitle(): void {
 
         <main class="sb-hero">
           <div class="sb-hero-left">
-            <p class="sb-kicker">SECTOR LOCKDOWN · SURVIVAL CRAFT × 5-ROOM EXTRACTION × 7×4 CASE</p>
+            <p class="sb-kicker">SECTOR LOCKDOWN · SURVIVAL CRAFT</p>
             <h1 class="sb-heading">SPECTRUM BREACH</h1>
-            <h2 class="sb-subheading">封锁异域 · 白手搜打撤战术 2.5D FPS</h2>
+            <h2 class="sb-subheading">封锁异域 · 战术搜打撤</h2>
             <p class="sb-lead" v-if="!classicMode">
-              用手边的材料做出弓和刀，穿过五间封锁室。战利品可以在黑市换救命的补给，也可以留到撤离。击败第五房的守关者，决定带货回仓还是继续深入。
+              用搜来的材料做出弓和刀。击败第五房的守关者后，带着战利品撤离，或继续深入。
             </p>
             <p class="sb-lead" v-else>选择起始配装，连续突破三场战斗。每一战的剩余生命、弹药和武器耐久会带入下一战。</p>
 
@@ -355,21 +355,6 @@ function exitToTitle(): void {
               </div>
             </div>
 
-            <div class="sb-seed-row">
-              <span class="sb-seed-label">行动种子</span>
-              <button
-                v-for="s in BENCHMARK_SEEDS"
-                :key="s"
-                type="button"
-                class="sb-chip"
-                :class="{ 'is-active': selectedSeed === s }"
-                @click="selectedSeed = s"
-              >
-                #{{ s }}
-              </button>
-              <button type="button" class="sb-chip" @click="pickRandomSeed">随机 (#{{ selectedSeed }})</button>
-            </div>
-
             <div
               v-if="!classicMode && metaProfile.unlocked && prologue !== 'first' && prologue !== 'pending'"
               class="sb-replay-controls"
@@ -419,22 +404,6 @@ function exitToTitle(): void {
                 {{ !classicMode && prologue === 'pending' ? '继续整备' : '开始行动' }}
               </button>
               <button
-                type="button"
-                class="sb-btn-secondary"
-                data-testid="spectrum-start-drill"
-                @click="startDrillRun"
-              >
-                走廊战斗练习
-              </button>
-              <button
-                type="button"
-                class="sb-btn-secondary"
-                data-testid="spectrum-open-demos"
-                @click="openDemoHub"
-              >
-                分项 DEMO 检视台
-              </button>
-              <button
                 v-if="metaProfile.unlocked"
                 type="button"
                 class="sb-btn-secondary"
@@ -480,29 +449,10 @@ function exitToTitle(): void {
             </div>
 
             <div class="sb-panel">
-              <h3>后期画风快切</h3>
-              <p class="sb-panel-desc">WASD 四向行走，Shift + WASD闪避。按 Tab 暂停或查看操作。</p>
-              <div class="sb-style-row">
-                <button
-                  v-for="st in STYLE_OPTIONS"
-                  :key="st"
-                  type="button"
-                  class="sb-style-btn"
-                  :class="{ 'is-active': renderStyle === st }"
-                  :data-testid="`title-style-${st}`"
-                  @click="setStyle(st)"
-                >
-                  {{ CORRIDOR_STYLE_LABELS[st] }}
-                </button>
-              </div>
-              <small>1280 × 720 · 固定第一人称</small>
-            </div>
-
-            <div class="sb-panel">
               <h3>核心战斗要点</h3>
               <ul v-if="!classicMode" class="sb-tips">
                 <li><strong>木弓</strong>　按住右键等准星出现，按住左键蓄力，松开左键放箭</li>
-                <li><strong>近战</strong>　左键轻击，空格格挡。精防后按 F 反踢</li>
+                <li><strong>近战</strong>　左键轻击，按住右键蓄力，松开重击。空格格挡，精防后按 F 反踢</li>
                 <li><strong>扑抓</strong>　按 E 蹲避。被抓住后连按 F 挣脱</li>
               </ul>
               <ul v-else class="sb-tips">
@@ -511,6 +461,58 @@ function exitToTitle(): void {
                 <li><strong>近战招式</strong>　左键或 V 轻击，右键蓄力松开重击。空格格挡或精防</li>
               </ul>
             </div>
+
+            <details class="sb-panel sb-advanced" data-testid="title-advanced">
+              <summary>开发与高级选项</summary>
+              <div class="sb-advanced-body">
+                <div class="sb-seed-row">
+                  <span class="sb-seed-label">行动种子</span>
+                  <button
+                    v-for="s in BENCHMARK_SEEDS"
+                    :key="s"
+                    type="button"
+                    class="sb-chip"
+                    :class="{ 'is-active': selectedSeed === s }"
+                    @click="selectedSeed = s"
+                  >
+                    #{{ s }}
+                  </button>
+                  <button type="button" class="sb-chip" @click="pickRandomSeed">随机 (#{{ selectedSeed }})</button>
+                </div>
+                <h3>画面风格</h3>
+                <div class="sb-style-row">
+                  <button
+                    v-for="st in STYLE_OPTIONS"
+                    :key="st"
+                    type="button"
+                    class="sb-style-btn"
+                    :class="{ 'is-active': renderStyle === st }"
+                    :data-testid="`title-style-${st}`"
+                    @click="setStyle(st)"
+                  >
+                    {{ CORRIDOR_STYLE_LABELS[st] }}
+                  </button>
+                </div>
+                <div class="sb-actions">
+                  <button
+                    type="button"
+                    class="sb-btn-secondary"
+                    data-testid="spectrum-start-drill"
+                    @click="startDrillRun"
+                  >
+                    走廊战斗练习
+                  </button>
+                  <button
+                    type="button"
+                    class="sb-btn-secondary"
+                    data-testid="spectrum-open-demos"
+                    @click="openDemoHub"
+                  >
+                    分项 DEMO 检视台
+                  </button>
+                </div>
+              </div>
+            </details>
           </aside>
         </main>
       </div>
@@ -1018,6 +1020,32 @@ function exitToTitle(): void {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.sb-advanced {
+  display: block;
+}
+.sb-advanced summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+.sb-advanced summary:hover,
+.sb-advanced[open] summary {
+  color: #fde68a;
+}
+.sb-advanced-body {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+.sb-advanced .sb-actions {
+  gap: 6px;
+}
+.sb-advanced .sb-btn-secondary {
+  padding: 8px 10px;
+  font-size: 12px;
 }
 
 .sb-panel h3 {

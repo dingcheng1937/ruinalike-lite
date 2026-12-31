@@ -146,6 +146,20 @@ async function checkRegularRuns(browser, url) {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.screenshot({ path: path.join(runDir, 'title-720.png') });
 
+  const advanced = page.getByTestId('title-advanced');
+  assert.ok(await page.getByTestId('spectrum-start-run').isVisible());
+  assert.ok(await page.getByTestId('spectrum-open-demos').isHidden());
+  await advanced.locator('summary').click();
+  assert.ok(await page.getByTestId('spectrum-start-drill').isVisible());
+  assert.ok(await page.getByTestId('spectrum-open-demos').isVisible());
+  await advanced.getByRole('button', { name: '#42', exact: true }).click();
+  await advanced.getByRole('button', { name: '#17', exact: true }).click();
+  await page.getByTestId('title-style-comic_ink').click();
+  assert.match(await page.getByTestId('spectrum-style-badge').innerText(), /美漫描边/);
+  await page.getByTestId('title-style-realistic').click();
+  await advanced.locator('summary').click();
+  assert.ok(await page.getByTestId('spectrum-start-drill').isHidden());
+
   // 2. Display & keymap settings modal
   await page.getByTestId('spectrum-open-settings').click();
   await page.getByTestId('spectrum-settings-modal').waitFor({ state: 'visible', timeout: 3000 });
@@ -176,6 +190,8 @@ async function checkRegularRuns(browser, url) {
   assert.equal(st0.industrial, true);
   assert.deepEqual(st0.resolution, [1280, 720]);
   assert.equal(st0.combat?.view, 'first_person');
+  assert.equal(st0.combat.extractionHud, undefined, 'classic must retain wrist instruments');
+  assert.equal(st0.combat.extractionImpacts, undefined);
   assert.equal(st0.combat.room, 'loading');
   assert.equal(st0.combat?.tactical?.position, 0);
   await page.screenshot({ path: path.join(runDir, 'combat-720.png') });
