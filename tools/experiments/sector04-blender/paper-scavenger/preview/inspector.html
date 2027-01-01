@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>持斧拾荒者 · 病院货梯口</title>
+<style>
+  * { box-sizing: border-box }
+  :root {
+    --ink: #233631; --muted: #687166; --line: #c8c6b6; --vermilion: #973e2c;
+    --paper: #f6f3ea; --card: #fcfaf3; --pine: #2b493f;
+    --serif: "STZhongsong", "Songti SC", SimSun, serif;
+    --mono: "Bahnschrift", "Arial Narrow", sans-serif;
+    color: var(--ink); background: var(--paper); font: 15px/1.4 "Microsoft YaHei", "PingFang SC", sans-serif;
+  }
+  body, p, h1, h2, h3 { margin: 0 }
+  body { height: 100vh; height: 100dvh; display: grid; grid-template: 79px minmax(0,1fr) / minmax(0,1fr) clamp(252px,22vw,332px) }
+  button, select { color: inherit; background: none; border: 0; font: inherit; cursor: pointer; padding: 0 }
+  button, header, .bar, .group, .tools, .timeline, .row, .nav { display: flex; align-items: center }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--vermilion); outline-offset: 2px }
+  button:hover, select:hover { color: var(--vermilion); background: #b2aea22a }
+  button[aria-pressed=true], button[aria-current=true] { background: var(--pine); color: #fffdf6 }
+  button svg { width: 20px; height: 20px; fill: currentColor; flex-shrink: 0 }
+  header { background: var(--card); border-bottom: 1px solid #97a198; padding: 0 clamp(15px,2.7vw,50px); grid-column: 1/-1; gap: 17px }
+  header>svg { width: 42px; transform: rotate(-4deg) }
+  h1 { font: 31px var(--serif); letter-spacing: .09em; -webkit-text-stroke: .65px }
+  header p { font: 18px var(--serif); color: var(--vermilion); letter-spacing: .15em; padding-left: 21px; border-left: 1px solid var(--line) }
+  header small { color: var(--muted); letter-spacing: .15em; margin-left: auto; font: 14px var(--mono) }
+  main { display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) auto; min-width: 0; min-height: 0 }
+  .stage { position: relative; background: radial-gradient(ellipse at 50% 45%, #fffcf3, #ede9dd 75%,#dfdacb); overflow: hidden; isolation: isolate }
+  .stage:before { content: ""; position: absolute; inset: 0; opacity: .23; background-size: 38px 38px; background-image: linear-gradient(#94a19944 1px,transparent 1px),linear-gradient(90deg,#94a19944 1px,transparent 1px); pointer-events: none }
+  .stage.dark { background: radial-gradient(ellipse at 50% 45%,#41514c,#1c2b29 86%); color: var(--paper) }
+  canvas { display: block; cursor: grab; touch-action: none; position: absolute; inset: 0 }
+  canvas:active { cursor: grabbing }
+  .tools { justify-content: space-between; position: absolute; top: 20px; left: 26px; right: 26px; z-index: 1; pointer-events: none }
+  .group { font-size: 14px; padding: 3px; gap: 2px; border: 1px solid #aeb6a9; color: var(--ink); background: #faf8efea; pointer-events: auto; border-radius: 4px }
+  .group button { padding: 7px 13px; border-radius: 2px; justify-content: center }
+  .stage .note { position: absolute; bottom: 14px; left: 21px; font-size: 13px; border-radius: 3px; padding: 5px 7px; background: #f7f3e9c9; color: #4f5d53; pointer-events: none }
+  .dark .note { background: #243c34c9; color: #f2eee4 }
+  #message { position: absolute; inset: 45% 5% auto; text-align: center; font: 21px/1.6 var(--serif) }
+  .bar { gap: 20px; justify-content: space-between }
+  .controls { padding: 22px clamp(18px,2.5vw,42px) 19px; background: var(--card); border-top: 1px solid var(--line) }
+  h2 { font: 26px/1.18 var(--serif); letter-spacing: .05em; -webkit-text-stroke: .45px }
+  #name { font: 14px var(--mono); letter-spacing: .08em; color: var(--vermilion); margin-left: 15px }
+  #hint { color: #50605a; font-size: 14px; margin-top: 7px }
+  .nav { gap: 15px; flex-shrink: 0 }
+  .nav select { padding: 6px 7px; border: 1px solid var(--line); border-radius: 3px; font: 15px var(--mono); background-color: var(--paper) }
+  .timeline { margin-top: 18px; gap: 15px }
+  .timeline button { justify-content: center; width: 30px; height: 32px; flex-shrink: 0 }
+  #toggle { width: 42px; height: 42px; border-radius: 50%; background: var(--vermilion); color: #fff }
+  #toggle:hover { background: #af503b }
+  #progress { flex: 1; width: 0; min-width: 30px; cursor: pointer; accent-color: var(--vermilion) }
+  output { font: 16px var(--mono); width: 100px; text-align: right; font-variant-numeric: tabular-nums }
+  aside { border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0 }
+  .index { gap: 8px; padding: 23px 20px 18px; white-space: nowrap; border-bottom: 1px solid var(--line) }
+  .index h2 { font-size: 22px }
+  .index span { font: 14px var(--mono); letter-spacing: .08em; color: var(--muted) }
+  #clips { overflow-y: auto; flex: 1; padding: 0 15px 16px; scrollbar-width: thin; scrollbar-color: #b0b1a4 transparent }
+  h3 { margin: 20px 9px 6px; font-size: 13px; font-weight: normal; color: var(--vermilion); letter-spacing: .16em }
+  #clips button { padding: 0 15px; height: clamp(33px,4vh,46px); gap: 16px; width: 100%; border-radius: 3px }
+  #clips button span { font: 14px var(--mono); opacity: .65 }
+  #clips button small { margin-left: auto; font: 12px var(--mono); letter-spacing: .02em; opacity: .76 }
+  #chain { margin: 15px 20px 20px; border: 1px solid var(--pine); padding: 11px 9px; justify-content: center; gap: 9px; border-radius: 3px }
+  #chain svg { width: 17px }
+  @media(max-width:960px) {
+    .tools { top: 12px; left: 12px; right: 12px }
+    .group button { padding: 6px 9px }
+    .nav { gap: 6px }
+    .controls .bar { gap: 6px; flex-wrap: wrap }
+    .timeline { gap: 8px }
+    .stage .note { font-size: 12px; left: 16px; bottom: 10px }
+    #hint { font-size: 13px }
+  }
+  @media(max-width:740px) {
+    body { grid-template: 56px minmax(405px,1fr) auto / 100%; min-height: 650px }
+    header { gap: 10px }
+    h1 { font-size: 22px }
+    header p { font-size: 14px; padding-left: 13px }
+    header>svg { width: 30px }
+    header small, .stage .note, .index, #clips h3, #clips button small { display: none }
+    aside { border: 0; border-top: 1px solid var(--line) }
+    #clips { display: flex; padding: 9px 12px; gap: 5px; flex: auto; overflow-x: auto }
+    #clips button { flex: none; width: auto; height: 42px; gap: 7px; padding: 0 12px; border: 1px solid var(--line) }
+    .controls { padding: 13px 14px }
+    .controls h2 { font-size: 21px }
+    .group { font-size: 12px }
+    .group button { padding: 5px 8px }
+    .controls .bar { position: relative }
+    .controls .row { padding-right: 76px }
+    .nav { position: absolute; right: 0; top: -3px }
+    #name { font-size: 12px; margin-left: 7px }
+    #hint { font-size: 12px; margin-top: 10px }
+    #chain { margin: 0 12px 12px; padding: 7px 10px; font-size: 14px }
+    .timeline { margin-top: 10px; gap: 4px }
+    output { font-size: 14px; width: 80px }
+  }
+  @media(max-width:350px) {
+    .group button { padding: 5px 6px }
+    .controls h2 { font-size: 19px }
+    #name { letter-spacing: .02em }
+    header { padding: 0 10px; gap: 8px }
+  }
+</style>
+<header>
+  <svg viewBox="0 0 70 72" aria-hidden="true"><path fill="#993f2d" d="M4 0L67 3 68 68 52 70 3 69 2 8Z"/><path fill="none" stroke="#f4ecda" stroke-width="1.4" d="M8 6L63 8 62 64 8 63Z"/><path fill="none" stroke="#f4ecda" stroke-width="3.2" d="M16 18L54 16V32H15Z M19 21L32 30M51 20L40 29M22 34L24 52 34 57 47 51 49 35 M35 31L36 58M17 39L26 42M52 38L44 42"/></svg>
+  <h1>持斧拾荒者</h1><p>病院货梯口</p><small> S12　 /　 PAPER SCAVENGER </small>
+</header>
+<main>
+  <div class="stage">
+    <div class="tools">
+      <div class="group" id="views" aria-label="机位">
+        <button data-view="auto" title="恢复推荐机位">复位</button><button data-view="front">正面</button><button data-view="side">右侧</button><button data-view="back">背面</button><button data-view="close">近看</button>
+      </div>
+      <div class="group">
+        <button id="wire" aria-pressed="false">线框</button><button id="dark" aria-pressed="false">暗底</button>
+      </div>
+    </div>
+    <p id="message" role="status">请先在项目中运行 inspect.mjs 生成离线预览。</p>
+    <canvas aria-label="可旋转的持斧拾荒者模型"></canvas>
+    <p class="note">拖动旋转　·　滚轮缩放　·　右键平移</p>
+  </div>
+  <div class="controls">
+    <div class="bar">
+      <div><div class="row"><h2 id="title">待机</h2><span id="name"></span></div><p id="hint"></p></div>
+      <div class="nav">
+        <select id="speed" aria-label="播放速度"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1.0×</option><option value="1.5">1.5×</option></select>
+      </div>
+    </div>
+    <div class="timeline">
+      <button id="toggle" aria-label="播放"></button>
+      <button id="prev" title="上一帧 ←" aria-label="上一帧"><svg viewBox="0 0 24 24"><path d="M4 5h2.5v14H4zM19 5 8.5 12 19 19Z"/></svg></button>
+      <button id="next" title="下一帧 →" aria-label="下一帧"><svg viewBox="0 0 24 24"><path d="M17 5h2.5v14H17zM4.5 5 15 12 4.5 19Z"/></svg></button>
+      <input id="progress" type="range" min="1" max="73" value="1" step="1" aria-label="当前帧">
+      <output for="progress"></output>
+    </div>
+  </div>
+</main>
+<aside>
+  <div class="index bar"><h2>动作目录</h2><span>15 段 · 24 FPS</span></div>
+  <div id="clips"></div>
+  <button id="chain"><svg viewBox="0 0 24 24"><path d="M2 4 12 12 2 20ZM12 4 22 12 12 20Z"/></svg>连播滑坐至异变</button>
+</aside>
+<!--THREE-->
+<script id="model" type="application/octet-stream"><!--MODEL--></script>
+<script>
+const $ = selector => document.querySelector(selector);
+const entries = [
+  ['未伤待机', '双眼留白，红唇闭合。右手持斧，气窗斜背在身后。'],
+  ['迎面行走', '原地步行循环。留意斧柄、肩带和左肘的黄线。'],
+  ['拾物抬眼', '右手扶住斧头，左手探向螺丝。手未收回，脸先抬起。'],
+  ['起斧', '右肘抬起，左手向前探。末帧可接落斧。'],
+  ['落斧与收势', '斧刃从头顶落下，身体跟进，再收回站姿。'],
+  ['受击', '胸口后仰，肩颈随之转动。'],
+  ['受伤', '下颌开裂，红唇保持闭合，双眼仍然留白。'],
+  ['右眼点睛', '双眼同时变黑，只有角色右眼的眼缘翻出纸纤维。'],
+  ['左眼点睛', '双眼同时变黑，只有角色左眼的眼缘翻出纸纤维。'],
+  ['受伤后点睛', '下颌保留裂缝，双眼变黑，右眼缘翻起。'],
+  ['脱斧滑坐', '双眼仍黑，斧头脱手。可停在坐倒的末帧。'],
+  ['纸头爆开', '纸壳沿中缝分开，两片纸脸由竹篾和扎结牵住。'],
+  ['撑地起身', '右手重新握住落地的斧柄，左手撑住身体。'],
+  ['松手横扫', '左手刚离开地面，右手就带斧贴地扫出。'],
+  ['异变待机', '一片纸脸垂在右臂旁，另一片越过左肩。拖动可查看中间的空隙。'],
+];
+const message = $('#message');
+const slider = $('#progress');
+const stage = $('.stage');
+const toggle = $('#toggle');
+const chain = $('#chain');
+const wire = $('#wire');
+const clock = { playing: false, running: false, position: 0, last: 0, dirty: true };
+const repeat = [1, 2, 15];
+let current, mixer, action, renderer, scene, camera, controls, clips, eye, shadow;
+const shells = [];
+const materials = new Set();
+function press(button, yes) { button.setAttribute('aria-pressed', String(yes)) }
+function switchMode(button) {
+  const yes = button.getAttribute('aria-pressed') !== 'true';
+  press(button, yes);
+  clock.dirty = true;
+  return yes;
+}
+function play(yes) {
+  clock.playing = yes;
+  clock.last = performance.now();
+  toggle.setAttribute('aria-label', yes ? '暂停' : '播放');
+  toggle.title = toggle.getAttribute('aria-label') + '　空格';
+  toggle.innerHTML = '<svg viewBox="0 0 24 24"><path d="' +
+    (yes ? 'M5 4h5v16H5zM14 4h5v16h-5z' : 'M6 3 21 12 6 21Z') + '"/></svg>';
+}
+function seek(frame) {
+  const last = Number(slider.max) - 1;
+  clock.position = Math.max(0, Math.min(frame, last));
+  action.time = clock.position === last ? action.getClip().duration : clock.position / 24;
+  mixer.update(0);
+  if (eye?.close) followFace();
+  slider.value = Math.round(clock.position) + 1;
+  $('output').textContent = slider.value + ' / ' + slider.max + ' 帧';
+  clock.dirty = true;
+}
+function select(number, run = false, auto = true) {
+  current = number;
+  clock.running = run;
+  press(chain, run);
+  mixer.stopAllAction();
+  const clip = clips[current - 1];
+  action = mixer.clipAction(clip);
+  action.reset().setLoop(THREE.LoopOnce, 1).play();
+  action.clampWhenFinished = true;
+  action.paused = true;
+  $('#name').textContent = clip.name;
+  const [title, hint] = entries[current - 1];
+  $('#title').textContent = title;
+  $('#hint').textContent = hint;
+  document.querySelectorAll('#clips button').forEach((el, i) => {
+    el.setAttribute('aria-current', String(i === number - 1));
+    if (i === number - 1 && run) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
+  slider.max = 1 + Math.round(clip.duration * 24);
+  const face = current >= 7 && current <= 10;
+  if (!run || current === 11) focusView(face ? 'close' : 'auto');
+  seek(face ? Number(slider.max) - 1 : 0);
+  play(!face && auto);
+}
+// Follow the real shell bones, including during the slide and the opening of the head.
+function followFace() {
+  const [a, b] = shells.map(bone => bone.getWorldPosition(new THREE.Vector3()));
+  const gap = a.distanceTo(b);
+  const midpoint = a.lerp(b, .5);
+  midpoint.y -= .04;
+  if (!eye.previous) {
+    controls.target.copy(midpoint);
+    camera.position.copy(midpoint).add(new THREE.Vector3(0, 0, 5));
+  } else {
+    const delta = midpoint.clone().sub(eye.previous);
+    controls.target.add(delta);
+    camera.position.add(delta);
+  }
+  eye.previous = midpoint;
+  eye.span = .512 + Math.max(0, gap - .083) * 1.1;
+  eye.width = Math.max(.48, .42 + gap * 1.4);
+  controls.update();
+  fit();
+}
+function focusView(view) {
+  const full = view !== 'close';
+  const preset = view === 'auto';
+  let span = 2.18, width = 1.63, center = [-.065, .89, .10];
+  let yaw = preset ? -11 : view === 'side' ? -90 : view === 'back' ? 180 : 0;
+  let pitch = preset ? 5 : 0;
+  if (!full) {
+    span = .512; width = .48;
+  } else if (clock.running || current === 14) {
+    center = [-.23, .88, .578]; span = 2.30; width = 3.05;
+    if (preset) { yaw = -9; pitch = 9 }
+  } else if ([4,5].includes(current)) {
+    span = 2.92; width = 2.75; center = [-.08,1.19,.26];
+    if (preset) yaw = -32;
+  } else if (current === 11 || current === 12 || current === 13) {
+    const seat = current === 12 || current === 13;
+    center = [current === 13 ? -.32 : -.048, seat ? .564 : .88, .443];
+    span = seat ? 1.86 : 2.46; width = current === 13 ? 2.65 : 2.0;
+    if (preset) { yaw = -14; pitch = 13 }
+  } else if (current === 15) {
+    center = [0,.84,.53]; span = 2.22; width = 1.96
+  } else if (current === 3 || current === 6) {
+    span = 2.39; width = 2.06;
+    if (preset) { pitch = 9; yaw = 13 }
+  }
+  eye = { span, width, close: !full };
+  camera.zoom = 1;
+  controls.target.set(...center);
+  const a = yaw * Math.PI / 180, h = pitch * Math.PI / 180;
+  camera.position.set(Math.sin(a)*Math.cos(h), Math.sin(h), Math.cos(a)*Math.cos(h));
+  camera.position.multiplyScalar(5).add(controls.target);
+  controls.update();
+  if (eye.close) followFace();
+  document.querySelectorAll('[data-view]').forEach(b => press(b, b.dataset.view === view));
+  fit();
+}
+function fit() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  if (!w || !h) return;
+  const aspect = w / h;
+  const half = .5 * Math.max(eye.span, eye.width / aspect) * (h < 490 ? 1.15 : 1);
+  camera.top = half; camera.bottom = -half;
+  camera.left = -half * aspect; camera.right = half * aspect;
+  camera.updateProjectionMatrix();
+  if (renderer.domElement.width !== Math.floor(w * renderer.getPixelRatio()) ||
+      renderer.domElement.height !== Math.floor(h * renderer.getPixelRatio())) {
+    renderer.setSize(w, h, false);
+  }
+  clock.dirty = true;
+}
+function loop(now) {
+  const delta = Math.max(0, Math.min(.12, (now - clock.last) / 1000));
+  clock.last = now;
+  if (clock.playing && !document.hidden) {
+    const end = Number(slider.max) - 1;
+    const frame = clock.position + delta * Number($('#speed').value) * 24;
+    if (frame < end) seek(frame);
+    else if (clock.running && current < 15) {
+      select(current + 1, true);
+      seek(frame - end);
+    } else if (repeat.includes(current)) seek(frame % end);
+    else { seek(end); play(false) }
+  }
+  if (clock.dirty) { renderer.render(scene, camera); clock.dirty = false }
+  requestAnimationFrame(loop);
+}
+function controlsForModel() {
+  entries.forEach(([label], i) => {
+    const chapter = { 0:'常态', 6:'纸面与双眼', 10:'死亡与异变' }[i];
+    if (chapter) {
+      const h = document.createElement('h3'); h.textContent = chapter; $('#clips').append(h);
+    }
+    const b = document.createElement('button');
+    b.innerHTML = '<span>' + String(i + 1).padStart(2,'0') + '</span>' + label +
+      '<small>' + (repeat.includes(i+1) ? '循环' : clips[i].duration.toFixed(2) + ' s') + '</small>';
+    b.onclick = () => select(i + 1);
+    $('#clips').append(b);
+  });
+  toggle.onclick = () => {
+    if (!clock.playing && clock.position >= Number(slider.max) - 1) seek(0);
+    play(!clock.playing);
+  };
+  const step = n => { play(false); seek(Math.round(clock.position) + n) };
+  $('#prev').onclick = () => step(-1);
+  $('#next').onclick = () => step(1);
+  slider.oninput = () => { play(false); seek(Number(slider.value)-1) };
+  chain.onclick = () => select(11, true);
+  $('#dark').onclick = e => stage.classList.toggle('dark', switchMode(e.currentTarget));
+  wire.onclick = () => {
+    const on = switchMode(wire);
+    shadow.visible = !on;
+    for (const material of materials) {
+      material.wireframe = on;
+      material.needsUpdate = true;
+    }
+  };
+  document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => focusView(b.dataset.view));
+  document.addEventListener('keydown', e => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.target.matches('select,input')) return;
+    if (e.code === 'Space') { e.preventDefault(); toggle.click() }
+    else if (e.key === 'ArrowRight') step(1);
+    else if (e.key === 'ArrowLeft') step(-1);
+    else if (e.key === 'Home') { e.preventDefault(); play(false); seek(0) }
+    else if (e.key === 'End') { e.preventDefault(); play(false); seek(Number(slider.max) - 1) }
+  });
+}
+
+async function inspect() {
+  message.textContent = '正在读取模型…';
+  renderer = new THREE.WebGLRenderer({ canvas: $('canvas'), alpha: true, antialias: true });
+  renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  scene = new THREE.Scene();
+  camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .04, 22);
+  controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.minZoom = .45; controls.maxZoom = 12;
+  controls.addEventListener('change', () => { clock.dirty = true });
+  controls.addEventListener('start', () => document.querySelectorAll('[data-view]').forEach(b => press(b, false)));
+  scene.add(new THREE.HemisphereLight(0xfff8ec, 0x9ba19e, .78));
+  function sun(color, energy, x, y, z) {
+    const light = new THREE.DirectionalLight(color, energy);
+    light.position.set(x,y,z); scene.add(light); return light;
+  }
+  const key = sun(0xffedd7, 1.02, -3.2,6,4.6);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024,1024);
+  Object.assign(key.shadow.camera, { left: -2.55, right: 2.55, top: 3.02, bottom: -2.08, near: .1, far: 16 });
+  key.shadow.camera.updateProjectionMatrix();
+  key.shadow.bias = -.00012;
+  sun(0xe5efff, .43, 4,1,2);
+  sun(0xf9e1be, .77, 2,4,-4);
+  shadow = new THREE.Mesh(new THREE.PlaneGeometry(12,12), new THREE.ShadowMaterial({ opacity: .16 }));
+  shadow.receiveShadow = true;
+  shadow.position.y = -.001;
+  shadow.rotation.x = -Math.PI/2;
+  scene.add(shadow);
+  const data = Uint8Array.from(atob($('#model').textContent), c => c.charCodeAt(0));
+  const gltf = await new Promise((resolve,reject) => new THREE.GLTFLoader().parse(data.buffer,'',resolve,reject));
+  scene.add(gltf.scene);
+  gltf.scene.traverse(obj => {
+    if (obj.isBone && /^Shell[.]?[RL]$/.test(obj.name)) shells.push(obj);
+    if (obj.isMesh) { obj.frustumCulled = false; obj.castShadow = true; materials.add(obj.material) }
+  });
+  if (shells.length !== 2) throw new Error('纸脸骨骼缺失');
+  mixer = new THREE.AnimationMixer(gltf.scene);
+  clips = gltf.animations.slice().sort((a,b) => a.name.localeCompare(b.name));
+  if (clips.length !== entries.length) throw new Error('缺少动作');
+  controlsForModel();
+  select(1, false, !matchMedia('(prefers-reduced-motion: reduce)').matches);
+  new ResizeObserver(fit).observe(stage);
+  message.hidden = true;
+  requestAnimationFrame(loop);
+}
+if (window.THREE) inspect().catch(error => {
+  message.textContent = '模型未能打开。请使用支持 WebGL 的浏览器，或在 Blender 中打开源文件。';
+  console.error(error);
+});
+</script>
+</html>
