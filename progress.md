@@ -2,12 +2,13 @@
 
 [功能总表](docs/feature-register.md) · [主线方向](docs/core-gameplay-plan.md) · [模块与分支](docs/framework-baseline.md#模块与分支) · [历史记录](progress-history.md)
 
-## GOAL · 3D 对照独立演进
+## GOAL · S10 在独立 3D 分支做一场 Blender 千禧年低模枪刀实战
 
-- DONE · S07 / S08 从 `57e8860` 分出 `experiment/3d-combat`。保留 2D 原版和两版 3D。基线开发服 `--duel3d-only` 检查了切换、接触、失锁、退出和无 WebGL 回退。
-- DONE · 独立工作树通过总表、运动学与单挑 33 项单测。2D 弹道试点归 `refactor/ballistics`，通过后合回 `codex/tps-core-experience`，3D 分支按需同步共用规则。
+- DONE · S07 / S08 从 `57e8860` 分出 `experiment/3d-combat`。保留原版及两版 3D 对照。基线检查切换、接触、失锁、退出、无 WebGL 回退，独立工作树 33 项单测通过。
+- DONE · 从集成线同步 `5f43df4` 的 C01 / C04 弹道试点，除本看板外与已通过完整门禁的集成线相同。保留原判定顺序、两套时钟、存档和所有入口。
+- TODO · Codex 高推理档用 Blender 制作可编辑的货梯、斧手与左枪右刀，沿用 S09 单敌配装、部位与攻防，3D 取点、实射、专注和近战均接入共用调用链。只在开发服新参数下启用。
+- TODO · 同种子定向检查部位、遮挡、举枪、格挡、重开和退出，回归 S07–S09、完整门禁与生产依赖隔离，实机录制后再交真人试玩。
 - TODO · 真人对照[原版](http://127.0.0.1:5176/?drill=sector04&foe=duel&hud=split)、[S07](http://127.0.0.1:5176/?drill=sector04&foe=duel&hud=split&duel3d=1)、[S08](http://127.0.0.1:5176/?drill=sector04&foe=duel&hud=split&duel3d=p0)。判断挥空、格挡、回弹和反踢能否从动作读出。
-- TODO · Codex 高推理档按反馈修改 `apps/spectrum-breach/sector04/duel3d/`，沿用 `DuelScene` 与共用攻防时钟，保持生产构建不引入 Three.js。
 
 ## 已定边界
 

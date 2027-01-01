@@ -81,7 +81,8 @@ import {
 import { FOAM_BG } from '../hud/combat-art/items';
 import { CORRIDOR_TEXTURES } from '../hud/combat-art/corridor';
 import { type TacticalCorridorTextures } from '../../../../combat-view/tactical-corridor';
-import { roomSurface } from '../../../../combat-space/tactical-projection';
+import { collectHitscan, impactMaterials, pelletHitsAt } from './ranged-hits';
+import { launchProjectile, resolveProjectileImpact, stepProjectiles } from '../../engine/fps-projectiles';
 import {
   SPECTRUM_ENEMY_ART,
   SPECTRUM_HANDS_ART,
@@ -102,13 +103,12 @@ import {
   WEAPON_RAISED,
   screenToWorld,
   stepFpsAim,
-  stepProjectiles,
   worldToScreen,
   type FpsCamera,
   type FpsViewport,
 } from '../../engine/fps-ballistics';
 import { PlaceholderSfx } from './fps-placeholder-sfx';
-import { FpsVfxPool, type ImpactMaterial } from '../hud/fps-vfx';
+import { FpsVfxPool } from '../hud/fps-vfx';
 import { FALL_SECONDS } from './enemy-motion';
 import type { Part } from '../../engine/track';
 import {
@@ -148,7 +148,6 @@ import {
   sampleStab,
   renderFpsCombatCanvas,
   spawnArenaEventFeedback,
-  type WorldPropLayout,
 } from './fps-stage-helpers';
 
 declare const __RUINALIKE_TEST_HOOK__: boolean | undefined;
@@ -1514,19 +1513,82 @@ function selectCombatSlot(index: number): void {
   uiTick.value++;
 }
 
-function impactMaterials(
-  c: FpsArenaEngine, wp: { x: number; y: number }, q: ReturnType<typeof hitTestWorldAll>,
-): ImpactMaterial[] {
-  if (q.bay !== undefined) return ['wood'];
-  if (q.axe || q.prop) return ['metal'];
-  if (!q.hits.length) return [roomSurface(wp.x, wp.y, FPS_WORLD_W, FPS_WORLD_H,
-    c.room, c.tactical?.position ?? 0, c.tactical?.crouchProgress ?? 0)];
-  return q.hits.map(h => {
-    const foe = h.layout.enemy;
-    if ((foe.shieldHp > 0 && c.blindMs <= 0) || h.part === 'shell' ||
-      (!c.activeWeapon.ap && foe.spec.elite && h.part === 'body')) return 'metal';
-    return h.part === 'head' ? 'head' : 'body';
-  });
+function fireMeteor(c: FpsArenaEngine, weapon: FpsWeaponSpec): void {
+  const vp = getViewport();
+  const cam = getHitCam(c);
+  const sight = gun.sight;
+  const target = screenToWorld(sight.x, sight.y, vp, cam);
+  const muzzle = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
+  aim.mana -= 28;
+  if (c.isUnified) {
+    c.playerAction.commitRangedShot({
+      weaponId: weapon.id, fireIntervalMs: 60000 / weapon.rpm, cycleDelayMs: 0, simTimeMs: c.elapsedMs,
+    });
+    applyRecoilImpulse(aim, weapon, juice, () => c.shotRandom(), true);
+  } else {
+    aim.fireCooldown = 60 / weapon.rpm;
+    applyRecoilImpulse(aim, weapon, juice);
+  }
+  vfx.projectiles.push(launchProjectile(muzzle, target, { type: 'meteor' }));
+}
+
+// Legacy locks scan on the raw frame clock, unified locks on the fixed tick.
+// Both sample the actual sight, with the same camera as primary fire.
+function stepBeamAndLock(c: FpsArenaEngine, weapon: FpsWeaponSpec, dt: number, scanDt: number, noSway: boolean): void {
+  aim.beamActive = false;
+  const laser = weapon.id === 'helios_laser';
+  const frost = weapon.id === 'frost_prism';
+  if ((!laser && !frost && weapon.id !== 'astral_wand') || !weaponRaised(c)) return;
+  if (weapon.id === 'astral_wand') {
+    if (lockedEnemyUids.length >= 6) return;
+    lockScanCooldown -= scanDt;
+    if (lockScanCooldown > 0) return;
+    const sight = gun.sight;
+    const wp = screenToWorld(sight.x, sight.y, getViewport(), getHitCam(c));
+    const first = hitTestWorldAll(c, spriteBank, wp.x, wp.y, false, noSway).hits[0];
+    if (first) {
+      lockedEnemyUids.push(first.layout.enemy.uid);
+      lockScanCooldown = 0.16;
+    }
+    return;
+  }
+
+  if (!mouseDown || (laser ? aim.overheated : aim.mana <= 3)) return;
+  aim.beamActive = true;
+  if (laser) {
+    aim.heat += dt * (alternateDown ? 42 : weapon.heatPerShot ?? 25);
+    if (aim.heat >= 100) {
+      aim.heat = 100;
+      aim.overheated = true;
+    }
+  } else {
+    aim.mana = Math.max(0, aim.mana - dt * 14);
+  }
+  aim.beamTickTimer -= dt;
+  if (aim.beamTickTimer > 0) return;
+  aim.beamTickTimer = laser ? 0.085 : 0.09;
+  const sight = gun.sight;
+  const wp = screenToWorld(sight.x, sight.y, getViewport(), getHitCam(c));
+  const query = hitTestWorldAll(c, spriteBank, wp.x, wp.y, false, noSway);
+  vfx.spawnSparks(wp.x, wp.y, 4, laser ? '#ffbc73' : '#98eaff');
+  const options = laser ? { damageMult: alternateDown ? 1.6 : 1, apOverride: alternateDown } : { chillAdd: 28 };
+  emitFeedback(c, c.fireWeapon(weapon, pelletHitsAt(query, wp), options), wp.x, wp.y);
+  uiTick.value++;
+  checkCombatEnd(c);
+}
+
+function advanceProjectiles(c: FpsArenaEngine, dt: number, noSway: boolean): void {
+  const impacts = stepProjectiles(vfx.projectiles, dt, id => getWorldEnemyCenter(c, id, noSway));
+  for (const impact of impacts) {
+    const { projectile, x, y } = impact;
+    vfx.spawnSparks(x, y, 12, projectile.type === 'icelance' ? '#98eaff' :
+      projectile.type === 'missile' ? '#c4b5fd' : projectile.type === 'flashbang' ? '#fffad5' : '#ffbc73');
+    const events = resolveProjectileImpact(c, impact, point =>
+      pelletHitsAt(hitTestWorldAll(c, spriteBank, point.x, point.y, false, noSway), point));
+    if (events) emitFeedback(c, events, x, y);
+    checkCombatEnd(c);
+    uiTick.value++;
+  }
 }
 
 function firePrimary(draw?:number): void {
@@ -1590,19 +1652,7 @@ function firePrimary(draw?:number): void {
   if (w.optic === 'flashbang') {
     c.fireWeapon(w, [], { consumeResource: true });
     const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
-    vfx.projectiles.push({
-      type: 'flashbang',
-      x: startW.x,
-      y: startW.y,
-      vx: (worldAim.x - startW.x) / 0.36,
-      vy: (worldAim.y - startW.y) / 0.36 - 140,
-      g: 760,
-      life: 0.36,
-      maxLife: 0.36,
-      damage: 12,
-      radius: 8,
-      aoeRadius: 210,
-    });
+    vfx.projectiles.push(launchProjectile(startW, worldAim, { type: 'flashbang' }));
     caseRev.value++;
     uiTick.value++;
     return;
@@ -1612,19 +1662,9 @@ function firePrimary(draw?:number): void {
     c.fireWeapon(w, [], { consumeResource: true });
     applyRecoilImpulse(aim, w, juice);
     const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
-    vfx.projectiles.push({
-      type: 'grenade',
-      x: startW.x,
-      y: startW.y,
-      vx: (worldAim.x - startW.x) / 0.4,
-      vy: (worldAim.y - startW.y) / 0.4 - 160,
-      g: 780,
-      life: 0.4,
-      maxLife: 0.4,
-      damage: w.damage,
-      radius: 10,
-      aoeRadius: w.aoeRadius ?? 175,
-    });
+    vfx.projectiles.push(launchProjectile(startW, worldAim, {
+      type: 'grenade', damage: w.damage, aoeRadius: w.aoeRadius,
+    }));
     caseRev.value++;
     uiTick.value++;
     return;
@@ -1633,19 +1673,7 @@ function firePrimary(draw?:number): void {
   if (w.id === 'fire_tome') {
     applyRecoilImpulse(aim, w, juice);
     const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
-    vfx.projectiles.push({
-      type: 'fireball',
-      x: startW.x,
-      y: startW.y,
-      vx: (worldAim.x - startW.x) / 0.3,
-      vy: (worldAim.y - startW.y) / 0.3 - 40,
-      g: 160,
-      life: 0.3,
-      maxLife: 0.3,
-      damage: w.damage,
-      radius: 13,
-      aoeRadius: 110,
-    });
+    vfx.projectiles.push(launchProjectile(startW, worldAim, { type: 'fireball', damage: w.damage }));
     uiTick.value++;
     return;
   }
@@ -1702,52 +1730,27 @@ function firePrimary(draw?:number): void {
     if (!c.isUnified) cycleRemaining = manualCycleDelay(w.id);
   }
 
-  const pelletInputs: Array<{ enemyUid: string; part: Part; lx?: number; ly?: number; wx?: number; wy?: number }> = [];
-  const axes = new Map<string, { x: number; y: number }>();
-  const crates = new Map<number,number>();
-  const propsHit = new Map<string, WorldPropLayout>();
-  const contacts: { x: number; y: number; material: ImpactMaterial }[] = [];
-
-  for (const pt of pellets) {
-    const wp = screenToWorld(pt.sx, pt.sy, vp, cam);
-    const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, !!w.pierce, noSway);
-    for (const material of impactMaterials(c, wp, q)) contacts.push({ ...wp, material });
-    if (q.bay !== undefined) crates.set(q.bay,(crates.get(q.bay)??0)+w.damage);
-    if (q.axe) axes.set(q.axe.id, wp);
-    if (q.prop) propsHit.set(q.prop.prop.id, q.prop);
-    for (const h of q.hits) {
-      pelletInputs.push({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y });
-    }
-  }
-
-  const fireOpts = {
+  const shot = collectHitscan(c, w, pellets, vp, cam, (x, y, penetrate) =>
+    hitTestWorldAll(c, spriteBank, x, y, penetrate, noSway));
+  const { fired, events } = c.commitUnifiedRangedFire(w, shot.hits, {
     consumeResource: true,
     damageMult: draw === undefined ? 1 : 0.42 + 0.58 * draw,
     focused: draw === undefined ? focused : draw >= 1,
-    hitObject: Boolean(crates.size || axes.size || propsHit.size),
-  };
-  let events: ArenaEvent[];
-  if (c.isUnified) {
-    const res = c.commitUnifiedRangedFire(w, pelletInputs, fireOpts);
-    if (!res.fired) return;
-    events = res.events;
-    aim.fireCooldown = c.playerAction.fireCooldownMs / 1000;
-  } else {
-    const shotsBefore = c.stats.shotsFired;
-    events = c.fireWeapon(w, pelletInputs, fireOpts);
-    if (c.stats.shotsFired === shotsBefore) return;
-  }
-  for (const [bay,damage] of crates) events.push(c.strikeBox(bay,damage));
+    hitObject: shot.hitObject,
+  });
+  if (!fired) return;
+  if (c.isUnified) aim.fireCooldown = c.playerAction.fireCooldownMs / 1000;
+  for (const [bay, damage] of shot.crates) events.push(c.strikeBox(bay, damage));
   if (shared) {
     aim.flashTimer = .055;
     vfx.ejectShell(w.shell, gun.gunPose);
   }
-  for (const { x, y, material } of contacts) vfx.impact(x, y, material);
-  for (const [id, p] of axes) {
+  for (const { x, y, material } of shot.contacts) vfx.impact(x, y, material);
+  for (const [id, p] of shot.axes) {
     const intercepted = c.interceptAxe(id, p.x, p.y, false);
     if (intercepted) emitFeedback(c, [intercepted], p.x, p.y);
   }
-  for (const [id, prop] of propsHit) {
+  for (const [id, prop] of shot.props) {
     const y = prop.y - prop.size * 0.5;
     emitFeedback(c, c.triggerProp(id, prop.x, y), prop.x, y);
   }
@@ -1779,13 +1782,13 @@ function fireRailgun(c: FpsArenaEngine, charge: number): void {
     else vfx.spawnLightning(from.x, from.y, wp.x, wp.y, '#91deff', 3);
   }
   const damageMult = .75 + charge * .85;
-  for (const material of impactMaterials(c, wp, q)) vfx.impact(wp.x, wp.y, material);
+  for (const material of impactMaterials(c, wp, q, vp)) vfx.impact(wp.x, wp.y, material);
   if (q.prop) {
     emitFeedback(c, c.triggerProp(q.prop.prop.id, q.prop.x, q.prop.y - q.prop.size * 0.5), wp.x, wp.y);
   }
   const events = c.fireWeapon(
     w,
-    q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y })),
+    pelletHitsAt(q, wp),
     { consumeResource: true, damageMult, hitObject: !!q.prop || q.bay !== undefined },
   );
   if (q.bay !== undefined) events.push(c.strikeBox(q.bay, Math.round(w.damage * damageMult)));
@@ -1981,113 +1984,13 @@ function tickFrame(now: number): void {
             }
             if (weaponRaised(c) && aimStep.firedRailCharge >= 0.25) fireRailgun(c, aimStep.firedRailCharge);
             if (weaponRaised(c) && aimStep.firedMeteorCharge > 0.15 && aim.mana >= 28 && c.playerAction.fireCooldownMs <= 0) {
-              const vp = getViewport();
-              const lcam = getHitCam(c);
-              const sa = gun.sight;
-              const wp = screenToWorld(sa.x, sa.y, vp, lcam);
-              const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, lcam);
-              aim.mana -= 28;
-              c.playerAction.commitRangedShot({ weaponId: curW.id, fireIntervalMs: 60000 / curW.rpm, cycleDelayMs: 0, simTimeMs: c.elapsedMs });
-              applyRecoilImpulse(aim, curW, juice, () => c.shotRandom(), true);
-              vfx.projectiles.push({
-                type: 'fireball',
-                x: startW.x,
-                y: startW.y,
-                vx: (wp.x - startW.x) / 0.42,
-                vy: (wp.y - startW.y) / 0.42,
-                g: 0,
-                life: 0.42,
-                maxLife: 0.42,
-                damage: 145,
-                radius: 26,
-                aoeRadius: 210,
-              });
+              fireMeteor(c, curW);
             }
-            aim.beamActive = false;
-            if (curW.id === 'helios_laser' && weaponRaised(c) && mouseDown && !aim.overheated) {
-              aim.beamActive = true;
-              aim.heat += dt * (alternateDown ? 42 : curW.heatPerShot ?? 25);
-              if (aim.heat >= 100) {
-                aim.heat = 100;
-                aim.overheated = true;
-              }
-              aim.beamTickTimer -= dt;
-              if (aim.beamTickTimer <= 0) {
-                aim.beamTickTimer = 0.085;
-                const sa = gun.sight;
-                const wp = screenToWorld(sa.x, sa.y, getViewport(), getHitCam(c));
-                const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, false, true);
-                vfx.spawnSparks(wp.x, wp.y, 4, '#ffbc73');
-                emitFeedback(
-                  c,
-                  c.fireWeapon(
-                    curW,
-                    q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y })),
-                    { damageMult: alternateDown ? 1.6 : 1, apOverride: alternateDown },
-                  ),
-                  wp.x,
-                  wp.y,
-                );
-                uiTick.value++;
-                checkCombatEnd(c);
-              }
-            }
-            if (curW.id === 'frost_prism' && weaponRaised(c) && mouseDown && aim.mana > 3) {
-              aim.beamActive = true;
-              aim.mana = Math.max(0, aim.mana - dt * 14);
-              aim.beamTickTimer -= dt;
-              if (aim.beamTickTimer <= 0) {
-                aim.beamTickTimer = 0.09;
-                const sa = gun.sight;
-                const wp = screenToWorld(sa.x, sa.y, getViewport(), getHitCam(c));
-                const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, false, true);
-                vfx.spawnSparks(wp.x, wp.y, 4, '#98eaff');
-                emitFeedback(
-                  c,
-                  c.fireWeapon(
-                    curW,
-                    q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y })),
-                    { chillAdd: 28 },
-                  ),
-                  wp.x,
-                  wp.y,
-                );
-                uiTick.value++;
-                checkCombatEnd(c);
-              }
-            }
-            if (curW.id === 'astral_wand' && weaponRaised(c) && lockedEnemyUids.length < 6) {
-              lockScanCooldown -= dt;
-              if (lockScanCooldown <= 0) {
-                const sa = gun.sight;
-                const wp = screenToWorld(sa.x, sa.y, getViewport(), getHitCam(c));
-                const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, false, true);
-                if (q.hits[0]) {
-                  lockedEnemyUids.push(q.hits[0].layout.enemy.uid);
-                  lockScanCooldown = 0.16;
-                }
-              }
-            }
+            stepBeamAndLock(c, curW, dt, dt, true);
             if (mouseDown && curW.auto && c.playerAction.fireCooldownMs <= 0 && !c.playerAction.isReloading && !c.playerAction.isSwitching) {
               firePrimary();
             }
-            const impacts = stepProjectiles(vfx.projectiles, dt, (id) => getWorldEnemyCenter(c, id, true));
-            for (const ev of impacts) {
-              const p = ev.projectile;
-              vfx.spawnSparks(ev.x, ev.y, 12, p.type === 'icelance' ? '#98eaff' :
-                p.type === 'missile' ? '#c4b5fd' : p.type === 'flashbang' ? '#fffad5' : '#ffbc73');
-              if (p.type === 'flashbang') emitFeedback(c, [c.triggerFlashbang()], ev.x, ev.y);
-              else if (p.type === 'grenade') emitFeedback(c, c.triggerAoeDamage(p.damage, { labelPrefix: '高爆', color: '#fbbf24' }), ev.x, ev.y);
-              else if (p.type === 'fireball') emitFeedback(c, c.triggerAoeDamage(p.damage, { burn: true, labelPrefix: '烈焰', color: '#fb923c' }), ev.x, ev.y);
-              else if (p.type === 'icelance') {
-                const q = hitTestWorldAll(c, spriteBank, ev.x, ev.y, false, true);
-                emitFeedback(c, c.fireWeapon(c.activeSpecs.frost_prism, q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: ev.x, wy: ev.y })), { damageMult: 4.5, apOverride: true, shatter: true, chillAdd: 40 }), ev.x, ev.y);
-              } else if (p.type === 'missile' && p.targetId) {
-                emitFeedback(c, c.resolveAstralSalvo([p.targetId], p.damage), ev.x, ev.y);
-              }
-              checkCombatEnd(c);
-              uiTick.value++;
-            }
+            advanceProjectiles(c, dt, true);
             if (
           !c.holstered &&
           w.id === 'crossbow' &&
@@ -2233,27 +2136,7 @@ function tickFrame(now: number): void {
       }
       if (weaponRaised(c) && aimStep.firedRailCharge >= 0.25) fireRailgun(c, aimStep.firedRailCharge);
       if (weaponRaised(c) && aimStep.firedMeteorCharge > 0.15 && aim.mana >= 28 && aim.fireCooldown <= 0) {
-        const vp = getViewport();
-        const cam = getCam();
-        const sa = gun.sight;
-        const wp = screenToWorld(sa.x, sa.y, vp, cam);
-        const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
-        aim.mana -= 28;
-        aim.fireCooldown = 60 / w.rpm;
-        applyRecoilImpulse(aim, w, juice);
-        vfx.projectiles.push({
-          type: 'fireball',
-          x: startW.x,
-          y: startW.y,
-          vx: (wp.x - startW.x) / 0.42,
-          vy: (wp.y - startW.y) / 0.42,
-          g: 0,
-          life: 0.42,
-          maxLife: 0.42,
-          damage: 145,
-          radius: 26,
-          aoeRadius: 210,
-        });
+        fireMeteor(c, w);
       }
 
       if (locked && !pauseCaseOpen.value && !waitingForMouse.value) {
@@ -2263,76 +2146,7 @@ function tickFrame(now: number): void {
         checkCombatEnd(c);
       } else if (!pauseCaseOpen.value && !aimStep.frozenByHitstop) {
         const dt = aimStep.dt;
-        aim.beamActive = false;
-
-        if (w.id === 'helios_laser' && weaponRaised(c) && mouseDown && !aim.overheated) {
-          aim.beamActive = true;
-          aim.heat += dt * (alternateDown ? 42 : w.heatPerShot ?? 25);
-          if (aim.heat >= 100) {
-            aim.heat = 100;
-            aim.overheated = true;
-          }
-          aim.beamTickTimer -= dt;
-          if (aim.beamTickTimer <= 0) {
-            aim.beamTickTimer = 0.085;
-            const sa = gun.sight;
-            const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
-            const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, false, noSway);
-            vfx.spawnSparks(wp.x, wp.y, 4, '#ffbc73');
-            emitFeedback(
-              c,
-              c.fireWeapon(
-                w,
-                q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y })),
-                { damageMult: alternateDown ? 1.6 : 1, apOverride: alternateDown },
-              ),
-              wp.x,
-              wp.y,
-            );
-            uiTick.value++;
-            checkCombatEnd(c);
-          }
-        }
-
-        if (w.id === 'frost_prism' && weaponRaised(c) && mouseDown && aim.mana > 3) {
-          aim.beamActive = true;
-          aim.mana = Math.max(0, aim.mana - dt * 14);
-          aim.beamTickTimer -= dt;
-          if (aim.beamTickTimer <= 0) {
-            aim.beamTickTimer = 0.09;
-            const sa = gun.sight;
-            const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
-            const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, false, noSway);
-            vfx.spawnSparks(wp.x, wp.y, 4, '#98eaff');
-            emitFeedback(
-              c,
-              c.fireWeapon(
-                w,
-                q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: wp.x, wy: wp.y })),
-                { chillAdd: 28 },
-              ),
-              wp.x,
-              wp.y,
-            );
-            uiTick.value++;
-            checkCombatEnd(c);
-          }
-        }
-
-        if (w.id === 'astral_wand' && weaponRaised(c)) {
-          if (lockedEnemyUids.length < 6) {
-            lockScanCooldown -= rawDt;
-            if (lockScanCooldown <= 0) {
-              const sa = gun.sight;
-              const wp = screenToWorld(sa.x, sa.y, getViewport(), getCam());
-              const q = hitTestWorldAll(c, spriteBank, wp.x, wp.y, false, noSway);
-              if (q.hits[0]) {
-                lockedEnemyUids.push(q.hits[0].layout.enemy.uid);
-                lockScanCooldown = 0.16;
-              }
-            }
-          }
-        }
+        stepBeamAndLock(c, w, dt, rawDt, noSway);
 
         if (mouseDown && w.auto && aim.fireCooldown <= 0 && !aim.reloading) {
           firePrimary();
@@ -2340,35 +2154,7 @@ function tickFrame(now: number): void {
             aim.fireCooldown = Math.max(0, aim.fireCooldown - (dt - cooldown));
         }
 
-        const impacts = stepProjectiles(vfx.projectiles, dt, (id) => getWorldEnemyCenter(c, id, noSway));
-        for (const ev of impacts) {
-          const p = ev.projectile;
-          vfx.spawnSparks(ev.x, ev.y, 12, p.type === 'icelance' ? '#98eaff' :
-            p.type === 'missile' ? '#c4b5fd' : p.type === 'flashbang' ? '#fffad5' : '#ffbc73');
-          if (p.type === 'flashbang') {
-            emitFeedback(c, [c.triggerFlashbang()], ev.x, ev.y);
-          } else if (p.type === 'grenade') {
-            emitFeedback(c, c.triggerAoeDamage(p.damage, { labelPrefix: '高爆', color: '#fbbf24' }), ev.x, ev.y);
-          } else if (p.type === 'fireball') {
-            emitFeedback(c, c.triggerAoeDamage(p.damage, { burn: true, labelPrefix: '烈焰', color: '#fb923c' }), ev.x, ev.y);
-          } else if (p.type === 'icelance') {
-            const q = hitTestWorldAll(c, spriteBank, ev.x, ev.y, false, noSway);
-            emitFeedback(
-              c,
-              c.fireWeapon(
-                c.activeSpecs.frost_prism,
-                q.hits.map((h) => ({ enemyUid: h.layout.enemy.uid, part: h.part, lx: h.lx, ly: h.ly, wx: ev.x, wy: ev.y })),
-                { damageMult: 4.5, apOverride: true, shatter: true, chillAdd: 40 },
-              ),
-              ev.x,
-              ev.y,
-            );
-          } else if (p.type === 'missile' && p.targetId) {
-            emitFeedback(c, c.resolveAstralSalvo([p.targetId], p.damage), ev.x, ev.y);
-          }
-          checkCombatEnd(c);
-          uiTick.value++;
-        }
+        advanceProjectiles(c, dt, noSway);
 
         if (
           !c.holstered &&
@@ -2816,19 +2602,7 @@ function onMouseDown(e: MouseEvent): void {
     const startW = screenToWorld(lastMuzzle.x, lastMuzzle.y, vp, cam);
     const dot = gun.sight;
     const wp = screenToWorld(dot.x, dot.y, vp, cam);
-    vfx.projectiles.push({
-      type: 'icelance',
-      x: startW.x,
-      y: startW.y,
-      vx: (wp.x - startW.x) / 0.2,
-      vy: (wp.y - startW.y) / 0.2,
-      g: 0,
-      life: 0.2,
-      maxLife: 0.2,
-      damage: 55,
-      radius: 6,
-      aoeRadius: 0,
-    });
+    vfx.projectiles.push(launchProjectile(startW, wp, { type: 'icelance' }));
     return;
   }
   alternateDown = e.shiftKey && c.activeWeapon.id === 'helios_laser';
