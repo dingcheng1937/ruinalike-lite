@@ -14,7 +14,10 @@ import { portrait } from './portrait';
 import './briefing.css';
 import modelUrl from './night-shift.glb?url';
 
-export { nightHud } from './status';
+import { nightHud as statusHud } from './status';
+import { withReview } from './review';
+export { default as NightReview } from './NightReview.vue';
+export const nightHud = (blind: boolean) => withReview(statusHud(blind));
 
 export type Nodes = (name: string) => T.Object3D;
 

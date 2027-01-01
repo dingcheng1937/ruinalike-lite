@@ -62,7 +62,7 @@ async function preload() {
   const [art, visorHands] = await Promise.all([loadSectorArt(), night ? undefined : loadPairedHands()]);
   const spatial = import.meta.env.DEV && night ? await import('./duel3d/night') : undefined;
   const duelScene = await spatial?.loadNightShift(() => { failed.value = true; }, url => { poster.value = url; });
-  return { ...art, visorHands, duelScene, hud: spatial?.nightHud ?? createAnatomyHud };
+  return { ...art, visorHands, duelScene, hud: spatial?.nightHud ?? createAnatomyHud, review: spatial?.NightReview };
 }
 const scene = shallowRef<Awaited<ReturnType<typeof preload>>>();
 const failed = ref(false);
@@ -176,6 +176,8 @@ onUnmounted(() => {
           <small v-if="reading">WASD 移动　·　Q 回正　·　T 重试同一轮　·　Esc 暂停核对</small>
           <small v-else>WASD 移动　·　Q 回正　·　T 重开　·　Esc 释放鼠标</small>
         </section>
+        <component :is="scene.review" v-if="scene?.review && (result || (mode === 'lost' && !hidden))"
+          :combat="combat" />
       </div>
     </template>
   </SpectrumRunView>

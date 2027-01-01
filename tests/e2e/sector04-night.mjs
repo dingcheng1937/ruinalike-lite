@@ -58,7 +58,7 @@ export async function checkNightShift(browser, url, dir) {
     assert.equal(s.duelScene.paired.pose, 'aim');
     return s.combat;
   };
-  const opening = async (number, part, hp) => {
+  const opening = async (number, part, hp, mag = 0) => {
     await key('t');
     await ads();
     await step(4050, 50);
@@ -70,9 +70,52 @@ export async function checkNightShift(browser, url, dir) {
     await step(220);
     const c = await combat();
     assert.equal(c.enemies[0].recentHitPart, part);
-    assert.deepEqual([c.ammo.mag, c.ammo.reserve, c.stats.shotsFired, c.enemies[0].hp], [0, 6, 1, hp]);
+    assert.deepEqual([c.ammo.mag, c.ammo.reserve, c.stats.shotsFired, c.enemies[0].hp], [mag, 6, 1, hp]);
     return c;
   };
+  const review = page.getByTestId('night-review');
+  // Reproduce the same perfect-timing strategy on all rigs. This reads
+  // windows from the debug snapshot and cannot measure human reaction time.
+  async function counter(focus) {
+    let guarded = false, crouched = false, focusing = false;
+    for (let i = 0; i < 600; i++) {
+      const c = await combat(), e = c.enemies[0];
+      if (c.outcome || !e) break;
+      const slow = focus && !!e.chargeMs && !e.attack?.isGrab;
+      if (slow !== focusing) {
+        if (slow) await page.keyboard.down('x');
+        else await page.keyboard.up('x');
+        focusing = slow;
+      }
+      if (c.kickReady) {
+        await key('f');
+        await step(560, 40);
+        continue;
+      }
+      if (e.parryWindow && !guarded) {
+        await hold('Space', 30);
+        guarded = true;
+        continue;
+      }
+      if (!e.chargeMs) guarded = false;
+      const evade = !!e.attack?.isGrab;
+      if (crouched !== evade) {
+        if (evade) await page.keyboard.down('e');
+        else await page.keyboard.up('e');
+        crouched = evade;
+      }
+      await step(e.chargeMs ? 50 : 200, 50);
+    }
+    if (crouched) await page.keyboard.up('e');
+    if (focusing) await page.keyboard.up('x');
+    await step(1400, 50);
+    const c = await combat();
+    assert.equal(c.outcome, 'victory');
+    await review.waitFor();
+    assert.match(await review.innerText(), /精防/);
+    assert.match(await review.innerText(), /追踢命中/);
+    return c;
+  }
   try {
     await page.goto(url + '?drill=sector04&foe=duel&hud=split&duel3d=p0');
     await ready();
@@ -185,6 +228,7 @@ export async function checkNightShift(browser, url, dir) {
     await release();
     const answer = page.getByTestId('read-answer');
     await answer.locator('summary').click();
+    assert.equal(await review.count(), 0);
     assert.match(await answer.innerText(), blind.kickReady ? /伤腿斧手/ : /满韧斧手/);
     await page.getByTestId('read-next').click();
     await ready();
@@ -237,6 +281,11 @@ export async function checkNightShift(browser, url, dir) {
     await step(1400, 50);
     await page.getByTestId('anatomy-result').waitFor();
     assert.equal((await combat()).outcome, 'victory');
+    const recap = await review.innerText();
+    for (const label of ['首枪 · 腿', '追踢命中', '补刀命中', '开始换弹', '换弹完成']) {
+      assert.ok(recap.includes(label), recap);
+    }
+    await capture('review');
     assert.deepEqual(await saved(), [null, null, save]);
     await lockMouse(page);
     await step(50);
@@ -244,6 +293,8 @@ export async function checkNightShift(browser, url, dir) {
     assert.deepEqual([fresh.combat.hp, fresh.combat.knife, fresh.combat.ammo.mag, fresh.duelScene.paired.flash],
       [100, 60, 1, 0]);
     await release();
+    await review.waitFor();
+    assert.equal(await review.getByTestId('night-event').count(), 1);
     await page.getByRole('button', { name: '调整配装' }).click();
     await page.getByTestId('rig-disrupt_core').click();
     await page.reload();
@@ -254,6 +305,29 @@ export async function checkNightShift(browser, url, dir) {
     const params = new URL(page.url()).searchParams;
     for (const k of ['drill', 'foe', 'duel3d', 'stance', 'rig']) assert.equal(params.has(k), false, k);
     assert.equal(JSON.parse((await saved())[2]).supplyPoints, 222);
+    for (const rig of ['bare', 'stagger_muzzle', 'disrupt_core']) {
+      await enter('&rig=' + rig);
+      if (rig === 'disrupt_core') {
+        const hand = await opening('2', 'hand', 226, 2);
+        assert.equal(hand.stats.interrupts, 1);
+        await release();
+        assert.match(await review.innerText(), /返弹 \+2/);
+        await lockMouse(page);
+      } else {
+        const knee = await opening('4', 'legs', rig === 'bare' ? 237 : 236);
+        assert.equal(knee.enemies[0].stance, rig === 'bare' ? 16 : 2);
+        assert.equal(knee.kickReady, false);
+      }
+      await key('t');
+      const result = await counter(true);
+      assert.deepEqual([result.hp, result.knife, result.ammo.mag, result.ammo.reserve,
+        result.stats.shotsFired, result.stats.parries], [100, 50, 1, 6, 0, 5]);
+    }
+    await enter('&focus=0');
+    const realtime = await counter(false);
+    assert.deepEqual([realtime.hp, realtime.knife, realtime.stats.parries], [100, 50, 5]);
+    assert.match(await review.innerText(), /全程常速/);
+    await capture('counter');
     // Check a different aspect ratio with no focus assist. Each shot
     // must follow actual mouse motion rather than the last focus selection.
     await page.setViewportSize({ width: 1024, height: 768 });
