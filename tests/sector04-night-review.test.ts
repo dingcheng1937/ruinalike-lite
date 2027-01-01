@@ -113,3 +113,31 @@ test('夜班复盘 · 同室击落飞斧只算一发子弹，同一 HUD 重开�
   hud.observe!(fresh, miss.events);
   assert.deepEqual(nightReview(fresh).map(e => e.action), ['首枪 · 未命中', '当前']);
 });
+
+test('夜班复盘 · 前排存活时，手部截击与投掷手转近战分别记录，重绘不重复', () => {
+  const { a, hud, step, frame, actions } = setup({ pressure: true });
+  const [front, back] = a.enemies;
+  assert.ok(a.requestReload());
+  step(2200);
+  assert.ok(a.activeAmmo!.mag >= 2);
+  while (!back.chargeMs && a.elapsedMs < 9000) step(10);
+  assert.ok(back.chargeMs > 0);
+  const hitHand = () => {
+    const shot = a.commitUnifiedRangedFire(a.activeWeapon, [{ enemyUid: back.uid, part: 'hand' }],
+      { consumeResource: true, focused: true });
+    assert.ok(shot.fired);
+    hud.observe!(a, shot.events);
+    frame();
+  };
+  hitHand();
+  assert.ok(back.spec.ranged);
+  assert.ok(!actions().includes('投掷手转近战'));
+  assert.equal(back.chargeMs, 0);
+  assert.equal(nightReview(a).find(row => row.action === '首枪 · 持械手')?.detail, back.spec.name + ' · 打断');
+  step(600);
+  hitHand();
+  const transition = a.elapsedMs;
+  assert.ok(!back.spec.ranged && front.hp === front.spec.maxHp);
+  step(450);
+  assert.deepEqual(nightReview(a).filter(row => row.action === '投掷手转近战').map(row => row.ms), [transition]);
+});

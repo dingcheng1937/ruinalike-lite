@@ -2,16 +2,78 @@ import type { VisorHudRenderer } from '../../../../../packages/modules/depth-com
 import { createAnatomyHud } from '../../anatomy-hud';
 import { SectorFeedback } from '../../hud-state';
 
-// The gun/knife HUD and focus bracket are unchanged. Only this single-opponent
-// variant gets a second health strip. Read actual post-settlement losses.
+type Arena = Parameters<VisorHudRenderer>[1]['engine'];
+type Enemy = Arena['enemies'][number];
+type Strip = { uid: string; hp: number; lost: number; at: number; mode: 'down' | 'melee' | 'ranged' };
+
+function healthStrip(c: CanvasRenderingContext2D, e: Enemy, row: Strip, time: number, dual: boolean, focused: boolean) {
+  const hp = Math.max(0, Math.ceil(e.hp));
+  if (row.hp !== hp) {
+    row.lost = row.hp - hp;
+    row.hp = hp;
+    row.at = time;
+  }
+  const age = time - row.at;
+  if (age >= 740) row.lost = 0;
+  const active = row.lost > 0;
+  row.mode = hp <= 0 ? 'down' : e.spec.ranged ? 'ranged' : 'melee';
+  const g = c.createLinearGradient(-290, 0, 0, 0);
+  g.addColorStop(0, '#0a102000'); g.addColorStop(.32, '#030b14c9'); g.addColorStop(1,'#030b14fa');
+  c.fillStyle = g;
+  c.fillRect(-290, -8, 298, 49);
+  c.shadowBlur = 3;
+  c.shadowColor = '#010408';
+  c.textBaseline = 'middle';
+  c.textAlign = 'right';
+  c.font = '900 17px "Microsoft YaHei", sans-serif';
+  c.fillStyle = focused ? '#a5fff0' : '#fff4d9';
+  c.fillText(e.spec.name, dual ? -168 : -151, 10);
+  if (dual) {
+    c.font = 'bold 15px "Microsoft YaHei", sans-serif';
+    c.fillStyle = row.mode === 'down' ? '#99aaba' : row.mode === 'ranged' ? '#a9efff' : '#ffc980';
+    c.fillText(row.mode === 'down' ? '已击败' : row.mode === 'ranged' ? '投掷' :
+      e.spec.id === 'thrower' ? '转近战' : '近战', -109, 10);
+    if (active) {
+      c.fillStyle = '#ffd580';
+      c.font = 'italic 900 20px Arial, sans-serif';
+      c.fillText('−' + row.lost, -231, 9);
+    }
+  }
+  c.font = 'italic 900 21px Arial, sans-serif';
+  c.fillStyle = active ? '#ffad4f' : '#f2f7f1';
+  c.fillText(String(hp), -59, 9);
+  c.font = 'italic bold 16px Arial, sans-serif';
+  c.fillStyle = '#a8bfca';
+  c.fillText('/  ' + e.spec.maxHp, -7, 11);
+  c.shadowBlur = 0;
+  c.transform(1, 0, -.27, 1, 0, 0);
+  const bar = dual ? 217 : 202, ratio = hp / e.spec.maxHp;
+  c.fillStyle = '#354453';
+  c.fillRect(-bar, 27, bar, 7);
+  if (active) {
+    c.fillStyle = '#ffdec3';
+    c.fillRect(-bar, 27, bar * (ratio + row.lost / e.spec.maxHp * Math.min(1, (740 - age) / 410)), 7);
+  }
+  c.fillStyle = '#ff5937';
+  c.fillRect(-bar, 27, bar * ratio, 7);
+  c.fillStyle = '#07141d';
+  for (let i = 1; i < 10; i++) c.fillRect(-bar * i / 10, 27, 2, 7);
+}
+
 export function nightHud(blind: boolean): VisorHudRenderer {
   const draw = createAnatomyHud(blind);
   if (blind) return draw;
   const feedback = new SectorFeedback();
-  let last: { engine: Parameters<VisorHudRenderer>[1]['engine']; hp: number; lost: number; at: number } | undefined;
+  let owner: Arena | undefined;
+  let strips: Strip[] = [];
   const render: VisorHudRenderer = (c, f) => {
-    const a = f.engine, e = a.enemies[0];
-    if (!e) return draw(c, f);
+    const a = f.engine, dual = a.enemies.length > 1;
+    if (!a.enemies.length) return draw(c, f);
+    // The order on screen never changes with depth or the current focus.
+    if (owner !== a) {
+      owner = a;
+      strips = a.enemies.map(e => ({ uid: e.uid, hp: e.spec.maxHp, lost: 0, at: -Infinity, mode: 'melee' }));
+    }
     const u = Math.min(f.width / 1040, f.height / 720), w = f.width / u, h = f.height / u;
     c.save();
     c.scale(u, u);
@@ -31,52 +93,27 @@ export function nightHud(blind: boolean): VisorHudRenderer {
       for (let i = 0; i < 3; i++) c.fillRect(15, h - 99 + i * 7, 6, 4);
       c.restore();
     }
-    if (last?.engine !== a) last = { engine: a, hp: e.spec.maxHp, lost: 0, at: -Infinity };
-    if (last.hp !== e.hp) {
-      last.lost = last.hp - Math.max(0, e.hp);
-      last.hp = e.hp;
-      last.at = a.elapsedMs;
-    }
-    const age = a.elapsedMs - last.at;
-    const active = age < 740 && last.lost > 0;
-    const hp = Math.max(0, Math.ceil(e.hp));
     c.translate(w - 33, 27);
-    const g = c.createLinearGradient(-290, 0, 0, 0);
-    g.addColorStop(0, '#0a102000'); g.addColorStop(.32, '#030b14c9'); g.addColorStop(1,'#030b14fa');
-    c.fillStyle = g;
-    c.fillRect(-290, -8, 298, 49);
-    c.shadowBlur = 3;
-    c.shadowColor = '#010408';
-    c.textBaseline = 'middle';
-    c.textAlign = 'right';
-    c.font = '900 17px "Microsoft YaHei", sans-serif';
-    c.fillStyle = '#fff4d9';
-    c.fillText(e.spec.name, -151, 10);
-    c.font = 'italic 900 21px Arial, sans-serif';
-    c.fillStyle = active ? '#ffad4f' : '#f2f7f1';
-    c.fillText(String(hp), -59, 9);
-    c.font = 'italic bold 16px Arial, sans-serif';
-    c.fillStyle = '#a8bfca';
-    c.fillText('/  ' + e.spec.maxHp, -7, 11);
-    c.shadowBlur = 0;
-    c.transform(1, 0, -.27, 1, 0, 0);
-    const bar = 202, ratio = hp / e.spec.maxHp;
-    c.fillStyle = '#354453';
-    c.fillRect(-bar, 27, bar, 7);
-    if (active) {
-      c.fillStyle = '#ffdec3';
-      c.fillRect(-bar, 27, bar * (ratio + last.lost / e.spec.maxHp * Math.min(1, (740 - age) / 410)), 7);
+    for (const row of strips) {
+      const enemy = a.enemies.find(e => e.uid === row.uid);
+      if (!enemy) continue;
+      c.save();
+      healthStrip(c, enemy, row, a.elapsedMs, dual, dual && f.focusTarget?.uid === row.uid);
+      c.restore();
+      c.translate(0, 54);
     }
-    c.fillStyle = '#ff5937';
-    c.fillRect(-bar, 27, bar * ratio, 7);
-    c.fillStyle = '#07141d';
-    for (let i = 1; i < 10; i++) c.fillRect(-bar * i / 10, 27, 2, 7);
     const cue = feedback.current(a);
-    if (active || cue) {
+    const loss = !dual && strips[0].lost > 0 ? '−' + strips[0].lost : '';
+    if (loss || cue) {
+      c.translate(0, -54);
+      c.transform(1, 0, -.27, 1, 0, 0);
+      c.shadowColor = '#010408';
       c.shadowBlur = 5;
+      c.textBaseline = 'middle';
+      c.textAlign = 'right';
       c.font = '900 20px "Microsoft YaHei", sans-serif';
-      c.fillStyle = active ? '#ffd580' : cue?.tone === 'cold' ? '#8affff' : '#fff1d8';
-      c.fillText(active ? '−' + last.lost : cue!.label, 0, 60);
+      c.fillStyle = loss ? '#ffd580' : cue?.tone === 'cold' ? '#8affff' : '#fff1d8';
+      c.fillText(loss || cue!.label, 0, 60);
     }
     c.restore();
     draw(c, f);
@@ -96,6 +133,8 @@ export function nightHud(blind: boolean): VisorHudRenderer {
   render.integratedSight = draw.integratedSight;
   render.directionalImpact = draw.directionalImpact;
   render.observe = (a, events) => feedback.observe(a, events);
-  render.snapshot = draw.snapshot;
+  render.snapshot = () => strips.length < 2 ? draw.snapshot?.() : {
+    ...draw.snapshot?.() as object, opponents: strips.map(({ uid, hp, lost, mode }) => ({ uid, hp, lost, mode })),
+  };
   return render;
 }

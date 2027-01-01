@@ -14,8 +14,9 @@ const guard = new T.Vector3(.164, -.078, -.439);
 const cross = new T.Vector3(-.9, .368, -.24).normalize();
 
 export function operatorRig(node: Nodes, arms: T.Scene, camera: T.PerspectiveCamera,
-  eye: T.PerspectiveCamera, foe: ReturnType<typeof axeman>) {
+  eye: T.PerspectiveCamera, foe: ReturnType<typeof axeman>, second?: ReturnType<typeof axeman>) {
   const settleFoe = followThrough(foe);
+  const settleSecond = second && followThrough(second);
   const root = node('Operator');
   root.position.set(0, 0, 0);
   arms.add(root);
@@ -32,6 +33,10 @@ export function operatorRig(node: Nodes, arms: T.Scene, camera: T.PerspectiveCam
   let owner: Frame['engine'] | undefined, shots = 0, fired = -Infinity;
   let flash = 0, blocking = false, pose = 'ready', bladeWeight = 0;
   const tip = new T.Vector3(.018, .36, 0);
+  const toe = new T.Vector3(0, -.035, -.184);
+  const contact = new T.Vector3(), aimed = new T.Vector3();
+  const identity = new T.Quaternion();
+  let keepView: Frame['engine']['interaction'], contactUid: string | undefined;
 
   function sleeve(index: number, hand: T.Object3D) {
     const sign = index ? 1 : -1, cuff = sleeves[index];
@@ -81,7 +86,9 @@ export function operatorRig(node: Nodes, arms: T.Scene, camera: T.PerspectiveCam
       (1 - smooth((action.ms - strike) / (action.duration - strike))) : 0;
     const kick = action?.kind === 'kick' || (action?.kind === 'finish' && action.finish?.kind === 'stomp');
     const finish = close && !kick;
-    settleFoe(action, strike);
+    const onSecond = second && action && action.foe === a.enemies[1];
+    settleFoe(onSecond ? undefined : action, strike);
+    settleSecond?.(onSecond ? action : undefined, strike);
     root.visible = m.kind !== 'hidden' || close;
     knife.visible = finish || (!!a.knife && a.hands?.right !== 'empty' && a.hands?.right !== 'magazine');
     pose = action?.kind ?? (blocking ? 'guard' : reload ? 'reload' : stab || held ? 'stab' :
@@ -128,31 +135,51 @@ export function operatorRig(node: Nodes, arms: T.Scene, camera: T.PerspectiveCam
       right.position.lerp(v, bladeWeight);
       right.quaternion.slerp(rotation, bladeWeight);
     }
-    sleeve(1, right);
     boot.visible = kick && drive > 0;
     boot.position.set(.24 - drive * .17, -.54 + .456 * drive, -.278 - .474 * drive);
     boot.rotation.set(-.39 + .94 * drive, -.15, .15);
 
-    // Only cinematic actions can follow a falling opponent. Never change look input.
+    // An incoming axe is projected by the combat camera. Keep that camera
+    // throughout the exchange, even when the axe lands before recovery.
+    contact.set(0, 0, 0);
+    contactUid = close ? action.foe.uid : undefined;
     if (close) {
-      const target = kick ? foe.body : foe.head;
+      const actor = onSecond ? second : foe;
+      const target = kick ? actor.body : actor.head;
       target.localToWorld(v.set(0, kick ? .3 : .08, 0));
-      const start = rotation.copy(camera.quaternion);
-      camera.lookAt(v);
-      camera.quaternion.slerp(start, 1 - smooth(Math.min(action.ms / 160, (action.duration - action.ms) / 190)));
-      camera.updateMatrixWorld();
-    }
+      if (second && (a.incomingAxes.length || a.enemies.some(e => e.spec.ranged && e.chargeMs))) keepView = action;
+      if (keepView !== action) {
+        const start = rotation.copy(camera.quaternion);
+        camera.lookAt(v);
+        camera.quaternion.slerp(start, 1 - smooth(Math.min(action.ms / 160, (action.duration - action.ms) / 190)));
+        camera.updateMatrixWorld();
+      }
+      if (second) {
+        // Rotate the viewmodel about the eye, retaining its reach. At the
+        // contact tick the boot or blade tip and the actor share a ray.
+        contact.copy(v).project(camera);
+        const limb = kick ? boot : right;
+        axis.copy(kick ? toe : tip).applyQuaternion(limb.quaternion).add(limb.position).normalize();
+        aimed.set(contact.x, contact.y, 0).unproject(eye).normalize();
+        rotation.setFromUnitVectors(axis, aimed).slerp(identity, 1 - drive);
+        limb.position.applyQuaternion(rotation);
+        limb.quaternion.premultiply(rotation);
+      }
+    } else keepView = undefined;
+    sleeve(1, right);
   };
 
   function effects(c: CanvasRenderingContext2D, f: Frame) {
     const k = f.height / 720;
-    const a = f.engine, e = a.enemies[0];
-    // Stabs meet the centre ray. During a kick or a finisher the directed
-    // camera puts the contact there too. Never flare on a miss or windup.
-    if (!f.reducedMotion) {
+    const a = f.engine;
+    const e = a.interaction?.foe ?? a.enemies.find(enemy => f.reactions?.get(enemy.uid)?.strikeMs);
+    if (e && !f.reducedMotion) {
       const stroke = contactStroke(f.reactions?.get(e.uid), a.interaction ?? undefined, e.hitFlash);
-      if (stroke) drawContactInk(c, stroke.kind, stroke.life, f.width / 2, f.height / 2,
-        k * (stroke.kind === 'strike' ? 67 : 143));
+      if (stroke) {
+        contactUid = e.uid;
+        drawContactInk(c, stroke.kind, stroke.life, (1 + contact.x) * f.width / 2, (1 - contact.y) * f.height / 2,
+          k * (stroke.kind === 'strike' ? 67 : 143));
+      }
     }
     if (flash <= 0) return;
     c.save();
@@ -183,6 +210,7 @@ export function operatorRig(node: Nodes, arms: T.Scene, camera: T.PerspectiveCam
   return {
     guardLine, animate, effects, muzzle: () => muzzle, get blocking() { return blocking; },
     snapshot: () => ({ pose, flash, blocking, bladeWeight, muzzle: { ...muzzle },
+      ...(second && { contactUid, contact: contact.toArray(), toe: v.copy(toe).applyQuaternion(boot.quaternion).add(boot.position).project(eye).toArray() }),
       tip: v.copy(tip).applyQuaternion(right.quaternion).add(right.position).project(eye).toArray(),
       gun: pistol.position.toArray(), knife: knife.visible }),
   };

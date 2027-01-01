@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { checkNightShift } from './sector04-night.mjs';
+import { checkNightPair } from './sector04-night-pair.mjs';
 import { aimAt, fireMouse, lockMouse, turnMouse } from './corridor-controls.mjs';
 
 export async function checkDuel3d(noGL, url, runDir) {
@@ -21,6 +22,11 @@ export async function checkDuel3d(noGL, url, runDir) {
     await fallback.getByText('返回原版枪刀').click();
     await fallback.getByTestId('capture-mouse').waitFor();
     assert.equal(fallback.url(), anatomy);
+    await fallback.goto(anatomy + '&duel3d=ps2-pair&rig=disrupt_core');
+    await fallback.getByText('返回原版枪刀').click();
+    await fallback.getByTestId('capture-mouse').waitFor();
+    assert.equal(fallback.url(), anatomy + '&pressure=1&rig=disrupt_core');
+    assert.equal(await fallback.getByTestId('pressure').getAttribute('aria-pressed'), 'true');
   } finally {
     await fallback.close();
   }
@@ -197,6 +203,7 @@ export async function checkDuel3d(noGL, url, runDir) {
     assert.deepEqual(errors, []);
     await page.close();
     await checkNightShift(browser, url, runDir);
+    await checkNightPair(browser, url, runDir);
   } finally {
     await browser.close();
   }

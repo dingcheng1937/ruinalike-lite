@@ -15,8 +15,8 @@ const model = await new Promise<GLTF>((resolve, reject) =>
   loader.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '', resolve, reject));
 const point = (node: Object3D) => node.getWorldPosition(new Vector3());
 
-function opening(weakened: boolean, part: 'hand' | 'legs') {
-  const { wave, room, loadout, firstWeapon, magazines } = anatomyEncounter({ ...defaultTrial, weakened });
+function encounter(weakened: boolean, pressure = false) {
+  const { wave, room, loadout, firstWeapon, magazines } = anatomyEncounter({ ...defaultTrial, weakened, pressure });
   const run = new FpsRunController(42);
   run.board.placed = [];
   run.board.tray = [];
@@ -29,6 +29,11 @@ function opening(weakened: boolean, part: 'hand' | 'legs') {
   const c = run.startCombat('action-drill', room, magazines);
   c.setRpgCombatMode(true);
   c.selectSlot(c.slots.findIndex(slot => slot.key === firstWeapon));
+  return c;
+}
+
+function opening(weakened: boolean, part: 'hand' | 'legs') {
+  const c = encounter(weakened);
   const e = c.enemies[0];
   while (e.chargeMs < 260 && c.elapsedMs < 9000) c.advanceFrame(10);
   assert.ok(e.chargeMs >= 260);
@@ -37,13 +42,13 @@ function opening(weakened: boolean, part: 'hand' | 'legs') {
   return c;
 }
 
-function sample(c: ReturnType<typeof opening>, yaw: number) {
+function sample(c: ReturnType<typeof opening>, yaw: number, slot = 0) {
   const root = model.scene.getObjectByName('Breaker')!.clone();
   root.rotation.y = yaw;
   root.updateMatrixWorld(true);
   const node = (name: string) => root.getObjectByName(name)!;
   const hips = node('Pelvis'), body = node('Thorax');
-  hips.position.y = c.enemies[0].downMs ? .65 : .75;
+  hips.position.y = c.enemies[slot].downMs ? .65 : .75;
   const legs = ['R', 'L'].map((s, i) => {
     const side = i ? 1 : -1;
     const thigh = node('Trouser_' + s), shin = node('Greave_' + s), ankle = node('Lug_' + s);
@@ -55,7 +60,7 @@ function sample(c: ReturnType<typeof opening>, yaw: number) {
   const arm = (s: string) => ({ upper: node('Bicep_' + s), elbow: node('Gauntlet_' + s), glove: node('Fist_' + s) });
   const rig = { root, hips, body, head: node('Mask'), legs, right: arm('R'), left: arm('L'), axe: { a: node('Fireaxe') } };
   const before = { lean: body.rotation.x, hip: hips.position.y };
-  rescueStance(rig, () => {})(c, false);
+  rescueStance(rig, () => {}, slot)(c, false);
   return { ...rig, before };
 }
 
@@ -71,6 +76,32 @@ test('S10 · 满韧击膝时屈膝而不收肩，双脚保持落点。打手打�
       assert.ok(body.rotation.x > before.lean);
     } else assert.equal(hips.position.y, before.hip);
     for (const { ankle, target } of legs) assert.ok(point(ankle).distanceTo(target) < 1e-5);
+  }
+});
+
+test('S11 · 后排举斧高过肩，离手后手斧隐藏，前排仍持斧，转近战恢复', () => {
+  const c = encounter(false, true);
+  const back = c.enemies[1];
+  const view = () => sample(c, .54, 1);
+  while (back.chargeMs < 750 && c.elapsedMs < 9000) c.advanceFrame(10);
+  assert.equal(back.tacticalAttack?.windupKind, 'axe');
+  const cocked = view();
+  assert.ok(cocked.axe.a.visible);
+  assert.ok(point(cocked.right.glove).y > point(cocked.right.upper).y + .32);
+  assert.ok(cocked.root.worldToLocal(point(cocked.right.glove)).z < 0);
+  while (!c.incomingAxes.length && c.elapsedMs < 11000) c.advanceFrame(10);
+  assert.equal(c.incomingAxes[0]?.enemyUid, back.uid);
+  const released = view();
+  assert.ok(released.root.worldToLocal(point(released.right.glove)).z > .42);
+  assert.equal(released.axe.a.visible, false);
+  assert.equal(sample(c, .54).axe.a.visible, true);
+  // Two separate impacts disable subsequent throws, never the one in flight.
+  for (let i = 1; i <= 2; i++) {
+    c.fireWeapon(c.activeWeapon, [{ enemyUid: back.uid, part: 'hand' }], { consumeResource: false });
+    assert.equal(back.limbHits?.hand, i);
+    assert.equal(back.spec.ranged, i < 2);
+    assert.equal(view().axe.a.visible, i === 2);
+    assert.equal(c.incomingAxes[0]?.enemyUid, back.uid);
   }
 });
 

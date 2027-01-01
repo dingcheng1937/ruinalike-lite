@@ -59,16 +59,40 @@ function opponent(node: Nodes, scene: T.Scene) {
   });
 }
 
-export async function loadNightShift(lost: () => void, poster: (url: string) => void): Promise<DuelScene> {
-  const { scene: asset } = await new GLTFLoader().loadAsync(modelUrl);
+function lookup(asset: T.Object3D): Nodes {
   // Mount by pivot, never by array index. Fail closed on an incomplete re-export.
   const parts = new Map<string, T.Object3D>();
   asset.traverse(o => parts.set(o.name, o));
-  const node: Nodes = name => {
+  return name => {
     const found = parts.get(name);
     if (!found) throw new Error('Night Shift GLB missing ' + name);
     return found;
   };
+}
+
+// Clone the articulated pivots before adding lights and contact effects. Share
+// geometry and the atlas, but give the thrower a cool jacket and helmet.
+function secondRig(root: T.Object3D) {
+  const copy = root.clone();
+  const paint = new Map<T.MeshPhongMaterial, T.MeshPhongMaterial>();
+  copy.traverse(o => {
+    if (!(o instanceof T.Mesh) || !(o.material instanceof T.MeshPhongMaterial)) return;
+    const original = o.material;
+    if (!paint.has(original)) {
+      const cool = original.clone();
+      cool.onBeforeCompile = original.onBeforeCompile;
+      cool.color.setRGB(.38, 1.14, 1.46);
+      cool.emissive.setRGB(.002, .038, .055);
+      paint.set(original, cool);
+    }
+    o.material = paint.get(original);
+  });
+  return lookup(copy);
+}
+
+export async function loadNightShift(lost: () => void, poster: (url: string) => void, pair = false): Promise<DuelScene> {
+  const { scene: asset } = await new GLTFLoader().loadAsync(modelUrl);
+  const node = lookup(asset);
   return createStage(lost, true, (scene, arms, camera, firstPerson, renderer) => {
     const room = lighting(renderer, asset, scene, arms);
     scene.add(node('Freight'), camera);
@@ -78,13 +102,19 @@ export async function loadNightShift(lost: () => void, poster: (url: string) => 
       scene.add(crate);
       return { b, crate };
     });
+    const partner = pair && secondRig(node('Breaker'));
     const foe = opponent(node, scene);
     poster(portrait(scene, renderer, foe));
-    const operator = operatorRig(node, arms, camera, firstPerson, foe);
-    const exchange = bindEngagement(foe, camera, operator, () => node('Blade').visible, .012);
-    exchange.stance = rescueStance(foe, exchange.stance);
+    const second = partner ? opponent(partner, scene) : undefined;
+    const operator = operatorRig(node, arms, camera, firstPerson, foe, second);
+    function bind(rig: typeof foe, slot: number) {
+      const exchange = bindEngagement(rig, camera, operator, () => node('Blade').visible, .012, slot);
+      exchange.stance = rescueStance(rig, exchange.stance, slot);
+      return exchange;
+    }
     return {
-      covers, foe, hands: { pose: f => handMotion(f.engine) }, exchange,
+      covers, foe, hands: { pose: f => handMotion(f.engine) }, exchange: bind(foe, 0),
+      partner: second && { foe: second, exchange: bind(second, 1) },
       depth: () => operator.blocking,
       paired: {
         before(f) { room.update(f); },

@@ -3,6 +3,7 @@ import type { axeman } from '../axeman';
 import type { bindEngagement } from '../engagement';
 import { orientEdge, reach } from '../kinematics.ts';
 import { clamp, smooth } from '../models.ts';
+import { throwingMotion } from './throw.ts';
 
 type Stance = ReturnType<typeof bindEngagement>['stance'];
 
@@ -46,20 +47,23 @@ export function followThrough(foe: ReturnType<typeof axeman>) {
 
 // Keep the weapon outside the chest silhouette. The existing engagement
 // solver takes over as the attack commits, including the real parry contact.
-export function rescueStance(foe: ReturnType<typeof axeman>, step: Stance): Stance {
+export function rescueStance(foe: ReturnType<typeof axeman>, step: Stance, slot = 0): Stance {
   const { left, right, body, head, hips, root, legs, axe } = foe;
   const goal = new Vector3(), pole = new Vector3();
   const world = new Quaternion(), grip = new Quaternion();
   const boots = legs.map(leg => ({ ...leg, at: new Vector3(), facing: new Quaternion() }));
+  const throwing = throwingMotion(foe);
   return (a, reduced, hit) => {
-    const e = a.enemies[0];
+    const e = a.enemies[slot];
     step(a, reduced, hit);
+    axe.a.visible = !e.spec.ranged || !e.hasThrown || !!e.chargeMs ||
+      (!e.contactMs && !e.recoveryMs && !e.restMs && !a.incomingAxes.some(axe => axe.enemyUid === e.uid));
     if (e.hp <= 0 || e.proneMs || e.getupMs) return;
     const recoil = reduced ? .28 : 1;
     const limp = smooth((e.winceMs ?? 0) / 235);
     const stagger = e.downMs ? smooth((2800 - e.downMs) / 216) * smooth(e.downMs / 310) : 0;
-    const carry = e.chargeMs ? 1 - smooth(e.chargeMs / 255) :
-      e.contactMs ? 1 - smooth(e.contactMs / 122) : 1;
+    const carry = e.spec.ranged ? 1 : e.chargeMs ? 1 - smooth(e.chargeMs / 255) :
+      e.contactMs && e.contactSwing?.windupKind !== 'axe' ? 1 - smooth(e.contactMs / 122) : 1;
     const gait = Math.sin(e.walkPhase ?? 0) * (e.walkWeight ?? 0);
     const strain = e.recentHitPart === 'hand' ? limp : 0;
     const flinch = clamp(e.hitFlash) * recoil;
@@ -122,5 +126,6 @@ export function rescueStance(foe: ReturnType<typeof axeman>, step: Stance): Stan
     orientEdge(grip, goal, pole);
     right.glove.getWorldQuaternion(world);
     axe.a.quaternion.slerp(grip.premultiply(root.quaternion).premultiply(world.invert()), carry);
+    if (e.spec.ranged && !e.downMs) throwing(e);
   };
 }

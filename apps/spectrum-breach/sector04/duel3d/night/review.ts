@@ -17,6 +17,7 @@ interface Review {
   shots: number;
   reserveAtReload?: number;
   opening?: string;
+  throwerUid?: string;
   depth: number;
   backing: boolean;
 }
@@ -30,6 +31,7 @@ function sample(a: FpsArenaEngine, events: readonly ArenaEvent[] = []) {
   let review = reviews.get(a);
   if (!review || a.stats.shotsFired < review.shots || a.elapsedMs < (review.rows.at(-1)?.ms ?? 0)) {
     review = { rows: [], shots: 0, depth, backing: false };
+    review.throwerUid = a.enemies.find(e => e.spec.ranged)?.uid;
     reviews.set(a, review);
   }
   const { rows } = review;
@@ -73,6 +75,15 @@ function sample(a: FpsArenaEngine, events: readonly ArenaEvent[] = []) {
     else if (e.kind === 'hurt') record(e.hitSource === 'axe' ? '飞斧命中' : '受击', who);
     else if (e.kind === 'crouch_evade') record('蹲避', who);
     else if (e.kind === 'axe_throw') record('飞斧离手', who);
+  }
+  // Follow the actual change of attack profile, not a local count of hand hits.
+  if (review.throwerUid) {
+    const uid = review.throwerUid;
+    const thrower = a.enemies.find(e => e.uid === uid);
+    if (thrower && !thrower.spec.ranged) {
+      record(thrower.spec.name + '转近战');
+      review.throwerUid = undefined;
+    }
   }
   // The opening ending does not tell us why the player didn't take it.
   const opening = a.kickReady ? '追踢'

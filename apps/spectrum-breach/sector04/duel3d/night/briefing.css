@@ -52,6 +52,8 @@
 }
 .sector .night .go:hover { background: #ffde84; }
 .sector .night small { color: #91aabd; }
+.sector .night .swap-count { color: var(--ice); border-bottom: 1px solid currentColor; }
+.sector .night .swap-count:hover { color: var(--accent); }
 .sector .night .answer { margin-top: 1em; color: #dbe7ea; }
 .sector .night .answer summary { cursor: pointer; color: var(--accent); margin-bottom: .45em; }
 @media (max-aspect-ratio: 4/3) {

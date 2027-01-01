@@ -30,6 +30,7 @@ export function bindEngagement(
   player: GuardRig,
   equipped: () => boolean,
   guardRadius: number,
+  slot = 0,
 ) {
   const { root, right, axe } = foe;
   const edge = new Vector3(0, 0, 0.011).applyQuaternion(axe.edge.quaternion).add(axe.edge.position);
@@ -52,11 +53,13 @@ export function bindEngagement(
   const mark = { x: 0, y: 0, gap: 0, depth: 0 };
 
   function incoming(f: Frame): GuardContact | undefined {
-    const e = f.engine.enemies[0];
+    const e = f.engine.enemies[slot];
     const event = f.impact;
     if (
       !event ||
+      e.spec.ranged ||
       !e.contactSwing ||
+      e.contactSwing.windupKind === 'axe' ||
       e.contactSwing.isGrab ||
       !e.contactMs ||
       (event.kind !== 'block' && event.kind !== 'parry')
@@ -71,12 +74,12 @@ export function bindEngagement(
 
   function animate(f: Frame, motion: Motion, impact?: Point) {
     const a = f.engine,
-      e = a.enemies[0];
+      e = a.enemies[slot];
     clash = equipped() && motion.kind !== 'hidden' ? incoming(f) : undefined;
     const remaining = e.chargeMs ? attackWindupMs(e) - e.chargeMs : 0;
     // Match a last-instant successful parry without changing the input window.
     // A short press can still be marked perfect after Space has been released.
-    const preparing = !!e.chargeMs && !e.tacticalAttack?.isGrab && e.smashBay === undefined;
+    const preparing = !e.spec.ranged && !!e.chargeMs && !e.tacticalAttack?.isGrab && e.smashBay === undefined;
     const lift =
       motion.kind === 'guard'
         ? smooth(motion.age / (preparing ? Math.max(1, Math.min(85, motion.age + remaining)) : 85))
@@ -89,7 +92,7 @@ export function bindEngagement(
     // A shoulder takes the impulse before the trunk. A blocked swing only
     // flexes the braced elbow; it must never play a damage reaction.
     const hit = f.duelImpact?.frame;
-    if (hit?.tool === 'pipe' && !hit.attacking && hit.age < hit.hold + 260) {
+    if (hit?.uid === e.uid && hit.tool === 'pipe' && !hit.attacking && hit.age < hit.hold + 260) {
       const amount = (f.reducedMotion ? 0.35 : 1) * hit.weight;
       const t = hit.age - hit.hold;
       const pulse = smooth(t / 54) * (1 - smooth((t - 54) / 146)) * amount;
@@ -110,10 +113,10 @@ export function bindEngagement(
   // Picking may run before the next animation frame. Sample the same path
   // without advancing player animation or inventing a successful block.
   function swingPath(a: Frame['engine'], lift: number, preparing: boolean, remaining: number, clash?: GuardContact) {
-    const e = a.enemies[0];
+    const e = a.enemies[slot];
     const parried = !!e.parriedMs && !e.chargeMs;
     const attack = e.chargeMs ? e.tacticalAttack : e.contactMs || parried ? e.contactSwing : undefined;
-    if (!attack || attack.isGrab || e.smashBay !== undefined) return;
+    if (!attack || e.spec.ranged || attack.windupKind === 'axe' || attack.isGrab || e.smashBay !== undefined) return;
     const heavy = attack.windupKind === 'heavy';
     const age = parried ? 320 - e.parriedMs! : e.contactMs ? contactDuration - e.contactMs : 0;
     const weight = parried
@@ -239,9 +242,9 @@ export function bindEngagement(
   }
 
   return {
-    stance: footwork(foe),
+    stance: footwork(foe, slot),
     aimPose(a: Frame['engine']) {
-      const e = a.enemies[0];
+      const e = a.enemies[slot];
       if (e.hp > 0 && !e.proneMs && !e.getupMs && (e.chargeMs || e.contactMs || e.parriedMs)) {
         swingPath(a, 0, !!e.chargeMs, e.chargeMs ? attackWindupMs(e) - e.chargeMs : 0);
       }

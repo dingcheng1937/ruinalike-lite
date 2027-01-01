@@ -144,9 +144,8 @@ export function animateAxeman(model: {
     up = new T.Vector3(0, 1, 0),
     rotation = new T.Quaternion();
   const foot = new T.Vector3();
-  function pose(a: FpsArenaEngine, fallAge: number, reduced: boolean) {
-    const p = a.corridor!,
-      e = a.enemies[0];
+  function pose(a: FpsArenaEngine, fallAge: number, reduced: boolean, e = a.enemies[0]) {
+    const p = a.corridor!;
     const x = e.lanePosition ?? 0,
       z = -(p.z + e.visualDistance);
     const down = e.hp <= 0 ? smooth(fallAge / 0.46) : e.proneMs ? 1 : e.getupMs ? smooth(e.getupMs / 500) : 0;
@@ -159,13 +158,16 @@ export function animateAxeman(model: {
     const raise = articulated && e.duelGuard && duelGuardPhase(e, 100)
       ? smooth(1 - (DUEL_GUARD.raiseMs - e.duelGuard.elapsedMs) / 100) : 0;
     const guard = blocking ? 1 : raise;
-    const attack = e.chargeMs ? e.tacticalAttack : e.contactMs ? e.contactSwing : undefined;
+    // A released axe can outlive the thrower's ranged profile. Neither
+    // the windup nor that release is a melee swing.
+    const contact = e.contactSwing?.windupKind === 'axe' ? 0 : e.contactMs;
+    const attack = e.chargeMs ? e.tacticalAttack : contact ? e.contactSwing : undefined;
     const grab = attack?.isGrab || e.aiState === 'grabbing';
     const heavy = attack?.windupKind === 'heavy';
-    const t = clamp(e.chargeMs / attackWindupMs(e));
+    const t = e.spec.ranged ? 0 : clamp(e.chargeMs / attackWindupMs(e));
     const raised = smooth(t / 0.6);
-    const cut = e.contactMs ? 1 : smooth((t - 0.78) / 0.22);
-    const recoil = e.contactMs ? smooth(1 - e.contactMs / 180) : 0;
+    const cut = contact ? 1 : smooth((t - 0.78) / 0.22);
+    const recoil = contact ? smooth(1 - contact / 180) : 0;
     const load = raised * (1 - cut),
       follow = cut * (1 - recoil);
     const reach = grab ? Math.max(raised, follow, e.aiState === 'grabbing' ? 1 : 0) : 0;

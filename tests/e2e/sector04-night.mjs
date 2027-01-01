@@ -76,10 +76,10 @@ export async function checkNightShift(browser, url, dir) {
   const review = page.getByTestId('night-review');
   // Reproduce the same perfect-timing strategy on all rigs. This reads
   // windows from the debug snapshot and cannot measure human reaction time.
-  async function counter(focus) {
+  async function counter(focus, frontOnly = false) {
     let guarded = false, crouched = false, focusing = false;
     for (let i = 0; i < 600; i++) {
-      const c = await combat(), e = c.enemies[0];
+      const c = await combat(), e = c.enemies.find(enemy => enemy.uid === 'E1');
       if (c.outcome || !e) break;
       const slow = focus && !!e.chargeMs && !e.attack?.isGrab;
       if (slow !== focusing) {
@@ -108,6 +108,7 @@ export async function checkNightShift(browser, url, dir) {
     }
     if (crouched) await page.keyboard.up('e');
     if (focusing) await page.keyboard.up('x');
+    if (frontOnly) return combat();
     await step(1400, 50);
     const c = await combat();
     assert.equal(c.outcome, 'victory');
@@ -304,7 +305,15 @@ export async function checkNightShift(browser, url, dir) {
     await page.getByTestId('spectrum-title').waitFor();
     const params = new URL(page.url()).searchParams;
     for (const k of ['drill', 'foe', 'duel3d', 'stance', 'rig']) assert.equal(params.has(k), false, k);
-    assert.equal(JSON.parse((await saved())[2]).supplyPoints, 222);
+    // The title migrates this minimal legacy save on first read. Compare
+    // subsequent experiments and refreshes to that canonical record.
+    const migrated = await saved();
+    assert.deepEqual(migrated.slice(0, 2), [null, null]);
+    assert.deepEqual(JSON.parse(migrated[2]), {
+      unlocked: true, supplyPoints: 222, extractions: 1, deepExtractions: 0,
+      maxLockdownUnlocked: 1, bestLockdownCleared: 0, stash: [],
+      upgrades: { packTier: 0, safePocketTier: 0, barterTier: 0, bladeTier: 0 },
+    });
     for (const rig of ['bare', 'stagger_muzzle', 'disrupt_core']) {
       await enter('&rig=' + rig);
       if (rig === 'disrupt_core') {
@@ -354,7 +363,7 @@ export async function checkNightShift(browser, url, dir) {
       const after = await combat();
       assert.deepEqual([after.stats.shotsFired, after.enemies[0].hp], [1, target === 'hand' ? 242 : 250]);
     }
-    // A two-enemy bookmark always opens S09. Never run a hidden second enemy in S10.
+    // The original two-enemy bookmark always opens S09.
     await page.goto(url + night + '&pressure=1');
     await ready();
     assert.equal((await state()).duelScene, undefined);
@@ -362,6 +371,111 @@ export async function checkNightShift(browser, url, dir) {
     await page.getByTestId('pressure').click();
     await ready();
     assert.equal(new URL(page.url()).search, original);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.getByTestId('night-compare').click();
+    await ready();
+    await page.getByTestId('night-count').click();
+    await ready();
+    assert.equal(new URL(page.url()).search, night + '-pair');
+    await capture('pair-entry');
+    await page.getByTestId('night-compare').click();
+    await ready();
+    assert.equal(new URL(page.url()).search, original + '&pressure=1');
+    await page.getByTestId('night-compare').click();
+    await ready();
+    await page.getByTestId('night-count').click();
+    await ready();
+    assert.equal(new URL(page.url()).search, night);
+    // The second fighter's whole silhouette is obscured by the first.
+    await enter('-pair');
+    await ads();
+    await step(2180, 50);
+    const covered = await state();
+    assert.deepEqual(covered.duelScene.actors[1].points, {});
+    await page.keyboard.down('x');
+    await step(460);
+    assert.equal((await state()).focusTarget.uid, 'E1');
+    await fire();
+    const hit = await state();
+    assert.deepEqual(hit.combat.enemies.map(e => [e.uid, e.hp]), [['E1', 215], ['E2', 280]]);
+    assert.deepEqual(hit.visorHud.opponents.map(e => e.lost), [35, 0]);
+    // Leave the thrower alone. A committed finisher can be punished
+    // even after the two enemies exchange places in the depth order.
+    const contact = async limb => {
+      const { paired } = (await state()).duelScene;
+      assert.equal(paired.contactUid, 'E1');
+      assert.ok(Math.hypot(...paired.contact.slice(0, 2).map((x, i) => x - paired[limb][i])) < .01);
+    };
+    const expose = async () => {
+      await enter('-pair&stance=24');
+      assert.equal((await opening('4', 'legs', 237)).kickReady, true);
+      await key('f');
+      await step(220);
+      await contact('toe');
+      await step(340);
+      await hold('w', 1100);
+      await step(1800, 20);
+      const exposed = await combat();
+      assert.ok(exposed.enemies[0].proneFinishable && exposed.incomingAxes === 1);
+      assert.equal(exposed.clock.simTimeMs, 7870);
+    };
+    await expose();
+    await key('f');
+    await step(410);
+    await contact('tip');
+    await capture('pair-finish');
+    const swapped = await combat();
+    assert.deepEqual(swapped.enemies.map(e => [e.uid, e.hp]), [['E2', 280], ['E1', 105]]);
+    assert.equal(swapped.hp, 100);
+    await step(340);
+    const hurt = await combat();
+    assert.deepEqual([hurt.hp, hurt.knife, hurt.incomingAxes], [81, 42, 0]);
+    await release();
+    assert.match(await review.innerText(), /补刀命中[\s\S]*飞斧命中/);
+    await capture('pair-review');
+    const dodge = async () => {
+      await expose();
+      await hold('e', 750);
+      const evaded = await combat();
+      assert.equal(evaded.clock.simTimeMs, hurt.clock.simTimeMs);
+      assert.deepEqual([evaded.hp, evaded.knife, evaded.incomingAxes], [100, 60, 0]);
+      const prone = evaded.enemies.find(e => e.uid === 'E1');
+      assert.deepEqual([prone.hp, prone.proneFinishable], [181, true]);
+    };
+    // The opening briefly survives the dodge. Compare the same F input
+    // immediately after releasing E and 180 ms later.
+    await dodge();
+    await key('f');
+    await step(750);
+    const delayed = await combat();
+    assert.deepEqual([delayed.hp, delayed.knife, delayed.enemies.find(e => e.uid === 'E1').hp], [100, 42, 105]);
+    await release();
+    assert.match(await review.innerText(), /飞斧离手[\s\S]*蹲避[\s\S]*补刀命中/);
+    await capture('pair-dodge-finish');
+    await dodge();
+    await step(180);
+    assert.equal((await combat()).enemies.find(e => e.uid === 'E1').proneFinishable, false);
+    await key('f');
+    await step(750);
+    const late = await combat();
+    assert.deepEqual([late.hp, late.knife, late.enemies.find(e => e.uid === 'E1').hp], [100, 60, 181]);
+    await release();
+    assert.match(await review.innerText(), /飞斧离手[\s\S]*蹲避[\s\S]*补刀时机结束/);
+    await capture('pair-evade');
+    await enter('-pair&focus=0');
+    const tunnel = await counter(false, true);
+    assert.deepEqual(tunnel.enemies.map(e => [e.uid, e.hp]), [['E2', 280]]);
+    assert.deepEqual([tunnel.hp, tunnel.knife, tunnel.stats.parries, tunnel.stats.shotsFired], [43, 50, 5, 0]);
+    assert.deepEqual(tunnel.stats.injuries.map(e => e.source), Array(3).fill('E2 飞斧'));
+    await release();
+    await page.getByRole('button', { name: '返回菜单' }).click();
+    await page.getByTestId('spectrum-title').waitFor();
+    await page.reload();
+    await page.getByTestId('spectrum-title').waitFor();
+    for (const k of ['drill', 'foe', 'duel3d', 'pressure', 'focus', 'stance']) {
+      assert.equal(new URL(page.url()).searchParams.has(k), false, k);
+    }
+    assert.deepEqual(await saved(), migrated);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
