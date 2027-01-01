@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 2D 视图与命中取点 | 相机、精灵、掩体和部位坐标，原有晃动及穿透规则 | 画面与取点使用同一投影。动画和 HUD 消费结果 |
 | 弹道与命中处理 | 即时射击按弹丸采样，投射物按原时钟飞行和触发，向引擎提供目标与部位 | 共用动作时钟、攻击、伤害及资源结算，单次命中只结算一次 |
-| 3D 对照 | `experiment/3d-combat` 从同一基线独立演进。开发服由 `SectorDrill` 按需装载 `duel3d/`，通过 `DuelScene` 绘制、取点和释放资源 | 集成线保留 S04、S07、S08 及原书签。共用规则先在 2D 集成线完成验证，再同步给 3D。生产图排除 Three.js |
+| 3D 对照 | `experiment/3d-combat` 从同一基线独立演进。开发服由 `SectorDrill` 和 `AnatomyDrill` 按需装载 `duel3d/`，通过 `DuelScene` 绘制、取点和释放资源 | 集成线保留 S04、S07、S08 及原书签。共用规则先在 2D 集成线完成验证，再同步给 3D。生产图排除 Three.js |
 
 ### C04 弹道试点
 
@@ -92,7 +92,8 @@
 
 ## 三、哪些已验收，哪些仍有边界
 
-- **S09 枪刀交锋**只由 [anatomyEncounter](../apps/spectrum-breach/sector04/anatomy.ts) 在原货梯上配置 `realtime.paired`。同一份整备网格、弹匣、刀耐久和战斗时钟决定左右手能做什么。只有这个实时入口允许按住 X 专注，V 用已有精确短刺，F 通过原走廊距离、遮挡与前排判定后才扣追踢体力。部位吸附只转动视线，射击仍取真实弹道。双手与镜头只读结算，普通货梯和正式五房不启用该配置。见[判定回归](../tests/sector04-anatomy.test.ts)和[操作回归](../tests/e2e/sector04-anatomy.mjs)。
+- **S09 枪刀交锋**只由 [anatomyEncounter](../apps/spectrum-breach/sector04/anatomy.ts) 在原货梯上配置 `realtime.paired`。同一份整备网格、弹匣、刀耐久和战斗时钟决定左右手能做什么。只有启用该配置的实时货梯可按住 X 专注，V 用已有精确短刺，F 通过原走廊距离、遮挡与前排判定后才扣追踢体力。部位吸附只转动视线，射击仍取真实弹道。双手与镜头只读结算，普通货梯和正式五房不启用该配置。见[判定回归](../tests/sector04-anatomy.test.ts)和[操作回归](../tests/e2e/sector04-anatomy.mjs)。
+- **S10 夜班货梯**在 S09 单敌下以 `duel3d=ps2` 加载 [Blender 场景](../tools/experiments/sector04-blender/README.md)。专注、射击与短刺用同一相机和模型表面，命中交回 `collectHitscan` 或原近战结算。S08 的关节求解继续驱动斧刃接触。双敌留在 S09。生产构建不引入 Three.js 或夜班模型。见[开发服实测](../tests/e2e/sector04-night.mjs)。
 
 - **G1 已通过。** [路线图的 G1 试玩修订](corridor-fps-roadmap.md)限定四种指定房型（历史验收单路径为 `artifacts/reports/1/gate.md`）。开放房越后线累计 5 秒撤退，退回线内每秒回落 0.5 秒，受伤不清零，死亡优先。后退蓄力 2 秒或越线触发追击，抓抱暂停撤退，E 蹲避、连按 F 挣脱。普通格挡后松键重举，近战精防窗口 260 毫秒。封闭房战时不能撤。清场后从任一端越线连续 3 秒离开。未指定房型的正式三战与练习沿用各自现有规则。
 - **现有正式实现默认复用。** [Spectrum](../apps/spectrum-breach/) 的主线是五房搜打撤。经典三战、练习、原版整备与独立实验保留对照。旧版 `depth-combat` 半即时腰带战斗、旧 Ink 接口和旧存档只保回归。同目录下的 FPS 引擎、装备逻辑和视图仍是共用实现。

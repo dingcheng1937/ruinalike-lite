@@ -11,7 +11,8 @@ import { pipePose, type GuardContact, type Motion, type Point } from './pipe-pos
 
 // The edge's outside face and the radius of the section held across the player.
 // Coordinates are in metres, matching hatchet() and playerRig().
-const pipeRadius = 0.024;
+type Tool = ReturnType<typeof pipePose>;
+export type GuardRig = Pick<Tool, 'animate' | 'guardLine'> & Partial<Pick<Tool, 'pipeContact' | 'swing'>>;
 const contactDuration = 180;
 
 export function createEngagement(
@@ -20,7 +21,16 @@ export function createEngagement(
   camera: PerspectiveCamera,
   firstPerson: PerspectiveCamera,
 ) {
-  const player = pipePose(foe, hands, camera, firstPerson);
+  return bindEngagement(foe, camera, pipePose(foe, hands, camera, firstPerson), () => hands.pipe.visible, 0.024);
+}
+
+export function bindEngagement(
+  foe: ReturnType<typeof axeman>,
+  camera: PerspectiveCamera,
+  player: GuardRig,
+  equipped: () => boolean,
+  guardRadius: number,
+) {
   const { root, right, axe } = foe;
   const edge = new Vector3(0, 0, 0.011).applyQuaternion(axe.edge.quaternion).add(axe.edge.position);
   const length = right.elbow.position.length() + right.glove.position.length() - 0.003;
@@ -62,7 +72,7 @@ export function createEngagement(
   function animate(f: Frame, motion: Motion, impact?: Point) {
     const a = f.engine,
       e = a.enemies[0];
-    clash = hands.pipe.visible && motion.kind !== 'hidden' ? incoming(f) : undefined;
+    clash = equipped() && motion.kind !== 'hidden' ? incoming(f) : undefined;
     const remaining = e.chargeMs ? attackWindupMs(e) - e.chargeMs : 0;
     // Match a last-instant successful parry without changing the input window.
     // A short press can still be marked perfect after Space has been released.
@@ -74,7 +84,7 @@ export function createEngagement(
           ? smooth(1 - remaining / 85)
           : 0;
     player.animate(f, motion, lift, clash, impact);
-    if (!hands.pipe.visible || e.hp <= 0 || e.proneMs || e.getupMs) return;
+    if (!equipped() || e.hp <= 0 || e.proneMs || e.getupMs) return;
 
     // A shoulder takes the impulse before the trunk. A blocked swing only
     // flexes the braced elbow; it must never play a damage reaction.
@@ -94,6 +104,13 @@ export function createEngagement(
         foe.head.rotation.x -= 0.21 * roll;
       }
     }
+    swingPath(a, lift, preparing, remaining, clash);
+  }
+
+  // Picking may run before the next animation frame. Sample the same path
+  // without advancing player animation or inventing a successful block.
+  function swingPath(a: Frame['engine'], lift: number, preparing: boolean, remaining: number, clash?: GuardContact) {
+    const e = a.enemies[0];
     const parried = !!e.parriedMs && !e.chargeMs;
     const attack = e.chargeMs ? e.tacticalAttack : e.contactMs || parried ? e.contactSwing : undefined;
     if (!attack || attack.isGrab || e.smashBay !== undefined) return;
@@ -131,7 +148,7 @@ export function createEngagement(
       player.guardLine(onPipe, axis, anticipating);
       normal.crossVectors(axis, haft).normalize();
       if (normal.y < 0) normal.negate();
-      onPipe.addScaledVector(normal, pipeRadius);
+      onPipe.addScaledVector(normal, guardRadius);
       if (anticipating) onPipe.x += attack.center - a.tactical!.position;
       target.lerp(onPipe, anticipating ? lift * (1 - short) : 1);
       // As the weapons separate, the axe follows the opponent's shoulder
@@ -223,12 +240,18 @@ export function createEngagement(
 
   return {
     stance: footwork(foe),
+    aimPose(a: Frame['engine']) {
+      const e = a.enemies[0];
+      if (e.hp > 0 && !e.proneMs && !e.getupMs && (e.chargeMs || e.contactMs || e.parriedMs)) {
+        swingPath(a, 0, !!e.chargeMs, e.chargeMs ? attackWindupMs(e) - e.chargeMs : 0);
+      }
+    },
     animate,
     pipeContact: player.pipeContact,
     paintContact,
     snapshot: () => ({
       clash: clash && { ...clash, ...mark },
-      swing: player.swing.weight > 0 ? player.swing : undefined,
+      swing: player.swing?.weight ? player.swing : undefined,
     }),
   };
 }

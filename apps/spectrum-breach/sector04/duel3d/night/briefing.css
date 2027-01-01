@@ -1,0 +1,72 @@
+.sector .briefing.night {
+  --accent: #ffb02d;
+  --ice: #a9efff;
+  background:
+    linear-gradient(92deg, #050a11fc 0%, #070d18f5 22%, #060b13d1 36%, #03091740 58%, transparent 78%),
+    repeating-linear-gradient(#10131c22 0 1px,transparent 1px 3px),
+    linear-gradient(0deg,#020609c9,transparent 27%,transparent 82%,#00091466),
+    #070e14 var(--night-scene) center / cover;
+  font-size: clamp(12px, min(1.39vw, 2.4vh), 26px);
+  color: #eeeae2;
+}
+.sector .briefing.night.paused {
+  background: linear-gradient(90deg,#051119fb,#040b14b0);
+}
+.sector .night section { padding-left: 5.2vw; }
+.sector .night header { font-weight: 700; color: var(--ice); letter-spacing: .21em; }
+.sector .night header i { width: 2.5em; }
+.sector .night h1 {
+  width: max-content; font: 1000 5.6em/.99 "Microsoft YaHei",sans-serif;
+  letter-spacing: -.055em; -webkit-text-stroke: .019em;
+  margin: .19em 0 .09em -.02em; transform: skew(-13deg);
+  background: linear-gradient(#ffffff 9%, #cbdedb 48%, #8eaaaf 52%, #eff9ec 84%);
+  color: transparent; background-clip: text;
+  filter: drop-shadow(.032em .035em #305e73) drop-shadow(.034em .039em #101a24);
+}
+.sector .night .night-tag {
+  display: flex; gap: .7em; width: max-content; margin: .46em 0 .89em;
+  letter-spacing: .47em; align-items: center; font: italic 900 1.3em/1 'Arial Black', Arial, sans-serif;
+  color: var(--accent);
+}
+.sector .night .night-tag b {
+  background: var(--accent); color: #0e1216; letter-spacing: .055em;
+  padding: .06em .6em .05em; clip-path: polygon(12% 0,100% 0,88% 100%,0 100%);
+}
+.sector .night .lead { color: #d5dcd9; margin-bottom: 1.05em; }
+.sector .night .kit { margin-left: .25em; gap: .24em; }
+.sector .night .kit button {
+  background: #233446c2; padding: .44em 1.38em; transform: skew(-10deg);
+  color: #cbdae2; border-color: #6d8599;
+}
+.sector .night .kit button[aria-pressed=true], .sector .night .kit button:hover {
+  background: #82471d80; color: #ffd57b; border-color: var(--accent);
+}
+.sector .night .tip { color: #ffc67a; margin-bottom: 1em; }
+.sector .night dt { color: var(--ice); }
+.sector .night dl { margin-bottom: .87em; }
+.sector .night dl div { min-height: 1.87em; }
+.sector .night footer { color: #b5c7d3; gap: 1.25em; }
+.sector .night .go {
+  background: linear-gradient(#ffd26e, #ffac26 62%,#fa8d05);
+  border-top: 2px solid #fff6ca; letter-spacing: .06em;
+}
+.sector .night .go:hover { background: #ffde84; }
+.sector .night small { color: #91aabd; }
+@media (max-aspect-ratio: 4/3) {
+  .sector .briefing.night {
+    background: linear-gradient(90deg,#000915f5,#050c18bd 34%,#040b1300 79%), #040b13 var(--night-scene) 70% center / cover;
+  }
+  .sector .night h1 { font-size: min(5em,17vw); }
+  .sector .night footer { flex-wrap: wrap; }
+}
+@media (max-height: 505px) {
+  .sector .briefing.night { font-size: clamp(11px, 2.7vh, 13px); }
+  .sector .night section { padding-block: .55em; }
+  .sector .night h1 { font-size: 3.55em; margin-block: .13em; }
+  .sector .night .night-tag { font-size: 1em; margin: 0 0 .45em; }
+  .sector .night .lead, .sector .night dl { margin-bottom: .42em; }
+  .sector .night .tip, .sector .night footer { margin-block: .5em; }
+  .sector .night dl div { min-height: 1.6em; }
+  .sector .night .go { padding-block: .47em; }
+  .sector .night header { display: none; }
+}

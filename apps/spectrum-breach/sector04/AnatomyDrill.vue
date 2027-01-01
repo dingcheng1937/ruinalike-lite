@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue';
 import SpectrumRunView from '../../../packages/modules/depth-combat/components/fps/SpectrumRunView.vue';
 import { loadSectorArt } from './art';
 import { anatomyEncounter, rigs, type Rig, type Trial } from './anatomy';
@@ -9,6 +9,10 @@ import { createAnatomyHud } from './anatomy-hud';
 defineEmits<{ exit: [] }>();
 const params = new URLSearchParams(location.search);
 const initial = params.get('rig') ?? '';
+const dev = import.meta.env.DEV;
+const night = dev && params.get('duel3d') === 'ps2' && params.get('pressure') !== '1';
+const poster = ref('');
+let disposed = false;
 const trial = reactive<Trial>({
   rig: Object.hasOwn(rigs, initial) ? initial as Rig : 'bare',
   weakened: params.get('stance') === '24',
@@ -21,8 +25,12 @@ const session = computed(() => JSON.stringify([trial, reduced.value, blind.value
 function link(original = false) {
   const url = new URL(location.href);
   for (const key of ['stance', 'pressure', 'focus', 'rig', 'motion', 'hints']) url.searchParams.delete(key);
-  if (original) url.searchParams.delete('foe');
+  if (original) {
+    url.searchParams.delete('foe');
+    url.searchParams.delete('duel3d');
+  }
   else {
+    if (!night && url.searchParams.get('duel3d') === 'ps2') url.searchParams.delete('duel3d');
     if (trial.weakened) url.searchParams.set('stance', '24');
     if (trial.pressure) url.searchParams.set('pressure', '1');
     if (!trial.focus) url.searchParams.set('focus', '0');
@@ -32,31 +40,50 @@ function link(original = false) {
   }
   return url.href;
 }
+function compare() {
+  const url = new URL(link());
+  if (night) url.searchParams.delete('duel3d');
+  else url.searchParams.set('duel3d', 'ps2');
+  return url.href;
+}
 watch(session, () => history.replaceState(null, '', link()));
 async function preload() {
-  const [art, visorHands] = await Promise.all([loadSectorArt(), loadPairedHands()]);
-  return { ...art, visorHands };
+  const [art, visorHands] = await Promise.all([loadSectorArt(), night ? undefined : loadPairedHands()]);
+  const spatial = import.meta.env.DEV && night ? await import('./duel3d/night') : undefined;
+  const duelScene = await spatial?.loadNightShift(() => { failed.value = true; }, url => { poster.value = url; });
+  return { ...art, visorHands, duelScene, hud: spatial?.nightHud ?? createAnatomyHud };
 }
 const scene = shallowRef<Awaited<ReturnType<typeof preload>>>();
 const failed = ref(false);
 const presentation = computed(() => scene.value && {
   ...scene.value, ...anatomyEncounter(trial), reducedMotion: reduced.value,
-  hideResultHints: blind.value, visorHud: createAnatomyHud(blind.value),
+  hideResultHints: blind.value, visorHud: scene.value.hud(blind.value),
 });
 async function load() {
   failed.value = false;
-  try { scene.value = await preload(); }
+  scene.value?.duelScene?.dispose();
+  scene.value = undefined;
+  try {
+    const next = await preload();
+    if (disposed) next.duelScene?.dispose();
+    else scene.value = next;
+  }
   catch (err) { failed.value = true; console.error(err); }
 }
 onMounted(load);
+onUnmounted(() => {
+  disposed = true;
+  scene.value?.duelScene?.dispose();
+});
 </script>
 
 <template>
-  <SpectrumRunView v-if="presentation" :key="session" standalone drill render-style="realistic"
+  <SpectrumRunView v-if="presentation && !failed" :key="session" standalone drill render-style="realistic"
     :presentation="presentation" @exit-title="$emit('exit')">
     <template #drill-overlay="{ mode, capture, result, retry, combat }">
       <div v-if="result || mode === 'idle' || mode === 'requesting' || mode === 'lost'"
-        class="briefing" :class="{ paused: mode === 'lost' && !result }" @mousedown.stop @pointerdown.stop>
+        class="briefing" :style="poster ? { '--night-scene': 'url(' + poster + ')' } : undefined"
+        :class="{ night, paused: mode === 'lost' && !result }" @mousedown.stop @pointerdown.stop>
         <section v-if="mode === 'lost' && !result" class="pause">
           <small>鼠标已释放</small>
           <h1>暂停交锋</h1>
@@ -68,28 +95,31 @@ onMounted(load);
           </footer>
         </section>
         <section v-else>
-          <header><i></i>封锁异域 <span>/</span> 04 号货梯 <span>/</span> S09</header>
+          <header v-if="night"><i></i> 封锁异域 <span>/</span> 星港运输线 <span>/</span> 2000</header>
+          <header v-else><i></i>封锁异域 <span>/</span> 04 号货梯 <span>/</span> S09</header>
           <template v-if="!result">
-            <h1>枪刀交锋</h1>
-            <p class="lead">左手一发在膛，右手一把短刀。</p>
+            <h1>{{ night ? '夜班货梯' : '枪刀交锋' }}</h1>
+            <div v-if="night" class="night-tag">NIGHT SHIFT <b>04</b></div>
+            <p class="lead">{{ night ? '左枪右刀，举斧时射击持械手，打断劈砍。' : '左手一发在膛，右手一把短刀。' }}</p>
             <div class="kit" aria-label="枪械配件">
               <button v-for="(item,id) in rigs" :key="id" type="button"
                 :data-testid="'rig-' + id" :aria-pressed="trial.rig === id"
                 @click="trial.rig = id">{{ item.title }}</button>
             </div>
-            <p class="tip">{{ rigs[trial.rig].hint }}</p>
+            <p class="tip">{{ night && trial.rig === 'disrupt_core'
+              ? '举斧时打断攻击，返还两发子弹。' : rigs[trial.rig].hint }}</p>
             <dl>
               <div><dt>右键 + 左键</dt><dd>举枪射击　<kbd>R</kbd> 换弹</dd></div>
-              <div v-if="trial.focus"><dt>长按 X</dt><dd>慢瞄　<kbd>1</kbd> 头　<kbd>2</kbd> 手　<kbd>3</kbd> 胸　<kbd>4</kbd> 腿</dd></div>
+              <div v-if="trial.focus"><dt>{{ night ? '举稳后按住 X' : '长按 X' }}</dt><dd>慢瞄　<kbd>1</kbd> 头　<kbd>2</kbd> 手　<kbd>3</kbd> 胸　<kbd>4</kbd> 腿</dd></div>
               <div v-else><dt>常速</dt><dd>移动鼠标，将准星对准部位</dd></div>
               <div><dt>空格</dt><dd>举刀防御，斧刃闪光时按下可精防</dd></div>
               <div><dt>V / F</dt><dd>短刺 / 近身追踢，倒地后再按 F</dd></div>
-              <div><dt>E 蹲下</dt><dd>躲开扑抓或飞斧，被抓后连按 F</dd></div>
+              <div><dt>E 蹲下</dt><dd>{{ night ? '躲开扑抓，被抓后连按 F' : '躲开扑抓或飞斧，被抓后连按 F' }}</dd></div>
             </dl>
             <div class="options">
               <button type="button" data-testid="weak" :aria-pressed="trial.weakened" @click="trial.weakened=!trial.weakened">
                 {{ trial.weakened ? '伤腿斧手' : '满韧斧手' }}</button>
-              <button type="button" data-testid="pressure" :aria-pressed="trial.pressure" @click="trial.pressure=!trial.pressure">
+              <button v-if="!night" type="button" data-testid="pressure" :aria-pressed="trial.pressure" @click="trial.pressure=!trial.pressure">
                 {{ trial.pressure ? '加投掷手' : '单人迎战' }}</button>
               <button type="button" data-testid="focus" :aria-pressed="trial.focus" @click="trial.focus=!trial.focus">
                 {{ trial.focus ? '专注可用' : '全程常速' }}</button>
@@ -117,6 +147,7 @@ onMounted(load);
             </button>
             <button v-if="result" type="button" @click="retry">调整配装</button>
             <a v-else :href="link(true)" data-testid="anatomy-return">原版货梯</a>
+            <a v-if="dev && !trial.pressure" :href="compare()" data-testid="night-compare">{{ night ? '原版枪刀' : '3D 夜班' }}</a>
             <button type="button" @click="$emit('exit')">返回菜单</button>
           </footer>
           <small>WASD 移动　·　Q 回正　·　T 重开　·　Esc 释放鼠标</small>
@@ -125,7 +156,8 @@ onMounted(load);
     </template>
   </SpectrumRunView>
   <div v-else class="briefing paused"><section>
-    <p>{{ failed ? '货梯素材载入失败' : '正在进入 04 号货梯…' }}</p>
+    <p>{{ failed ? (night ? '3D 场景不可用，请检查 WebGL 与硬件加速' : '货梯素材载入失败') : '正在进入 04 号货梯…' }}</p>
+    <a v-if="failed && night" :href="compare()">返回原版枪刀</a>
     <button v-if="failed" class="go" type="button" @click="load">重新载入</button>
   </section></div>
 </template>

@@ -88,8 +88,10 @@ try {
   fs.mkdirSync(runDir, { recursive: true });
   if (isProduction) {
     const assetDir = path.join(root, 'artifacts', 'spectrum-breach', 'web', 'assets');
-    const sources = fs
-      .readdirSync(assetDir)
+    const files = fs.readdirSync(assetDir);
+    assert.ok(!files.some(file => /^night-shift.*\.(glb|blend)$/i.test(file)),
+      'the Blender comparison must stay in development');
+    const sources = files
       .filter((file) => file.endsWith('.js.map'))
       .flatMap((file) => JSON.parse(fs.readFileSync(path.join(assetDir, file), 'utf8')).sources);
     assert.ok(

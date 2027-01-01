@@ -10,10 +10,14 @@ const params = new URLSearchParams(location.search);
 const initial = params.get('foe') ?? '';
 const anatomy = initial === 'anatomy';
 const AnatomyDrill = defineAsyncComponent(() => import('./AnatomyDrill.vue'));
-function anatomyUrl() {
+function anatomyUrl(night = false) {
   const url = new URL(location.href);
   for (const key of ['hands', 'hud', 'duel3d', 'impact']) url.searchParams.delete(key);
   url.searchParams.set('foe', 'anatomy');
+  if (night) {
+    url.searchParams.delete('pressure');
+    url.searchParams.set('duel3d', 'ps2');
+  }
   return url.href;
 }
 // Keep Three out of the production graph and all ordinary practice sessions.
@@ -106,6 +110,7 @@ onUnmounted(() => {
           <div v-if="canCompare && encounter === 'duel'">
             <a class="layout" :href="compareUrl()">{{ spatial ? '原版单挑' : '真 3D 单挑' }}</a>
             <a class="layout" :href="compareUrl(p0 ? '1' : 'p0')">{{ p0 ? '上版 3D' : '3D 交锋 P0' }}</a>
+            <a v-if="spatial" class="layout" :href="anatomyUrl(true)">夜班枪刀</a>
           </div>
         </div>
 
@@ -171,6 +176,7 @@ onUnmounted(() => {
             <small v-if="!result">
               <span v-if="duelImpact">M 音效　·　</span>T 重开　·　Q 回正　·　Esc 释放鼠标
               <a v-if="!spatial" class="layout" :href="anatomyUrl()" data-testid="anatomy-link">枪刀交锋</a>
+              <a v-else class="layout" :href="anatomyUrl(true)" data-testid="night-link">夜班枪刀</a>
               <a class="layout" :href="layoutUrl()" data-testid="sector-hud">
                 {{ split ? '切回整排 HUD' : '试用双翼 HUD' }}
               </a>

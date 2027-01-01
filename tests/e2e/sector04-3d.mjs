@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { checkNightShift } from './sector04-night.mjs';
 import { aimAt, fireMouse, lockMouse, turnMouse } from './corridor-controls.mjs';
 
 export async function checkDuel3d(noGL, url, runDir) {
@@ -15,6 +16,11 @@ export async function checkDuel3d(noGL, url, runDir) {
       await fallback.getByTestId('capture-mouse').waitFor();
       assert.equal(fallback.url(), original);
     }
+    const anatomy = url + '?drill=sector04&foe=anatomy&stance=24';
+    await fallback.goto(anatomy + '&duel3d=ps2');
+    await fallback.getByText('返回原版枪刀').click();
+    await fallback.getByTestId('capture-mouse').waitFor();
+    assert.equal(fallback.url(), anatomy);
   } finally {
     await fallback.close();
   }
@@ -189,6 +195,8 @@ export async function checkDuel3d(noGL, url, runDir) {
     assert.equal(plain.duelScene.exchange.swing.weight, 1, '关闭受击特效时仍有钢管接触');
     await release();
     assert.deepEqual(errors, []);
+    await page.close();
+    await checkNightShift(browser, url, runDir);
   } finally {
     await browser.close();
   }

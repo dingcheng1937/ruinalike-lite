@@ -7,6 +7,10 @@ import { DUEL_GUARD, duelGuardPhase } from '../../../../packages/modules/depth-c
 import { bright, clamp, group, hatchet, smooth, wash, type Shapes } from './models';
 
 export function axeman(scene: T.Scene, s: Shapes, articulated = false) {
+  return animateAxeman(armor(scene, s, articulated), articulated);
+}
+
+function armor(scene: T.Scene, s: Shapes, articulated: boolean) {
   // Rigid armour follows the bones directly, including the meshes used by picking.
   function joint(parent: T.Object3D, x = 0, y = 0, z = 0) {
     if (!articulated) return group(parent, x, y, z);
@@ -112,10 +116,6 @@ export function axeman(scene: T.Scene, s: Shapes, articulated = false) {
   const glint = wash(axe.a, 0xffb51e, 0.64, 0.63, true);
   glint.position.set(0, 0.52, 0.22);
   glint.material.side = T.DoubleSide;
-  const shaft = new T.Vector3(),
-    dropped = new T.Vector3(-0.86, 0.02, -0.42),
-    up = new T.Vector3(0, 1, 0),
-    rotation = new T.Quaternion();
   const brace = bright(left.elbow, 0x57dafa, 0, -0.187, 0.103, 0.125, 0.028, 0.019);
   const flash = new T.PointLight(0xff4919, 0, 1.3);
   body.add(flash);
@@ -124,6 +124,25 @@ export function axeman(scene: T.Scene, s: Shapes, articulated = false) {
   eyes.position.set(0, 0.126, 0.227);
   eyes.rotation.x = 0;
   eyes.material.opacity = 0.33;
+  return { root, hips, body, head, arms, legs, axe, brace, glint, shadow, eyes, flash };
+}
+
+// Both the original armour and the Blender pieces follow the same joints
+// and attack clock. A skin never decides whether an attack landed.
+type Joint = T.Object3D;
+type Arm = { upper: Joint; elbow: Joint; glove: Joint };
+type Leg = { thigh: Joint; shin: Joint; ankle: Joint; side: number; sole: ReturnType<typeof wash> };
+export function animateAxeman(model: {
+  root: Joint; hips: Joint; body: Joint; head: Joint; arms: Arm[]; legs: Leg[];
+  axe: { a: Joint; edge: ReturnType<typeof bright> }; brace: ReturnType<typeof bright>;
+  glint: ReturnType<typeof wash>; shadow: ReturnType<typeof wash>; eyes: ReturnType<typeof wash>; flash: T.PointLight;
+}, articulated = true) {
+  const { root, hips, body, head, legs, arms, axe, brace, glint, shadow, eyes, flash } = model;
+  const [right, left] = arms;
+  const shaft = new T.Vector3(),
+    dropped = new T.Vector3(-0.86, 0.02, -0.42),
+    up = new T.Vector3(0, 1, 0),
+    rotation = new T.Quaternion();
   const foot = new T.Vector3();
   function pose(a: FpsArenaEngine, fallAge: number, reduced: boolean) {
     const p = a.corridor!,
