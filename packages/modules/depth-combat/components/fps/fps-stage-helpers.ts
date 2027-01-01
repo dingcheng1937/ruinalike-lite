@@ -156,7 +156,7 @@ export interface DuelScene {
   /** Optional single-frame surface query in the same coordinates as collectHitscan. */
   sight?(engine: FpsArenaEngine, viewport: FpsViewport, camera: FpsCamera): {
     trace(wx: number, wy: number, pierce: boolean): import('./ranged-hits').ShotTrace;
-    visible(uid: string, part: Part): { x: number; y: number } | undefined;
+    visible(uid: string, part: Part): { x: number; y: number; eye?: import('../../engine/enemy-revival.ts').EyeSide } | undefined;
   };
   muzzle?(): { x: number; y: number };
   partAt(x: number, y: number): Part | null;
@@ -677,7 +677,10 @@ export function spawnArenaEventFeedback(
         } else if (ev.kind === 'ricochet' || ev.isArmor) {
           vfx.spawnRicochetSparks(wx, wy);
         } else if (ev.kind === 'execute' || ev.part === 'head') {
-          vfx.spawnBloodMist(wx, wy, true);
+          const material = ev.enemyUid && engine.enemies.find(e => e.uid === ev.enemyUid)?.spec.impactMaterial;
+          if (!material) vfx.spawnBloodMist(wx, wy, true);
+          // A ranged pellet already emitted its surface effect at the true hit.
+          else if (ev.kind === 'execute' || ev.isQuickKnife) vfx.impact(wx, wy, material);
         } else {
           vfx.spawnSparks(wx, wy, ev.isCrit ? 12 : 6, ev.color, 'world');
         }

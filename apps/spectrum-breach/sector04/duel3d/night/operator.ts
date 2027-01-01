@@ -3,10 +3,12 @@ import { EXECUTION_CONTACT_MS } from '../../../../../packages/modules/depth-comb
 import { contactStroke, drawContactInk } from '../../../../../packages/modules/depth-combat/components/fps/contact-ink';
 import type { FpsRenderCanvasContext as Frame } from '../../../../../packages/modules/depth-combat/components/fps/fps-stage-helpers';
 import type { axeman } from '../axeman';
+import type { SceneActor } from '../scene';
 import type { GuardRig } from '../engagement';
 import { smooth } from '../models';
 import type { Nodes } from './index';
 import { followThrough } from './stance';
+import { sweepView } from './paper-motion';
 
 const up = new T.Vector3(0, 1, 0);
 const down = new T.Vector3(0, -1, 0);
@@ -14,8 +16,8 @@ const guard = new T.Vector3(.164, -.078, -.439);
 const cross = new T.Vector3(-.9, .368, -.24).normalize();
 
 export function operatorRig(node: Nodes, arms: T.Scene, camera: T.PerspectiveCamera,
-  eye: T.PerspectiveCamera, foe: ReturnType<typeof axeman>, second?: ReturnType<typeof axeman>) {
-  const settleFoe = followThrough(foe);
+  eye: T.PerspectiveCamera, foe: ReturnType<typeof axeman> | SceneActor, second?: ReturnType<typeof axeman>) {
+  const settleFoe = 'hips' in foe ? followThrough(foe) : undefined;
   const settleSecond = second && followThrough(second);
   const root = node('Operator');
   root.position.set(0, 0, 0);
@@ -52,6 +54,15 @@ export function operatorRig(node: Nodes, arms: T.Scene, camera: T.PerspectiveCam
     point.copy(preparing ? guard : right.position).addScaledVector(direction, .215).applyMatrix4(camera.matrixWorld);
     direction.applyQuaternion(camera.quaternion);
   };
+  // Room and first-person lenses can differ when looking down. Measure
+  // the edge ray against the visible knife in first-person metres.
+  const bladeRay = new T.Ray(), base = new T.Vector3(), end = new T.Vector3();
+  function guardGap(point: T.Vector3) {
+    bladeRay.direction.copy(point).project(camera).setZ(0).unproject(eye).normalize();
+    base.set(.014, .105, 0).applyQuaternion(right.quaternion).add(right.position);
+    end.copy(tip).applyQuaternion(right.quaternion).add(right.position);
+    return Math.sqrt(bladeRay.distanceSqToSegment(base, end));
+  }
 
   const animate: GuardRig['animate'] = (f, m, lift, defense) => {
     const a = f.engine, action = a.interaction, now = a.rpgFocus.wallTimeMs;
@@ -74,6 +85,8 @@ export function operatorRig(node: Nodes, arms: T.Scene, camera: T.PerspectiveCam
     const lock = defense ? 1 - smooth((defense.age - 105) / 75) : a.parryCommitted ? 1 : lift;
     blocking = lock > 0;
     const ads = smooth(f.aim.adsProgress) * (1 - roll) * (1 - lock);
+    const watchFloor = a.enemies[0].revival?.phase === 'risen'
+      ? sweepView(a.enemies[0], a.elapsedMs) * (1 - ads) * (1 - roll) : 0;
     const run = a.corridor?.moved ? Math.sin(a.elapsedMs * .015) : 0;
     const sway = low ? 0 : (Math.sin(now * .0031) * .004 + run * .008) * (1 - ads);
     const held = m.kind === 'windup', stab = m.kind === 'swing';
@@ -87,7 +100,7 @@ export function operatorRig(node: Nodes, arms: T.Scene, camera: T.PerspectiveCam
     const kick = action?.kind === 'kick' || (action?.kind === 'finish' && action.finish?.kind === 'stomp');
     const finish = close && !kick;
     const onSecond = second && action && action.foe === a.enemies[1];
-    settleFoe(onSecond ? undefined : action, strike);
+    settleFoe?.(onSecond ? undefined : action, strike);
     settleSecond?.(onSecond ? action : undefined, strike);
     root.visible = m.kind !== 'hidden' || close;
     knife.visible = finish || (!!a.knife && a.hands?.right !== 'empty' && a.hands?.right !== 'magazine');
@@ -100,6 +113,9 @@ export function operatorRig(node: Nodes, arms: T.Scene, camera: T.PerspectiveCam
       -.451 - .061 * ads + .097 * roll + .049 * recoil);
     pistol.rotation.set(.103 - .068 * ads + .241 * recoil + .314 * roll, -.28 + .191 * ads + .14 * roll,
       -.108 + .084 * ads + .91 * roll, 'YXZ');
+    pistol.position.x -= .068 * watchFloor;
+    pistol.position.y -= .118 * watchFloor;
+    pistol.rotation.x -= .16 * watchFloor;
     slide.position.z = .039 * Math.max(1 - smooth(age / 107), a.activeAmmo?.mag ? 0 : 1 - smooth((reload - .74) / .08));
     magazine.position.y = -.085 - .28 * smooth((reload - .104) / .236) * (1 - smooth((reload - .389) / .27));
     sleeve(0, pistol);
@@ -113,6 +129,8 @@ export function operatorRig(node: Nodes, arms: T.Scene, camera: T.PerspectiveCam
     right.position.set(.291 + .06 * ads - sway, -.197 - .099 * ads - sway - .15 * (kick ? drive : 0),
       -.446 + .012 * run);
     right.rotation.set(-.37 - .31 * ads, -.59, .3 - .078 * ads, 'YXZ');
+    right.position.x += .095 * watchFloor;
+    right.position.y -= .067 * watchFloor;
     if (reload) {
       const dip = smooth(reload / .155) * (1 - smooth((reload - .817) / .17));
       right.position.y -= dip * .36;
@@ -123,8 +141,10 @@ export function operatorRig(node: Nodes, arms: T.Scene, camera: T.PerspectiveCam
     } else if (blocking) {
       const recoil = defense?.parry ? 1 : -.5;
       axis.copy(cross);
+      const lowGuard = a.enemies[0].revival?.phase === 'risen';
+      if (lowGuard) axis.set(-.92, -.27, -.24);
       axis.y += .29 * settle * recoil;
-      right.position.lerp(v.copy(guard).addScaledVector(up, .051 * settle * recoil), lock);
+      right.position.lerp(v.copy(guard).addScaledVector(up, (lowGuard ? -.07 : 0) + .051 * settle * recoil), lock);
       right.quaternion.slerp(rotation.setFromUnitVectors(up, axis.normalize()), lock);
     } else if (bladeWeight) {
       axis.set(-.26, .24, -.93).normalize();
@@ -144,9 +164,11 @@ export function operatorRig(node: Nodes, arms: T.Scene, camera: T.PerspectiveCam
     contact.set(0, 0, 0);
     contactUid = close ? action.foe.uid : undefined;
     if (close) {
-      const actor = onSecond ? second : foe;
+      const actor: SceneActor = onSecond ? second : foe;
       const target = kick ? actor.body : actor.head;
-      target.localToWorld(v.set(0, kick ? .3 : .08, 0));
+      const point = actor.points?.(kick ? 'body' : 'head')[0];
+      if (point) v.copy(point.v);
+      else target.localToWorld(v.set(0, kick ? .3 : .08, 0));
       if (second && (a.incomingAxes.length || a.enemies.some(e => e.spec.ranged && e.chargeMs))) keepView = action;
       if (keepView !== action) {
         const start = rotation.copy(camera.quaternion);
@@ -154,7 +176,7 @@ export function operatorRig(node: Nodes, arms: T.Scene, camera: T.PerspectiveCam
         camera.quaternion.slerp(start, 1 - smooth(Math.min(action.ms / 160, (action.duration - action.ms) / 190)));
         camera.updateMatrixWorld();
       }
-      if (second) {
+      if (second || actor.points) {
         // Rotate the viewmodel about the eye, retaining its reach. At the
         // contact tick the boot or blade tip and the actor share a ray.
         contact.copy(v).project(camera);
@@ -208,7 +230,7 @@ export function operatorRig(node: Nodes, arms: T.Scene, camera: T.PerspectiveCam
   }
 
   return {
-    guardLine, animate, effects, muzzle: () => muzzle, get blocking() { return blocking; },
+    guardLine, guardGap, animate, effects, muzzle: () => muzzle, get blocking() { return blocking; },
     snapshot: () => ({ pose, flash, blocking, bladeWeight, muzzle: { ...muzzle },
       ...(second && { contactUid, contact: contact.toArray(), toe: v.copy(toe).applyQuaternion(boot.quaternion).add(boot.position).project(eye).toArray() }),
       tip: v.copy(tip).applyQuaternion(right.quaternion).add(right.position).project(eye).toArray(),

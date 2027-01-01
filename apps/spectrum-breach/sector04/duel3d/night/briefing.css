@@ -54,6 +54,27 @@
 .sector .night small { color: #91aabd; }
 .sector .night .swap-count { color: var(--ice); border-bottom: 1px solid currentColor; }
 .sector .night .swap-count:hover { color: var(--accent); }
+.sector .night.paper .endings {
+  display: flex; align-items: center; gap: .4em; font-size: .89em;
+  margin: .25em 0 .8em;
+}
+.sector .paper .endings span { color: #a9d1d0; margin-right: 1.25em; }
+.sector .paper .endings button {
+  border: 1px solid #8aacb857; background: #132935c9; color: #c8d5d9; padding: .32em .9em;
+}
+.sector .paper .endings button[aria-pressed=true], .sector .paper .endings button:hover {
+  border-color: #ffba5f; background: #593c22c7; color: #ffca7a;
+}
+.sector .paper .options { gap: 1em; }
+.sector .night section { max-width: 100%; }
+.sector .night .options { max-width: 43em; }
+.sector .night.paper h1 { font-size: 4.8em; }
+.sector .night.paper .tip { margin: .6em 0; }
+@media (max-width: 670px) {
+  .sector .night.paper h1 { font-size: min(4.55em,15vw); }
+  .sector .night.paper .endings { flex-wrap: wrap; }
+  .sector .night.paper .endings span { margin-right: .5em; }
+}
 .sector .night .answer { margin-top: 1em; color: #dbe7ea; }
 .sector .night .answer summary { cursor: pointer; color: var(--accent); margin-bottom: .45em; }
 @media (max-aspect-ratio: 4/3) {

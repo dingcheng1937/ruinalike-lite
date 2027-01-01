@@ -10,6 +10,7 @@ import {
 import type { FpsAimState } from '../../engine/fps-ballistics.ts';
 import type { FpsWeaponSpec } from '../../engine/fps-weapons.ts';
 import type { Part } from '../../engine/track.ts';
+import type { EyeSide } from '../../engine/enemy-revival.ts';
 
 type Ink = CanvasRenderingContext2D;
 
@@ -17,6 +18,7 @@ const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
 
 export interface VisorHoveredTarget {
   enemy: ArenaEnemy;
+  eye?: EyeSide;
   part: Part;
   partScreenPos: { x: number; y: number };
   headScreenPos: { x: number; y: number };
@@ -31,6 +33,7 @@ export interface VisorSwitchNotice {
 }
 
 export interface FocusTarget {
+  eye?: EyeSide;
   uid: string;
   part: 'head' | 'hand' | 'body' | 'legs';
   x: number;

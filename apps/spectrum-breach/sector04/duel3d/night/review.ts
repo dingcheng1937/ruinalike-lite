@@ -18,6 +18,9 @@ interface Review {
   reserveAtReload?: number;
   opening?: string;
   throwerUid?: string;
+  marked?: boolean;
+  phase?: string;
+  lowId?: number;
   depth: number;
   backing: boolean;
 }
@@ -66,8 +69,27 @@ function sample(a: FpsArenaEngine, events: readonly ArenaEvent[] = []) {
       hit?.resourceRefund?.kind === 'ammo' && '返弹 +' + hit.resourceRefund.amount];
     record((review.shots === 1 ? '首枪' : '射击') + ' · ' + where, extra.filter(Boolean).join(' · '));
   }
+  const front = a.enemies[0], state = front?.revival;
+  if (state) {
+    if (state.eye && !review.marked) {
+      record(state.eye === 'right' ? '右眼点睛' : '左眼点睛', '双眼变黑');
+      review.marked = true;
+    }
+    if (review.phase !== state.phase) {
+      review.phase = state.phase;
+      if (state.phase === 'fallen') record('脱手滑坐', state.eye ? '双眼变黑' : '双眼留白');
+      if (state.phase === 'split') record('纸头爆开');
+      if (state.phase === 'risen') record('异变起身');
+      if (state.phase === 'defeated') record('击败异变体');
+    }
+    if (front.tacticalAttack?.height === 'low' && front.attackActionId !== review.lowId) {
+      review.lowId = front.attackActionId;
+      record('准备横扫');
+    }
+  }
   for (const e of events) {
-    const who = target(e.enemyUid);
+    const who = state && e.strikeHeight === 'low' ? '贴地横扫' : target(e.enemyUid);
+    if (state && e.strikeHeight === 'low' && (e.kind === 'safe' || e.kind === 'dodge')) record('避开横扫');
     if (e.isQuickKnife) record(e.kind === 'safe' ? '短刺落空' : e.hitSource === 'wood' ? '短刺木箱' : '短刺', who);
     else if (e.kind === 'execute') record(!e.isProneFinish ? '追踢命中' : e.sfx === 'kick' ? '踩踏命中' : '补刀命中', who);
     else if (e.kind === 'parry') record('精防', who);

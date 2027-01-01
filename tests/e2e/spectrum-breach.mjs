@@ -89,7 +89,7 @@ try {
   if (isProduction) {
     const assetDir = path.join(root, 'artifacts', 'spectrum-breach', 'web', 'assets');
     const files = fs.readdirSync(assetDir);
-    assert.ok(!files.some(file => /^night-shift.*\.(glb|blend)$/i.test(file)),
+    assert.ok(!files.some(file => /^(?:night-shift|paper-scavenger).*\.(glb|blend)$/i.test(file)),
       'the Blender comparison must stay in development');
     const sources = files
       .filter((file) => file.endsWith('.js.map'))
@@ -102,6 +102,8 @@ try {
       sources.every((source) => !/(?:^|[/\\])three(?:[@/\\]|$)|corridor3d\.ts$/.test(source)),
       'the Spectrum production graph must exclude the legacy 3D renderer',
     );
+    assert.ok(!sources.some(source => /sector04[/\\]duel3d[/\\]/.test(source)),
+      'the 3D drills must not enter production');
   }
   const port = await findFreePort();
   const url = `http://127.0.0.1:${port}/`;

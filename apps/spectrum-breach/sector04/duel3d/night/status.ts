@@ -6,6 +6,44 @@ type Arena = Parameters<VisorHudRenderer>[1]['engine'];
 type Enemy = Arena['enemies'][number];
 type Strip = { uid: string; hp: number; lost: number; at: number; mode: 'down' | 'melee' | 'ranged' };
 
+// A 16 mm eye can occupy as little as two pixels. Mirror the confirmed
+// wound here without painting over the head or promising a future roll.
+function paperTell(c: CanvasRenderingContext2D, a: Arena, e: Enemy) {
+  const s = e.revival!;
+  const sweeping = e.tacticalAttack?.height === 'low';
+  const release = sweeping && a.isEnemyInYellowWindow(e);
+  const eyes = s.eye === 'left' ? '左眼点睛' : s.eye ? '右眼点睛' : s.torn ? '颌裂 · 未点睛' : '双眼留白';
+  const text = s.phase === 'split' ? '纸头爆开' : s.phase === 'defeated' ? '异变体倒下' :
+    s.phase === 'fallen' ? '滑坐  /  ' + eyes : sweeping ? (release ? '横扫  /  空格格挡' : '留意撑地的左手') :
+    s.phase === 'risen' ? '异变  /  贴地横扫' : eyes;
+  const color = release ? '#ffcd5c' : s.eye ? '#ffab7c' : '#d8eae8';
+  c.save();
+  c.translate(0, 99);
+  c.fillStyle = '#06111de3';
+  c.beginPath();
+  c.moveTo(-216, -17); c.lineTo(8, -17); c.lineTo(8, 17); c.lineTo(-226, 17); c.fill();
+  c.fillStyle = color;
+  c.fillRect(5, -17, 3, 34);
+  c.font = 'bold 17px "Microsoft YaHei", sans-serif';
+  c.textBaseline = 'middle'; c.textAlign = 'right';
+  c.fillText(text, -7, 1);
+  for (const side of ['right', 'left'] as const) {
+    const x = side === 'right' ? -194 : -164;
+    c.beginPath();
+    c.moveTo(x - 12, 0);
+    c.quadraticCurveTo(x, -12, x + 12, 0);
+    c.quadraticCurveTo(x, 12, x - 12, 0);
+    c.fillStyle = s.eye ? '#000' : '#fff2cd'; c.fill();
+    c.lineWidth = 1.4; c.strokeStyle = color; c.stroke();
+    if (side === s.eye) {
+      c.beginPath(); c.moveTo(x - 6, -10); c.lineTo(x - 1, -3);
+      c.lineTo(x - 4, 0); c.lineTo(x + 4, 10);
+      c.strokeStyle = '#ff7d50'; c.lineWidth = 2; c.stroke();
+    }
+  }
+  c.restore();
+}
+
 function healthStrip(c: CanvasRenderingContext2D, e: Enemy, row: Strip, time: number, dual: boolean, focused: boolean) {
   const hp = Math.max(0, Math.ceil(e.hp));
   if (row.hp !== hp) {
@@ -94,6 +132,7 @@ export function nightHud(blind: boolean): VisorHudRenderer {
       c.restore();
     }
     c.translate(w - 33, 27);
+    if (a.enemies[0].revival) paperTell(c, a, a.enemies[0]);
     for (const row of strips) {
       const enemy = a.enemies.find(e => e.uid === row.uid);
       if (!enemy) continue;
@@ -117,6 +156,25 @@ export function nightHud(blind: boolean): VisorHudRenderer {
     }
     c.restore();
     draw(c, f);
+    // This is the existing centre ray, before weapon spread. Manual aim
+    // needs a little contrast because the white dot obscures an ivory eye.
+    const face = f.hoveredTarget;
+    if (!a.rpgFocus.active && f.weaponRaised && face?.part === 'head' &&
+        face.enemy.revival?.phase === 'standing' && !face.enemy.revival.eye &&
+        !a.playerAction.isReloading && !a.playerAction.fireCooldownMs && a.activeAmmo?.mag && !f.guarding) {
+      c.save();
+      c.translate(f.screenAim.x, f.screenAim.y);
+      c.scale(u, u);
+      c.fillStyle = '#02111ade';
+      c.fillRect(32, -13, 55, 26);
+      c.fillStyle = face.eye ? '#85fff0' : '#ffe0ab';
+      c.fillRect(32, -13, 3, 26);
+      c.font = 'bold 16px "Microsoft YaHei", sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(face.eye === 'right' ? '右眼' : face.eye === 'left' ? '左眼' : '纸面', 60, 1);
+      c.restore();
+    }
     if (a.rpgFocus.active && f.focusTarget && a.activeAmmo?.mag && !a.playerAction.isReloading &&
         !a.playerAction.fireCooldownMs) {
       const ready = f.focusTarget.aligned && f.weaponRaised;

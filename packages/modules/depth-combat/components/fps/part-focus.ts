@@ -108,6 +108,7 @@ export class PartFocus {
       best = actual;
     }
     const ray = trace();
-    this.target = { ...best, aligned: ray?.layout.enemy.uid === best.uid && ray.part === best.part };
+    this.target = { ...best, aligned: ray?.layout.enemy.uid === best.uid && ray.part === best.part &&
+      (!best.eye || ('eye' in ray && ray.eye === best.eye)) };
   }
 }

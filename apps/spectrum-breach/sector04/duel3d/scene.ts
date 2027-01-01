@@ -5,6 +5,7 @@ import { hitTestWorldAll, type DuelScene } from '../../../../packages/modules/de
 import { FALL_SECONDS } from '../../../../packages/modules/depth-combat/components/fps/enemy-motion';
 import type { ArenaEnemy, FpsArenaEngine } from '../../../../packages/modules/depth-combat/engine/fps-arena-engine';
 import type { Part } from '../../../../packages/modules/depth-combat/engine/track';
+import type { EyeSide } from '../../../../packages/modules/depth-combat/engine/enemy-revival';
 import { worldToScreen, type FpsCamera, type FpsViewport } from '../../../../packages/modules/depth-combat/engine/fps-ballistics';
 import { shapes } from './models';
 import { freightHall } from './room';
@@ -29,11 +30,18 @@ export function createDuelScene(sheet: HTMLImageElement, lost: () => void, engag
 }
 
 type Frame = Parameters<DuelScene['draw']>[1];
+type Fighter = ReturnType<typeof axeman>;
+export type SceneActor = Pick<Fighter, 'root' | 'pose' | 'shadow' | 'legs' | 'head' | 'body' | 'right' | 'leg' | 'hand'> & {
+  brace: T.Object3D;
+  points?(part: Part): { v: T.Vector3; eye?: EyeSide }[];
+  frame?(a: FpsArenaEngine, camera: T.PerspectiveCamera): void;
+};
+type Exchange = Omit<ReturnType<typeof createEngagement>, 'snapshot'> & { snapshot(): unknown };
 interface Stage {
   covers: { crate: T.Object3D; b: ReturnType<typeof freightHall>[number]['b'] }[];
-  foe: ReturnType<typeof axeman>;
+  foe: SceneActor;
   hands: Pick<ReturnType<typeof playerRig>, 'pose'>;
-  exchange?: ReturnType<typeof createEngagement>;
+  exchange?: Exchange;
   partner?: Pick<Stage, 'foe' | 'exchange'>;
   depth(): boolean;
   paired?: {
@@ -79,6 +87,7 @@ export function createStage(lost: () => void, articulated: boolean, mount: (
   let lastPoint: T.Vector3 | undefined;
   let lastEnemy: ArenaEnemy | undefined;
   let part: Part | undefined;
+  let eye: EyeSide | undefined;
   let bay: number | undefined;
   let draws = 0;
 
@@ -128,6 +137,7 @@ export function createStage(lost: () => void, articulated: boolean, mount: (
     const p = a.corridor!;
     camera.position.set(p.x, CORRIDOR_CAMERA_SPEC.eyeY - 0.47 * (a.tactical?.crouchProgress ?? 0), -p.z);
     camera.rotation.set(p.pitch * radians, -p.yaw * radians, 0, 'YXZ');
+    foe.frame?.(a, camera);
     camera.updateMatrixWorld();
     targets.length = 0;
     // A gun can select the visible geometry. Keep its target identical
@@ -143,7 +153,7 @@ export function createStage(lost: () => void, articulated: boolean, mount: (
       model.root.visible = model.shadow.visible = visible;
       for (const leg of model.legs) leg.sole.visible = visible;
       if (!visible) continue;
-      model.pose(a, age ?? 0, still, enemy);
+      model.pose(a, age ?? 0, model.frame ? reduced : still, enemy);
       rig.exchange?.stance(a, still, hit?.uid === enemy.uid ? hit : undefined);
       model.root.updateMatrixWorld(true);
       if (enemy.hp > 0) targets.push(model.root);
@@ -170,9 +180,10 @@ export function createStage(lost: () => void, articulated: boolean, mount: (
         if (enemy && part) {
           // A disabled throwing arm can no longer be focused or broken again.
           if (paired && part === 'hand' && !enemy.spec.parts.includes('hand')) part = 'body';
-          return { enemy, part, point: hit.point };
+          const eye = hit.object.userData.eye as EyeSide | undefined;
+          return { enemy, part, point: hit.point, eye };
         }
-        const zone = paired ? node.userData.zone : node.name;
+        const zone = paired ? node.userData.faceZone?.(hit.face) ?? node.userData.zone : node.name;
         if (zone === 'weapon') break;
         if (zone && !part) part = zone as Part;
         node = node.parent;
@@ -182,6 +193,7 @@ export function createStage(lost: () => void, articulated: boolean, mount: (
   function sample() {
     const hit = surface(center);
     part = hit?.part;
+    eye = hit?.eye;
     bay = hit?.bay;
     lastPoint = hit?.point;
     lastEnemy = hit?.enemy;
@@ -203,6 +215,8 @@ export function createStage(lost: () => void, articulated: boolean, mount: (
   }
 
   function anchor(foe: Stage['foe'], zone: Part, side = 0) {
+    const custom = foe.points?.(zone)[side];
+    if (custom) return custom.v;
     const v = new T.Vector3();
     if (zone === 'legs') {
       const leg = foe.legs[side];
@@ -219,19 +233,19 @@ export function createStage(lost: () => void, articulated: boolean, mount: (
   function visiblePart(foe: Stage['foe'], zone: Part, vp: FpsViewport) {
     const enemy = owners.get(foe.root);
     if (!enemy || enemy.hp <= 0 || !enemy.spec.parts.includes(zone)) return;
-    const points = [anchor(foe, zone)];
-    if (zone === 'legs') {
-      points.push(anchor(foe, zone, 1));
-      for (const leg of foe.legs) points.push(leg.thigh.localToWorld(new T.Vector3(0, -.16, .04)));
-    } else if (zone === 'hand') {
-      points.push(foe.right.elbow.localToWorld(new T.Vector3(0, -.22, .04)));
+    const points = foe.points?.(zone) ?? [{ v: anchor(foe, zone) }];
+    if (!foe.points && zone === 'legs') {
+      points.push({ v: anchor(foe, zone, 1) });
+      for (const leg of foe.legs) points.push({ v: leg.thigh.localToWorld(new T.Vector3(0, -.16, .04)) });
+    } else if (!foe.points && zone === 'hand') {
+      points.push({ v: foe.right.elbow.localToWorld(new T.Vector3(0, -.22, .04)) });
     }
-    for (const v of points) {
+    for (const { v, eye } of points) {
       v.project(camera);
       if (v.z < -1 || v.z > 1 || Math.abs(v.x) > .995 || Math.abs(v.y) > .995) continue;
       const hit = surface(new T.Vector2(v.x, v.y));
-      if (hit?.enemy === enemy && hit.part === zone)
-        return { x: (1 + v.x) * vp.width / 2, y: (1 - v.y) * vp.height / 2 };
+      if (hit?.enemy === enemy && hit.part === zone && (!eye || hit.eye === eye))
+        return { x: (1 + v.x) * vp.width / 2, y: (1 - v.y) * vp.height / 2, ...(eye && { eye }) };
     }
   }
 
@@ -248,7 +262,8 @@ export function createStage(lost: () => void, articulated: boolean, mount: (
         const pt = worldToScreen(x, y, vp, cam);
         const hit = surface(new T.Vector2(2 * pt.x / vp.width - 1, 1 - 2 * pt.y / vp.height));
         if (!hit?.part) return { hits: [], bay: hit?.bay };
-        return { hits: [{ layout: { enemy: hit.enemy }, part: hit.part, lx: 80, ly: 150 }] };
+        return { hits: [{ layout: { enemy: hit.enemy }, part: hit.part, lx: 80, ly: 150,
+          ...(hit.eye && { eye: hit.eye }) }] };
       },
       visible(uid, zone) {
         const rig = rigs.find(r => owners.get(r.foe.root)?.uid === uid);
@@ -319,10 +334,12 @@ export function createStage(lost: () => void, articulated: boolean, mount: (
       if (!hovered.hit) return;
       const enemy = lastEnemy!;
       const target = rigs.find(r => owners.get(r.foe.root) === enemy)!;
-      const head = target.foe.head.localToWorld(new T.Vector3(0, 0.15, 0)).project(camera);
+      const head = (target.foe.points?.('head')[0]?.v ??
+        target.foe.head.localToWorld(new T.Vector3(0, 0.15, 0))).project(camera);
       return {
         enemy,
         part: hovered.hit.part,
+        ...(eye && { eye }),
         partScreenPos: { x: f.width / 2, y: f.height / 2 },
         headScreenPos: { x: ((1 + head.x) * f.width) / 2, y: ((1 - head.y) * f.height) / 2 },
         executable: !!(enemy.downMs || enemy.stunMs || enemy.proneMs || a.getExecutionTarget() === enemy),
@@ -366,6 +383,7 @@ export function createStage(lost: () => void, articulated: boolean, mount: (
         draws,
         pose,
         part,
+        ...(eye && { eye }),
         bay,
         covers: covers.filter(({ crate }) => crate.visible).length,
         exchange: front.exchange?.snapshot(),
@@ -393,6 +411,7 @@ export function createStage(lost: () => void, articulated: boolean, mount: (
         root.traverse((obj) => {
           if (obj instanceof T.Mesh) {
             obj.geometry.dispose();
+            if (obj instanceof T.SkinnedMesh) obj.skeleton.boneTexture?.dispose();
             materials.add(obj.material);
           }
         });

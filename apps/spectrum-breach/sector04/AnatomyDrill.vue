@@ -5,6 +5,7 @@ import { loadSectorArt } from './art';
 import { anatomyEncounter, rigs, type Rig, type Trial } from './anatomy';
 import { loadPairedHands } from './paired-hands';
 import { createAnatomyHud } from './anatomy-hud';
+import type { MutationMode } from './duel3d/night/scavenger';
 
 defineEmits<{ exit: [] }>();
 const params = new URLSearchParams(location.search);
@@ -13,13 +14,18 @@ const dev = import.meta.env.DEV;
 const variant = params.get('duel3d');
 // The original ps2&pressure=1 bookmark must still select S09.
 const pair = dev && variant === 'ps2-pair';
-const night = pair || (dev && (variant === 'ps2' || variant === 'ps2-read') && params.get('pressure') !== '1');
+const paper = dev && variant === 'ps2-paper';
+const ending = params.get('mutation');
+const mutation = ref<MutationMode>(ending === 'never' || ending === 'chance' ? ending : 'always');
+// Refresh to draw a new chance trial. T repeats the same combat seed.
+const chanceSeed = paper ? crypto.getRandomValues(new Uint32Array(1))[0] % 9999 + 1 : undefined;
+const night = pair || paper || (dev && (variant === 'ps2' || variant === 'ps2-read') && params.get('pressure') !== '1');
 const poster = ref('');
 let disposed = false;
 const trial = reactive<Trial>({
   rig: Object.hasOwn(rigs, initial) ? initial as Rig : 'bare',
   weakened: params.get('stance') === '24',
-  pressure: pair || params.get('pressure') === '1',
+  pressure: pair || (!paper && params.get('pressure') === '1'),
   focus: params.get('focus') !== '0',
 });
 const reduced = ref(params.get('motion') === 'low');
@@ -33,17 +39,18 @@ function redraw() {
   drawnWeak.value = drawStance();
   round.value++;
 }
-const session = computed(() => JSON.stringify([trial, reduced.value, blind.value, reading.value, round.value]));
+const session = computed(() => JSON.stringify([trial, reduced.value, blind.value, reading.value, round.value, mutation.value]));
 function link(original = false, pressure = trial.pressure && !pair) {
   const url = new URL(location.href);
-  for (const key of ['stance', 'pressure', 'focus', 'rig', 'motion', 'hints']) url.searchParams.delete(key);
+  for (const key of ['stance', 'pressure', 'focus', 'rig', 'motion', 'hints', 'mutation']) url.searchParams.delete(key);
   if (original) {
     url.searchParams.delete('foe');
     url.searchParams.delete('duel3d');
   }
   else {
-    if (night) url.searchParams.set('duel3d', pair ? 'ps2-pair' : reading.value ? 'ps2-read' : 'ps2');
+    if (night) url.searchParams.set('duel3d', paper ? 'ps2-paper' : pair ? 'ps2-pair' : reading.value ? 'ps2-read' : 'ps2');
     else if (variant?.startsWith('ps2')) url.searchParams.delete('duel3d');
+    if (paper && mutation.value !== 'always') url.searchParams.set('mutation', mutation.value);
     if (!reading.value && trial.weakened) url.searchParams.set('stance', '24');
     if (pressure) url.searchParams.set('pressure', '1');
     if (!trial.focus) url.searchParams.set('focus', '0');
@@ -55,6 +62,7 @@ function link(original = false, pressure = trial.pressure && !pair) {
 }
 function compare() {
   const url = new URL(link(false, pair));
+  url.searchParams.delete('mutation');
   if (night) {
     url.searchParams.delete('duel3d');
   } else {
@@ -62,23 +70,31 @@ function compare() {
   }
   return url.href;
 }
+function swapActor() {
+  const url = new URL(link(false, false));
+  url.searchParams.delete('mutation');
+  url.searchParams.set('duel3d', paper ? 'ps2' : 'ps2-paper');
+  return url.href;
+}
 function swapCount() {
   const url = new URL(link());
   url.searchParams.set('duel3d', pair ? 'ps2' : 'ps2-pair');
   return url.href;
 }
-watch(session, () => history.replaceState(null, '', link()), { immediate: reading.value });
+watch(session, () => history.replaceState(null, '', link()), { immediate: reading.value || paper });
 async function preload() {
   const [art, visorHands] = await Promise.all([loadSectorArt(), night ? undefined : loadPairedHands()]);
   const spatial = import.meta.env.DEV && night ? await import('./duel3d/night') : undefined;
-  const duelScene = await spatial?.loadNightShift(() => { failed.value = true; }, url => { poster.value = url; }, pair);
-  return { ...art, visorHands, duelScene, hud: spatial?.nightHud ?? createAnatomyHud, review: spatial?.NightReview };
+  const duelScene = await spatial?.loadNightShift(() => { failed.value = true; }, url => { poster.value = url; }, pair, paper);
+  return { ...art, visorHands, duelScene, hud: spatial?.nightHud ?? createAnatomyHud, review: spatial?.NightReview,
+    scavenger: paper ? spatial?.scavengerEncounter : undefined, modes: spatial?.mutationModes };
 }
 const scene = shallowRef<Awaited<ReturnType<typeof preload>>>();
 const failed = ref(false);
 const hidden = computed(() => blind.value || reading.value);
 const presentation = computed(() => scene.value && {
-  ...scene.value, ...anatomyEncounter(reading.value ? { ...trial, weakened: drawnWeak.value } : trial),
+  ...scene.value, ...(scene.value.scavenger?.(trial, mutation.value) ??
+    anatomyEncounter(reading.value ? { ...trial, weakened: drawnWeak.value } : trial)),
   reducedMotion: reduced.value, hideResultHints: hidden.value, visorHud: scene.value.hud(hidden.value),
 });
 async function load() {
@@ -101,15 +117,17 @@ onUnmounted(() => {
 
 <template>
   <SpectrumRunView v-if="presentation && !failed" :key="session" standalone drill render-style="realistic"
+    :initial-seed="mutation === 'chance' ? chanceSeed : undefined"
     :presentation="presentation" @exit-title="$emit('exit')">
     <template #drill-overlay="{ mode, capture, result, retry, combat }">
       <div v-if="result || mode === 'idle' || mode === 'requesting' || mode === 'lost'"
         class="briefing" :style="poster ? { '--night-scene': 'url(' + poster + ')' } : undefined"
-        :class="{ night, paused: mode === 'lost' && !result }" @mousedown.stop @pointerdown.stop>
+        :class="{ night, paper, paused: mode === 'lost' && !result }" @mousedown.stop @pointerdown.stop>
         <section v-if="mode === 'lost' && !result" class="pause">
           <small>鼠标已释放</small>
           <h1>暂停交锋</h1>
           <p>右键举枪　左键射击　空格格挡　V 短刺　F 追击</p>
+          <p v-if="paper" class="tip">打中眼睛后击倒他。左手离地时按空格，或提前后撤。</p>
           <details v-if="reading" class="answer" data-testid="read-answer">
             <summary>核对读招</summary>
             本轮为{{ drawnWeak ? '伤腿' : '满韧' }}斧手　·　打断 {{ combat.stats.interrupts }} 次
@@ -123,12 +141,15 @@ onUnmounted(() => {
           </footer>
         </section>
         <section v-else>
-          <header v-if="night"><i></i> 封锁异域 <span>/</span> 星港运输线 <span>/</span> 2000</header>
+          <header v-if="paper"><i></i> 封锁异域 <span>/</span> 病院货梯口 <span>/</span> 04</header>
+          <header v-else-if="night"><i></i> 封锁异域 <span>/</span> 星港运输线 <span>/</span> 2000</header>
           <header v-else><i></i>封锁异域 <span>/</span> 04 号货梯 <span>/</span> S09</header>
           <template v-if="!result">
-            <h1>{{ night ? '夜班货梯' : '枪刀交锋' }}</h1>
-            <div v-if="night" class="night-tag">NIGHT SHIFT <b>{{ pair ? '04 / 双敌' : '04' }}</b></div>
-            <p v-if="pair" class="lead">前排持斧，后排投掷。打中投掷手的持械手两次，他会近身。</p>
+            <h1>{{ paper ? '纸人忌点睛' : night ? '夜班货梯' : '枪刀交锋' }}</h1>
+            <div v-if="paper" class="night-tag">SCAVENGER <b>持斧拾荒者</b></div>
+            <div v-else-if="night" class="night-tag">NIGHT SHIFT <b>{{ pair ? '04 / 双敌' : '04' }}</b></div>
+            <p v-if="paper" class="lead">射中一眼，双眼变黑。击倒他后，盯住撑地的左手。</p>
+            <p v-else-if="pair" class="lead">前排持斧，后排投掷。打中投掷手的持械手两次，他会近身。</p>
             <p v-else-if="reading" class="lead">随机韧性 · 举斧时打手或打膝，观察下一步动作。</p>
             <p v-else class="lead">{{ night ? '左枪右刀，举斧时射击持械手，打断劈砍。' : '左手一发在膛，右手一把短刀。' }}</p>
             <div class="kit" aria-label="枪械配件">
@@ -136,16 +157,24 @@ onUnmounted(() => {
                 :data-testid="'rig-' + id" :aria-pressed="trial.rig === id"
                 @click="trial.rig = id">{{ item.title }}</button>
             </div>
-            <p class="tip">{{ night && !pair && trial.rig === 'disrupt_core'
+            <p v-if="paper" class="tip">开局膛内一发，按 R 换弹。只打裂下颌不会点睛。</p>
+            <p v-else class="tip">{{ night && !pair && trial.rig === 'disrupt_core'
               ? '举斧时打断攻击，返还两发子弹。' : rigs[trial.rig].hint }}</p>
             <dl>
               <div><dt>右键 + 左键</dt><dd>举枪射击　<kbd>R</kbd> 换弹</dd></div>
-              <div v-if="trial.focus"><dt>{{ night ? '举稳后按住 X' : '长按 X' }}</dt><dd>慢瞄　<kbd>1</kbd> 头　<kbd>2</kbd> 手　<kbd>3</kbd> 胸　<kbd>4</kbd> 腿</dd></div>
+              <div v-if="trial.focus"><dt>{{ night ? '举稳后按住 X' : '长按 X' }}</dt><dd>慢瞄　<kbd>1</kbd> {{ paper ? '眼' : '头' }}　<kbd>2</kbd> 手　<kbd>3</kbd> 胸　<kbd>4</kbd> 腿</dd></div>
               <div v-else><dt>常速</dt><dd>移动鼠标，将准星对准部位</dd></div>
-              <div><dt>空格</dt><dd>举刀防御，斧刃闪光时按下可精防</dd></div>
+              <div v-if="paper"><dt>空格 / S</dt><dd>左手离地时格挡，或后撤躲开横扫</dd></div>
+              <div v-else><dt>空格</dt><dd>举刀防御，斧刃闪光时按下可精防</dd></div>
               <div><dt>V / F</dt><dd>短刺 / 近身追踢，倒地后再按 F</dd></div>
-              <div><dt>E 蹲下</dt><dd>{{ night && !pair ? '躲开扑抓，被抓后连按 F' : '躲开扑抓或飞斧，被抓后连按 F' }}</dd></div>
+              <div v-if="paper"><dt>E 蹲下</dt><dd>可躲扑抓，躲不开贴地横扫</dd></div>
+              <div v-else><dt>E 蹲下</dt><dd>{{ night && !pair ? '躲开扑抓，被抓后连按 F' : '躲开扑抓或飞斧，被抓后连按 F' }}</dd></div>
             </dl>
+            <div v-if="paper" class="endings" aria-label="点睛击杀后">
+              <span>点睛击杀后</span>
+              <button v-for="(name,id) in scene?.modes" :key="id" type="button"
+                :data-testid="'mutation-' + id" :aria-pressed="mutation === id" @click="mutation = id">{{ name }}</button>
+            </div>
             <div class="options">
               <button v-if="!reading" type="button" data-testid="weak" :aria-pressed="trial.weakened" @click="trial.weakened=!trial.weakened">
                 {{ trial.weakened ? '伤腿斧手' : '满韧斧手' }}</button>
@@ -157,14 +186,19 @@ onUnmounted(() => {
                 {{ reduced ? '低动态' : '默认动态' }}</button>
               <button v-if="!reading" type="button" data-testid="hints" :aria-pressed="blind" @click="blind=!blind">
                 {{ blind ? '隐藏结果' : '显示提示' }}</button>
-              <button v-if="night && !pair" type="button" data-testid="read" :aria-pressed="reading"
+              <button v-if="night && !pair && !paper" type="button" data-testid="read" :aria-pressed="reading"
                 @click="reading = !reading; if (reading) redraw()">读招盲测</button>
-              <a v-if="night && !reading" class="swap-count" data-testid="night-count" :href="swapCount()">
+              <a v-if="night && !reading && !paper" class="swap-count" data-testid="night-count" :href="swapCount()">
                 {{ pair ? '返回单挑' : '双敌实战' }} ↗</a>
+              <a v-if="night && !pair && !reading" class="swap-count" data-testid="night-actor" :href="swapActor()">
+                {{ paper ? '原版夜班斧手' : '持斧拾荒者' }} ↗</a>
             </div>
           </template>
           <template v-else>
             <h1>{{ combat.outcome === 'victory' ? '清场完成' : '行动失败' }}</h1>
+            <p v-if="paper" class="tip" data-testid="paper-result">{{ combat.enemies[0].revival?.eye ?
+              (combat.enemies[0].revival?.eye === 'left' ? '左眼点睛' : '右眼点睛') : '双眼留白' }}　·　
+              {{ combat.enemies[0].revival?.willRise ? '已异变' : '未异变' }}</p>
             <p v-if="reading" class="tip">本轮为{{ drawnWeak ? '伤腿' : '满韧' }}斧手</p>
             <p class="lead">{{ rigs[trial.rig].title }}　/　{{ (combat.elapsedMs / 1000).toFixed(1) }} 秒</p>
             <dl data-testid="anatomy-result">

@@ -37,6 +37,25 @@ Esc 暂停或战后展开「本局复盘」。按游戏时间比较首枪、换�
 
 **仍需真人判断**　自动输入能读取精防窗口。请留意是否看得清后排举斧、能否在补刀前决定转火或蹲避，以及是否有一种打法让其他选择失去吸引力。
 
+## 4　纸人忌点睛
+
+打开[持斧拾荒者](http://127.0.0.1:5176/?drill=sector04&foe=anatomy&duel3d=ps2-paper)。配装页可切回[原版夜班斧手](http://127.0.0.1:5176/?drill=sector04&foe=anatomy&duel3d=ps2)。两个入口共用走廊、枪刀、装填、专注与判定，敌人的生命和动作不同。
+
+1. 按住右键举稳约 0.7 秒。按住 X，按 1，看到左眼或右眼对准再按左键。两眼同时变黑，只有中弹那侧翻起纸边。想选另一眼，先向那边偏一点再按 1。也能[全程常速](http://127.0.0.1:5176/?drill=sector04&foe=anatomy&duel3d=ps2-paper&focus=0)手瞄。默认显示准星扫过的「纸面」「左眼」或「右眼」。开火仍按当前散布结算。
+2. 松开 X 和右键，按 R 换弹。再举稳、按住 X 按 1，命中头部击倒他。斧头脱手，纸人滑坐 1.5 秒，纸头爆开后才重新起身。第一次点睛也可以是致命一枪。只打额头或下颌会留下裂口，眼白仍在就不会异变。
+3. 异变后先停火。看他用左手撑地，**手掌刚离地时按空格**。精防后按 F 追踢，再瞄准剩下的半边脸。两片脸之间可以打空。T 重试，Esc 暂停查看复盘。
+
+| 横扫时的应对 | 原装、满资源下的结果 |
+| --- | --- |
+| 提前按住空格 | 普通格挡，短刀耐久从 60 降到 50 |
+| 最后 260 毫秒按空格 | 精防，短刀耐久降到 58，出现追踢机会 |
+| 蓄势时按住 S，退到斧刃范围外 | 挥空，不掉血也不扣刀耐久 |
+| 站在原地或只按 E 蹲下 | 命中腿部高度，损失 20 生命 |
+
+**实验参数**　两阶段生命分别为 70 和 104。默认点睛击倒后必变一次，便于反复试招。[八成异变](http://127.0.0.1:5176/?drill=sector04&foe=anatomy&duel3d=ps2-paper&mutation=chance)在击倒时判定一次，T 沿用本轮种子，刷新换种子。[不异变](http://127.0.0.1:5176/?drill=sector04&foe=anatomy&duel3d=ps2-paper&mutation=never)保留黑眼和滑坐，随后直接结算。所有设置均不写正式档。
+
+**模型与复测**　从 [S12 独立资产](../tools/experiments/sector04-blender/paper-scavenger/README.md)复制同一份 GLB 到 [夜班目录](../apps/spectrum-breach/sector04/duel3d/night/paper-scavenger.glb)，仅拾荒者入口按需加载。重新导出后同步这两份文件。[规则测试](../tests/sector04-paper-combat.test.ts)核对两者字节、命中、复活和防御，[浏览器实战](../tests/e2e/sector04-paper.mjs)通过鼠标和键盘验证两侧眼睛、致命点睛、格挡与清场，关键帧为 `paper-*.png`。
+
 ## 复测与保留项
 
 开发服执行 `pnpm test:e2e:spectrum -- --sector04-only`，只复测 3D 可用 `--duel3d-only`。关键帧放在本机 `artifacts/spectrum-breach/e2e/<运行时间>/night-*.png`。对应[读招与单挑](../tests/e2e/sector04-night.mjs)、[转近战与截击](../tests/e2e/sector04-night-pair.mjs)及[关节测试](../tests/sector04-night-poses.test.ts)。

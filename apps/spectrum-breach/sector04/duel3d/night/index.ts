@@ -17,6 +17,7 @@ import modelUrl from './night-shift.glb?url';
 import { nightHud as statusHud } from './status';
 import { withReview } from './review';
 export { default as NightReview } from './NightReview.vue';
+export { scavengerEncounter, mutationModes } from './scavenger';
 export const nightHud = (blind: boolean) => withReview(statusHud(blind));
 
 export type Nodes = (name: string) => T.Object3D;
@@ -90,8 +91,11 @@ function secondRig(root: T.Object3D) {
   return lookup(copy);
 }
 
-export async function loadNightShift(lost: () => void, poster: (url: string) => void, pair = false): Promise<DuelScene> {
-  const { scene: asset } = await new GLTFLoader().loadAsync(modelUrl);
+export async function loadNightShift(lost: () => void, poster: (url: string) => void, pair = false, paper = false): Promise<DuelScene> {
+  const [{ scene: asset }, extra] = await Promise.all([
+    new GLTFLoader().loadAsync(modelUrl),
+    paper ? import('./paper').then(async m => ({ mount: m.mountPaper, glb: await m.loadPaper() })) : undefined,
+  ]);
   const node = lookup(asset);
   return createStage(lost, true, (scene, arms, camera, firstPerson, renderer) => {
     const room = lighting(renderer, asset, scene, arms);
@@ -103,24 +107,27 @@ export async function loadNightShift(lost: () => void, poster: (url: string) => 
       return { b, crate };
     });
     const partner = pair && secondRig(node('Breaker'));
-    const foe = opponent(node, scene);
-    poster(portrait(scene, renderer, foe));
+    const puppet = extra?.mount(extra.glb, scene, camera);
+    const original = puppet ? undefined : opponent(node, scene);
+    const foe = puppet?.foe ?? original!;
+    poster(puppet ? puppet.poster(renderer) : portrait(scene, renderer, original!));
     const second = partner ? opponent(partner, scene) : undefined;
     const operator = operatorRig(node, arms, camera, firstPerson, foe, second);
-    function bind(rig: typeof foe, slot: number) {
+    function bind(rig: ReturnType<typeof opponent>, slot: number) {
       const exchange = bindEngagement(rig, camera, operator, () => node('Blade').visible, .012, slot);
       exchange.stance = rescueStance(rig, exchange.stance, slot);
       return exchange;
     }
     return {
-      covers, foe, hands: { pose: f => handMotion(f.engine) }, exchange: bind(foe, 0),
+      covers, foe, hands: { pose: f => handMotion(f.engine) },
+      exchange: puppet ? puppet.bind(operator, () => node('Blade').visible) : bind(original!, 0),
       partner: second && { foe: second, exchange: bind(second, 1) },
       depth: () => operator.blocking,
       paired: {
         before(f) { room.update(f); },
         after: operator.effects,
         muzzle: operator.muzzle,
-        dispose: room.dispose,
+        dispose() { puppet?.dispose(); room.dispose(); },
         snapshot: operator.snapshot,
       },
     };

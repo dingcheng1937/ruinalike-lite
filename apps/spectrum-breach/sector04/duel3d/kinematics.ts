@@ -12,7 +12,8 @@ const inverse = new Quaternion(),
 // Solve a fixed-length two-bone chain in the shoulder's (or hip's) parent space.
 // The pole specifies which side the elbow or knee bends toward, in WORLD space.
 // Never lengthen the limb if an animated target moves beyond its reach.
-export function reach(base: Object3D, hinge: Object3D, end: Object3D, goal: Vector3, pole: Vector3, weight = 1) {
+export function reach(base: Object3D, hinge: Object3D, end: Object3D, goal: Vector3, pole: Vector3,
+  weight = 1, bindAxis = down) {
   const parent = base.parent!;
   const a = hinge.position.length(),
     b = end.position.length();
@@ -35,8 +36,8 @@ export function reach(base: Object3D, hinge: Object3D, end: Object3D, goal: Vect
     .multiplyScalar(x)
     .addScaledVector(bend.normalize(), Math.sqrt(Math.max(0, a * a - x * x)));
   second.copy(along).multiplyScalar(d).sub(first);
-  upper.setFromUnitVectors(down, first.normalize());
-  lower.setFromUnitVectors(down, second.normalize()).premultiply(inverse.copy(upper).invert());
+  upper.setFromUnitVectors(bindAxis, first.normalize());
+  lower.setFromUnitVectors(bindAxis, second.normalize()).premultiply(inverse.copy(upper).invert());
   base.quaternion.slerp(upper, weight);
   hinge.quaternion.slerp(lower, weight);
 }

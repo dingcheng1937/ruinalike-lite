@@ -15,6 +15,79 @@ type Tool = ReturnType<typeof pipePose>;
 export type GuardRig = Pick<Tool, 'animate' | 'guardLine'> & Partial<Pick<Tool, 'pipeContact' | 'swing'>>;
 const contactDuration = 180;
 
+// Both rigid pivots and baked skeletons use the actual guard and hit clocks.
+export function guardFrame(f: Frame, motion: Motion, equipped: boolean, slot = 0) {
+  function incoming(f: Frame): GuardContact | undefined {
+    const e = f.engine.enemies[slot];
+    const event = f.impact;
+    if (
+      !event ||
+      e.spec.ranged ||
+      !e.contactSwing ||
+      e.contactSwing.windupKind === 'axe' ||
+      e.contactSwing.isGrab ||
+      !e.contactMs ||
+      (event.kind !== 'block' && event.kind !== 'parry')
+    )
+      return;
+    return {
+      age: contactDuration - e.contactMs,
+      parry: event.kind === 'parry',
+      heavy: e.contactSwing.windupKind === 'heavy',
+    };
+  }
+
+  const a = f.engine, e = a.enemies[slot];
+  const clash = equipped && motion.kind !== 'hidden' ? incoming(f) : undefined;
+  const remaining = e.chargeMs ? attackWindupMs(e) - e.chargeMs : 0;
+  // Match a last-instant successful parry without changing the input window.
+  // A short press can still be marked perfect after Space has been released.
+  const preparing = !e.spec.ranged && !!e.chargeMs && !e.tacticalAttack?.isGrab && e.smashBay === undefined;
+  const lift =
+    motion.kind === 'guard'
+      ? smooth(motion.age / (preparing ? Math.max(1, Math.min(85, motion.age + remaining)) : 85))
+      : preparing && e.defended === 'perfect'
+        ? smooth(1 - remaining / 85)
+        : 0;
+  return { clash, lift, preparing, remaining };
+}
+
+export function paintClash(c: CanvasRenderingContext2D, f: Frame, camera: PerspectiveCamera,
+  clash: GuardContact | undefined, mark: { depth: number; x: number; y: number; gap: number }) {
+  if (!clash || clash.age >= 155 || mark.depth < camera.near || mark.gap > 0.04) return;
+  const t = clash.age / 155;
+  const scale = Math.min(f.width / 1280, f.height / 720);
+  c.save();
+  c.translate(mark.x * f.width, mark.y * f.height);
+  c.scale(scale, scale);
+  c.globalCompositeOperation = 'lighter';
+  c.globalAlpha = (1 - t) * (f.reducedMotion ? 0.23 : 0.96);
+  const tint = clash.parry ? '#69e9ff' : '#ffb139';
+  const light = c.createRadialGradient(0, 0, 1, 0, 0, 38);
+  light.addColorStop(0, '#fffde9');
+  light.addColorStop(0.3, tint + 'b4');
+  light.addColorStop(1, tint + '00');
+  c.fillStyle = light;
+  c.fillRect(-38, -38, 76, 76);
+  if (!f.reducedMotion) {
+    const count = clash.parry ? 15 : 8;
+    for (let i = 0; i < count; i++) {
+      const angle = i * 2.4;
+      const radius = (0.14 + t) * (65 + ((i * 37) % 91));
+      const dx = Math.cos(angle) * radius,
+        dy = Math.sin(angle) * radius * 0.73 - t * 36;
+      const tail = 0.38 + 0.51 * t;
+      c.strokeStyle = i % 3 ? tint : '#fffbe0';
+      c.lineWidth = 1 + (i % 3);
+      c.beginPath();
+      c.moveTo(dx * tail, dy * tail + 38 * t * t);
+      c.lineTo(dx, dy + 38 * t * t);
+      c.stroke();
+    }
+  }
+  c.restore();
+}
+
 export function createEngagement(
   foe: ReturnType<typeof axeman>,
   hands: ReturnType<typeof playerRig>,
@@ -52,40 +125,12 @@ export function bindEngagement(
   let clash: GuardContact | undefined;
   const mark = { x: 0, y: 0, gap: 0, depth: 0 };
 
-  function incoming(f: Frame): GuardContact | undefined {
-    const e = f.engine.enemies[slot];
-    const event = f.impact;
-    if (
-      !event ||
-      e.spec.ranged ||
-      !e.contactSwing ||
-      e.contactSwing.windupKind === 'axe' ||
-      e.contactSwing.isGrab ||
-      !e.contactMs ||
-      (event.kind !== 'block' && event.kind !== 'parry')
-    )
-      return;
-    return {
-      age: contactDuration - e.contactMs,
-      parry: event.kind === 'parry',
-      heavy: e.contactSwing.windupKind === 'heavy',
-    };
-  }
-
   function animate(f: Frame, motion: Motion, impact?: Point) {
     const a = f.engine,
       e = a.enemies[slot];
-    clash = equipped() && motion.kind !== 'hidden' ? incoming(f) : undefined;
-    const remaining = e.chargeMs ? attackWindupMs(e) - e.chargeMs : 0;
-    // Match a last-instant successful parry without changing the input window.
-    // A short press can still be marked perfect after Space has been released.
-    const preparing = !e.spec.ranged && !!e.chargeMs && !e.tacticalAttack?.isGrab && e.smashBay === undefined;
-    const lift =
-      motion.kind === 'guard'
-        ? smooth(motion.age / (preparing ? Math.max(1, Math.min(85, motion.age + remaining)) : 85))
-        : preparing && e.defended === 'perfect'
-          ? smooth(1 - remaining / 85)
-          : 0;
+    const frame = guardFrame(f, motion, equipped(), slot);
+    const { lift, preparing, remaining } = frame;
+    clash = frame.clash;
     player.animate(f, motion, lift, clash, impact);
     if (!equipped() || e.hp <= 0 || e.proneMs || e.getupMs) return;
 
@@ -206,41 +251,6 @@ export function bindEngagement(
     }
   }
 
-  function paintContact(c: CanvasRenderingContext2D, f: Frame) {
-    if (!clash || clash.age >= 155 || mark.depth < camera.near || mark.gap > 0.04) return;
-    const t = clash.age / 155;
-    const scale = Math.min(f.width / 1280, f.height / 720);
-    c.save();
-    c.translate(mark.x * f.width, mark.y * f.height);
-    c.scale(scale, scale);
-    c.globalCompositeOperation = 'lighter';
-    c.globalAlpha = (1 - t) * (f.reducedMotion ? 0.23 : 0.96);
-    const tint = clash.parry ? '#69e9ff' : '#ffb139';
-    const light = c.createRadialGradient(0, 0, 1, 0, 0, 38);
-    light.addColorStop(0, '#fffde9');
-    light.addColorStop(0.3, tint + 'b4');
-    light.addColorStop(1, tint + '00');
-    c.fillStyle = light;
-    c.fillRect(-38, -38, 76, 76);
-    if (!f.reducedMotion) {
-      const count = clash.parry ? 15 : 8;
-      for (let i = 0; i < count; i++) {
-        const angle = i * 2.4;
-        const radius = (0.14 + t) * (65 + ((i * 37) % 91));
-        const dx = Math.cos(angle) * radius,
-          dy = Math.sin(angle) * radius * 0.73 - t * 36;
-        const tail = 0.38 + 0.51 * t;
-        c.strokeStyle = i % 3 ? tint : '#fffbe0';
-        c.lineWidth = 1 + (i % 3);
-        c.beginPath();
-        c.moveTo(dx * tail, dy * tail + 38 * t * t);
-        c.lineTo(dx, dy + 38 * t * t);
-        c.stroke();
-      }
-    }
-    c.restore();
-  }
-
   return {
     stance: footwork(foe, slot),
     aimPose(a: Frame['engine']) {
@@ -251,7 +261,7 @@ export function bindEngagement(
     },
     animate,
     pipeContact: player.pipeContact,
-    paintContact,
+    paintContact(c: CanvasRenderingContext2D, f: Frame) { paintClash(c, f, camera, clash, mark); },
     snapshot: () => ({
       clash: clash && { ...clash, ...mark },
       swing: player.swing?.weight ? player.swing : undefined,
