@@ -64,6 +64,7 @@ test('功能总表 · 保留检视台、练习直达、旧整备与各货梯遭�
     '?drill=sector04&foe=anatomy', '?drill=sector04&foe=anatomy&stance=24',
     '?drill=sector04&foe=anatomy&pressure=1&rig=disrupt_core',
     '?drill=sector04&foe=anatomy&duel3d=ps2', '?drill=sector04&foe=anatomy&duel3d=ps2&stance=24',
+    '?drill=sector04&foe=anatomy&duel3d=ps2-read',
     '?drill=sector04&foe=duel&hud=split&hands=1&impact=0',
     ...Object.values(demoEntries),
     ...Object.keys(drillEntries).map(name => name ? '?drill=' + name : '?drill'),

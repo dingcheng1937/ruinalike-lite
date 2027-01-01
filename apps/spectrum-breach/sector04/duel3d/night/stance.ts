@@ -1,8 +1,8 @@
 import { Quaternion, Vector3 } from 'three';
 import type { axeman } from '../axeman';
 import type { bindEngagement } from '../engagement';
-import { orientEdge, reach } from '../kinematics';
-import { clamp, smooth } from '../models';
+import { orientEdge, reach } from '../kinematics.ts';
+import { clamp, smooth } from '../models.ts';
 
 type Stance = ReturnType<typeof bindEngagement>['stance'];
 
@@ -50,6 +50,7 @@ export function rescueStance(foe: ReturnType<typeof axeman>, step: Stance): Stan
   const { left, right, body, head, hips, root, legs, axe } = foe;
   const goal = new Vector3(), pole = new Vector3();
   const world = new Quaternion(), grip = new Quaternion();
+  const boots = legs.map(leg => ({ ...leg, at: new Vector3(), facing: new Quaternion() }));
   return (a, reduced, hit) => {
     const e = a.enemies[0];
     step(a, reduced, hit);
@@ -62,21 +63,37 @@ export function rescueStance(foe: ReturnType<typeof axeman>, step: Stance): Stan
     const gait = Math.sin(e.walkPhase ?? 0) * (e.walkWeight ?? 0);
     const strain = e.recentHitPart === 'hand' ? limp : 0;
     const flinch = clamp(e.hitFlash) * recoil;
-    if (stagger) {
-      // Drop the back knee and leave the planted boot in front. Hold both
-      // soles against the deck while the torso folds into the kick window.
-      hips.position.y -= .094 * stagger;
+    // A knee hit can leave the swing live. Absorb it below the belt while
+    // the shoulder continues forward. The shared swing solver owns contact.
+    const braced = e.chargeMs && !e.tacticalAttack?.isGrab && e.recentHitPart === 'legs';
+    const flex = braced ? smooth((1 - e.legStagger) / .25) * smooth(e.legStagger / .75) : 0;
+    if (braced) {
+      body.rotation.x += .32 * flinch + .1 * flex;
+      body.rotation.z -= .14 * flinch;
+      head.rotation.x += .22 * flinch;
+    }
+    if (stagger || flex) {
+      for (const { ankle, at, facing } of boots) {
+        ankle.getWorldPosition(at);
+        ankle.getWorldQuaternion(facing);
+      }
+      hips.position.x += .041 * flex;
+      hips.position.y -= .094 * stagger + .052 * flex;
       hips.position.z -= .174 * stagger;
       body.rotation.x -= .077 * stagger;
       head.rotation.x -= .165 * stagger;
-      for (const { thigh, shin, ankle, side, sole } of legs) {
-        goal.set(side * .23, .103, side < 0 ? .381 : -.424).applyQuaternion(root.quaternion).add(root.position);
-        pole.set(.17 * side, 0, 1).applyQuaternion(root.quaternion);
-        reach(thigh, shin, ankle, goal, pole, stagger);
+      for (const { thigh, shin, ankle, side, sole, at, facing } of boots) {
+        // Roll the trailing boot onto its toe. Lug_L's sole is 10.35 cm
+        // below the joint and the toe reaches 24.8 cm in front of it.
+        const pitch = side > 0 ? .83 * stagger : 0;
+        goal.set(side * .23, .1035, side < 0 ? .33 : -.45).applyQuaternion(root.quaternion).add(root.position);
+        at.lerp(goal, stagger);
+        at.y += .248 * Math.sin(pitch) + .1035 * (Math.cos(pitch) - 1);
+        pole.set(side * (.29 - .24 * stagger), 0, 1).applyQuaternion(root.quaternion);
+        reach(thigh, shin, ankle, at, pole);
         shin.getWorldQuaternion(world);
-        grip.copy(world.invert()).multiply(root.quaternion);
-        ankle.quaternion.slerp(grip, stagger);
-        if (side > 0) ankle.rotateX(.83 * stagger);
+        ankle.quaternion.copy(world.invert()).multiply(facing.slerp(root.quaternion, stagger));
+        ankle.rotateX(pitch);
         ankle.getWorldPosition(goal);
         sole.position.set(goal.x, .016, goal.z);
       }

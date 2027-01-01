@@ -52,6 +52,8 @@
 }
 .sector .night .go:hover { background: #ffde84; }
 .sector .night small { color: #91aabd; }
+.sector .night .answer { margin-top: 1em; color: #dbe7ea; }
+.sector .night .answer summary { cursor: pointer; color: var(--accent); margin-bottom: .45em; }
 @media (max-aspect-ratio: 4/3) {
   .sector .briefing.night {
     background: linear-gradient(90deg,#000915f5,#050c18bd 34%,#040b1300 79%), #040b13 var(--night-scene) 70% center / cover;
