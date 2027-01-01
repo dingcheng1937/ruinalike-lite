@@ -14,7 +14,11 @@
 | 弹道与命中处理 | 即时射击按弹丸采样，投射物按原时钟飞行和触发，向引擎提供目标与部位 | 共用动作时钟、攻击、伤害及资源结算，单次命中只结算一次 |
 | 3D 对照 | `experiment/3d-combat` 从同一基线独立演进。开发服由 `SectorDrill` 按需装载 `duel3d/`，通过 `DuelScene` 绘制、取点和释放资源 | 集成线保留 S04、S07、S08 及原书签。共用规则先在 2D 集成线完成验证，再同步给 3D。生产图排除 Three.js |
 
-试点分支 `refactor/ballistics` 仅做等价重构。对照相同配装、种子、时钟和输入下的目标、部位、伤害、资源、反馈次数及触发顺序。后续成长、词条、跳跃等新规则分别立项。实验合入和正式启用分别决定。
+### C04 弹道试点
+
+- [即时射击](../packages/modules/depth-combat/components/fps/ranged-hits.ts)的 `collectHitscan` 按扣扳机时的相机逐弹调用[场景取点](../packages/modules/depth-combat/components/fps/fps-stage-helpers.ts) `hitTestWorldAll`。保持穿透顺序与部位坐标。新旧动作都由 `commitUnifiedRangedFire` 判断是否开火，成功后才处理掩体、飞斧和场景道具。
+- [投射物](../packages/modules/depth-combat/engine/fps-projectiles.ts)由原动作时钟推进。`stepProjectiles` 返回落点，`resolveProjectileImpact` 调用原引擎结算。冰枪在落点取样，追踪弹沿用锁定目标。视图负责火花和反馈，实验室可继续从 `fps-ballistics.ts` 导入原推进函数。
+- [独立回归](../tests/fps-shot-resolution.test.ts)用 `node --experimental-strip-types --test tests/fps-shot-resolution.test.ts`。改动共用行为时同时对照实际场景、配装、种子、时钟与输入。成长、词条、跳跃等新规则分别立项，实验合入和正式启用分别决定。
 
 ## 一、判断本次可以改什么
 
