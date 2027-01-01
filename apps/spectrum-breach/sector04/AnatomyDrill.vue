@@ -148,7 +148,7 @@ onUnmounted(() => {
             <h1>{{ paper ? '纸人忌点睛' : night ? '夜班货梯' : '枪刀交锋' }}</h1>
             <div v-if="paper" class="night-tag">SCAVENGER <b>持斧拾荒者</b></div>
             <div v-else-if="night" class="night-tag">NIGHT SHIFT <b>{{ pair ? '04 / 双敌' : '04' }}</b></div>
-            <p v-if="paper" class="lead">射中一眼，双眼变黑。击倒他后，盯住撑地的左手。</p>
+            <p v-if="paper" class="lead">射中一眼，双眼变黑。击杀后，盯住撑地的左手。</p>
             <p v-else-if="pair" class="lead">前排持斧，后排投掷。打中投掷手的持械手两次，他会近身。</p>
             <p v-else-if="reading" class="lead">随机韧性 · 举斧时打手或打膝，观察下一步动作。</p>
             <p v-else class="lead">{{ night ? '左枪右刀，举斧时射击持械手，打断劈砍。' : '左手一发在膛，右手一把短刀。' }}</p>
@@ -157,7 +157,7 @@ onUnmounted(() => {
                 :data-testid="'rig-' + id" :aria-pressed="trial.rig === id"
                 @click="trial.rig = id">{{ item.title }}</button>
             </div>
-            <p v-if="paper" class="tip">开局膛内一发，按 R 换弹。只打裂下颌不会点睛。</p>
+            <p v-if="paper" class="tip">先按 R 换弹。打膝、追踢、补刀可练三轮，留一枪点睛。</p>
             <p v-else class="tip">{{ night && !pair && trial.rig === 'disrupt_core'
               ? '举斧时打断攻击，返还两发子弹。' : rigs[trial.rig].hint }}</p>
             <dl>

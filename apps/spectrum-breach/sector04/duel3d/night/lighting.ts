@@ -1,13 +1,13 @@
 import * as T from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import type { FpsRenderCanvasContext as Frame } from '../../../../../packages/modules/depth-combat/components/fps/fps-stage-helpers';
-import { sectorRoom } from '../../encounters';
+import type { sectorRoom } from '../../encounters';
 import { wash } from '../models';
 
 // A low-resolution planar reflection broken by the treadplate's own patina.
 // Keep the source deck opaque so bolts, paint and the character's contact shadow survive.
-function wetDeck(scene: T.Scene, paint: T.Texture) {
-  const { halfWidth, forwardWall, backwardLimit } = sectorRoom;
+function wetDeck(scene: T.Scene, paint: T.Texture, layout: typeof sectorRoom) {
+  const { halfWidth, forwardWall, backwardLimit } = layout;
   const size = forwardWall - backwardLimit;
   const plane = new Reflector(new T.PlaneGeometry(halfWidth * 2, size), {
     textureWidth: 384, textureHeight: 216, clipBias: 0,
@@ -49,12 +49,12 @@ function wetDeck(scene: T.Scene, paint: T.Texture) {
   return () => plane.getRenderTarget().dispose();
 }
 
-function rain(scene: T.Scene) {
-  const pos = new Float32Array(6 * 860);
+function rain(scene: T.Scene, scale: number) {
+  const pos = new Float32Array(6 * 860 * scale);
   const tips = new Float32Array(pos.length / 3);
   for (let i = 0; i < pos.length; i += 6) {
     const x = (i % 4 ? -1 : 1) * (3.24 + ((i * 37) % 167) * .008);
-    const z = 4 - ((i * 173) % 1777) * .009;
+    const z = 4 - ((i * 173) % 1777) * .009 * scale;
     const y = ((i * 43) % 709) * .005;
     pos.set([x, y, z, x, y, z + .036], i);
     tips[i / 3 + 1] = .081 + (i % 13) * .006;
@@ -80,7 +80,7 @@ function rain(scene: T.Scene) {
     dispose() { geometry.dispose(); mat.dispose(); } };
 }
 
-export function lighting(renderer: T.WebGLRenderer, glb: T.Group, world: T.Scene, arms: T.Scene) {
+export function lighting(renderer: T.WebGLRenderer, glb: T.Group, world: T.Scene, arms: T.Scene, layout: typeof sectorRoom, scale: number) {
   const materials = new Map<string, T.Material>();
   const subject = new Set<T.Object3D>();
   for (const name of ['Breaker', 'Operator']) glb.getObjectByName(name)?.traverse(o => subject.add(o));
@@ -153,7 +153,7 @@ export function lighting(renderer: T.WebGLRenderer, glb: T.Group, world: T.Scene
   }
   for (const side of [-1, 1]) {
     const tint = side > 0 ? 0xff3310 : 0x2ccfff;
-    for (let z = -12; z <= 4; z += 4) {
+    for (let z = -layout.forwardWall; z <= 4; z += 4 * scale) {
       const glow = wash(world, tint, 1.42, 2.97, true);
       glow.rotation.x = 0;
       glow.rotation.y = -side * 1.25;
@@ -161,7 +161,7 @@ export function lighting(renderer: T.WebGLRenderer, glb: T.Group, world: T.Scene
       glow.material.opacity = .69;
       glow.material.side = T.DoubleSide;
     }
-    for (let z = -11; z <= 3; z += 2) {
+    for (let z = -layout.forwardWall + scale; z <= 4; z += 2 * scale) {
       const ceiling = wash(world, 0x71efff, 1.19, 2.6, true);
       ceiling.position.set(side * 1.491, 3.166, z);
       ceiling.rotation.x = Math.PI / 2;
@@ -171,8 +171,8 @@ export function lighting(renderer: T.WebGLRenderer, glb: T.Group, world: T.Scene
       reflected.material.opacity = .3;
     }
   }
-  const downpour = rain(world);
-  const release = wetDeck(world, atlas!);
+  const downpour = rain(world, scale);
+  const release = wetDeck(world, atlas!, layout);
   return {
     update(f: Frame) { downpour.set(f.reducedMotion ? 0 : f.engine.elapsedMs / 1000); },
     dispose() { downpour.dispose(); release(); },

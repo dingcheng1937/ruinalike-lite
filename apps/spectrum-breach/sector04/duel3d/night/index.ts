@@ -17,6 +17,7 @@ import modelUrl from './night-shift.glb?url';
 import { nightHud as statusHud } from './status';
 import { withReview } from './review';
 export { default as NightReview } from './NightReview.vue';
+import { paperRoom } from './scavenger';
 export { scavengerEncounter, mutationModes } from './scavenger';
 export const nightHud = (blind: boolean) => withReview(statusHud(blind));
 
@@ -98,8 +99,15 @@ export async function loadNightShift(lost: () => void, poster: (url: string) => 
   ]);
   const node = lookup(asset);
   return createStage(lost, true, (scene, arms, camera, firstPerson, renderer) => {
-    const room = lighting(renderer, asset, scene, arms);
-    scene.add(node('Freight'), camera);
+    const layout = paper ? paperRoom : sectorRoom;
+    const freight = node('Freight');
+    const lengthScale = (layout.forwardWall - layout.backwardLimit) / (sectorRoom.forwardWall - sectorRoom.backwardLimit);
+    if (paper) {
+      freight.scale.z = lengthScale;
+      freight.position.z = sectorRoom.backwardLimit * (lengthScale - 1);
+    }
+    const room = lighting(renderer, asset, scene, arms, layout, lengthScale);
+    scene.add(freight, camera);
     const covers = sectorRoom.covers.map(b => {
       const crate = node('Container_' + b.bay);
       crate.position.set(b.x, 0, -b.z);

@@ -45,14 +45,30 @@ test('S13 · 复用 S12 的实际 GLB，S09–11 装备、原斧手、种子与�
   assert.ok(bytes('apps/spectrum-breach/sector04/duel3d/night')
     .equals(bytes('tools/experiments/sector04-blender/paper-scavenger')));
   const paper = setup(), original = setup('original');
+  assert.deepEqual([paper.corridor?.room?.forwardWall, original.corridor?.room?.forwardWall], [28, 12]);
   assert.deepEqual(paper.paired, original.paired);
-  assert.deepEqual(paper.activeAmmo, original.activeAmmo);
+  assert.deepEqual([paper.activeAmmo?.mag, paper.activeAmmo?.reserve, original.activeAmmo?.reserve], [1, 39, 6]);
   assert.equal(paper.knife, original.knife);
-  assert.deepEqual([paper.enemies[0].hp, original.enemies[0].hp], [70, 250]);
+  assert.deepEqual([paper.enemies[0].hp, original.enemies[0].hp], [1000, 250]);
   assert.equal(original.enemies[0].revival, undefined);
   assert.equal(shot(original, 'right').events[0]?.dmg, shot(paper, 'right').events[0]?.dmg);
   assert.equal(original.enemies[0].revival, undefined);
   assert.equal(setup().enemies[0].revival?.eye, undefined);
+});
+
+test('S13 · 连续两枪打头仍可尝试点睛，第三枪命中眼白保留标记', () => {
+  for (let seed = 1; seed <= 16; seed++) {
+    const c = setup('always', seed), e = c.enemies[0];
+    assert.ok(c.requestReload());
+    step(c, 1800);
+    for (let i = 0; i < 2; i++) {
+      assert.ok(shot(c).fired);
+      step(c, 440);
+    }
+    assert.ok(e.hp > 0 && e.revival?.torn && !e.revival.eye);
+    assert.ok(shot(c, 'left').fired);
+    assert.deepEqual([e.revival.phase, e.revival.eye, c.knife], ['standing', 'left', 60]);
+  }
 });
 
 test('S13 · 纸屑让开准星，保留原版斧手和护甲的命中特效', () => {
@@ -87,7 +103,7 @@ test('S13 · 验证射击结算才点睛，换弹、短刺、躯干、超距与�
   assert.equal(e.revival?.eye, undefined);
   step(c, 440);
   assert.ok(shot(c, 'left').fired);
-  assert.deepEqual([e.revival?.eye, e.revival?.phase, e.revival?.torn], ['left', 'fallen', true]);
+  assert.deepEqual([e.revival?.eye, e.revival?.phase, e.revival?.torn], ['left', 'standing', true]);
   const stab = setup(), t = stab.enemies[0];
   t.distance = t.visualDistance = 1.1;
   assert.ok(stab.requestMeleeAttack('quick_knife', { hit: {
@@ -132,7 +148,7 @@ test('S13 · 双侧点睛与致命枪同帧，滑坐和爆开不提前清场，�
     hud.observe?.(c, []);
     assert.equal(c.livingEnemies[0], e);
     assert.deepEqual([s.phase, s.eye, e.hp, c.activeAmmo?.mag, c.activeAmmo?.reserve, c.knife],
-      ['risen', side, 104, 0, 6, 60]);
+      ['risen', side, 104, 0, 39, 60]);
     assert.equal(paperMotion(e, c.elapsedMs).clip, 13);
     assert.deepEqual(nightReview(c).map(r => r.action).slice(1, 5),
       [side === 'right' ? '右眼点睛' : '左眼点睛', '脱手滑坐', '纸头爆开', '异变起身']);
