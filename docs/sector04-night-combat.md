@@ -57,8 +57,12 @@ Esc 暂停或战后展开「本局复盘」。按游戏时间比较首枪、换�
 
 **模型与复测**　从 [S12 独立资产](../tools/experiments/sector04-blender/paper-scavenger/README.md)复制同一份 GLB 到 [夜班目录](../apps/spectrum-breach/sector04/duel3d/night/paper-scavenger.glb)，仅拾荒者入口按需加载。重新导出后同步这两份文件。[规则测试](../tests/sector04-paper-combat.test.ts)核对两者字节、命中、复活和防御，[浏览器实战](../tests/e2e/sector04-paper.mjs)通过鼠标和键盘验证两侧眼睛、致命点睛、格挡与清场，关键帧为 `paper-*.png`。
 
+## S14 · 同一敌人的 2D 试玩
+
+[预渲染拾荒者](http://127.0.0.1:5176/?drill=sector04&foe=anatomy&sprite=paper)与 [3D 拾荒者](http://127.0.0.1:5176/?drill=sector04&foe=anatomy&duel3d=ps2-paper)可在战前互切。两版共享上述规则与按键。比较读招时先用默认必变，避免随机结果干扰。2D 用 S09 货梯和双手，敌人的每个姿势来自 S12 的离线渲染。原版枪刀、夜班斧手和双敌仍可直达。详见[同场试法、制作时间和资源占用](sector04-paper-sprites.md)。
+
 ## 复测与保留项
 
-开发服执行 `pnpm test:e2e:spectrum -- --sector04-only`，只复测 3D 可用 `--duel3d-only`。关键帧放在本机 `artifacts/spectrum-breach/e2e/<运行时间>/night-*.png`。对应[读招与单挑](../tests/e2e/sector04-night.mjs)、[转近战与截击](../tests/e2e/sector04-night-pair.mjs)及[关节测试](../tests/sector04-night-poses.test.ts)。
+开发服执行 `pnpm test:e2e:spectrum -- --sector04-only`，只复测 3D 及预渲染对照可用 `--duel3d-only`。关键帧放在本机 `artifacts/spectrum-breach/e2e/<运行时间>/night-*.png`。对应[读招与单挑](../tests/e2e/sector04-night.mjs)、[转近战与截击](../tests/e2e/sector04-night-pair.mjs)及[关节测试](../tests/sector04-night-poses.test.ts)。
 
 保留 [S09 双敌](http://127.0.0.1:5176/?drill=sector04&foe=anatomy&pressure=1)和旧书签。3D 只在开发服按需装载。角色和持斧动作复用现有模型，飞斧沿用走廊投射物绘制与判定。正式采用另行决定。正式美术等设定稿满意后启动。

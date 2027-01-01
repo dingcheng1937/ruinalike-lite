@@ -2,7 +2,15 @@
 
 [功能总表](docs/feature-register.md) · [主线方向](docs/core-gameplay-plan.md) · [模块与分支](docs/framework-baseline.md#模块与分支) · [历史记录](progress-history.md)
 
-## GOAL · S13 持斧拾荒者三轮处决
+## GOAL · S14 拾荒者二维预渲染对照
+
+- 已定 · [S14 预渲染](http://127.0.0.1:5176/?drill=sector04&foe=anatomy&sprite=paper)与 [S13 原模型](http://127.0.0.1:5176/?drill=sector04&foe=anatomy&duel3d=ps2-paper)在开发服互切。共用遭遇与动作时钟，保留 [S09 原版](http://127.0.0.1:5176/?drill=sector04&foe=anatomy)、S10/S11 旧书签和正式档。
+- DONE · S14 [制作实测](docs/sector04-paper-sprites.md)从 S12 导出 15 段、206 帧和部位蒙版，共 3.65 MB。沿用 S09 走廊、双手与掩体，离线生成最终图集用时 13.82 秒。首次通关距开工 10 分 17 秒，2D 专项通过用时 21 分 19 秒。
+- DONE · S14 无 WebGL 实战和 S13 同场复测通过。三轮后敌剩 1 血、刀余 6，常速九枪留一发点睛。复测双眼、颌裂、爆开、横扫精防、后撤和蹲下受击、短刺与遮挡。严格校验、类型、lint、615 项单测和全游戏走查通过。
+- DONE · S14 开发服整组货梯通过。仅含入库文件的还原副本通过 31 项测试，重新生成的 4 个图集文件逐字节一致，无 WebGL 复战通过。正式构建及生产回归通过，排除实验图集与模型。开工至本地验收共 52 分 25 秒。
+- TODO · 真人对比贴近时的眼白、侧移时的轮廓、横扫左手和斧刃。是否推广预渲染另定。局部取景或采样调整建议 Codex Astra 中档。
+
+## S13 持斧拾荒者三轮处决
 
 - 已定 · S13 仅在独立 3D 单挑给第一阶段留三轮打膝、追踢和补刀。保留 S07–S11、原韧性、枪刀伤害、二阶段和存档隔离。
 - DONE · S13 [纸人忌点睛](http://127.0.0.1:5176/?drill=sector04&foe=anatomy&duel3d=ps2-paper)与[原版夜班斧手](http://127.0.0.1:5176/?drill=sector04&foe=anatomy&duel3d=ps2)互切。沿用 S09 装备、射线和战斗时钟，S12 蒙皮按真实眼白区分左右，颌裂独立。点睛击杀后默认必变一次，可选八成或不变。

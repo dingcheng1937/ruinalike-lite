@@ -8,7 +8,7 @@ export const paperRoom = { ...sectorRoom, forwardWall: 28 };
 export const mutationModes = { always: '必定异变', chance: '八成异变', never: '不异变' } as const;
 export type MutationMode = keyof typeof mutationModes;
 
-// Only the S13 drill opts in. The room, pistol, grid and knife come from S09.
+// S13 and its S14 sprite comparison use this exact encounter. The room, pistol, grid and knife come from S09.
 // At 1000 HP two RPG finishers cost 608 HP. That leaves room for
 // three 56-point kicks and six 35-point headshots before the last finish.
 export function scavengerEncounter(trial: Trial, mode: MutationMode) {

@@ -14,7 +14,8 @@ const dev = import.meta.env.DEV;
 const variant = params.get('duel3d');
 // The original ps2&pressure=1 bookmark must still select S09.
 const pair = dev && variant === 'ps2-pair';
-const paper = dev && variant === 'ps2-paper';
+const flat = dev && !variant && params.get('sprite') === 'paper';
+const paper = flat || (dev && variant === 'ps2-paper');
 const ending = params.get('mutation');
 const mutation = ref<MutationMode>(ending === 'never' || ending === 'chance' ? ending : 'always');
 // Refresh to draw a new chance trial. T repeats the same combat seed.
@@ -43,12 +44,14 @@ const session = computed(() => JSON.stringify([trial, reduced.value, blind.value
 function link(original = false, pressure = trial.pressure && !pair) {
   const url = new URL(location.href);
   for (const key of ['stance', 'pressure', 'focus', 'rig', 'motion', 'hints', 'mutation']) url.searchParams.delete(key);
+  if (params.get('sprite') === 'paper') url.searchParams.delete('sprite');
   if (original) {
     url.searchParams.delete('foe');
     url.searchParams.delete('duel3d');
   }
   else {
-    if (night) url.searchParams.set('duel3d', paper ? 'ps2-paper' : pair ? 'ps2-pair' : reading.value ? 'ps2-read' : 'ps2');
+    if (flat) url.searchParams.set('sprite', 'paper');
+    else if (night) url.searchParams.set('duel3d', paper ? 'ps2-paper' : pair ? 'ps2-pair' : reading.value ? 'ps2-read' : 'ps2');
     else if (variant?.startsWith('ps2')) url.searchParams.delete('duel3d');
     if (paper && mutation.value !== 'always') url.searchParams.set('mutation', mutation.value);
     if (!reading.value && trial.weakened) url.searchParams.set('stance', '24');
@@ -60,10 +63,19 @@ function link(original = false, pressure = trial.pressure && !pair) {
   }
   return url.href;
 }
+function paperComparison() {
+  const url = new URL(link(false, false));
+  url.searchParams.delete('sprite');
+  url.searchParams.delete('duel3d');
+  if (flat) url.searchParams.set('duel3d', 'ps2-paper');
+  else url.searchParams.set('sprite', 'paper');
+  return url.href;
+}
 function compare() {
   const url = new URL(link(false, pair));
   url.searchParams.delete('mutation');
   if (night) {
+    if (flat) url.searchParams.delete('sprite');
     url.searchParams.delete('duel3d');
   } else {
     url.searchParams.set('duel3d', trial.pressure ? 'ps2-pair' : 'ps2');
@@ -83,7 +95,13 @@ function swapCount() {
 }
 watch(session, () => history.replaceState(null, '', link()), { immediate: reading.value || paper });
 async function preload() {
-  const [art, visorHands] = await Promise.all([loadSectorArt(), night ? undefined : loadPairedHands()]);
+  const [art, visorHands] = await Promise.all([loadSectorArt(), night && !flat ? undefined : loadPairedHands()]);
+  if (import.meta.env.DEV && flat) {
+    const sprites = await import('./paper2d');
+    const duelScene = await sprites.loadPaper2d(art.textures.wall, url => { poster.value = url; });
+    return { ...art, visorHands, duelScene, hud: sprites.nightHud, review: sprites.NightReview,
+      scavenger: sprites.scavengerEncounter, modes: sprites.mutationModes };
+  }
   const spatial = import.meta.env.DEV && night ? await import('./duel3d/night') : undefined;
   const duelScene = await spatial?.loadNightShift(() => { failed.value = true; }, url => { poster.value = url; }, pair, paper);
   return { ...art, visorHands, duelScene, hud: spatial?.nightHud ?? createAnatomyHud, review: spatial?.NightReview,
@@ -146,7 +164,7 @@ onUnmounted(() => {
           <header v-else><i></i>封锁异域 <span>/</span> 04 号货梯 <span>/</span> S09</header>
           <template v-if="!result">
             <h1>{{ paper ? '纸人忌点睛' : night ? '夜班货梯' : '枪刀交锋' }}</h1>
-            <div v-if="paper" class="night-tag">SCAVENGER <b>持斧拾荒者</b></div>
+            <div v-if="paper" class="night-tag">SCAVENGER <b>持斧拾荒者</b> {{ flat ? '2D' : '3D' }}</div>
             <div v-else-if="night" class="night-tag">NIGHT SHIFT <b>{{ pair ? '04 / 双敌' : '04' }}</b></div>
             <p v-if="paper" class="lead">射中一眼，双眼变黑。击杀后，盯住撑地的左手。</p>
             <p v-else-if="pair" class="lead">前排持斧，后排投掷。打中投掷手的持械手两次，他会近身。</p>
@@ -190,7 +208,9 @@ onUnmounted(() => {
                 @click="reading = !reading; if (reading) redraw()">读招盲测</button>
               <a v-if="night && !reading && !paper" class="swap-count" data-testid="night-count" :href="swapCount()">
                 {{ pair ? '返回单挑' : '双敌实战' }} ↗</a>
-              <a v-if="night && !pair && !reading" class="swap-count" data-testid="night-actor" :href="swapActor()">
+              <a v-if="dev && (paper || (!night && !trial.pressure))" class="swap-count"
+                data-testid="paper-compare" :href="paperComparison()">{{ flat ? '3D 拾荒者' : '2D 拾荒者' }} ↗</a>
+              <a v-if="night && !pair && !reading && !flat" class="swap-count" data-testid="night-actor" :href="swapActor()">
                 {{ paper ? '原版夜班斧手' : '持斧拾荒者' }} ↗</a>
             </div>
           </template>
@@ -229,7 +249,8 @@ onUnmounted(() => {
     </template>
   </SpectrumRunView>
   <div v-else class="briefing paused"><section>
-    <p>{{ failed ? (night ? '3D 场景不可用，请检查 WebGL 与硬件加速' : '货梯素材载入失败') : '正在进入 04 号货梯…' }}</p>
+    <p>{{ failed ? (night && !flat ? '3D 场景不可用，请检查 WebGL 与硬件加速' : '货梯素材载入失败') : '正在进入 04 号货梯…' }}</p>
+    <a v-if="failed && paper && !flat" :href="paperComparison()">改用 2D 拾荒者</a>
     <a v-if="failed && night" :href="compare()">返回原版枪刀</a>
     <button v-if="failed" class="go" type="button" @click="load">重新载入</button>
   </section></div>

@@ -1,22 +1,30 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { paperRoom } from '../../apps/spectrum-breach/sector04/duel3d/night/scavenger.ts';
-import { aimAt, fireMouse, lockMouse } from './corridor-controls.mjs';
+import { aimAt, fireMouse, lockMouse, turnMouse } from './corridor-controls.mjs';
 
-const route = '?drill=sector04&foe=anatomy&duel3d=ps2';
+const anatomy = '?drill=sector04&foe=anatomy';
 const saveKey = 'ruinalike_spectrum_meta_v2';
 
 // Isolated pointer lock and normal inputs only. All changes of form must be
 // caused by actual pellets/strikes, never by editing HP or advancing clips.
-export async function checkPaper(browser, url, dir) {
+export async function checkPaper(browser, url, dir, flat = false) {
+  const route = anatomy + (flat ? '' : '&duel3d=ps2');
+  const paper = anatomy + (flat ? '&sprite=paper' : '&duel3d=ps2-paper');
   const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   const errors = [], assetRequests = [];
-  p.on('request', req => { if (req.url().includes('paper-scavenger.glb')) assetRequests.push(req.url()); });
+  const sheets = [], meshes = [];
+  p.on('request', req => {
+    const path = new URL(req.url()).pathname;
+    if (path.includes('paper-scavenger.glb')) assetRequests.push(path);
+    if (path.includes('/paper2d/atlas/')) sheets.push(path);
+    if (/\.glb$|\/three[._/]|GLTFLoader/.test(path)) meshes.push(path);
+  });
   p.on('pageerror', e => errors.push(e.message));
   p.on('console', e => { if (e.type() === 'error') errors.push(e.text()); });
   const step = (ms, dt = 50) => p.evaluate(([n, interval]) => window.advanceTime(n, interval), [ms, dt]);
   const read = () => p.evaluate(() => JSON.parse(window.render_game_to_text()));
-  const capture = name => p.screenshot({ path: path.join(dir, 'paper-' + name + '.png') });
+  const capture = name => p.screenshot({ path: path.join(dir, (flat ? 'sprite-' : 'paper-') + name + '.png') });
   const key = k => p.keyboard.press(k);
   const down = k => p.keyboard.down(k);
   const up = k => p.keyboard.up(k);
@@ -161,12 +169,20 @@ export async function checkPaper(browser, url, dir) {
     assert.equal(assetRequests.length, 0, '原版不请求拾荒者 GLB');
     await p.evaluate(k => localStorage.setItem(k, JSON.stringify({ extractions: 2, supplyPoints: 178 })), saveKey);
     const before = await saves();
-    await p.getByTestId('night-actor').click();
-    await p.waitForURL(url + route + '-paper');
+    assert.equal(sheets.length, 0);
+    await p.getByTestId(flat ? 'paper-compare' : 'night-actor').click();
+    await p.waitForURL(url + paper);
     await ready();
     await p.getByRole('heading', { name: '纸人忌点睛' }).waitFor();
     await capture('entry');
-    assert.ok(assetRequests.length);
+    if (flat) {
+      assert.ok(sheets.some(u => u.endsWith('.webp')));
+      assert.ok(sheets.some(u => u.endsWith('zones.bin')));
+      assert.equal((await read()).duelScene.renderer, 'canvas2d');
+    } else {
+      assert.ok(assetRequests.length);
+      assert.equal((await read()).duelScene.renderer, 'three');
+    }
     await enter();
     await mark();
     await capture('ink');
@@ -178,8 +194,11 @@ export async function checkPaper(browser, url, dir) {
     const parry = await read();
     assert.deepEqual([parry.combat.stats.parries, parry.combat.hp, parry.combat.knife, parry.combat.kickReady],
       [1, 100, 4, true]);
-    assert.ok(parry.duelScene.exchange.clash?.parry);
-    assert.ok(parry.duelScene.exchange.clash.gap < .04);
+    if (flat) assert.match(parry.handPose, /parry/);
+    else {
+      assert.ok(parry.duelScene.exchange.clash?.parry);
+      assert.ok(parry.duelScene.exchange.clash.gap < .04);
+    }
     await capture('parry');
     await step(400);
     await key('f');
@@ -245,14 +264,18 @@ export async function checkPaper(browser, url, dir) {
     await step(chop.attack.windupMs - chop.chargeMs + 10, 10);
     const block = await read(), clash = block.duelScene.exchange.clash;
     assert.equal(block.duelScene.exchange.phase, 'standing');
-    assert.deepEqual([block.combat.hp, block.combat.knife, clash?.parry], [100, 50, false]);
-    assert.ok(clash.depth > 0 && clash.gap < .04 && clash.x > 0 && clash.x < 1 && clash.y > 0 && clash.y < 1);
+    assert.deepEqual([block.combat.hp, block.combat.knife], [100, 50]);
+    if (flat) assert.match(block.handPose, /guard/);
+    else {
+      assert.equal(clash?.parry, false);
+      assert.ok(clash.depth > 0 && clash.gap < .04 && clash.x > 0 && clash.x < 1 && clash.y > 0 && clash.y < 1);
+    }
     await up('Space');
     await capture('chop');
     await p.evaluate(() => window.__fpsVirtualLock.exit());
     await p.getByRole('button', { name: '调整配装' }).click();
     await p.getByTestId('mutation-never').click();
-    await p.waitForURL(url + route + '-paper&mutation=never');
+    await p.waitForURL(url + paper + '&mutation=never');
     await p.reload();
     await ready();
     assert.equal(await p.getByTestId('mutation-never').getAttribute('aria-pressed'), 'true');
@@ -263,15 +286,20 @@ export async function checkPaper(browser, url, dir) {
     assert.equal((await read()).combat.outcome, 'victory');
     assert.match(await p.getByTestId('paper-result').innerText(), /右眼点睛.*未异变/);
     await p.getByRole('button', { name: '调整配装' }).click();
-    await p.getByTestId('night-actor').click();
+    await p.getByTestId(flat ? 'night-compare' : 'night-actor').click();
     await p.waitForURL(url + route);
     await enter();
     const control = await read();
     assert.equal(control.combat.enemies[0].hp, 250);
     assert.equal(control.combat.ammo.reserve, 6);
-    assert.equal(control.duelScene.exchange.phase, undefined);
-    await p.goto(url + route + '-paper&mutation=chance&motion=low&hints=0');
+    if (flat) assert.equal(control.duelScene, undefined);
+    else assert.equal(control.duelScene.exchange.phase, undefined);
+    const settings = '&mutation=chance&stance=24&focus=0&rig=disrupt_core&motion=low&hints=0';
+    await p.goto(url + paper + settings);
     await ready();
+    const other = new URL(await p.getByTestId('paper-compare').getAttribute('href'));
+    const expected = new URL(url + anatomy + (flat ? '&duel3d=ps2-paper' : '&sprite=paper') + settings);
+    assert.deepEqual(Object.fromEntries(other.searchParams), Object.fromEntries(expected.searchParams));
     assert.deepEqual(await saves(), before, '试验、重开、刷新均不得改写原存档');
     await p.getByRole('button', { name: '返回菜单' }).click();
     await p.waitForURL(url);
@@ -287,11 +315,15 @@ export async function checkPaper(browser, url, dir) {
     // No focus key or time dilation. Track a moving eye on a smaller page,
     // then back out of the first swing and crouch into the second.
     await p.setViewportSize({ width: 960, height: 540 });
-    await p.goto(url + route + '-paper&focus=0&motion=low');
+    await p.goto(url + paper + '&focus=0&motion=low');
     await enter();
     const manual = async part => {
+      // Keep 550 ms between steps. Bring the pistol up 80 ms later for knees.
+      // Otherwise the smaller 2D mouse correction can cross the steady-aim
+      // threshold (.85) and roll the focused version of the fifth shot.
+      if (part === 'legs') await step(80);
       await ads();
-      await step(550);
+      await step(part === 'legs' ? 470 : 550);
       for (let n = 0; n < 3; n++) {
         const left = (await read()).duelScene.exchange.eyes.find(pt => pt.side === 'left');
         await aimAt(p, part === 'eye' ? { x: left.x * 960, y: left.y * 540 }
@@ -300,6 +332,7 @@ export async function checkPaper(browser, url, dir) {
       }
       const s = await read();
       assert.equal(s.focusTarget?.aligned, undefined);
+      if (part === 'legs') assert.ok(s.combat.focusProgress < .85);
       assert.equal(s.duelScene.part, part === 'legs' ? 'legs' : 'head');
       if (part === 'eye') {
         assert.equal(s.duelScene.eye, 'left');
@@ -311,7 +344,9 @@ export async function checkPaper(browser, url, dir) {
     await key('r');
     await step(1800);
     await rounds(manual);
-    assert.equal((await read()).combat.ammo.mag, 1);
+    const manualRun = (await read()).combat;
+    assert.deepEqual([manualRun.ammo.mag, manualRun.stats.shotsFired, manualRun.stats.legHits, manualRun.hp],
+      [1, 9, 9, 88]);
     await manual('eye');
     assert.equal((await read()).duelScene.exchange.eye, 'left');
     await step(2900);
@@ -337,7 +372,7 @@ export async function checkPaper(browser, url, dir) {
       ['&rig=stagger_muzzle', '4', 'legs', 986, 0, false],
       ['&rig=disrupt_core', '2', 'hand', 976, 2, false],
     ]) {
-      await p.goto(url + route + '-paper' + suffix);
+      await p.goto(url + paper + suffix);
       await enter();
       await ads();
       await step(3850);
@@ -352,19 +387,61 @@ export async function checkPaper(browser, url, dir) {
       assert.ok(!hit.duelScene.exchange.eye && !hit.duelScene.exchange.torn);
       if (kick) assert.equal(hit.visorHud.prompt, '');
     }
-    await p.goto(url + route + '-paper');
+    await p.goto(url + paper);
     await enter();
+    // Exercise S09's knife reach and actual crate polygons through both adapters.
+    await key('t');
+    await key('v');
+    await step(120, 10);
+    const miss = (await read()).combat;
+    assert.deepEqual([miss.knife, miss.enemies[0].hp], [60, 1000]);
+    await key('t');
+    await down('w');
+    await step(760);
+    await up('w');
+    for (let i = 0; i < 2; i++) {
+      await aimAt(p, await p.evaluate(() => window.__fpsRunDebug().combat.partPoint('E1', 'body')));
+      await step(20, 10);
+    }
+    await key('v');
+    await step(70, 10);
+    const stab = await read();
+    assert.deepEqual([stab.combat.knife, stab.combat.enemies[0].hp], [58, 986]);
+    if (flat) assert.match(stab.handPose, /enemy/);
+    await capture('stab');
+    await key('t');
+    await down('a');
+    await step(800);
+    await up('a');
+    await down('w');
+    await step(520);
+    await up('w');
+    await turnMouse(p, -230, 217);
+    await step(60);
+    await key('v');
+    await step(110);
+    assert.deepEqual((await read()).combat.cover, [[0, 60], [1, 100]]);
+    await step(530);
+    await ads();
+    await step(550);
+    await fire();
+    const covered = (await read()).combat;
+    assert.deepEqual(covered.cover, [[0, 36], [1, 100]]);
+    assert.equal(covered.enemies[0].hp, 1000);
+    await key('t');
+    await step(200);
     await mark();
     await p.evaluate(() => window.__fpsVirtualLock.exit());
     await p.getByRole('button', { name: '返回菜单' }).click();
     await p.waitForURL(url);
     await p.reload();
     assert.deepEqual(await saves(), migrated);
+    assert.deepEqual(flat ? meshes : sheets, []);
     assert.deepEqual(errors, []);
   } catch (err) {
     await capture('failure');
     const s = await read().catch(() => null);
-    console.log('S13', s?.duelScene?.exchange, s?.combat?.enemies?.[0]?.hp, s?.combat?.stats?.shotsFired, errors);
+    console.log(flat ? 'S14' : 'S13', s?.focusTarget, s?.handPose, s?.duelScene?.exchange, s?.combat?.enemies?.[0]?.hp, s?.combat?.stats?.shotsFired, errors);
     throw err;
   } finally { await p.close(); }
 }

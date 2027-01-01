@@ -1,6 +1,6 @@
 import type { ArenaEnemy } from '../../../../../packages/modules/depth-combat/engine/fps-arena-types.ts';
 import { attackWindupMs } from '../../../../../packages/modules/depth-combat/engine/fps-arena-engine.ts';
-import { clamp, smooth } from '../models.ts';
+import { clamp, smooth } from '../easing.ts';
 
 // Animation samples are derived from the combat clock. The mixer never
 // advances on render, pointer input, focus probes, pause or hit stop.

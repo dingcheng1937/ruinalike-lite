@@ -29,12 +29,19 @@ export async function checkDuel3d(noGL, url, runDir) {
     assert.equal(fallback.url(), anatomy + '&pressure=1&rig=disrupt_core');
     assert.equal(await fallback.getByTestId('pressure').getAttribute('aria-pressed'), 'true');
     await fallback.goto(anatomy + '&duel3d=ps2-paper&mutation=never');
+    await fallback.getByText('改用 2D 拾荒者').click();
+    await fallback.getByTestId('capture-mouse').waitFor();
+    assert.equal(await fallback.getByTestId('mutation-never').getAttribute('aria-pressed'), 'true');
+    assert.equal(await fallback.getByTestId('weak').getAttribute('aria-pressed'), 'true');
+    await fallback.getByTestId('paper-compare').click();
     await fallback.getByText('返回原版枪刀').click();
     await fallback.getByTestId('capture-mouse').waitFor();
     assert.equal(fallback.url(), anatomy);
   } finally {
     await fallback.close();
   }
+  // The same fight must run on the original 2D corridor without WebGL.
+  await checkPaper(noGL, url, runDir, true);
   // Use Chromium's full headless mode. The lightweight shell can lack WebGL
   // even with SwiftShader enabled, which would exercise only the fallback twice.
   const browser = await chromium.launch({ channel: 'chromium', args: ['--enable-unsafe-swiftshader'] });

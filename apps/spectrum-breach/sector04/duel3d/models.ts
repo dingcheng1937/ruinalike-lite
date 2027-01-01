@@ -1,11 +1,7 @@
 import * as T from 'three';
 import { BufferGeometryUtils } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-export const clamp = (x: number) => Math.min(1, Math.max(0, x));
-export function smooth(x: number) {
-  const t = clamp(x);
-  return t * t * (3 - 2 * t);
-}
+export { clamp, smooth } from './easing.ts';
 
 export function group(parent: T.Object3D, x = 0, y = 0, z = 0) {
   const joint = new T.Group();

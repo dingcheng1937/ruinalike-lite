@@ -95,6 +95,7 @@
 - **S09 枪刀交锋**只由 [anatomyEncounter](../apps/spectrum-breach/sector04/anatomy.ts) 在原货梯上配置 `realtime.paired`。同一份整备网格、弹匣、刀耐久和战斗时钟决定左右手能做什么。只有启用该配置的实时货梯可按住 X 专注，V 用已有精确短刺，F 通过原走廊距离、遮挡与前排判定后才扣追踢体力。部位吸附只转动视线，射击仍取真实弹道。双手与镜头只读结算，普通货梯和正式五房不启用该配置。见[判定回归](../tests/sector04-anatomy.test.ts)和[操作回归](../tests/e2e/sector04-anatomy.mjs)。
 - **S10 夜班货梯**在 S09 单敌下以 `duel3d=ps2` 加载 [Blender 场景](../tools/experiments/sector04-blender/README.md)。专注、射击与短刺用同一相机和模型表面，命中交回 `collectHitscan` 或原近战结算。S08 的关节求解继续驱动斧刃接触。原双敌书签留在 S09，S11 另用 `duel3d=ps2-pair`。生产构建不引入 Three.js 或夜班模型。见[开发服实测](../tests/e2e/sector04-night.mjs)。
 - **S13 持斧拾荒者**只在 `duel3d=ps2-paper` 按需加载 S12 蒙皮模型。真实射线命中可见眼白才携带眼侧。共用引擎按[遭遇配置](../apps/spectrum-breach/sector04/duel3d/night/scavenger.ts)在伤害结算后记录点睛、延后清场、原地异变一次并发起低扫。镜头、骨骼和复盘读取同一时钟，普通敌人不启用。见[玩法与对照](sector04-night-combat.md)及[实测](../tests/e2e/sector04-paper.mjs)。
+- **S14 拾荒者 2D 对照**在开发服 `sprite=paper` 入口按需加载[预渲染图集](../apps/spectrum-breach/sector04/paper2d/atlas.ts)。沿用 S09 的走廊、掩体、双手和短刺，S13 的遭遇配置、动作时钟和复盘。画面、部位吸附与射击取同一张裁切帧的同一蒙版，命中交回共用结算。离线工具读取 S12，试玩无需 Three.js 或 WebGL。见[生成、成本与验收](sector04-paper-sprites.md)。
 
 - **G1 已通过。** [路线图的 G1 试玩修订](corridor-fps-roadmap.md)限定四种指定房型（历史验收单路径为 `artifacts/reports/1/gate.md`）。开放房越后线累计 5 秒撤退，退回线内每秒回落 0.5 秒，受伤不清零，死亡优先。后退蓄力 2 秒或越线触发追击，抓抱暂停撤退，E 蹲避、连按 F 挣脱。普通格挡后松键重举，近战精防窗口 260 毫秒。封闭房战时不能撤。清场后从任一端越线连续 3 秒离开。未指定房型的正式三战与练习沿用各自现有规则。
 - **现有正式实现默认复用。** [Spectrum](../apps/spectrum-breach/) 的主线是五房搜打撤。经典三战、练习、原版整备与独立实验保留对照。旧版 `depth-combat` 半即时腰带战斗、旧 Ink 接口和旧存档只保回归。同目录下的 FPS 引擎、装备逻辑和视图仍是共用实现。
