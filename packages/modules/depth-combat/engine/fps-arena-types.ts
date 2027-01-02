@@ -318,6 +318,16 @@ export interface ArenaWaveDef {
     fixedBarrel?: boolean;
     /** Two equipped one-handed tools share one action and one inventory. */
     paired?: { gun: string; blade: string; kickCost: number; focus: boolean };
+    /** Opt-in unarmed duel tuning (isolated to drills that explicitly set it). */
+    unarmed?: {
+      fistDamage: number;
+      fistStance: number;
+      kickDamage: number;
+      stompDamage: number;
+      blockChipRatio: number;
+      parryChipRatio: number;
+      noPunchInterrupt?: boolean;
+    };
   };
   room?: import('../../../combat-space/tactical-projection.ts').TacticalRoom;
   corridorRoom?: import('../../../combat-core/corridor-rooms.ts').CorridorRoomId;

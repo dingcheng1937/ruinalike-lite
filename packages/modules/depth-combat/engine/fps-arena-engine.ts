@@ -337,7 +337,11 @@ export class FpsArenaEngine {
     if (this.meleeDuel) return DUEL_MELEE[spec.kind];
     return this.meleeFeatures.useTrialSpecs ? TRIAL_MELEE[spec.kind] : spec;
   }
-  get fistAction() { return this.meleeDuel ? DUEL_FIST : FIST }
+  get fistAction() {
+    const u = this.realtime?.unarmed;
+    if (u) return { ...FIST, damage: u.fistDamage, stance: u.fistStance };
+    return this.meleeDuel ? DUEL_FIST : FIST;
+  }
   private get perfectWindowMs() { return this.unarmed ? KNIFE.parryWindowMs : this.meleeSpec.parryWindowMs }
   meleeAction(mode: 'light' | 'thrust'): Strike {
     const spec = this.meleeSpec;
@@ -460,7 +464,7 @@ export class FpsArenaEngine {
     this.rng = opts?.rng ?? Math.random;
     this.maxHp = opts?.maxHp ?? 100;
     this.hp = opts?.initialHp ?? this.maxHp;
-    this.knife = opts?.initialKnife ?? 100;
+    this.knife = opts?.customWave?.realtime?.unarmed ? 0 : (opts?.initialKnife ?? 100);
 
     if (!opts?.existingBoard && !this.usePlacedWeaponsOnly) {
       this.ensureArenaAttachments();
@@ -1243,7 +1247,7 @@ export class FpsArenaEngine {
   }
 
   get unarmed(): boolean {
-    return !!this.corridor && (this.holstered || this.knife <= 0);
+    return !!this.corridor && (this.holstered || this.knife <= 0 || !!this.realtime?.unarmed);
   }
 
   get meleeExhausted() {
@@ -1983,6 +1987,7 @@ export class FpsArenaEngine {
   }
 
   setRpgCombatMode(enabled: boolean): void {
+    if (this.realtime?.unarmed) return;
     if (this.rpgCombatMode === enabled) return;
     this.rpgCombatMode = enabled;
     const hpMult = enabled ? RPG_COMBAT_PACING.enemyHpMult : 1;
@@ -2199,11 +2204,12 @@ export class FpsArenaEngine {
     }
     target.swayVel = Math.max(-8, Math.min(8, target.swayVel + (mode === 'thrust' ? 7 : 5)));
     const inLunge = target.aiState === 'lunge';
-    const interrupted = duel?.interrupt ?? (target.chargeMs > 0 && !inLunge &&
-      (mode === 'thrust' || (!target.spec.elite && (!this.meleeFeatures.useTrialSpecs || !target.winceGuardMs))));
+    const noPunchStop = !!this.realtime?.unarmed?.noPunchInterrupt && this.unarmed;
+    const interrupted = noPunchStop ? false : (duel?.interrupt ?? (target.chargeMs > 0 && !inLunge &&
+      (mode === 'thrust' || (!target.spec.elite && (!this.meleeFeatures.useTrialSpecs || !target.winceGuardMs)))));
     // A non-interrupting poke must neither silently cancel a committed attack
     // via wince nor push its contact out of reach. Breaking stance still wins.
-    const committed = !!duel && target.chargeMs > 0 && !interrupted;
+    const committed = (!!duel || noPunchStop) && target.chargeMs > 0 && !interrupted;
     if (interrupted) {
       if (this.isUnified) {
         transitionEnemyState(target, 'recovery', `melee_${mode}_interrupt`, this.timeline, this.elapsedMs, 520);
@@ -2665,7 +2671,8 @@ export class FpsArenaEngine {
         const cap = Math.max(1, Math.round(prone.spec.maxHp * RPG_COMBAT_PACING.finisherMaxHpRatio));
         rawDmg = Math.min(cap, this.healthDamage(boosted, prone));
       } else {
-        const baseExecDmg = Math.round((prone.frozenTimer > 0 ? 240 : 120) * (bloodPact ? 1.25 : 1));
+        const stompOverride = finish.kind === 'stomp' ? this.realtime?.unarmed?.stompDamage : undefined;
+        const baseExecDmg = stompOverride ?? Math.round((prone.frozenTimer > 0 ? 240 : 120) * (bloodPact ? 1.25 : 1));
         rawDmg = this.healthDamage(baseExecDmg, prone);
       }
       if (bloodPact) {
@@ -2731,7 +2738,8 @@ export class FpsArenaEngine {
       foe.aiState = 'prone';
     }
 
-    let rawDmg = this.tactical ? 70 : this.executeDamage;
+    const kickOverride = this.unarmed ? this.realtime?.unarmed?.kickDamage : undefined;
+    let rawDmg = kickOverride ?? (this.tactical ? 70 : this.executeDamage);
     let shattered = false;
     if (foe.frozenTimer > 0) {
       rawDmg = Math.round(rawDmg * 2.2);
@@ -2745,7 +2753,7 @@ export class FpsArenaEngine {
     rawDmg = this.healthDamage(rawDmg,foe);
     const path = this.corridor?.kickPath(foe, this.livingEnemies);
     const collided = path && (path.box || path.contacts.some(c => c.collision));
-    if (collided) rawDmg += this.healthDamage(30, foe);
+    if (collided && kickOverride === undefined) rawDmg += this.healthDamage(30, foe);
     const dealt = Math.min(foe.hp, rawDmg);
     foe.hp = Math.max(0, foe.hp - rawDmg);
     foe.hitFlash = 1;
@@ -4452,7 +4460,9 @@ export class FpsArenaEngine {
   }
 
   private takeGuardDamage(damage: number, source: string, side: ArenaEvent['laneSide'], perfect = false) {
-    const chip = Math.ceil(damage * (perfect ? .15 : .5));
+    const u = this.realtime?.unarmed;
+    const ratio = u ? (perfect ? u.parryChipRatio : u.blockChipRatio) : (perfect ? .15 : .5);
+    const chip = Math.ceil(damage * ratio);
     this.hp = Math.max(0, this.hp - chip);
     this.stats.damageTaken += chip;
     this.recordInjury(source, chip, perfect ? '徒手精防残伤' : '徒手格挡残伤', side);

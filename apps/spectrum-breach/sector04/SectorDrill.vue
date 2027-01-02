@@ -9,7 +9,9 @@ defineEmits<{ exit: [] }>();
 const params = new URLSearchParams(location.search);
 const initial = params.get('foe') ?? '';
 const anatomy = initial === 'anatomy';
+const unarmed = initial === 'unarmed';
 const AnatomyDrill = defineAsyncComponent(() => import('./AnatomyDrill.vue'));
+const UnarmedDrill = defineAsyncComponent(() => import('./UnarmedDrill.vue'));
 function anatomyUrl() {
   const url = new URL(location.href);
   for (const key of ['hands', 'hud', 'duel3d', 'impact']) url.searchParams.delete(key);
@@ -86,7 +88,7 @@ async function load() {
     failed.value = true;
   }
 }
-onMounted(() => { if (!anatomy) void load(); });
+onMounted(() => { if (!anatomy && !unarmed) void load(); });
 onUnmounted(() => {
   disposed = true;
   art.value?.duelScene?.dispose();
@@ -96,6 +98,7 @@ onUnmounted(() => {
 <template>
   <main class="sector" :class="{ anatomy }" :style="{ '--poster': 'url(' + cover + ')' }">
     <AnatomyDrill v-if="anatomy" @exit="$emit('exit')" />
+    <UnarmedDrill v-else-if="unarmed" @exit="$emit('exit')" />
     <SpectrumRunView v-else-if="presentation && !viewError" :key="encounter" standalone drill
       :presentation="presentation" render-style="realistic" @exit-title="$emit('exit')">
       <template #drill-overlay="{ mode, capture, result, retry, combat }">

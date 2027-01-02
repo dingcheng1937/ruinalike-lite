@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  UNARMED_DISPLAY,
+  UNARMED_ENEMY_SPEC,
+  UNARMED_TUNING,
+  unarmedEncounter,
+  unarmedStats,
+} from '../apps/spectrum-breach/sector04/unarmed.ts';
+import { FpsRunController } from '../packages/modules/depth-combat/engine/fps-run.ts';
+import type { ArenaEvent, FpsArenaEngine } from '../packages/modules/depth-combat/engine/fps-arena-engine.ts';
+import { FIST } from '../packages/modules/depth-combat/engine/melee.ts';
+
+function setupUnarmed(seed = 42) {
+  const { wave, room } = unarmedEncounter();
+  const run = new FpsRunController(seed);
+  run.board.placed = [];
+  run.board.tray = [];
+  run.board.rebuildOccupancy();
+  run.nextWave = wave;
+  const c = run.startCombat('action-drill', room);
+  // Mirror SpectrumRunView calling setRpgCombatMode(true) when visorHud is attached.
+  c.setRpgCombatMode(true);
+  return c;
+}
+
+function step(c: FpsArenaEngine, ms: number): ArenaEvent[] {
+  const out: ArenaEvent[] = [];
+  for (let i = 0; i < ms; i += 10) out.push(...c.advanceFrame(10).events);
+  return out;
+}
+
+function waitForBlockableStrike(c: FpsArenaEngine) {
+  const e = c.enemies[0];
+  let guard = 0;
+  while (guard < 2500) {
+    if (e.chargeMs > 0 && e.tacticalAttack && !e.tacticalAttack.isGrab) return;
+    if (e.chargeMs > 0 && e.tacticalAttack?.isGrab) {
+      // Crouch-evade the occasional grab cleanly so we test blockable strikes.
+      c.tactical!.crouching = true;
+      step(c, 800);
+      c.tactical!.crouching = false;
+    } else {
+      step(c, 10);
+    }
+    guard++;
+  }
+  assert.fail('timed out waiting for enemy blockable strike');
+}
+
+function parryKickStomp(c: FpsArenaEngine) {
+  const e = c.enemies[0];
+  waitForBlockableStrike(c);
+  // Wait until inside the 260ms parry window.
+  let wait = 0;
+  while (!c.isEnemyInYellowWindow(e) && e.chargeMs > 0 && wait < 200) {
+    step(c, 10);
+    wait++;
+  }
+  assert.ok(c.isEnemyInYellowWindow(e), 'should reach yellow parry window');
+  c.requestGuard();
+  const parryEvents = step(c, 320);
+  c.releaseGuard();
+  const parry = parryEvents.find((ev) => ev.kind === 'parry');
+  assert.ok(parry, 'expected perfect parry');
+  assert.equal(parry.dmg, 2, '徒手精防应有 2 点微震残伤');
+  if (c.outcome === 'defeated') return;
+  assert.ok(c.kickReady, '精防后应开启反踢窗口');
+
+  // Counter-kick (8 dmg) -> enemy goes prone.
+  const kickStart = c.triggerExecute();
+  assert.equal(kickStart, null, '走廊踢击在 220ms 接触时结算');
+  const kickEvents = step(c, 600);
+  const kick = kickEvents.find((ev) => ev.kind === 'execute' && !ev.isProneFinish);
+  assert.ok(kick, '追踢命中');
+  assert.equal(kick.dmg, UNARMED_DISPLAY.kickDamage);
+
+  // Move close to prone enemy and stomp-execute (17 dmg).
+  if (e.hp > 0) {
+    e.distance = e.visualDistance = 1.1;
+    assert.ok(c.getProneFinishTarget(), '倒地目标应可踩踏处决');
+    assert.equal(c.proneFinish.kind, 'stomp');
+    c.triggerExecute();
+    const finishEvents = step(c, 900);
+    const stomp = finishEvents.find((ev) => ev.kind === 'execute' && ev.isProneFinish);
+    assert.ok(stomp, '踩踏处决命中');
+    assert.equal(stomp.dmg, UNARMED_DISPLAY.stompDamage);
+    assert.equal(stomp.sfx, 'kick');
+  }
+}
+
+test('S15 空手 · 默认纯空手开局，出拳低伤且不硬打断敌人挥斧，不影响默认模式数值', () => {
+  const c = setupUnarmed();
+  const e = c.enemies[0];
+  assert.equal(c.unarmed, true);
+  assert.equal(c.activeWeapon.id, 'unarmed');
+  assert.equal(c.fistAction.damage, UNARMED_TUNING.fistDamage);
+  assert.equal(e.hp, UNARMED_ENEMY_SPEC.maxHp);
+  assert.equal(FIST.damage, 6, '不得修改全局默认 FIST 数值');
+
+  // Approach and let enemy start a blockable windup, then punch: low damage & no free interrupt.
+  waitForBlockableStrike(c);
+  e.distance = e.visualDistance = 1.25;
+  const hpBefore = e.hp;
+  const start = c.requestMeleeAttack('light');
+  assert.ok(start.started);
+  step(c, 160);
+  assert.equal(hpBefore - e.hp, UNARMED_DISPLAY.fistDamage);
+  assert.ok(e.chargeMs > 0 || e.contactMs, '空手出拳不得白嫖打断敌人正在挥出的斧击');
+});
+
+test('S15 空手 · 100% 精防 8 轮追踢踩踏击败 200 HP 初始敌人，剩余 84 HP', () => {
+  const c = setupUnarmed();
+  for (let round = 1; round <= 8; round++) {
+    parryKickStomp(c);
+    assert.equal(c.enemies[0].hp, Math.max(0, 200 - round * 25));
+  }
+  assert.equal(c.corridor?.cleared, true);
+  const st = unarmedStats(c);
+  assert.deepEqual([st.parries, st.blocks, st.directHits, st.parryRate, st.hpLeft, st.meetsTarget], [8, 0, 0, 100, 84, true]);
+});
+
+test('S15 空手 · 80% 精防（8 精防 + 2 普通格挡）胜出；低于 70%（4 普通格挡）倒下防逃课', () => {
+  // 80% parry with 2 normal blocks -> 16 + 2*22 = 60 dmg -> 40 HP left (victory).
+  const win = setupUnarmed(43);
+  for (let i = 0; i < 2; i++) {
+    waitForBlockableStrike(win);
+    win.requestGuard();
+    const evs = step(win, 900);
+    win.releaseGuard();
+    const blk = evs.find((ev) => ev.kind === 'block');
+    assert.ok(blk && blk.dmg === 22, '徒手普通格挡应承受 22 点残伤');
+  }
+  for (let round = 0; round < 8; round++) parryKickStomp(win);
+  assert.equal(win.corridor?.cleared, true);
+  const winStats = unarmedStats(win);
+  assert.deepEqual([winStats.parries, winStats.blocks, winStats.parryRate, winStats.hpLeft, winStats.meetsTarget], [8, 2, 80, 40, true]);
+
+  // 4 normal blocks + 8 parries = 104 dmg -> player defeated before clearing.
+  const cheese = setupUnarmed(44);
+  for (let i = 0; i < 4; i++) {
+    waitForBlockableStrike(cheese);
+    cheese.requestGuard();
+    step(cheese, 900);
+    cheese.releaseGuard();
+  }
+  assert.equal(cheese.hp, 12);
+  for (let round = 0; round < 6 && !cheese.outcome; round++) parryKickStomp(cheese);
+  assert.equal(cheese.outcome, 'defeated');
+});
+
+test('S15 空手 · 顶多未防受击 3 次（8 精防 + 3 直吃 = 剩 3 HP 极限通关），第 4 次挨打必败', () => {
+  const clutch = setupUnarmed(45);
+  for (let i = 0; i < 3; i++) {
+    waitForBlockableStrike(clutch);
+    const evs = step(clutch, 900);
+    const hurt = evs.find((ev) => ev.kind === 'hurt');
+    assert.ok(hurt && hurt.dmg === 27, '未防直吃应扣 27 生命');
+  }
+  assert.equal(clutch.hp, 19);
+  for (let round = 0; round < 8; round++) parryKickStomp(clutch);
+  assert.equal(clutch.corridor?.cleared, true);
+  const st = unarmedStats(clutch);
+  assert.deepEqual([st.parries, st.directHits, st.hpLeft], [8, 3, 3]);
+
+  // 4th unblocked hit kills the player outright (4 * 27 = 108 >= 100).
+  const dead = setupUnarmed(46);
+  for (let i = 0; i < 4 && !dead.outcome; i++) {
+    waitForBlockableStrike(dead);
+    step(dead, 900);
+  }
+  assert.equal(dead.outcome, 'defeated');
+  assert.equal(dead.hp, 0);
+});

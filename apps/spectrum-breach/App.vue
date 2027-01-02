@@ -254,7 +254,7 @@ function exitToTitle(): void {
     drill.value = false;
     if (url.searchParams.get('drill') === 'ink') url.searchParams.delete('res');
     if (url.searchParams.get('drill') === 'sector04') {
-      if (url.searchParams.get('foe') === 'anatomy') {
+      if (url.searchParams.get('foe') === 'anatomy' || url.searchParams.get('foe') === 'unarmed') {
         for (const key of ['stance', 'rig', 'pressure', 'focus', 'motion', 'hints', 'mutation', 'sprite']) url.searchParams.delete(key);
       }
       url.searchParams.delete('hud');
