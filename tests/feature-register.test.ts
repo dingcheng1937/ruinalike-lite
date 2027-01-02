@@ -16,11 +16,16 @@ const active = rows.filter(row => row[2] !== '明确废弃');
 test('功能总表 · 既有编号不可删除，新增编号与总表一起登记，退役仍留原行', () => {
   // Keep this independent of the live entries. A feature without a dedicated
   // URL (such as collision or stash settlement) can otherwise disappear silently.
-  const registeredThrough = { F: 8, C: 6, D: 10, S: 9, X: 8, T: 4 };
+  const registeredThrough = { F: 8, C: 6, D: 10, S: 14, X: 8, T: 4 };
+  // S10–S13 归属冻结的 3D 实验分支（experiment/3d-combat / freeze/3d-combat-2027-01-02），
+  // 在 2D 集成线显式保留该编号段，防止被误回收或复用。
+  const frozen3dBranchIds = new Set(['S10', 'S11', 'S12', 'S13']);
   const protectedIds = Object.entries(registeredThrough).flatMap(([prefix, last]) =>
     Array.from({ length: last }, (_, i) => prefix + String(i + 1).padStart(2, '0')),
-  );
-  assert.deepEqual(rows.map(([id]) => id).sort(), protectedIds.sort());
+  ).filter(id => !frozen3dBranchIds.has(id));
+  const rowIds = rows.map(([id]) => id);
+  assert.ok(rowIds.every(id => !frozen3dBranchIds.has(id)), '2D 集成线不得回收冻结 3D 分支编号 S10–S13');
+  assert.deepEqual(rowIds.sort(), protectedIds.sort());
 });
 
 test('功能总表 · 编号唯一，状态、去向、实现和验证方式齐全，链接指向仓库内的现存文件', () => {
@@ -63,6 +68,9 @@ test('功能总表 · 保留检视台、练习直达、旧整备与各货梯遭�
     '?drill=sector04&foe=duel&hud=split&duel3d=p0',
     '?drill=sector04&foe=anatomy', '?drill=sector04&foe=anatomy&stance=24',
     '?drill=sector04&foe=anatomy&pressure=1&rig=disrupt_core',
+    '?drill=sector04&foe=anatomy&sprite=paper',
+    '?drill=sector04&foe=anatomy&sprite=paper&mutation=never',
+    '?drill=sector04&foe=anatomy&sprite=paper&mutation=chance',
     '?drill=sector04&foe=duel&hud=split&hands=1&impact=0',
     ...Object.values(demoEntries),
     ...Object.keys(drillEntries).map(name => name ? '?drill=' + name : '?drill'),
