@@ -95,7 +95,8 @@ function draw(c: Ink, f: VisorHudRenderInput, view: ReturnType<typeof status>) {
       c.lineTo(px + s*i, py + (s-10)*j);
       c.stroke();
     }
-    type(c, labels[pick.part], px + s + 10, py, 17, tone);
+    const label = pick.eye ? (pick.eye === 'right' ? '右眼' : '左眼') : labels[pick.part];
+    type(c, label, px + s + 10, py, 17, tone);
   }
   if (!f.guarding && !a.parryCommitted && !view.reloading && !f.meleeActive && !a.interaction) {
     c.beginPath();

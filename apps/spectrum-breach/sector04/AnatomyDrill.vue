@@ -1,30 +1,43 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue';
 import SpectrumRunView from '../../../packages/modules/depth-combat/components/fps/SpectrumRunView.vue';
 import { loadSectorArt } from './art';
 import { anatomyEncounter, rigs, type Rig, type Trial } from './anatomy';
 import { loadPairedHands } from './paired-hands';
 import { createAnatomyHud } from './anatomy-hud';
+import type { MutationMode } from './paper2d/scavenger';
 
 defineEmits<{ exit: [] }>();
 const params = new URLSearchParams(location.search);
 const initial = params.get('rig') ?? '';
+const dev = import.meta.env.DEV;
+const paper = dev && params.get('sprite') === 'paper';
+const ending = params.get('mutation');
+const mutation = ref<MutationMode>(ending === 'never' || ending === 'chance' ? ending : 'always');
+// Refresh to draw a new chance trial. T repeats the same combat seed.
+const chanceSeed = paper ? crypto.getRandomValues(new Uint32Array(1))[0] % 9999 + 1 : undefined;
+const poster = ref('');
+let disposed = false;
 const trial = reactive<Trial>({
   rig: Object.hasOwn(rigs, initial) ? initial as Rig : 'bare',
   weakened: params.get('stance') === '24',
-  pressure: params.get('pressure') === '1',
+  pressure: !paper && params.get('pressure') === '1',
   focus: params.get('focus') !== '0',
 });
 const reduced = ref(params.get('motion') === 'low');
 const blind = ref(params.get('hints') === '0');
-const session = computed(() => JSON.stringify([trial, reduced.value, blind.value]));
-function link(original = false) {
+const session = computed(() => JSON.stringify([trial, reduced.value, blind.value, mutation.value]));
+function link(original = false, pressure = trial.pressure) {
   const url = new URL(location.href);
-  for (const key of ['stance', 'pressure', 'focus', 'rig', 'motion', 'hints']) url.searchParams.delete(key);
+  for (const key of ['stance', 'pressure', 'focus', 'rig', 'motion', 'hints', 'mutation', 'sprite']) {
+    url.searchParams.delete(key);
+  }
   if (original) url.searchParams.delete('foe');
   else {
+    if (paper) url.searchParams.set('sprite', 'paper');
+    if (paper && mutation.value !== 'always') url.searchParams.set('mutation', mutation.value);
     if (trial.weakened) url.searchParams.set('stance', '24');
-    if (trial.pressure) url.searchParams.set('pressure', '1');
+    if (pressure) url.searchParams.set('pressure', '1');
     if (!trial.focus) url.searchParams.set('focus', '0');
     if (trial.rig !== 'bare') url.searchParams.set('rig', trial.rig);
     if (reduced.value) url.searchParams.set('motion', 'low');
@@ -32,35 +45,62 @@ function link(original = false) {
   }
   return url.href;
 }
-watch(session, () => history.replaceState(null, '', link()));
+function paperComparison() {
+  const url = new URL(link(false, false));
+  url.searchParams.delete('mutation');
+  if (paper) url.searchParams.delete('sprite');
+  else url.searchParams.set('sprite', 'paper');
+  return url.href;
+}
+watch(session, () => history.replaceState(null, '', link()), { immediate: paper });
 async function preload() {
   const [art, visorHands] = await Promise.all([loadSectorArt(), loadPairedHands()]);
-  return { ...art, visorHands };
+  if (import.meta.env.DEV && paper) {
+    const sprites = await import('./paper2d');
+    const duelScene = await sprites.loadPaper2d(art.textures.wall, url => { poster.value = url; });
+    return { ...art, visorHands, duelScene, hud: sprites.nightHud, review: sprites.NightReview,
+      scavenger: sprites.scavengerEncounter, modes: sprites.mutationModes };
+  }
+  return { ...art, visorHands, duelScene: undefined, hud: createAnatomyHud, review: undefined,
+    scavenger: undefined, modes: undefined };
 }
 const scene = shallowRef<Awaited<ReturnType<typeof preload>>>();
 const failed = ref(false);
 const presentation = computed(() => scene.value && {
-  ...scene.value, ...anatomyEncounter(trial), reducedMotion: reduced.value,
-  hideResultHints: blind.value, visorHud: createAnatomyHud(blind.value),
+  ...scene.value, ...(scene.value.scavenger?.(trial, mutation.value) ?? anatomyEncounter(trial)),
+  reducedMotion: reduced.value, hideResultHints: blind.value, visorHud: scene.value.hud(blind.value),
 });
 async function load() {
   failed.value = false;
-  try { scene.value = await preload(); }
+  scene.value?.duelScene?.dispose();
+  scene.value = undefined;
+  try {
+    const next = await preload();
+    if (disposed) next.duelScene?.dispose();
+    else scene.value = next;
+  }
   catch (err) { failed.value = true; console.error(err); }
 }
 onMounted(load);
+onUnmounted(() => {
+  disposed = true;
+  scene.value?.duelScene?.dispose();
+});
 </script>
 
 <template>
-  <SpectrumRunView v-if="presentation" :key="session" standalone drill render-style="realistic"
+  <SpectrumRunView v-if="presentation && !failed" :key="session" standalone drill render-style="realistic"
+    :initial-seed="mutation === 'chance' ? chanceSeed : undefined"
     :presentation="presentation" @exit-title="$emit('exit')">
     <template #drill-overlay="{ mode, capture, result, retry, combat }">
       <div v-if="result || mode === 'idle' || mode === 'requesting' || mode === 'lost'"
-        class="briefing" :class="{ paused: mode === 'lost' && !result }" @mousedown.stop @pointerdown.stop>
+        class="briefing" :style="poster ? { '--night-scene': 'url(' + poster + ')' } : undefined"
+        :class="{ night: paper, paper, paused: mode === 'lost' && !result }" @mousedown.stop @pointerdown.stop>
         <section v-if="mode === 'lost' && !result" class="pause">
           <small>鼠标已释放</small>
           <h1>暂停交锋</h1>
           <p>右键举枪　左键射击　空格格挡　V 短刺　F 追击</p>
+          <p v-if="paper" class="tip">打中眼睛后击倒他。左手离地时按空格，或提前后撤。</p>
           <footer>
             <button type="button" class="go" data-testid="capture-mouse" @click="capture">继续战斗</button>
             <button type="button" @click="retry">调整配装</button>
@@ -68,28 +108,39 @@ onMounted(load);
           </footer>
         </section>
         <section v-else>
-          <header><i></i>封锁异域 <span>/</span> 04 号货梯 <span>/</span> S09</header>
+          <header v-if="paper"><i></i> 封锁异域 <span>/</span> 病院货梯口 <span>/</span> 04</header>
+          <header v-else><i></i>封锁异域 <span>/</span> 04 号货梯 <span>/</span> S09</header>
           <template v-if="!result">
-            <h1>枪刀交锋</h1>
-            <p class="lead">左手一发在膛，右手一把短刀。</p>
+            <h1>{{ paper ? '纸人忌点睛' : '枪刀交锋' }}</h1>
+            <div v-if="paper" class="night-tag">SCAVENGER <b>持斧拾荒者</b> 2D</div>
+            <p v-if="paper" class="lead">射中一眼，双眼变黑。击杀后，盯住撑地的左手。</p>
+            <p v-else class="lead">左手一发在膛，右手一把短刀。</p>
             <div class="kit" aria-label="枪械配件">
               <button v-for="(item,id) in rigs" :key="id" type="button"
                 :data-testid="'rig-' + id" :aria-pressed="trial.rig === id"
                 @click="trial.rig = id">{{ item.title }}</button>
             </div>
-            <p class="tip">{{ rigs[trial.rig].hint }}</p>
+            <p v-if="paper" class="tip">先按 R 换弹。打膝、追踢、补刀可练三轮，留一枪点睛。</p>
+            <p v-else class="tip">{{ rigs[trial.rig].hint }}</p>
             <dl>
               <div><dt>右键 + 左键</dt><dd>举枪射击　<kbd>R</kbd> 换弹</dd></div>
-              <div v-if="trial.focus"><dt>长按 X</dt><dd>慢瞄　<kbd>1</kbd> 头　<kbd>2</kbd> 手　<kbd>3</kbd> 胸　<kbd>4</kbd> 腿</dd></div>
+              <div v-if="trial.focus"><dt>{{ paper ? '举稳后按住 X' : '长按 X' }}</dt><dd>慢瞄　<kbd>1</kbd> {{ paper ? '眼' : '头' }}　<kbd>2</kbd> 手　<kbd>3</kbd> 胸　<kbd>4</kbd> 腿</dd></div>
               <div v-else><dt>常速</dt><dd>移动鼠标，将准星对准部位</dd></div>
-              <div><dt>空格</dt><dd>举刀防御，斧刃闪光时按下可精防</dd></div>
+              <div v-if="paper"><dt>空格 / S</dt><dd>左手离地时格挡，或后撤躲开横扫</dd></div>
+              <div v-else><dt>空格</dt><dd>举刀防御，斧刃闪光时按下可精防</dd></div>
               <div><dt>V / F</dt><dd>短刺 / 近身追踢，倒地后再按 F</dd></div>
-              <div><dt>E 蹲下</dt><dd>躲开扑抓或飞斧，被抓后连按 F</dd></div>
+              <div v-if="paper"><dt>E 蹲下</dt><dd>可躲扑抓，躲不开贴地横扫</dd></div>
+              <div v-else><dt>E 蹲下</dt><dd>躲开扑抓或飞斧，被抓后连按 F</dd></div>
             </dl>
+            <div v-if="paper" class="endings" aria-label="点睛击杀后">
+              <span>点睛击杀后</span>
+              <button v-for="(name,id) in scene?.modes" :key="id" type="button"
+                :data-testid="'mutation-' + id" :aria-pressed="mutation === id" @click="mutation = id">{{ name }}</button>
+            </div>
             <div class="options">
               <button type="button" data-testid="weak" :aria-pressed="trial.weakened" @click="trial.weakened=!trial.weakened">
                 {{ trial.weakened ? '伤腿斧手' : '满韧斧手' }}</button>
-              <button type="button" data-testid="pressure" :aria-pressed="trial.pressure" @click="trial.pressure=!trial.pressure">
+              <button v-if="!paper" type="button" data-testid="pressure" :aria-pressed="trial.pressure" @click="trial.pressure=!trial.pressure">
                 {{ trial.pressure ? '加投掷手' : '单人迎战' }}</button>
               <button type="button" data-testid="focus" :aria-pressed="trial.focus" @click="trial.focus=!trial.focus">
                 {{ trial.focus ? '专注可用' : '全程常速' }}</button>
@@ -97,10 +148,15 @@ onMounted(load);
                 {{ reduced ? '低动态' : '默认动态' }}</button>
               <button type="button" data-testid="hints" :aria-pressed="blind" @click="blind=!blind">
                 {{ blind ? '隐藏结果' : '显示提示' }}</button>
+              <a v-if="dev && !paper && !trial.pressure" class="swap-count"
+                data-testid="paper-compare" :href="paperComparison()">2D 拾荒者 ↗</a>
             </div>
           </template>
           <template v-else>
             <h1>{{ combat.outcome === 'victory' ? '清场完成' : '行动失败' }}</h1>
+            <p v-if="paper" class="tip" data-testid="paper-result">{{ combat.enemies[0].revival?.eye ?
+              (combat.enemies[0].revival?.eye === 'left' ? '左眼点睛' : '右眼点睛') : '双眼留白' }}　·　
+              {{ combat.enemies[0].revival?.willRise ? '已异变' : '未异变' }}</p>
             <p class="lead">{{ rigs[trial.rig].title }}　/　{{ (combat.elapsedMs / 1000).toFixed(1) }} 秒</p>
             <dl data-testid="anatomy-result">
               <div><dt>生命</dt><dd>{{ Math.max(0, Math.ceil(combat.hp)) }}</dd></div>
@@ -116,11 +172,14 @@ onMounted(load);
               <svg viewBox="0 0 48 20" aria-hidden="true"><path d="M1 10h43M34 1l11 9-11 9"/></svg>
             </button>
             <button v-if="result" type="button" @click="retry">调整配装</button>
-            <a v-else :href="link(true)" data-testid="anatomy-return">原版货梯</a>
+            <a v-if="!result" :href="link(true)" data-testid="anatomy-return">原版货梯</a>
+            <a v-if="dev && paper" :href="paperComparison()" data-testid="night-compare">原版枪刀</a>
             <button type="button" @click="$emit('exit')">返回菜单</button>
           </footer>
           <small>WASD 移动　·　Q 回正　·　T 重开　·　Esc 释放鼠标</small>
         </section>
+        <component :is="scene.review" v-if="scene?.review && (result || (mode === 'lost' && !blind))"
+          :combat="combat" />
       </div>
     </template>
   </SpectrumRunView>

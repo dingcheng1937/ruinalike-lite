@@ -20,6 +20,7 @@ import { checkAnatomy } from './sector04-anatomy.mjs';
 import { checkSectorHud } from './sector04-hud.mjs';
 import { checkSectorDuel } from './sector04-duel.mjs';
 import { checkDuel3d } from './sector04-3d.mjs';
+import { checkPaper } from './sector04-paper.mjs';
 import { checkSectorBarrel } from './sector04-barrel.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -88,8 +89,10 @@ try {
   fs.mkdirSync(runDir, { recursive: true });
   if (isProduction) {
     const assetDir = path.join(root, 'artifacts', 'spectrum-breach', 'web', 'assets');
-    const sources = fs
-      .readdirSync(assetDir)
+    const files = fs.readdirSync(assetDir);
+    assert.ok(!files.some((file) => /^(?:paper-\d+-.*\.webp|poses-.*\.json|zones-.*\.bin)$/i.test(file)),
+      'the pre-rendered comparison must stay in development');
+    const sources = files
       .filter((file) => file.endsWith('.js.map'))
       .flatMap((file) => JSON.parse(fs.readFileSync(path.join(assetDir, file), 'utf8')).sources);
     assert.ok(
@@ -100,6 +103,8 @@ try {
       sources.every((source) => !/(?:^|[/\\])three(?:[@/\\]|$)|corridor3d\.ts$/.test(source)),
       'the Spectrum production graph must exclude the legacy 3D renderer',
     );
+    assert.ok(!sources.some((source) => /sector04[/\\](?:duel3d|paper2d)[/\\]/.test(source)),
+      'the 3D and pre-rendered comparison drills must not enter production');
   }
   const port = await findFreePort();
   const url = `http://127.0.0.1:${port}/`;
@@ -130,6 +135,7 @@ try {
     await checkSectorDuel(browser, url, runDir);
     await checkSectorBarrel(browser, url, runDir);
     await checkAnatomy(browser, url, runDir);
+    if (!isProduction) await checkPaper(browser, url, runDir);
     console.log(`PASS sector04 (${isProduction ? 'prod' : 'dev'}), artifacts -> ${runDir}`);
   }
   if (!only || only === '--prologue-only') {
