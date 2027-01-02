@@ -1,6 +1,6 @@
 import type { HandFrame } from '../../../packages/modules/depth-combat/components/fps/fps-stage-helpers';
 import { clamp, ease, mix, stamp, type Cel, type Ink, type Sheets } from './hand-cels';
-import { fistCel } from './fist-cel';
+import { fistCel, unarmedFistCel } from './fist-cel';
 import type { Motion } from './hand-motion';
 
 type Key = [time: number, cel: Cel, x: number, y: number, size: number, tilt: number];
@@ -88,8 +88,9 @@ export function drawGuard(c: Ink, art: Sheets, frame: HandFrame, pipe: boolean, 
     stamp(c, art, offBalance ? 'jolt' : 'brace', recoil*x*.25, y,
       1.1 + .09*recoil, offBalance ? -.29 : -.028 + recoil*.06, offBalance && x < 0);
   } else {
+    const celFn = frame.engine.realtime?.unarmed ? unarmedFistCel : fistCel;
     for (const side of [-1, 1]) {
-      stamp(c, art, ...fistCel(side, 0, { rise, y }));
+      stamp(c, art, ...celFn(side, 0, { rise, y }));
     }
   }
   if (caught && !frame.reducedMotion) sparks(c, x, y - 20, t*1.8, impact.kind === 'parry');
@@ -168,15 +169,17 @@ function drawPipe(c: Ink, art: Sheets, f: HandFrame, m: Motion) {
 export function drawTool(c: Ink, art: Sheets, f: HandFrame, m: Motion) {
   const wind = m.kind === 'windup';
   const swing = m.kind === 'swing';
-  const tool = ('tool' in m ? m.tool : undefined) ?? (m.weapon === 'steel_pipe' ? 'pipe' : m.weapon === 'hand_axe' ? 'axe'
-    : m.weapon === 'combat_knife' ? 'knife' : 'fist');
+  const tool = m.weapon === 'unarmed' ? 'fist'
+    : ('tool' in m ? m.tool : undefined) ?? (m.weapon === 'steel_pipe' ? 'pipe' : m.weapon === 'hand_axe' ? 'axe'
+      : m.weapon === 'combat_knife' ? 'knife' : 'fist');
   if (tool === 'pipe') return 'pipe-' + drawPipe(c,art,f,m);
   if (tool === 'fist') {
     const hand = f.fists?.hand ?? 1;
     const reach = swing ? 1 - ease(m.progress) : 0;
+    const celFn = f.engine.realtime?.unarmed ? unarmedFistCel : fistCel;
     for (const side of [-hand, hand]) {
       const out = side === hand ? reach : 0;
-      stamp(c, art, ...fistCel(side, out));
+      stamp(c, art, ...celFn(side, out));
     }
     return swing ? 'punch' : 'fists';
   }

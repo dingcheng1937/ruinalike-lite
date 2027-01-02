@@ -1497,14 +1497,14 @@ export class FpsArenaEngine {
         !this.tactical || this.tactical.guardHeld || this.activeSlot.kind !== 'weapon' ||
         this.activeWeapon.paradigm !== 'melee' || this.holstered) return;
     if (this.isUnified && (this.playerAction.defenseLocked || this.playerAction.isSwitching)) return;
-    if (this.meleeFeatures.fatigueGripPose && this.stamina < this.attackCost.heavy) {
-      this.warnMelee('体力不足 · 重击需 ' + this.attackCost.heavy);
-      return;
-    }
-    if (this.knife < this.meleeAction('thrust').hitCost) {
+    if (this.unarmed || this.knife < this.meleeAction('thrust').hitCost) {
       this.warnMelee(this.unarmed
         ? (this.blade ? '耐久耗尽 · 左键出拳' : '徒手 · 左键出拳')
         : '耐久不足 · 仅可轻击');
+      return;
+    }
+    if (this.meleeFeatures.fatigueGripPose && this.stamina < this.attackCost.heavy) {
+      this.warnMelee('体力不足 · 重击需 ' + this.attackCost.heavy);
       return;
     }
     this.meleeNotice = undefined;
@@ -3780,6 +3780,19 @@ export class FpsArenaEngine {
     }
     for (const prop of this.props) prop.distance -= dz;
     for (const axe of this.incomingAxes) axe.startDist -= dz;
+  }
+
+  /** Allow directional movement to cancel kick follow-through shortly after impact settles. */
+  cancelKickRecovery(): boolean {
+    const a = this.interaction;
+    if (!a || a.kind !== 'kick' || a.ms < EXECUTION_CONTACT_MS.kick + 70) return false;
+    a.foe.visualDistance = a.foe.distance;
+    for (const swept of a.swept ?? []) swept.foe.visualDistance = swept.foe.distance;
+    this.interaction = undefined;
+    if (this.isUnified) this.playerAction.exitInteraction(this.elapsedMs);
+    if (this.hp <= 0) this.outcome = 'defeated';
+    this.checkVictory();
+    return true;
   }
 
   private advanceInteraction(dtMs: number): ArenaEvent[] {

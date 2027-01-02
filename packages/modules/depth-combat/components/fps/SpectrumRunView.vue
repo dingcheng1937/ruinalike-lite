@@ -512,6 +512,12 @@ let lastShot: { x: number; y: number } | null = null;
 let rmbDown = false;
 let breathDown = false;
 const held = new Set<string>();
+const corridorHeld = new Set<string>();
+const MOVE_CODES = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyE',
+]);
+const DIR_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+let wasInteracting = false;
 function direction() {
   return Number(held.has('KeyD') || held.has('ArrowRight')) - Number(held.has('KeyA') || held.has('ArrowLeft'));
 }
@@ -2051,13 +2057,20 @@ function tickFrame(now: number): void {
       }
       partFocus?.update(c, spriteBank, getViewport(), getLogicCam(), frameDt, movedMouse, presentation?.duelScene);
       if (c.outcome || c.corridor?.cleared) checkCombatEnd(c);
+      const hasDirHeld = [...corridorHeld].some((code) => DIR_CODES.has(code));
+      if (c.interaction?.kind === 'kick' && hasDirHeld && c.cancelKickRecovery()) {
+        for (const code of corridorHeld) c.corridor?.key(code, true);
+      }
       if (c.interaction) {
-        releaseCombatInputs();
+        releaseCombatInputs(true);
         if (!c.paired || impact?.kind !== 'hurt') impact = undefined;
+      } else if (wasInteracting) {
+        for (const code of corridorHeld) c.corridor?.key(code, true);
       } else if (heldByBefore !== c.grabbedByUid) {
         releaseCombatInputs();
         interruptReload();
       }
+      wasInteracting = !!c.interaction;
       if (heldByBefore || c.grabbedByUid) uiTick.value++;
       const nonMeleeEvs = frameRes.events.filter((e) => !e.isQuickKnife);
       if (nonMeleeEvs.length > 0) {
@@ -2569,6 +2582,7 @@ function onMouseDown(e: MouseEvent): void {
     const targetSlot = pendingIdx !== undefined ? c.slots[pendingIdx] : c.activeSlot;
     const targetSpec = targetSlot?.weaponId ? c.activeSpecs[targetSlot.weaponId] : c.activeWeapon;
     if (targetSlot?.kind === 'weapon' && targetSpec?.paradigm === 'melee') {
+      if (c.unarmed) return;
       if (!c.isUnified || !c.playerAction.isSwitching) {
         meleeFeedback.queued = undefined;
         meleeResult = undefined;
@@ -2693,7 +2707,23 @@ function onKeyDown(e: KeyboardEvent): void {
     return;
   }
   if (pauseCaseOpen.value || !pointer.ready() || c.outcome) return;
-  if (c.interaction && !c.canStruggle) return;
+  if (c.corridor && MOVE_CODES.has(e.code)) {
+    corridorHeld.add(e.code);
+  }
+  if (c.interaction && !c.canStruggle) {
+    if (
+      c.interaction.kind === 'kick' &&
+      c.corridor &&
+      (DIR_CODES.has(e.code) || e.code === 'ShiftLeft' || e.code === 'ShiftRight') &&
+      c.cancelKickRecovery()
+    ) {
+      for (const code of corridorHeld) c.corridor.key(code, true);
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') c.corridor.key(e.code, true);
+      wasInteracting = false;
+      e.preventDefault();
+    }
+    return;
+  }
   if (yard && ['KeyZ','KeyX','KeyR','KeyT'].includes(e.code)) {
     e.preventDefault();
     const step = e.code === 'KeyZ' ? -1 : e.code === 'KeyX' ? 1 : 0;
@@ -2806,7 +2836,7 @@ function onKeyDown(e: KeyboardEvent): void {
   } else if (e.code === 'KeyF') {
     const ev = c.triggerExecute();
     if (c.interaction) {
-      releaseCombatInputs();
+      releaseCombatInputs(true);
       impact = undefined;
     } else if (ev && ev.kind !== 'block') {
       cancelTrigger();
@@ -2826,6 +2856,7 @@ function onKeyDown(e: KeyboardEvent): void {
 }
 
 function onKeyUp(e: KeyboardEvent): void {
+  corridorHeld.delete(e.code);
   if (!pointer.ready()) return;
   currentCombat()?.corridor?.key(e.code, false);
   held.delete(e.code);
@@ -2837,10 +2868,11 @@ function onKeyUp(e: KeyboardEvent): void {
   }
 }
 
-function releaseCombatInputs(): void {
+function releaseCombatInputs(preserveMoveKeys = false): void {
   deltaX = deltaY = 0;
   archeryButtonHeld = false;
   meleeFeedback.cancel();
+  if (!preserveMoveKeys) corridorHeld.clear();
   const c = currentCombat();
   if (c?.paired) c.rpgFocus.deactivate();
   partFocus?.reset();

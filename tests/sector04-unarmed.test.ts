@@ -10,6 +10,7 @@ import {
 import { FpsRunController } from '../packages/modules/depth-combat/engine/fps-run.ts';
 import type { ArenaEvent, FpsArenaEngine } from '../packages/modules/depth-combat/engine/fps-arena-engine.ts';
 import { FIST } from '../packages/modules/depth-combat/engine/melee.ts';
+import { fistCel, unarmedFistCel } from '../apps/spectrum-breach/sector04/fist-cel.ts';
 
 function setupUnarmed(seed = 42) {
   const { wave, room } = unarmedEncounter();
@@ -98,6 +99,11 @@ test('S15 空手 · 默认纯空手开局，出拳低伤且不硬打断敌人挥
   assert.equal(e.hp, UNARMED_ENEMY_SPEC.maxHp);
   assert.equal(FIST.damage, 6, '不得修改全局默认 FIST 数值');
 
+  // Right-click melee charge must be ignored while unarmed (never pull out a knife).
+  c.beginMeleeCharge();
+  assert.equal(c.meleeCharge, undefined);
+  assert.equal(c.playerAction.phase, 'idle');
+
   // Approach and let enemy start a blockable windup, then punch: low damage & no free interrupt.
   waitForBlockableStrike(c);
   e.distance = e.visualDistance = 1.25;
@@ -107,6 +113,30 @@ test('S15 空手 · 默认纯空手开局，出拳低伤且不硬打断敌人挥
   step(c, 160);
   assert.equal(hpBefore - e.hp, UNARMED_DISPLAY.fistDamage);
   assert.ok(e.chargeMs > 0 || e.contactMs, '空手出拳不得白嫖打断敌人正在挥出的斧击');
+});
+
+test('S15 空手 · 踢击命中后可立即取消后摇向前冲刺，命中前不得提前取消', () => {
+  const c = setupUnarmed(47);
+  const e = c.enemies[0];
+  waitForBlockableStrike(c);
+  let wait = 0;
+  while (!c.isEnemyInYellowWindow(e) && e.chargeMs > 0 && wait < 200) {
+    step(c, 10);
+    wait++;
+  }
+  c.requestGuard();
+  step(c, 320);
+  c.releaseGuard();
+  assert.ok(c.kickReady);
+  c.triggerExecute();
+  assert.equal(c.interaction?.kind, 'kick');
+  step(c, 150);
+  assert.equal(c.cancelKickRecovery(), false, '踢击尚未接触前不得取消');
+  step(c, 140);
+  assert.equal(c.enemies[0].hp, 192, '220ms 接触结算 8 点伤害');
+  assert.equal(c.cancelKickRecovery(), true, '接触后 70ms 允许方向键立即取消后摇前冲');
+  assert.equal(c.interaction, undefined);
+  assert.equal(c.enemies[0].visualDistance, c.enemies[0].distance);
 });
 
 test('S15 空手 · 100% 精防 8 轮追踢踩踏击败 200 HP 初始敌人，剩余 84 HP', () => {
@@ -171,4 +201,18 @@ test('S15 空手 · 顶多未防受击 3 次（8 精防 + 3 直吃 = 剩 3 HP �
   }
   assert.equal(dead.outcome, 'defeated');
   assert.equal(dead.hp, 0);
+});
+
+test('S15 空手 · 拳击双拳待机与高位护脸取 fist 向上拳面，出拳外伸切 punch，且不影响原木桶 fistCel', () => {
+  const leftIdle = unarmedFistCel(-1, 0);
+  const rightIdle = unarmedFistCel(1, 0);
+  assert.equal(leftIdle[0], 'fist');
+  assert.equal(rightIdle[0], 'fist');
+  assert.equal(leftIdle[5], true);
+  assert.equal(rightIdle[5], false);
+  assert.ok(leftIdle[2] < rightIdle[2], '正架左手微高于右手');
+  assert.equal(unarmedFistCel(1, 0.8)[0], 'punch', '出拳外伸切换为手背突刺帧');
+  assert.equal(unarmedFistCel(-1, 0, { rise: 1, y: 478 })[0], 'fist', '格挡保持双拳高位抱架');
+  // Legacy S05 barrel lab cel remains unchanged.
+  assert.equal(fistCel(1, 0)[0], 'punch');
 });

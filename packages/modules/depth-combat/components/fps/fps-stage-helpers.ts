@@ -1500,11 +1500,11 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
         ? partPosition(actor, spriteBank, 'head')
         : { x: actor.x, y: actor.y - actor.height * .63 });
       const screenAnchor = anchor && worldToScreen(anchor.x, anchor.y, vp, cam);
-      if (isVisor && (!engine.paired || ctx.duelScene?.sight)) {
+      if (isVisor && (!ctx.visorHands || ctx.duelScene?.sight)) {
         drawVisorInteractionVfx(overlayCtx, engine, width, height, screenAnchor, !!ctx.reducedMotion);
       } else {
         drawInteraction(overlayCtx, engine, width, height,
-          screenAnchor, ctx.reducedMotion, industrial || !!engine.paired, spriteBank);
+          screenAnchor, ctx.reducedMotion, industrial || !!engine.paired || !!ctx.visorHands, spriteBank);
         if (engine.paired && impact?.kind === 'hurt' && impact.timer > 0) {
           drawContactCue(overlayCtx, width, height, impact);
         }

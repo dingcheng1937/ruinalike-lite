@@ -816,7 +816,7 @@ export function drawInteraction(
     cuffLeft = { x: -handX - Math.sin(.58)*118, y: handY + Math.cos(.58)*118, tilt: .58 };
   }
   c.restore();
-  if (engine.corridor && !engine.paired) {
+  if (engine.corridor && !engine.paired && !engine.realtime?.unarmed) {
     if (cuffLeft && cuffLeft.y < 760) {
       drawLeftWristHealth(
         c,
