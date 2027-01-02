@@ -152,7 +152,13 @@ export interface VisorHands {
 /** A practice scene supplies surfaces and precise picks, never damage or reach. */
 export interface DuelScene {
   draw(c: CanvasRenderingContext2D, frame: FpsRenderCanvasContext, impact?: { x: number; y: number }): VisorHoveredTarget | undefined;
-  pick(engine: FpsArenaEngine): MeleeAim;
+  pick(engine: FpsArenaEngine, viewport?: FpsViewport, camera?: FpsCamera): MeleeAim;
+  /** Optional single-frame surface query in the same coordinates as collectHitscan. */
+  sight?(engine: FpsArenaEngine, viewport: FpsViewport, camera: FpsCamera): {
+    trace(wx: number, wy: number, pierce: boolean): import('./ranged-hits').ShotTrace;
+    visible(uid: string, part: Part): { x: number; y: number; eye?: import('../../engine/enemy-revival.ts').EyeSide } | undefined;
+  };
+  muzzle?(): { x: number; y: number };
   partAt(x: number, y: number): Part | null;
   partPoint(part: Part): { x: number; y: number };
   contact(engine: FpsArenaEngine, event: ArenaEvent): import('./duel-impact').ImpactPoint;
@@ -671,7 +677,10 @@ export function spawnArenaEventFeedback(
         } else if (ev.kind === 'ricochet' || ev.isArmor) {
           vfx.spawnRicochetSparks(wx, wy);
         } else if (ev.kind === 'execute' || ev.part === 'head') {
-          vfx.spawnBloodMist(wx, wy, true);
+          const material = ev.enemyUid && engine.enemies.find(e => e.uid === ev.enemyUid)?.spec.impactMaterial;
+          if (!material) vfx.spawnBloodMist(wx, wy, true);
+          // A ranged pellet already emitted its surface effect at the true hit.
+          else if (ev.kind === 'execute' || ev.isQuickKnife) vfx.impact(wx, wy, material);
         } else {
           vfx.spawnSparks(wx, wy, ev.isCrit ? 12 : 6, ev.color, 'world');
         }
@@ -887,7 +896,8 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
   // sample again at contact. Never store a predicted hit on the action.
   const blade = engine.paired && engine.preciseStab && !engine.parryCommitted &&
     (engine.playerAction.phase === 'windup' || (!ctx.showReticle && engine.playerAction.phase === 'idle'))
-    ? engine.meleePreview(sampleStab(engine, spriteBank, worldAim, { layouts, reactions: ctx.reactions }), true)
+    ? engine.meleePreview(ctx.duelScene?.pick(engine, vp, cam) ??
+      sampleStab(engine, spriteBank, worldAim, { layouts, reactions: ctx.reactions }), true)
     : undefined;
   // Share the sight preview for the last part of a painted pipe swing.
   // This only guides the foreground. No hit data is saved until settlement.
@@ -1224,7 +1234,7 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
   }
   if (ctx.duelScene) {
     // The spatial viewmodel is already composited; keep the normal HUD and impact pass.
-    nextMuzzle = screenAim;
+    nextMuzzle = ctx.duelScene.muzzle?.() ?? screenAim;
   } else if (isVisor && ctx.barrelLab) {
     const ray = labPreview?.obstacles.find(o => o.point && o.box);
     const approach = labPreview && ray?.point && ray.box && engine.playerAction.phase === 'windup'
@@ -1483,13 +1493,14 @@ export function renderFpsCombatCanvas(ctx: Foreground): { x: number; y: number }
 
     vfx.drawShells(overlayCtx);
     if (engine.interaction) {
+      if (ctx.duelScene?.sight && ['kick', 'finish'].includes(engine.interaction.kind)) return nextMuzzle;
       const actor = layouts.find(l=>l.enemy===engine.interaction?.foe);
       const anchor = actor && (engine.paired && engine.interaction.kind === 'kick'
         ? partPosition(actor, spriteBank, 'body') : engine.interaction.kind === 'finish'
         ? partPosition(actor, spriteBank, 'head')
         : { x: actor.x, y: actor.y - actor.height * .63 });
       const screenAnchor = anchor && worldToScreen(anchor.x, anchor.y, vp, cam);
-      if (isVisor && !engine.paired) {
+      if (isVisor && (!engine.paired || ctx.duelScene?.sight)) {
         drawVisorInteractionVfx(overlayCtx, engine, width, height, screenAnchor, !!ctx.reducedMotion);
       } else {
         drawInteraction(overlayCtx, engine, width, height,

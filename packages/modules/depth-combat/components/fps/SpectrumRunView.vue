@@ -643,7 +643,7 @@ function getCam(): FpsCamera {
     const cam = getLogicCam();
     if (action?.kind === 'kick' || action?.kind === 'finish') {
       const actor = computeWorldEnemies(engine, true).find(frame => frame.enemy === action.foe);
-      if (actor) {
+      if (actor && !presentation?.duelScene?.sight) {
         const p = partPosition(actor, spriteBank, action.kind === 'kick' ? 'body' : 'head');
         const rise = Math.min(1, action.ms / 168, (action.duration - action.ms) / 202);
         const weight = rise * rise * (3 - 2 * rise);
@@ -653,7 +653,7 @@ function getCam(): FpsCamera {
       cam.zoom *= motion.zoom;
       cam.shakeX = motion.x;
       cam.shakeY = motion.y;
-    } else if (!action && !canRaise(engine)) {
+    } else if (!action && !canRaise(engine) && !presentation?.duelScene?.sight) {
       // A plunging swing lands below the sight line. Follow it on defense only,
       // and clear the offset before any new aim or knife sample is accepted.
       const guard = engine.tactical?.guardHeld || engine.parryCommitted;
@@ -1279,7 +1279,7 @@ function fireLockedMissiles(c: FpsArenaEngine): void {
 
 function stabAim(c: FpsArenaEngine, layouts: ReturnType<typeof computeWorldEnemies>) {
   if (!c.preciseStab) return;
-  if (presentation?.duelScene) return presentation.duelScene.pick(c);
+  if (presentation?.duelScene) return presentation.duelScene.pick(c, getViewport(), getHitCam(c));
   const centre = screenToWorld(mouseX, mouseY, getViewport(), getHitCam(c));
   return sampleStab(c, spriteBank, centre, { layouts, reactions: meleeFeedback.reactions });
 }
@@ -1730,8 +1730,9 @@ function firePrimary(draw?:number): void {
     if (!c.isUnified) cycleRemaining = manualCycleDelay(w.id);
   }
 
-  const shot = collectHitscan(c, w, pellets, vp, cam, (x, y, penetrate) =>
-    hitTestWorldAll(c, spriteBank, x, y, penetrate, noSway));
+  const sight = presentation?.duelScene?.sight?.(c, vp, cam);
+  const shot = collectHitscan(c, w, pellets, vp, cam, sight?.trace ?? ((x, y, penetrate) =>
+    hitTestWorldAll(c, spriteBank, x, y, penetrate, noSway)));
   const { fired, events } = c.commitUnifiedRangedFire(w, shot.hits, {
     consumeResource: true,
     damageMult: draw === undefined ? 1 : 0.42 + 0.58 * draw,
@@ -2048,7 +2049,7 @@ function tickFrame(now: number): void {
         c.corridor.lookRelative(deltaX, deltaY, lookSensitivity(c.activeWeapon));
         deltaX = deltaY = 0;
       }
-      partFocus?.update(c, spriteBank, getViewport(), getLogicCam(), frameDt, movedMouse);
+      partFocus?.update(c, spriteBank, getViewport(), getLogicCam(), frameDt, movedMouse, presentation?.duelScene);
       if (c.outcome || c.corridor?.cleared) checkCombatEnd(c);
       if (c.interaction) {
         releaseCombatInputs();

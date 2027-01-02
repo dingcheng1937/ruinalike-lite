@@ -17,14 +17,15 @@ export interface ShotTrace {
   hits: ReadonlyArray<{
     layout: { enemy: ArenaEnemy };
     part: PelletHitInput['part'];
+    eye?: PelletHitInput['eye'];
     lx: number;
     ly: number;
   }>;
 }
 
 export function pelletHitsAt(query: ShotTrace, point: Point, hits: PelletHitInput[] = []): PelletHitInput[] {
-  for (const { layout, part, lx, ly } of query.hits) {
-    hits.push({ enemyUid: layout.enemy.uid, part, lx, ly, wx: point.x, wy: point.y });
+  for (const { layout, part, lx, ly, eye } of query.hits) {
+    hits.push({ enemyUid: layout.enemy.uid, part, lx, ly, wx: point.x, wy: point.y, ...(eye && { eye }) });
   }
   return hits;
 }
@@ -41,7 +42,7 @@ export function impactMaterials(
   return query.hits.map(({ layout: { enemy }, part }) => {
     if ((enemy.shieldHp > 0 && arena.blindMs <= 0) || part === 'shell' ||
         (!arena.activeWeapon.ap && enemy.spec.elite && part === 'body')) return 'metal';
-    return part === 'head' ? 'head' : 'body';
+    return enemy.spec.impactMaterial ?? (part === 'head' ? 'head' : 'body');
   });
 }
 

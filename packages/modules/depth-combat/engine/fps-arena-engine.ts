@@ -1,3 +1,4 @@
+import { markFace, settleFall } from './enemy-revival.ts';
 import {
   ATTACK_COST, AXE, DEFENSE_LOCK, EXECUTION_CONTACT_MS, FIST, KNIFE, MELEE,
   TRIAL_MELEE, chargedStrike, meleeCharge, sweepMelee, type MeleeAim, type ProneFinish, type Strike,
@@ -1280,6 +1281,7 @@ export class FpsArenaEngine {
       return {
         uid,
         spec,
+        ...(item.revival && { revival: { rule: item.revival, phase: 'standing' as const, since: 0 } }),
         limbHits: spec.limbBreakHits ? { hand: 0, legs: 0 } : undefined,
         hp: scaledMaxHp,
         stance: Math.min(maxStance, item.openingStance ?? maxStance),
@@ -2306,6 +2308,7 @@ export class FpsArenaEngine {
       target.hitFlash = 1;
       target.recentHitMs = 240;
       target.recentHitPart = point?.part ?? (finisher ? 'head' : 'body');
+      if (target.revival && point?.part === 'head') markFace(target.revival);
     }
     if (point && !guarded) {
       target.decals.push({ lx: point.lx, ly: point.ly, kind: 'blood' });
@@ -2927,6 +2930,7 @@ export class FpsArenaEngine {
         totalStance: number;
         pelletsLanded: number;
         parts: Set<Part>;
+        eye?: PelletHitInput['eye'];
         isCrit: boolean;
         isArmor: boolean;
         shielded: boolean;
@@ -2973,6 +2977,9 @@ export class FpsArenaEngine {
 
       const part = hit.part;
       agg.parts.add(part);
+      if (foe.revival && part === 'head' && (weapon.paradigm === 'hitscan' || weapon.id === 'crossbow')) {
+        agg.eye ??= hit.eye;
+      }
 
       const dmgPerPellet = corridorShotgun
         ? basePerPellet * shotgunFalloff(foe.distance) : basePerPellet;
@@ -3209,6 +3216,7 @@ export class FpsArenaEngine {
       }
 
       finalDmg = this.healthDamage(finalDmg,foe);
+      if (foe.revival && agg.parts.has('head') && !agg.isArmor) markFace(foe.revival, agg.eye);
       foe.hp = Math.max(0, foe.hp - finalDmg);
       foe.stance = Math.max(0, foe.stance - finalStance);
       foe.hitFlash = 1;
@@ -3866,7 +3874,9 @@ export class FpsArenaEngine {
         const dz = corridor.advance(
           this.tactical,
           this.drawTime > 0 && !corridor.dodging ? dtSec * (this.activeWeapon.linkedPart === 'sling' ? .88 : .62) : dtSec,
-          this.frontEnemy?.distance ?? (corridor.yard ? corridor.yard.room.forwardWall - corridor.z : Infinity),
+          this.frontEnemy?.distance ?? this.enemies.find(e => e.revival?.willRise &&
+            (e.revival.phase === 'fallen' || e.revival.phase === 'split'))?.distance ??
+            (corridor.yard ? corridor.yard.room.forwardWall - corridor.z : Infinity),
           this.meleeDuel ? DUEL_CLEARANCE : undefined,
         );
         this.shiftPlayerDepth(dz);
@@ -4070,6 +4080,7 @@ export class FpsArenaEngine {
         : foe.spec.speed * enrageSpeed * burstMult;
       const effSpeed = pace * slowMult * legSlow * (this.mutator?.enemySpeedMult ?? 1) * enemyMoveMult;
       const effWindupMs = attackWindupMs(foe);
+      const sweep = foe.revival?.phase === 'risen' && foe.smashBay === undefined ? foe.revival.rule.sweep : undefined;
 
       if (foe.chargeMs > 0) {
         const remMs = effWindupMs - foe.chargeMs;
@@ -4091,8 +4102,9 @@ export class FpsArenaEngine {
               // A wounded leg shortens only the remaining step, without
               // rolling back movement or changing the blade's contact tick.
               const stride = foe.tacticalAttack.pursuit ? 2.55 * legSlow * slowMult
-                : (swing || rush) && foe.tacticalAttack.lungeDist ? foe.tacticalAttack.lungeDist * legSlow : .7;
-              foe.distance = Math.max(.88, foe.distance - stride * progress);
+                : (swing || rush || sweep) && foe.tacticalAttack.lungeDist ? foe.tacticalAttack.lungeDist * legSlow : .7;
+              const stop = sweep ? Math.min(foe.distance, 1.6) : .88;
+              foe.distance = Math.max(stop, foe.distance - stride * progress);
               foe.lanePosition = approachPosition(foe.lanePosition ?? 0, foe.tacticalAttack.center, .35 * progress);
               corridor.resolveEnemy(foe, oldZ);
               foe.visualDistance = foe.distance;
@@ -4174,6 +4186,8 @@ export class FpsArenaEngine {
             if (corridor) {
               corridor.contact(event.kind === 'parry');
               foe.contactSwing = !box && foe.smashBay === undefined ? locked : undefined;
+              if (foe.revival) foe.revival.contact = foe.contactSwing
+                ? { at: this.elapsedMs, guarded: event.kind === 'block' || event.kind === 'parry' } : undefined;
             }
             foe.smashBay = undefined;
             foe.tacticalAttack = undefined;
@@ -4198,7 +4212,7 @@ export class FpsArenaEngine {
               // The recovery bonus ends on the original clock. The actor can still be
               // breathing after that, while the rest of the encounter keeps running.
               if (this.realtime && !foe.downMs && !locked.isGrab && foe.recoveryMs) {
-                foe.restMs = this.realtime.meleeBreathMs;
+                foe.restMs = sweep?.restMs ?? this.realtime.meleeBreathMs;
               }
               event.strikeHeight = locked.height;
               event.laneSide ??= relativeSide(locked.center - this.tactical.position);
@@ -4237,16 +4251,19 @@ export class FpsArenaEngine {
               Math.abs((foe.lanePosition ?? 0) - (smash?.x ?? this.tactical.position)) > (smash ? smash.half+.4 : .7))) continue;
         if (this.realtime && corridor && !corridor.canStartAfterContact(this.realtime.groupGapMs)) continue;
         const kind = foe.spec.ranged ? 'ranged' : foe.spec.elite ? 'elite' : 'melee';
-        const pursuit = !reply && chasing && !foe.spec.ranged;
+        const pursuit = !sweep && !reply && chasing && !foe.spec.ranged;
         const wScale = foe.spec.windupScale ?? 1;
-        const planned: TacticalAttack = reply ? duelReply(this.tactical, foe, reply) : pursuit
+        const planned: TacticalAttack = sweep
+          ? { ...this.tactical.lockAttack(sweep.width / 2, 'low', '贴地横扫'), windupKind: 'fast',
+              windupMs: sweep.windupMs, lungeDist: sweep.step }
+          : reply ? duelReply(this.tactical, foe, reply) : pursuit
           ? { ...this.tactical.lockAttack(.48, 'mid', '追扑'), pursuit: true, windupKind: 'heavy', windupMs: Math.round(650 * wScale) }
           : createEnemyAttack(this.tactical, kind, smash ? 0 : foe.attackIndex ?? 0);
-        if (!reply && !pursuit && planned.windupMs && wScale !== 1) {
+        if (!sweep && !reply && !pursuit && planned.windupMs && wScale !== 1) {
           planned.windupMs = Math.round(planned.windupMs * wScale);
         }
         const weapon = this.enemyMelee(foe);
-        if (weapon && !reply && !pursuit && !smash && !foe.spec.ranged && !planned.isGrab) {
+        if (weapon && !sweep && !reply && !pursuit && !smash && !foe.spec.ranged && !planned.isGrab) {
           const heavy = planned.windupKind === 'heavy';
           // Enemy tells have independent widths from the player sweep.
           const arc = weapon.kind === 'knife' ? 6 : weapon.kind === 'pipe' ? (heavy ? 27 : 55) : (heavy ? 21 : 32);
@@ -4256,7 +4273,7 @@ export class FpsArenaEngine {
             : weapon.kind === 'knife' ? (heavy ? '突刺' : '挥刀') : (heavy ? '重砸' : '横扫');
         }
         const canGrab = pursuit ? corridor.exitSide === 'rear' : moved && !this.meleeDuel;
-        const grab = canGrab && !foe.spec.ranged && !smash
+        const grab = canGrab && !sweep && !foe.spec.ranged && !smash
           ? createEnemyAttack(this.tactical, kind, foe.spec.elite ? 2 : 3) : undefined;
         if (grab?.windupMs && wScale !== 1) {
           grab.windupMs = Math.round(grab.windupMs * wScale);
@@ -4538,7 +4555,8 @@ export class FpsArenaEngine {
     // Enemy lunges retain their own reach at the end of the approach.
     const lunge = armed && armed.kind === 'knife' ? (move === 'heavy' ? 2.95 : 2.75) : armed && armed[move].reach;
     const swing = this.meleeDuel ? duelSwing(attack) : undefined;
-    const reach = swing?.reach ?? (lunge ? 1.12 * lunge / AXE[move].reach : 1.12);
+    const reach = foe.revival?.phase === 'risen' && attack?.height === 'low' ? foe.revival.rule.sweep.reach :
+      swing?.reach ?? (lunge ? 1.12 * lunge / AXE[move].reach : 1.12);
     const tooFar = this.corridor
       ? Math.hypot(foe.distance, (foe.lanePosition ?? 0) - this.corridor.x) > reach ||
         !this.corridor.reachable(foe)
@@ -4739,13 +4757,21 @@ export class FpsArenaEngine {
   }
 
   private checkVictory(): void {
+    let resolving = false;
     for (const foe of this.enemies) {
       if (foe.hp <= 0 && (foe.chargeMs || foe.tacticalAttack)) {
         cancelEnemyWindup(foe, this.timeline, this.elapsedMs, 'dead');
       }
+      if (foe.hp <= 0 && foe.revival && !this.outcome) {
+        const pending = settleFall(foe, this.elapsedMs, this.rng,
+          this.rpgCombatMode ? RPG_COMBAT_PACING.enemyHpMult : 1, this.corridor?.x);
+        if (foe.hp > 0) this.baseEnemyMaxHp.set(foe.uid, foe.revival.rule.next.maxHp);
+        resolving ||= pending;
+      }
     }
     if (this.corridor?.yard || this.interaction) return;
     if (this.grabbedByUid && !this.enemies.some(e => e.uid === this.grabbedByUid && e.hp > 0)) this.clearGrab();
+    if (resolving) return;
     if (!this.outcome && this.enemies.length > 0 && this.enemies.every((e) => e.hp <= 0)) {
       if (this.corridor?.room) {
         if (this.corridor.cleared) return;

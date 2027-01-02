@@ -3,6 +3,7 @@ import type { TargetStatusState } from './fps-ballistics.ts';
 import type { Part } from './track.ts';
 import type { TacticalAttack, TacticalLane } from '../../../combat-core/tactical.ts';
 import type { MeleeToolKind } from './action-state-machine.ts';
+import type { EyeSide, RevivalRule, RevivalState } from './enemy-revival.ts';
 
 export type ArenaWaveKey = 'mixed' | 'near' | 'elite' | 'gauntlet';
 export type ArenaWeaponPack = 'rpd_case' | 're4_expanded' | 'v2_experimental' | 'grid_loadout';
@@ -92,6 +93,8 @@ export interface ArenaEnvProp extends ArenaEnvPropSpec {
 }
 
 export interface ArenaEnemySpec {
+  /** Optional impact surface for non-flesh targets. Armor still takes priority. */
+  impactMaterial?: 'paper' | 'wood' | 'metal';
   meleeWeapon?: string;
   windupScale?: number;
   id: string;
@@ -137,6 +140,7 @@ export interface ArenaIncomingAxe {
 export type DuelReply = 'grab' | 'cut' | 'riposte';
 
 export interface ArenaEnemy extends TargetStatusState {
+  revival?: RevivalState;
   training?: { kind: 'straw' | 'armored' | 'giant' | 'post' | 'bag'; size: number };
 
   damageTakenMult?: number;
@@ -320,7 +324,7 @@ export interface ArenaWaveDef {
   key: string;
   label: string;
   desc: string;
-  enemies: Array<{ spec: ArenaEnemySpec; distance: number; openingStance?: number }>;
+  enemies: Array<{ spec: ArenaEnemySpec; distance: number; openingStance?: number; revival?: RevivalRule }>;
   mutator?: CorridorMutatorId;
   props?: ArenaEnvPropSpec[];
 }
@@ -724,6 +728,7 @@ export const ARENA_WAVES: readonly ArenaWaveDef[] = [
 export interface PelletHitInput {
   enemyUid: string;
   part: Part;
+  eye?: EyeSide;
   lx?: number;
   ly?: number;
   wx?: number;

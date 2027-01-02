@@ -224,7 +224,7 @@ function contacts(room: DrillCorridor, action: Strike, yaw: number, halfAngle: n
 // The view supplies the first opaque pixel along the sight line. An empty
 // sample is a real miss, whereas no sample keeps the original geometric sweep.
 export interface MeleeAim {
-  hit?: Required<PelletHitInput>;
+  hit?: Required<Omit<PelletHitInput, 'eye'>>;
   bay?: number;
 }
 

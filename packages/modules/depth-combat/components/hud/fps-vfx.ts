@@ -14,7 +14,7 @@ export interface VfxShell {
 
 export interface VfxParticle {
   space: 'world' | 'screen';
-  kind: 'spark' | 'smoke' | 'steam';
+  kind: 'spark' | 'smoke' | 'steam' | 'paper';
   x: number;
   y: number;
   vx: number;
@@ -65,7 +65,7 @@ export interface VfxDelayedRing {
  * Pure Canvas 2D visual effects pool for 2D FPS combat & shooting ranges.
  * Zero audio dependencies — all impact/delay cues are strictly visual.
  */
-export type ImpactMaterial = 'wood' | 'target' | 'wall' | 'floor' | 'metal' | 'body' | 'head';
+export type ImpactMaterial = 'wood' | 'target' | 'wall' | 'floor' | 'metal' | 'body' | 'head' | 'paper';
 
 export class FpsVfxPool {
   shells: VfxShell[] = [];
@@ -93,6 +93,18 @@ export class FpsVfxPool {
 
   impact(x: number, y: number, material: ImpactMaterial): void {
     switch (material) {
+      case 'paper':
+        // Clear the sights quickly, then let each scrap turn and fall.
+        for (let i = 0; i < 7; i++) {
+          const life = .44 + Math.random() * .24;
+          this.particles.push({
+            space: 'world', kind: 'paper', x, y,
+            vx: (i % 2 ? 1 : -1) * (57 + Math.random() * 119), vy: -46 - Math.random() * 122,
+            r: 1.7 + Math.random() * 2.4, color: i % 3 ? '#fff0cb' : '#c0996d',
+            alpha: 1, life, maxLife: life,
+          });
+        }
+        return;
       case 'wood': return this.spawnSparks(x, y, 7, '#d9a46d');
       case 'metal': return this.spawnRicochetSparks(x, y);
       case 'head':
@@ -481,7 +493,22 @@ export class FpsVfxPool {
     for (const p of this.particles) {
       if (p.space !== space) continue;
       const ratio = Math.max(0, p.life / p.maxLife);
-      if (p.kind === 'smoke' || p.kind === 'steam') {
+      if (p.kind === 'paper') {
+        const turn = p.r + (p.maxLife - p.life) * 17;
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, ratio * 2);
+        ctx.fillStyle = p.color;
+        ctx.translate(p.x, p.y);
+        ctx.rotate(turn * Math.sign(p.vx));
+        ctx.scale(p.r, p.r * Math.cos(turn));
+        ctx.beginPath();
+        ctx.moveTo(-1.3, -.42);
+        ctx.lineTo(.84, -.54);
+        ctx.lineTo(1.25, .46);
+        ctx.lineTo(-.91, .24);
+        ctx.fill();
+        ctx.restore();
+      } else if (p.kind === 'smoke' || p.kind === 'steam') {
         ctx.save();
         ctx.globalAlpha = p.alpha * ratio;
         ctx.fillStyle = p.color;
