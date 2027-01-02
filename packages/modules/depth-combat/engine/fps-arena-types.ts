@@ -327,6 +327,8 @@ export interface ArenaWaveDef {
       blockChipRatio: number;
       parryChipRatio: number;
       noPunchInterrupt?: boolean;
+      /** Opt-in grab windup override (ms) for unarmed drills; other entries keep 680ms. */
+      grabWindupMs?: number;
     };
   };
   room?: import('../../../combat-space/tactical-projection.ts').TacticalRoom;

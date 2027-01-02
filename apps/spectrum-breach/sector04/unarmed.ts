@@ -11,6 +11,8 @@ import { sectorRoom } from './encounters.ts';
  * - 80% parry (8/10): 16 + 2*22 = 60 (40 HP left) or 16 + 2*27 = 70 (30 HP left).
  * - Max 3 unblocked hits: 16 + 3*27 = 97 (3 HP left); 4th hit = 124 (defeated).
  * - Holding normal block (<70% parry, 4 blocks): 16 + 4*22 = 104 (defeated).
+ * - Pacing (second human pass): approach speed 0.95 and 1200ms grab windup keep the
+ *   unblockable grab readable for E crouch-evade without changing damage or parry windows.
  */
 // Corridor mode applies a shared 0.8x healthDamage multiplier to base values:
 // 5 -> 4 fist, 10 -> 8 kick, 21 -> 17 stomp (25/cycle x 8 = 200 HP),
@@ -23,6 +25,8 @@ export const UNARMED_TUNING = {
   blockChipRatio: 0.78,
   parryChipRatio: 0.07,
   noPunchInterrupt: true,
+  /** Opt-in readable grab tell for the unarmed drill only (base grab is 680ms). */
+  grabWindupMs: 1200,
 } as const;
 
 export const UNARMED_DISPLAY = {
@@ -40,7 +44,7 @@ export const UNARMED_ENEMY_SPEC: ArenaEnemySpec = {
   maxHp: 200,
   damage: 34,
   maxStance: 55,
-  speed: 1.65,
+  speed: 0.95,
   parts: [...ACTION_MELEE_SINGLE_WAVE.enemies[0].spec.parts, 'hand'],
 };
 

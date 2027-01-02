@@ -10,6 +10,8 @@ import {
 import { FpsRunController } from '../packages/modules/depth-combat/engine/fps-run.ts';
 import type { ArenaEvent, FpsArenaEngine } from '../packages/modules/depth-combat/engine/fps-arena-engine.ts';
 import { FIST } from '../packages/modules/depth-combat/engine/melee.ts';
+import { ROGUELITE_ENEMY_SPECS } from '../packages/modules/depth-combat/engine/fps-arena-types.ts';
+import { TacticalPlayer, createEnemyAttack } from '../packages/combat-core/tactical.ts';
 import { fistCel, unarmedFistCel } from '../apps/spectrum-breach/sector04/fist-cel.ts';
 
 function setupUnarmed(seed = 42) {
@@ -215,4 +217,30 @@ test('S15 空手 · 拳击双拳待机与高位护脸取 fist 向上拳面，出
   assert.equal(unarmedFistCel(-1, 0, { rise: 1, y: 478 })[0], 'fist', '格挡保持双拳高位抱架');
   // Legacy S05 barrel lab cel remains unchanged.
   assert.equal(fistCel(1, 0)[0], 'punch');
+});
+
+test('S15 空手 · 放慢接近与抓投前摇，且共用默认移速与抓投前摇不变', () => {
+  assert.equal(UNARMED_ENEMY_SPEC.speed, 0.95);
+  assert.equal(UNARMED_TUNING.grabWindupMs, 1200);
+  assert.equal(ROGUELITE_ENEMY_SPECS.infected.speed, 0.86, '不得改动共用敌人移速');
+  assert.equal(createEnemyAttack(new TacticalPlayer(), 'melee', 3).windupMs, 680, '不得改动共用抓投前摇');
+
+  const c = setupUnarmed(42);
+  const e = c.enemies[0];
+  let elapsed = 0;
+  let firstAtRange: number | null = null;
+  const seen = new Set<object>();
+  const grabs: number[] = [];
+  for (let i = 0; i < 1600 && !c.outcome; i++) {
+    c.advanceFrame(10);
+    elapsed += 10;
+    if (firstAtRange === null && e.distance <= e.spec.range) firstAtRange = elapsed;
+    if (e.tacticalAttack && !seen.has(e.tacticalAttack)) {
+      seen.add(e.tacticalAttack);
+      if (e.tacticalAttack.isGrab) grabs.push(e.tacticalAttack.windupMs ?? 0);
+    }
+  }
+  assert.ok(firstAtRange !== null && firstAtRange > 2000, `接近应慢于 2 秒，实测 ${firstAtRange}ms`);
+  assert.ok(grabs.length > 0, '应能观察到抓投前摇');
+  assert.ok(grabs.every((ms) => ms === 1200), `抓投前摇应为 1200ms，实测 ${grabs.join(',')}`);
 });

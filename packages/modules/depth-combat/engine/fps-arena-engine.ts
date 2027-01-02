@@ -4307,6 +4307,11 @@ export class FpsArenaEngine {
         foe.glintFired = false;
         const chance = pursuit ? GRAB.retreatChance : GRAB.lateralChance;
         const chosenAttack = grab && this.rng() < chance ? (pursuit ? { ...grab, pursuit: true } : grab) : planned;
+        // Only drills that explicitly opt into unarmed tuning slow the unblockable grab tell,
+        // whether it came from the normal attack rotation or the extra grab roll.
+        if (chosenAttack.isGrab && this.realtime?.unarmed?.grabWindupMs) {
+          chosenAttack.windupMs = this.realtime.unarmed.grabWindupMs;
+        }
         if (corridor) foe.turns = (foe.turns ?? 0) + 1;
         if (!reply) foe.attackIndex = (foe.attackIndex ?? 0) + 1;
         if (guard) foe.duelGuard = undefined;
