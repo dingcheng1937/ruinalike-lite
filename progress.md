@@ -1,6 +1,12 @@
-# 当前阶段看板
+# 当前阶段看板（3D 实验分支 · 已冻结归档）
 
 [功能总表](docs/feature-register.md) · [主线方向](docs/core-gameplay-plan.md) · [模块与分支](docs/framework-baseline.md#模块与分支) · [历史记录](progress-history.md)
+
+## 冻结归档说明（2027-01-02）
+
+- **已定 · 3D 方向冻结保留**：本分支（`experiment/3d-combat`）及 S07/S08/S10–S13 全部 3D 场景、Blender 源文件与 GLB 模型冻结归档，不再追加新需求。
+- **备份位置**：远端分支 `origin/experiment/3d-combat`、附注标签 `freeze/3d-combat-2027-01-02` 及仓库外离线备份 `D:\projects\ruinalike-lite-3d-backup-2027-01-02\`（含 `.bundle` 与完整 `.zip`）。
+- **继续开发去向**：主线切回 2D 集成线 `codex/tps-core-experience`，S14 纯 2D 预渲染拾荒者、点睛异变机制与战后复盘迁入 2D 集成线继续演进。
 
 ## GOAL · S14 拾荒者二维预渲染对照
 
