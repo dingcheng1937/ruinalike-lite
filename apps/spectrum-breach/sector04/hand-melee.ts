@@ -168,7 +168,7 @@ function drawPipe(c: Ink, art: Sheets, f: HandFrame, m: Motion) {
 export function drawTool(c: Ink, art: Sheets, f: HandFrame, m: Motion) {
   const wind = m.kind === 'windup';
   const swing = m.kind === 'swing';
-  const tool = m.tool ?? (m.weapon === 'steel_pipe' ? 'pipe' : m.weapon === 'hand_axe' ? 'axe'
+  const tool = ('tool' in m ? m.tool : undefined) ?? (m.weapon === 'steel_pipe' ? 'pipe' : m.weapon === 'hand_axe' ? 'axe'
     : m.weapon === 'combat_knife' ? 'knife' : 'fist');
   if (tool === 'pipe') return 'pipe-' + drawPipe(c,art,f,m);
   if (tool === 'fist') {

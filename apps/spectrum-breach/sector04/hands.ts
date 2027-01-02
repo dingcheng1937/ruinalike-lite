@@ -1,6 +1,10 @@
 import type { HandFrame, VisorHands } from '../../../packages/modules/depth-combat/components/fps/fps-stage-helpers';
 import { drawArcheryViewmodel } from '../../../packages/modules/depth-combat/components/fps/archery-view';
-import { clamp, ease, loadSheets, stamp, type Ink, type Sheets } from './hand-cels';
+import {
+  drawSleeveBottomFade,
+  solveSingleViewportOffset,
+} from '../../../packages/modules/depth-combat/components/fps/viewmodel';
+import { ease, loadSheets, stamp, type Ink, type Sheets } from './hand-cels';
 import { handMotion } from './hand-motion';
 import { drawGuard, drawTool } from './hand-melee';
 import { drawPistol } from './pistol-ink';
@@ -51,16 +55,19 @@ export async function loadHands(): Promise<VisorHands> {
       }
 
       // Keep this view in screen space, independent of world zoom, camera rays and body masks.
-      const unit = Math.min(height/720, width/1050);
-      const moving = a.corridor?.moved;
-      const still = 1-ease(f.aim.adsProgress);
-      const bob = reducedMotion ? 0 : still * (Math.sin(now*.003)*3 + (moving ? Math.sin(now*.017)*5 : 0));
-      const sway = reducedMotion ? 0 : still * (Math.cos(now*.002)*2 + (moving ? Math.sin(now*.0085)*7 : 0));
-      const hurt = !reducedMotion && impact?.kind === 'hurt' ? Math.sin(clamp(impact.timer/.32)*Math.PI) : 0;
-      const lower = m.kind === 'switch' ? ease(m.lowered)*400 : 0;
-      const kick = Math.sin(clamp((f.kickTimer ?? 0)/.28)*Math.PI);
-      const x = width/2 + unit * (sway + hurt*(impact?.side === 'left' ? 36 : -36));
-      const y = height - unit*720 + unit * (bob + hurt*51 + lower + kick*112 + (f.meleePose?.fatigue ?? 0)*38);
+      const { unit, x, y } = solveSingleViewportOffset({
+        width,
+        height,
+        nowMs: now,
+        adsProgress: f.aim.adsProgress,
+        moving: !!a.corridor?.moved,
+        reducedMotion: !!reducedMotion,
+        hurtTimer: impact?.kind === 'hurt' ? impact.timer : 0,
+        hurtSide: impact?.side,
+        switchLowered: m.kind === 'switch' ? m.lowered : 0,
+        kickTimer: f.kickTimer ?? 0,
+        fatigue: f.meleePose?.fatigue ?? 0,
+      });
       const sx = (f.screenAim.x - x)/unit, sy = (f.screenAim.y - y)/unit;
       c.save();
       c.translate(x, y);
@@ -87,12 +94,7 @@ export async function loadHands(): Promise<VisorHands> {
       c.restore();
       // Sink the ends of the sleeves into the same dark backing as the equipment strip.
       const edge = f.visorHud?.integratedSight ? height - unit * 12 : height-Math.min(width/1260, height/640)*108;
-      const shadow = c.createLinearGradient(0,edge-unit*84,0,edge+unit*17);
-      shadow.addColorStop(0,'#07141800');
-      shadow.addColorStop(.42,'#07141826');
-      shadow.addColorStop(1,'#071418');
-      c.fillStyle = shadow;
-      c.fillRect(0,edge-unit*84,width,height-edge+unit*84);
+      drawSleeveBottomFade(c, width, height, unit, edge);
       if (m.kind === 'switch') pose = 'switch';
       return origin && { x: x+origin.x*unit, y: y+origin.y*unit };
     },
