@@ -12,6 +12,7 @@ import { duelImpactFrame, extractionContacts, readDuelImpact, type DuelStrike } 
 import { strikeMotion } from './close-combat';
 import { preloadIndustrialGear } from './industrial-gear';
 import { FirearmMotion, firearmModel, manualCycleDelay } from '../../engine/firearm-motion';
+import { cameraBreath } from '../../engine/fatigue-breath';
 import { MOVE_LIMIT } from '../../../../combat-core/tactical';
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { CORRIDOR_ROOMS, LEAVE_MS, RETREAT_MS, type CorridorRoomConfig, type CorridorRoomId } from '../../../../combat-core/corridor-rooms';
@@ -639,6 +640,17 @@ function getLogicCam(): FpsCamera {
     };
   }
   return { camX: aim.camX, camY: aim.camY, zoom: viewZoom, shakeX: 0, shakeY: 0 };
+}
+
+/** Only the rendered world breathes; hit-testing, aim and debug snapshots keep the raw camera. */
+function withBreath(cam: FpsCamera, engine: FpsArenaEngine | null | undefined): FpsCamera {
+  if (!engine || !engine.tactical || engine.paused || engine.outcome) return cam;
+  const breath = cameraBreath(engine.elapsedMs, engine.stamina, engine.maxStamina, reducedMotion.matches);
+  return { ...cam, camY: cam.camY + breath.camY };
+}
+
+function getRenderCam(): FpsCamera {
+  return withBreath(getCam(), currentCombat());
 }
 
 function getCam(): FpsCamera {
@@ -1366,6 +1378,9 @@ function performKnifeAttack(c: FpsArenaEngine, mode: 'light' | 'thrust', isQuick
     if (res.started) {
       heavySwing = mode === 'thrust';
       swingUnarmed = c.unarmed;
+      if (c.unarmed && c.realtime?.unarmed) {
+        fistHand = mode === 'thrust' ? 1 : Math.random() < 0.5 ? -1 : 1;
+      }
       const act = c.playerAction.active;
       if (act) {
         knifeSlashTimer = meleeDuration = Math.max(
@@ -2262,9 +2277,9 @@ function tickFrame(now: number): void {
         if (rearCanvas.value) drillView?.drawRear(c.corridor, rearCanvas.value);
       }
       const vp = getViewport();
-      const cam = getCam();
+      const cam = getRenderCam();
       const screenAim = gun.sight;
-      const sightCam = presentation?.visorHud?.integratedSight ? getHitCam(c) : cam;
+      const sightCam = getHitCam(c);
       const worldAim = screenToWorld(screenAim.x, screenAim.y, vp, sightCam);
       lastMuzzle = renderFpsCombatCanvas({
         canvas: cv,
@@ -2582,7 +2597,7 @@ function onMouseDown(e: MouseEvent): void {
     const targetSlot = pendingIdx !== undefined ? c.slots[pendingIdx] : c.activeSlot;
     const targetSpec = targetSlot?.weaponId ? c.activeSpecs[targetSlot.weaponId] : c.activeWeapon;
     if (targetSlot?.kind === 'weapon' && targetSpec?.paradigm === 'melee') {
-      if (c.unarmed) return;
+      if (c.unarmed && !c.realtime?.unarmed?.heavyStaminaCost) return;
       if (!c.isUnified || !c.playerAction.isSwitching) {
         meleeFeedback.queued = undefined;
         meleeResult = undefined;

@@ -9,7 +9,8 @@ import {
 } from '../apps/spectrum-breach/sector04/unarmed.ts';
 import { FpsRunController } from '../packages/modules/depth-combat/engine/fps-run.ts';
 import type { ArenaEvent, FpsArenaEngine } from '../packages/modules/depth-combat/engine/fps-arena-engine.ts';
-import { FIST } from '../packages/modules/depth-combat/engine/melee.ts';
+import { FIST, MELEE } from '../packages/modules/depth-combat/engine/melee.ts';
+import { MELEE_TIMING_TABLE } from '../packages/modules/depth-combat/engine/action-state-machine.ts';
 import { ROGUELITE_ENEMY_SPECS } from '../packages/modules/depth-combat/engine/fps-arena-types.ts';
 import { TacticalPlayer, createEnemyAttack } from '../packages/combat-core/tactical.ts';
 import { fistCel, unarmedFistCel } from '../apps/spectrum-breach/sector04/fist-cel.ts';
@@ -101,9 +102,11 @@ test('S15 空手 · 默认纯空手开局，出拳低伤且不硬打断敌人挥
   assert.equal(e.hp, UNARMED_ENEMY_SPEC.maxHp);
   assert.equal(FIST.damage, 6, '不得修改全局默认 FIST 数值');
 
-  // Right-click melee charge must be ignored while unarmed (never pull out a knife).
+  // Right-click charges the S15 heavy poise strike (never pulls out a knife).
   c.beginMeleeCharge();
-  assert.equal(c.meleeCharge, undefined);
+  assert.ok(c.meleeCharge, 'S15 空手右键应进入重拳蓄力');
+  assert.equal(c.meleeCharge.minimum, UNARMED_TUNING.heavyStaminaCost);
+  c.cancelMeleeCharge();
   assert.equal(c.playerAction.phase, 'idle');
 
   // Approach and let enemy start a blockable windup, then punch: low damage & no free interrupt.
@@ -114,7 +117,8 @@ test('S15 空手 · 默认纯空手开局，出拳低伤且不硬打断敌人挥
   assert.ok(start.started);
   step(c, 160);
   assert.equal(hpBefore - e.hp, UNARMED_DISPLAY.fistDamage);
-  assert.ok(e.chargeMs > 0 || e.contactMs, '空手出拳不得白嫖打断敌人正在挥出的斧击');
+  assert.ok(e.chargeMs > 0 || e.contactMs || e.duelGuard, '轻拳只能牵制转架防，不得硬打断或击晕');
+  assert.equal(e.downMs, 0);
 });
 
 test('S15 空手 · 踢击命中后可立即取消后摇向前冲刺，命中前不得提前取消', () => {
@@ -243,4 +247,76 @@ test('S15 空手 · 放慢接近与抓投前摇，且共用默认移速与抓投
   assert.ok(firstAtRange !== null && firstAtRange > 2000, `接近应慢于 2 秒，实测 ${firstAtRange}ms`);
   assert.ok(grabs.length > 0, '应能观察到抓投前摇');
   assert.ok(grabs.every((ms) => ms === 1200), `抓投前摇应为 1200ms，实测 ${grabs.join(',')}`);
+});
+
+test('S15 空手 · 轻拳放慢并提高体力消耗，不削韧且保留共用默认拳击基线', () => {
+  assert.equal(MELEE.fist, 12, '不得改动共用默认拳击体力');
+  assert.equal(MELEE_TIMING_TABLE.fist.light.recoveryTotalMs, 250, '不得改动共用默认拳击时长');
+  assert.equal(UNARMED_TUNING.lightStaminaCost, 22);
+  assert.equal(UNARMED_TUNING.lightWindupMs + UNARMED_TUNING.lightRecoveryMs, 510);
+
+  const c = setupUnarmed(42);
+  const e = c.enemies[0];
+  const res = c.requestMeleeAttack('light');
+  assert.equal(res.started, true);
+  assert.equal(c.stamina, 100 - UNARMED_TUNING.lightStaminaCost);
+  const act = c.playerAction.active;
+  assert.ok(act, '应进入轻拳动作');
+  assert.equal(act.windupMs + act.recoveryTotalMs, 510, '出拳应明显放慢');
+
+  waitForBlockableStrike(c);
+  e.distance = e.visualDistance = 1.25;
+  const stance = e.stance;
+  c.stamina = 100;
+  c.requestMeleeAttack('light');
+  const events = step(c, 200);
+  const hit = events.find((ev) => ev.kind === 'hit' && ev.dmg === UNARMED_DISPLAY.fistDamage);
+  assert.ok(hit, '轻拳应命中 4 伤');
+  assert.equal(e.stance, stance, '轻拳不得削韧破防');
+  assert.ok(e.chargeMs > 0 || e.contactMs || e.duelGuard, '轻拳不得硬打断敌人挥斧');
+});
+
+test('S15 空手 · 右键重拳蓄力削韧，累计两次才触发共用架势破防', () => {
+  const c = setupUnarmed(42);
+  const e = c.enemies[0];
+  const heavy = () => {
+    c.stamina = 100;
+    c.beginMeleeCharge();
+    assert.ok(c.meleeCharge, 'S15 空手应允许右键蓄力重拳');
+    step(c, 260);
+    const charge = c.meleeCharge;
+    assert.ok(charge?.ready, '蓄力应就绪');
+    const started = c.requestMeleeAttack('thrust');
+    assert.equal(started.started, true);
+    assert.ok(charge && c.stamina <= 100 - charge.cost + 1e-6, '重拳应扣除对应体力');
+    const act = c.playerAction.active;
+    assert.equal(act?.windupMs ?? 0, UNARMED_TUNING.heavyWindupMs);
+    e.distance = e.visualDistance = 1.2;
+    const events = step(c, 320);
+    return events.find((ev) => ev.kind === 'hit' && ev.label.includes('重拳'));
+  };
+  const first = heavy();
+  assert.ok(first && first.dmg === UNARMED_DISPLAY.heavyDamage, '首次重拳命中 6 伤');
+  assert.equal(e.stance, UNARMED_ENEMY_SPEC.maxStance - UNARMED_TUNING.heavyStance, '首次仅削韧不破防');
+  assert.equal(e.downMs, 0);
+  step(c, 700);
+
+  const second = heavy();
+  assert.ok(second && second.label.includes('破防重拳'), '第二次累计削韧应破防');
+  assert.ok(e.downMs > 0, '破防应进入共用硬直窗口');
+  assert.equal(e.stance, UNARMED_ENEMY_SPEC.maxStance, '破防后架势重置');
+});
+
+test('S15 空手 · 轻拳牵制有概率令敌人取消起手转为架防', () => {
+  let feints = 0;
+  for (let seed = 42; seed < 62; seed++) {
+    const c = setupUnarmed(seed);
+    const e = c.enemies[0];
+    waitForBlockableStrike(c);
+    e.distance = e.visualDistance = 1.25;
+    c.requestMeleeAttack('light');
+    step(c, 200);
+    if (e.duelGuard && e.chargeMs <= 0) feints++;
+  }
+  assert.ok(feints > 0 && feints < 20, `应部分触发牵制转架防而非必中，实测 ${feints}/20`);
 });

@@ -180,7 +180,7 @@ export class CorridorMovement {
   protected allowSlide = true;
   solid(_box: Crate) { return true; }
 
-  step(seconds: number) {
+  step(seconds: number, speedScale = 1) {
     if (!Number.isFinite(seconds) || seconds <= 0) return;
     this.rearBlocked = false;
     this.cooldown = this.cooldown - seconds < EPS ? 0 : this.cooldown - seconds;
@@ -198,7 +198,7 @@ export class CorridorMovement {
 
     // A frame can include approach, contact, half-speed slide and normal walking.
     while (seconds > EPS) {
-      const { elapsed, box } = this.sweep(walk, seconds, WALK_SPEED);
+      const { elapsed, box } = this.sweep(walk, seconds, WALK_SPEED * speedScale);
       if (!box || !this.allowSlide) break;
       seconds -= elapsed;
       const cross = directions[walk][0] ? 'z' : 'x';
@@ -216,15 +216,16 @@ export class CorridorMovement {
       const corner = positive ? high : low;
       if (cross === 'z' && (corner > this.forwardLimit || corner < this.backwardLimit)) break;
       if (cross === 'x' && Math.abs(corner) > this.limit) break;
-      const time = Math.abs(corner - this[cross]) / SLIDE_SPEED;
+      const slideSpeed = SLIDE_SPEED * speedScale;
+      const time = Math.abs(corner - this[cross]) / slideSpeed;
       const slide = cross === 'x' ? (positive ? 'KeyD' : 'KeyA') : positive ? 'KeyW' : 'KeyS';
       // Fixed boxes can share a bay, so the tangent may hit another obstacle.
       if (this.room) {
-        this.sweep(slide, Math.min(time, seconds), SLIDE_SPEED);
+        this.sweep(slide, Math.min(time, seconds), slideSpeed);
         if (this.blocked) break;
       }
       if (seconds + EPS < time) {
-        if (!this.room) this[cross] += (positive ? 1 : -1) * seconds * SLIDE_SPEED;
+        if (!this.room) this[cross] += (positive ? 1 : -1) * seconds * slideSpeed;
         this.sliding = slide;
         this.blocked = false;
         break;

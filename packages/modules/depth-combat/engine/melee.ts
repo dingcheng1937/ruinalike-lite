@@ -154,9 +154,15 @@ export const DEFENSE_LOCK = {
 } as const;
 
 // The preview and the released strike use the same affordable point on the curve.
-export function meleeCharge(heldMs: number, stamina: number, recovering = false, kind: MeleeProfile['kind'] = 'knife') {
+export function meleeCharge(
+  heldMs: number,
+  stamina: number,
+  recovering = false,
+  kind: MeleeProfile['kind'] = 'knife',
+  unarmedCost?: { heavy: number; full: number },
+) {
   const { minMs, fullMs } = MELEE;
-  const { heavy, full } = ATTACK_COST[kind];
+  const { heavy, full } = unarmedCost ?? ATTACK_COST[kind];
   const time = Math.min(1, Math.max(0, (heldMs - minMs) / (fullMs - minMs)));
   const budget = Math.max(0, (Math.floor(stamina) - heavy) / (full - heavy));
   const power = Math.min(time, budget);

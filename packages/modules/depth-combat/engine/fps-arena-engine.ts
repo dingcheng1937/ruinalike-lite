@@ -25,6 +25,7 @@ import {
   trySettleEnemyAttack,
 } from './enemy-action-state.ts';
 import { manualCycleDelay } from './firearm-motion.ts';
+import { fatigueWalkScale } from './fatigue-breath.ts';
 import { projectTacticalEnemy, TACTICAL_LANE_WIDTH, TACTICAL_ROOMS, type TacticalRoom } from '../../../combat-space/tactical-projection.ts';
 import { RETREAT_MS, type CorridorRoomConfig } from '../../../combat-core/corridor-rooms.ts';
 import {
@@ -1489,7 +1490,11 @@ export class FpsArenaEngine {
 
   get meleeCharge() {
     if (this.chargeStartMs === undefined) return;
-    return meleeCharge(this.elapsedMs - this.chargeStartMs, this.stamina, this.recoveringMelee, this.meleeSpec.kind);
+    const u = this.realtime?.unarmed;
+    const cost = u && this.unarmed && u.heavyStaminaCost !== undefined
+      ? { heavy: u.heavyStaminaCost, full: u.heavyFullStaminaCost ?? u.heavyStaminaCost }
+      : undefined;
+    return meleeCharge(this.elapsedMs - this.chargeStartMs, this.stamina, this.recoveringMelee, this.meleeSpec.kind, cost);
   }
 
   beginMeleeCharge() {
@@ -1497,20 +1502,27 @@ export class FpsArenaEngine {
         !this.tactical || this.tactical.guardHeld || this.activeSlot.kind !== 'weapon' ||
         this.activeWeapon.paradigm !== 'melee' || this.holstered) return;
     if (this.isUnified && (this.playerAction.defenseLocked || this.playerAction.isSwitching)) return;
-    if (this.unarmed || this.knife < this.meleeAction('thrust').hitCost) {
-      this.warnMelee(this.unarmed
-        ? (this.blade ? '耐久耗尽 · 左键出拳' : '徒手 · 左键出拳')
-        : '耐久不足 · 仅可轻击');
+    const unarmedHeavy = this.unarmed ? this.realtime?.unarmed?.heavyStaminaCost : undefined;
+    if (this.unarmed && !unarmedHeavy) {
+      this.warnMelee(this.blade ? '耐久耗尽 · 左键出拳' : '徒手 · 左键出拳');
       return;
     }
-    if (this.meleeFeatures.fatigueGripPose && this.stamina < this.attackCost.heavy) {
+    if (!this.unarmed && this.knife < this.meleeAction('thrust').hitCost) {
+      this.warnMelee('耐久不足 · 仅可轻击');
+      return;
+    }
+    if (unarmedHeavy && this.stamina < unarmedHeavy) {
+      this.warnMelee('体力不足 · 重拳需 ' + unarmedHeavy);
+      return;
+    }
+    if (!unarmedHeavy && this.meleeFeatures.fatigueGripPose && this.stamina < this.attackCost.heavy) {
       this.warnMelee('体力不足 · 重击需 ' + this.attackCost.heavy);
       return;
     }
     this.meleeNotice = undefined;
     this.chargeStartMs ??= this.elapsedMs;
     if (this.isUnified && this.playerAction.phase !== 'melee_charge') {
-      this.playerAction.beginMeleeCharge(this.meleeSpec.kind, this.elapsedMs);
+      this.playerAction.beginMeleeCharge(unarmedHeavy ? 'fist' : this.meleeSpec.kind, this.elapsedMs);
     }
   }
 
@@ -1583,7 +1595,9 @@ export class FpsArenaEngine {
     }
     if (this.playerAction.isRecoveringMelee || this.playerAction.isSwitching) {
       const base = this.meleeAction('light');
-      const cost = base === this.fistAction ? MELEE.fist : this.attackCost.light;
+      const cost = base === this.fistAction
+        ? (this.realtime?.unarmed?.lightStaminaCost ?? MELEE.fist)
+        : this.attackCost.light;
       if (this.stamina >= cost && this.knife >= base.hitCost) {
         this.playerAction.queueBuffer(mode === 'quick_knife' ? 'quick_knife' : 'melee_light', this.elapsedMs);
         return { started: false, buffered: true, events: [] };
@@ -1622,15 +1636,21 @@ export class FpsArenaEngine {
     }
     if (this.grabbedByUid || this.interaction) return false;
     if (this.playerAction.isRecoveringMelee) return false;
-    const base = this.meleeAction(mode);
-    const weak = base === this.fistAction;
+    const u = this.realtime?.unarmed;
+    const unarmedDrill = !!u && this.unarmed;
+    const base = unarmedDrill ? this.fistAction : this.meleeAction(mode);
+    const weak = unarmedDrill || base === this.fistAction;
     if (this.knife < base.hitCost) {
       this.warnMelee('耐久不足');
       return false;
     }
-    const staminaCost = weak
-      ? MELEE.fist
-      : (charge?.cost ?? (mode === 'light' ? this.attackCost.light : this.attackCost.heavy));
+    const staminaCost = unarmedDrill
+      ? mode === 'thrust'
+        ? (charge?.cost ?? u.heavyStaminaCost ?? MELEE.fist)
+        : (u.lightStaminaCost ?? MELEE.fist)
+      : weak
+        ? MELEE.fist
+        : (charge?.cost ?? (mode === 'light' ? this.attackCost.light : this.attackCost.heavy));
     if (this.stamina < staminaCost) {
       this.warnMelee(`体力不足 · 需 ${staminaCost}`);
       return false;
@@ -1646,6 +1666,11 @@ export class FpsArenaEngine {
         : '拳击';
     }
     const toolKind = weak ? 'fist' : this.meleeSpec.kind;
+    const timingOverride = unarmedDrill
+      ? mode === 'thrust'
+        ? { windupMs: u.heavyWindupMs ?? 130, defenseLockMs: 80, recoveryTotalMs: u.heavyRecoveryMs ?? 620 }
+        : { windupMs: u.lightWindupMs ?? 90, defenseLockMs: 30, recoveryTotalMs: u.lightRecoveryMs ?? 420 }
+      : undefined;
     const action = this.playerAction.beginMeleeSwing({
       swingKind,
       toolKind,
@@ -1654,6 +1679,7 @@ export class FpsArenaEngine {
       chargeCost: charge?.cost,
       staminaPaid: staminaCost,
       returnSlotIndex: swingKind === 'quick_knife' ? this.activeSlotIndex : undefined,
+      timingOverride,
     });
     this.pendingMeleeAim = aim;
     this.meleeReadyMs = this.elapsedMs + action.windupMs + action.recoveryTotalMs;
@@ -1683,7 +1709,7 @@ export class FpsArenaEngine {
       act.chargePower !== undefined
         ? chargedStrike(base, this.meleeSpec.light.push, act.chargePower)
         : base;
-    const weak = action === this.fistAction;
+    const weak = (!!this.realtime?.unarmed && this.unarmed) || action === this.fistAction;
     const staminaCost = act.staminaPaid ?? (weak ? MELEE.fist : this.attackCost.light);
     // Missing a sample must never turn a paired knife stab into a horizontal sweep.
     const { targets, box, obstacles, justShort } = this.sweep(action, this.paired ? aim ?? {} : aim);
@@ -2259,9 +2285,27 @@ export class FpsArenaEngine {
 
   private primaryStrike(target: ArenaEnemy, mode: 'light' | 'thrust', action: Strike,
       distance: number, point?: MeleeAim['hit'], power?: number): ArenaEvent {
-    const weak = action === this.fistAction;
+    const weak = (!!this.realtime?.unarmed && this.unarmed) || action === this.fistAction;
     // Outside the spacing drill a punch still deals chip damage only.
     if (weak && !this.meleeDuel) {
+      const u = this.realtime?.unarmed;
+      if (u && this.unarmed && mode === 'thrust') {
+        // Right-click heavy: cumulative poise/stance damage uses the shared stance-break
+        // window instead of a second break mechanic, and never hard-interrupts on one hit.
+        const dealt = Math.min(this.healthDamage(u.heavyDamage ?? 7, target), target.hp);
+        target.hp -= dealt;
+        target.hitFlash = 1;
+        target.recentHitMs = 240;
+        target.recentHitPart = 'body';
+        target.hitPower = 1;
+        this.stats.damageDealt += dealt;
+        const stanceBefore = target.stance;
+        this.reactToStrike(target, mode, { ...action, stance: u.heavyStance ?? 28 }, 1);
+        const broken = stanceBefore > 0 && target.downMs > 0;
+        const label = broken ? `破防重拳 −${dealt}!` : `重拳削韧 −${dealt}`;
+        this.pushLog(`${label} (${target.uid})`);
+        return { kind: 'hit', meleeStopMs: action.hitstopMs, enemyUid: target.uid, dmg: dealt, label, color: '#ffca76', isQuickKnife: true };
+      }
       const dealt = Math.min(this.healthDamage(action.damage,target), target.hp);
       target.hp -= dealt;
       target.hitFlash = 1;
@@ -2269,7 +2313,16 @@ export class FpsArenaEngine {
       target.recentHitPart = 'body';
       target.hitPower = .5;
       this.stats.damageDealt += dealt;
-      const label = `${this.unarmed ? '拳击' : '柄击'} −${dealt}`;
+      // Left jab cannot break poise; it only harasses, sometimes making a winding-up
+      // enemy abandon its swing or grab and raise a guard instead.
+      let feinted = false;
+      if (u && this.unarmed && target.hp > 0 && target.chargeMs > 0 && this.rng() < (u.feintChance ?? 0.6)) {
+        cancelEnemyWindup(target, this.timeline, this.elapsedMs, 'unarmed_jab_feint');
+        target.duelGuard = { elapsedMs: 0, veteran: false };
+        feinted = true;
+        this.pushLog(`轻拳牵制 · ${target.uid} 转架防`);
+      }
+      const label = feinted ? `牵制 −${dealt}` : `${this.unarmed ? '拳击' : '柄击'} −${dealt}`;
       this.pushLog(`${label} (${target.uid})`);
       return { kind: 'hit', meleeStopMs:action.hitstopMs, enemyUid: target.uid, dmg: dealt, label, color: '#e2e8f0', isQuickKnife: true };
     }
@@ -3899,6 +3952,7 @@ export class FpsArenaEngine {
             (e.revival.phase === 'fallen' || e.revival.phase === 'split'))?.distance ??
             (corridor.yard ? corridor.yard.room.forwardWall - corridor.z : Infinity),
           this.meleeDuel ? DUEL_CLEARANCE : undefined,
+          fatigueWalkScale(this.stamina, this.maxStamina),
         );
         this.shiftPlayerDepth(dz);
         if (corridor.yard) corridor.yard.advance(dtSec);

@@ -13,6 +13,11 @@ import { sectorRoom } from './encounters.ts';
  * - Holding normal block (<70% parry, 4 blocks): 16 + 4*22 = 104 (defeated).
  * - Pacing (second human pass): approach speed 0.95 and 1200ms grab windup keep the
  *   unblockable grab readable for E crouch-evade without changing damage or parry windows.
+ * - Third pass: left jab (random hand) is slow, costs 22 stamina, only harasses (chance to
+ *   cancel an enemy windup into guard) and cannot break poise. Right-click charged heavy
+ *   costs 34-48 stamina and deals 32 stance ("poise") damage: 2 consecutive heavies
+ *   overcome natural stance regen to break 55 stance and open the existing stagger/stomp
+ *   window. The 8-cycle parry-kick-stomp route is intact.
  */
 // Corridor mode applies a shared 0.8x healthDamage multiplier to base values:
 // 5 -> 4 fist, 10 -> 8 kick, 21 -> 17 stomp (25/cycle x 8 = 200 HP),
@@ -27,6 +32,16 @@ export const UNARMED_TUNING = {
   noPunchInterrupt: true,
   /** Opt-in readable grab tell for the unarmed drill only (base grab is 680ms). */
   grabWindupMs: 1200,
+  lightStaminaCost: 22,
+  lightWindupMs: 90,
+  lightRecoveryMs: 420,
+  feintChance: 0.6,
+  heavyStaminaCost: 34,
+  heavyFullStaminaCost: 48,
+  heavyDamage: 7,
+  heavyStance: 32,
+  heavyWindupMs: 130,
+  heavyRecoveryMs: 620,
 } as const;
 
 export const UNARMED_DISPLAY = {
@@ -36,6 +51,8 @@ export const UNARMED_DISPLAY = {
   hitDamage: 27,
   blockChip: 22,
   parryChip: 2,
+  heavyDamage: 6,
+  heavyStance: 32,
 } as const;
 
 export const UNARMED_ENEMY_SPEC: ArenaEnemySpec = {

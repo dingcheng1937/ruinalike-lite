@@ -77,7 +77,7 @@ onMounted(load);
         <section v-if="mode === 'lost' && !result" class="pause">
           <small>鼠标已释放</small>
           <h1>暂停交锋</h1>
-          <p>左键出拳（{{ UNARMED_DISPLAY.fistDamage }} 伤）　空格精防（260ms）　F 追踢 / 踩踏处决　E 蹲避扑抓</p>
+          <p>左键轻拳牵制（{{ UNARMED_DISPLAY.fistDamage }} 伤）　右键蓄力重拳削韧破防（{{ UNARMED_DISPLAY.heavyDamage }} 伤 / {{ UNARMED_DISPLAY.heavyStance }} 削韧）　空格精防（260ms）　F 追踢 / 踩踏处决　E 蹲避扑抓</p>
           <p class="tip">
             当前：精防 {{ unarmedStats(combat).parries }} 次 · 普通格挡 {{ unarmedStats(combat).blocks }} 次 · 未防挨打
             {{ unarmedStats(combat).directHits }} 次（精防率 {{ unarmedStats(combat).parryRate }}%）
@@ -98,7 +98,9 @@ onMounted(load);
               <div>
                 <dt>空手进攻</dt>
                 <dd>
-                  <kbd>左键</kbd> 出拳（{{ UNARMED_DISPLAY.fistDamage }} 伤，无法硬打断挥斧）· <kbd>F</kbd> 精防追踢（{{
+                  <kbd>左键</kbd> 轻拳（{{ UNARMED_DISPLAY.fistDamage }} 伤、22 体力，左右拳随机；不破防，有概率牵制敌人取消攻击转为架防）·
+                  <kbd>右键蓄力</kbd> 重拳（{{ UNARMED_DISPLAY.heavyDamage }} 伤、34–48 体力，每次削韧
+                  {{ UNARMED_DISPLAY.heavyStance }}，累计击空 55 架势才破防）· <kbd>F</kbd> 精防追踢（{{
                     UNARMED_DISPLAY.kickDamage
                   }}
                   伤）→ 倒地再按 <kbd>F</kbd> 踩踏处决（{{ UNARMED_DISPLAY.stompDamage }} 伤）

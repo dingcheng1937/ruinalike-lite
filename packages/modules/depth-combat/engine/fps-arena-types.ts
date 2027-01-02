@@ -329,6 +329,19 @@ export interface ArenaWaveDef {
       noPunchInterrupt?: boolean;
       /** Opt-in grab windup override (ms) for unarmed drills; other entries keep 680ms. */
       grabWindupMs?: number;
+      /** Light jab: slower cadence, higher stamina cost, poke-only (harass/feint). */
+      lightStaminaCost?: number;
+      lightWindupMs?: number;
+      lightRecoveryMs?: number;
+      /** Chance a landed jab makes a winding-up enemy cancel into a guard. */
+      feintChance?: number;
+      /** Charged right-click heavy: cumulative poise/stance damage until break. */
+      heavyStaminaCost?: number;
+      heavyFullStaminaCost?: number;
+      heavyDamage?: number;
+      heavyStance?: number;
+      heavyWindupMs?: number;
+      heavyRecoveryMs?: number;
     };
   };
   room?: import('../../../combat-space/tactical-projection.ts').TacticalRoom;
